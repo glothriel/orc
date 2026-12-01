@@ -1,0 +1,197 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/goccy/go-yaml"
+
+	"orc/internal/core"
+	durabledbos "orc/internal/durable/dbos"
+)
+
+// cpConfig is orc.yaml.
+type cpConfig struct {
+	Listen struct {
+		HTTP string `yaml:"http"`
+		GRPC string `yaml:"grpc"`
+	} `yaml:"listen"`
+	DataDir        string `yaml:"data_dir"`
+	DefinitionsDir string `yaml:"definitions_dir"`
+	Auth           struct {
+		Username    string `yaml:"username"`
+		PasswordEnv string `yaml:"password_env"`
+	} `yaml:"auth"`
+	Edges []struct {
+		ID       string `yaml:"id"`
+		TokenEnv string `yaml:"token_env"`
+	} `yaml:"edges"`
+	GitHub *githubConfig `yaml:"github"`
+	Jira   *jiraConfig   `yaml:"jira"`
+	DBOS   struct {
+		// PollInterval is a Go duration (default durabledbos.DefaultPollInterval):
+		// how often DBOS checks for messages written by another process.
+		PollInterval string `yaml:"poll_interval"`
+	} `yaml:"dbos"`
+}
+
+// githubConfig is the optional github section of orc.yaml.
+type githubConfig struct {
+	APIURL   string `yaml:"api_url"`
+	TokenEnv string `yaml:"token_env"`
+	// AppDir authenticates as a GitHub App installation instead of
+	// token_env: config.json ({"app_id": ...}) and private-key.pem.
+	AppDir           string   `yaml:"app_dir"`
+	BotLogin         string   `yaml:"bot_login"`
+	WebhookSecretEnv string   `yaml:"webhook_secret_env"`
+	Repos            []string `yaml:"repos"`
+	// PollInterval is a Go duration (default events.GitHubPollInterval).
+	PollInterval string `yaml:"poll_interval"`
+}
+
+// jiraConfig is the optional jira section of orc.yaml.
+type jiraConfig struct {
+	BaseURL         string `yaml:"base_url"`
+	EmailEnv        string `yaml:"email_env"`
+	TokenEnv        string `yaml:"token_env"`
+	BotAccountID    string `yaml:"bot_account_id"`
+	WebhookTokenEnv string `yaml:"webhook_token_env"`
+	JQL             string `yaml:"jql"`
+	// PollInterval is a Go duration (default events.JiraPollInterval).
+	PollInterval string `yaml:"poll_interval"`
+}
+
+// runnerConfig is one agent runner of edge.yaml.
+type runnerConfig struct {
+	Command string            `yaml:"command"`
+	Args    []string          `yaml:"args"`
+	Env     map[string]string `yaml:"env"`
+}
+
+// edgeConfig is edge.yaml.
+type edgeConfig struct {
+	ID string `yaml:"id"`
+	CP struct {
+		Addr     string `yaml:"addr"`
+		TokenEnv string `yaml:"token_env"`
+	} `yaml:"cp"`
+	Root    string                  `yaml:"root"`
+	MaxJobs int                     `yaml:"max_jobs"`
+	GitURL  string                  `yaml:"git_url"`
+	Repos   []string                `yaml:"repos"`
+	Runners map[string]runnerConfig `yaml:"runners"`
+	// MCPCommand is the orc binary started as "orc mcp-result"
+	// (default: the running executable).
+	MCPCommand string `yaml:"mcp_command"`
+}
+
+func loadYAML(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := yaml.UnmarshalWithOptions(b, v, yaml.DisallowUnknownField()); err != nil {
+		return fmt.Errorf("config %s: %s", path, yaml.FormatError(err, false, true))
+	}
+	return nil
+}
+
+// resolvePath expands ~ and makes a path relative to the config file.
+func resolvePath(base, p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
+	}
+	if p == "" || filepath.IsAbs(p) {
+		return p
+	}
+	joined := filepath.Join(filepath.Dir(base), p)
+	// absolute, so the edge's git commands (run in other directories) and
+	// agents see the same path
+	if abs, err := filepath.Abs(joined); err == nil {
+		return abs
+	}
+	return joined
+}
+
+// resolveCommand resolves a command like a path, except a bare name
+// (no path separator), which is looked up on PATH when it runs.
+func resolveCommand(base, cmd string) string {
+	if !strings.ContainsRune(cmd, filepath.Separator) {
+		return cmd
+	}
+	return resolvePath(base, cmd)
+}
+
+// checkRepoPatterns checks repository lists of the configs: org/name or
+// org/* (every repository of the organization).
+func checkRepoPatterns(repos []string) error {
+	for _, r := range repos {
+		if err := core.CheckRepoPattern(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func loadCPConfig(path string) (cpConfig, error) {
+	var c cpConfig
+	if err := loadYAML(path, &c); err != nil {
+		return c, err
+	}
+	if c.DataDir == "" {
+		c.DataDir = "data"
+	}
+	c.DataDir = resolvePath(path, c.DataDir)
+	c.DefinitionsDir = resolvePath(path, c.DefinitionsDir)
+	if c.GitHub != nil {
+		c.GitHub.AppDir = resolvePath(path, c.GitHub.AppDir)
+		if err := checkRepoPatterns(c.GitHub.Repos); err != nil {
+			return c, fmt.Errorf("config %s: github.repos: %w", path, err)
+		}
+	}
+	if c.DefinitionsDir == "" {
+		return c, fmt.Errorf("config %s: definitions_dir is required", path)
+	}
+	if _, err := c.dbosPollInterval(); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	return c, nil
+}
+
+func loadEdgeConfig(path string) (edgeConfig, error) {
+	var c edgeConfig
+	if err := loadYAML(path, &c); err != nil {
+		return c, err
+	}
+	if c.ID == "" {
+		return c, fmt.Errorf("config %s: id is required", path)
+	}
+	if err := checkRepoPatterns(c.Repos); err != nil {
+		return c, fmt.Errorf("config %s: repos: %w", path, err)
+	}
+	if c.Root == "" {
+		c.Root = "~/.orc"
+	}
+	c.Root = resolvePath(path, c.Root)
+	c.MCPCommand = resolveCommand(path, c.MCPCommand)
+	if strings.HasPrefix(c.GitURL, "./") || strings.HasPrefix(c.GitURL, "../") {
+		// a local path template ("./remotes/{repo}.git", examples/)
+		c.GitURL = resolvePath(path, c.GitURL)
+	}
+	for name, r := range c.Runners {
+		r.Command = resolveCommand(path, r.Command)
+		c.Runners[name] = r
+	}
+	return c, nil
+}
+
+// dbosPollInterval is dbos.poll_interval (durabledbos.DefaultPollInterval
+// when empty).
+func (c cpConfig) dbosPollInterval() (time.Duration, error) {
+	return pollInterval("dbos", c.DBOS.PollInterval, durabledbos.DefaultPollInterval)
+}

@@ -1,0 +1,55 @@
+package handlers
+
+import (
+	"context"
+
+	"orc/internal/core"
+)
+
+// Push commits what is left and pushes the branch.
+type Push struct {
+	exec core.Exec
+}
+
+// NewPush returns the git.push handler.
+func NewPush(exec core.Exec) *Push { return &Push{exec: exec} }
+
+type pushParams struct {
+	Message string `json:"message"`
+}
+
+// Handle commits (when dirty or merging) and pushes; the result carries sha.
+func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
+	prm, err := params[pushParams](job)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	repo, err := ws.Target()
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	if prm.Message == "" {
+		prm.Message = job.ID
+	}
+	sha, err := CommitAndPush(ctx, p.exec, repo.Path, prm.Message)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"sha": sha}}, nil
+}
+
+// Release removes the worktrees of the job's instance.
+type Release struct {
+	ws core.Workspaces
+}
+
+// NewRelease returns the workspace.release handler.
+func NewRelease(ws core.Workspaces) *Release { return &Release{ws: ws} }
+
+// Handle releases the instance workspace.
+func (r *Release) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
+	if err := r.ws.Release(ctx, job.InstanceID); err != nil {
+		return core.JobResult{}, err
+	}
+	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{}}, nil
+}

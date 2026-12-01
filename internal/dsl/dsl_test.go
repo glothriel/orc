@@ -1,0 +1,91 @@
+package dsl_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/dsl"
+	"orc/internal/expr"
+	"orc/internal/nodes"
+	"orc/internal/store/memory"
+)
+
+func registry(t *testing.T) *core.Registry[core.NodeType] {
+	t.Helper()
+	reg := core.NewRegistry[core.NodeType]()
+	for name, typ := range map[string]core.NodeType{
+		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
+		"map": nodes.NewMap(memory.NewMaps(), memory.NewDefinitions()), "agent": nodes.NewAgent(nil),
+		"check": nodes.NewCheck(), "git.sync-base": nodes.NewGitSyncBase(), "git.push": nodes.NewGitPush(),
+		"github.pr": nodes.NewGitHubPR(nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil),
+		"github.merge": nodes.NewGitHubMerge(nil, nil, nil), "jira.comment": nodes.NewJiraComment(nil),
+		"repos.catalog": nodes.NewReposCatalog(nil, nil),
+	} {
+		require.NoError(t, reg.Register(name, typ))
+	}
+	return reg
+}
+
+func loader(t *testing.T) *dsl.Loader {
+	t.Helper()
+	return dsl.NewLoader(registry(t), expr.New(0))
+}
+
+func strs(probs []core.Problem) []string {
+	var out []string
+	for _, p := range probs {
+		out = append(out, p.String())
+	}
+	return out
+}
+
+func TestValidTestdata(t *testing.T) {
+	defs, probs, err := loader(t).LoadDir("testdata/valid")
+	require.NoError(t, err)
+	require.Empty(t, strs(probs))
+	names := make([]string, len(defs))
+	for i, d := range defs {
+		names[i] = d.Name
+		require.Len(t, d.Hash, 64)
+		require.NotEmpty(t, d.Files["lib/plan.js"])
+		require.Equal(t, []string{"org/api", "org/web"}, d.Projects["ABC"])
+	}
+	sort.Strings(names)
+	require.Equal(t, []string{"child", "parent"}, names)
+}
+
+func TestEveryRuleHasAnInvalidCase(t *testing.T) {
+	for rule := 1; rule <= 9; rule++ {
+		files, err := filepath.Glob(fmt.Sprintf("testdata/invalid/rule%d-*.yaml", rule))
+		require.NoError(t, err)
+		require.NotEmpty(t, files, "rule %d", rule)
+	}
+}
+
+func TestInvalidTestdata(t *testing.T) {
+	l := loader(t)
+	files, err := filepath.Glob("testdata/invalid/*.yaml")
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".yaml")
+		t.Run(name, func(t *testing.T) {
+			want, err := os.ReadFile(strings.TrimSuffix(f, ".yaml") + ".expected")
+			require.NoError(t, err, "every invalid case needs an .expected file")
+			_, probs, err := l.LoadFile(f)
+			require.NoError(t, err)
+			var wantLines []string
+			if w := strings.TrimSpace(string(want)); w != "" {
+				wantLines = strings.Split(w, "\n")
+			}
+			require.Equal(t, wantLines, strs(probs))
+		})
+	}
+}

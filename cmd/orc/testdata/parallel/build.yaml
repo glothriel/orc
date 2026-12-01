@@ -1,0 +1,39 @@
+# Test fixture (TestParallelSameRepo): the label "go" on an issue starts
+# a map of three changes in one repository: a and b in parallel, c after
+# both. Every change merges into the branch "feature".
+version: 1
+name: build
+trigger:
+  on: issue.label_added
+  match: { label: go, author: humans }
+input:
+  type: object
+  required: [subject]
+  properties:
+    subject: { type: string }
+    event: { type: object }
+vars:
+  issue: ""
+defaults:
+  on: { failed: failed, invalid: failed }
+nodes:
+  start:
+    type: script
+    code: "return { port: 'done', vars: { issue: input.subject.slice('github:'.length) } }"
+    on: { done: build }
+  build:
+    type: map
+    items: "{{[{id: 'a', after: []}, {id: 'b', after: []}, {id: 'c', after: ['a', 'b']}]}}"
+    key: "{{item.id}}"
+    needs: "{{item.after}}"
+    concurrency: { total: 4 }
+    run: change
+    with: { issue: "{{vars.issue}}", id: "{{item.id}}" }
+    on: { done: report }
+  report:
+    type: github.comment
+    target: "{{vars.issue}}"
+    body: "built: {{keys(nodes.build.results).sort().join(', ')}}"
+    on: { done: done }
+  done: { type: end }
+  failed: { type: end, status: failed }

@@ -1,0 +1,1 @@
+rule5-unreachable.yaml:10: node "orphan" is not reachable from "first"

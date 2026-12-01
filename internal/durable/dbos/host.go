@@ -1,0 +1,279 @@
+// Package dbos implements core.WorkflowHost and core.Durable on DBOS
+// Transact (SQLite system database).
+package dbos
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	_ "github.com/dbos-inc/dbos-transact-golang/dbos/driver/sqlite" // SQLite system database
+
+	"orc/internal/core"
+)
+
+// WorkflowName is the name of the single registered workflow function.
+const WorkflowName = "orc.RunInstance"
+
+// foreverTimeout is the Recv timeout used in a loop for waits without a
+// natural timeout.
+const foreverTimeout = 24 * time.Hour
+
+// Config configures the DBOS host.
+type Config struct {
+	// DatabaseURL is e.g. "sqlite:/data/dbos.db".
+	DatabaseURL string
+	// ApplicationVersion is pinned so a new binary recovers the workflows
+	// started by the previous one (DBOS defaults to a hash of the binary).
+	ApplicationVersion string
+	Logger             *slog.Logger
+	// PollInterval is how often DBOS checks SQLite for messages and events
+	// written by another process (default DefaultPollInterval). Messages sent
+	// by this process wake their receiver at once (patched DBOS, see
+	// third_party/dbos-transact-golang/PATCHES.md).
+	PollInterval time.Duration
+}
+
+// DefaultPollInterval is the default Config.PollInterval.
+const DefaultPollInterval = time.Second
+
+// Host runs workflows on DBOS.
+type Host struct {
+	ctx dbos.Context
+	fn  dbos.Workflow[core.RunInput, string]
+}
+
+// New creates the DBOS context and registers wf. Call Launch before Start.
+func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
+	if cfg.ApplicationVersion == "" {
+		cfg.ApplicationVersion = "orc-v1"
+	}
+	if cfg.PollInterval <= 0 {
+		cfg.PollInterval = DefaultPollInterval
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	dctx, err := dbos.NewContext(ctx, dbos.Config{
+		AppName:            "orc",
+		DatabaseURL:        cfg.DatabaseURL,
+		ApplicationVersion: cfg.ApplicationVersion,
+		ExecutorID:         "orc",
+		Logger:             logger,
+
+		NotificationPollingInterval: cfg.PollInterval,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dbos context: %w", err)
+	}
+	h := &Host{ctx: dctx}
+	h.fn = func(wctx dbos.Context, in core.RunInput) (string, error) {
+		d := &durable{h: h, ctx: wctx}
+		if err := wf(wctx, d, in); err != nil {
+			return "", err
+		}
+		return "", nil
+	}
+	dbos.RegisterWorkflow(dctx, h.fn, dbos.WithWorkflowName(WorkflowName))
+	return h, nil
+}
+
+// Start starts an instance; an existing ID is a no-op.
+func (h *Host) Start(_ context.Context, in core.RunInput) error {
+	if _, err := dbos.RunWorkflow(h.ctx, h.fn, in, dbos.WithWorkflowID(in.InstanceID)); err != nil {
+		return fmt.Errorf("start %s: %w", in.InstanceID, err)
+	}
+	return nil
+}
+
+// Send delivers a message to an instance.
+func (h *Host) Send(_ context.Context, instanceID, topic string, msg any) error {
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return fmt.Errorf("send %s/%s: %w", instanceID, topic, err)
+	}
+	if err := dbos.Send(h.ctx, instanceID, json.RawMessage(b), topic); err != nil {
+		return fmt.Errorf("send %s/%s: %w", instanceID, topic, unknownWorkflow(err))
+	}
+	return nil
+}
+
+// unknownWorkflow marks a DBOS NonExistentWorkflow error with
+// core.ErrNotFound, so callers can drop the message instead of retrying.
+func unknownWorkflow(err error) error {
+	if errors.Is(err, dbos.ErrNonExistentWorkflow) {
+		return fmt.Errorf("%w: %w", core.ErrNotFound, err)
+	}
+	return err
+}
+
+// Launch starts DBOS and recovers interrupted instances.
+func (h *Host) Launch(_ context.Context) error {
+	if err := dbos.Launch(h.ctx); err != nil {
+		return fmt.Errorf("launch: %w", err)
+	}
+	return nil
+}
+
+// Close shuts DBOS down.
+func (h *Host) Close(_ context.Context) error {
+	// Waiting instances stay pending in the system database and are
+	// recovered by the next Launch, so there is no point in waiting long.
+	if err := dbos.Shutdown(h.ctx, time.Second); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	return nil
+}
+
+// Wait blocks until an instance finishes and returns the error of the
+// workflow function (tests and orc dev). A deadline of ctx bounds the
+// wait (DBOS takes a timeout, not a context, so cancellation without a
+// deadline is not observed).
+func (h *Host) Wait(ctx context.Context, instanceID string) error {
+	handle, err := dbos.RetrieveWorkflow[string](h.ctx, instanceID)
+	if err != nil {
+		return fmt.Errorf("retrieve %s: %w", instanceID, err)
+	}
+	opts := []dbos.GetResultOption{dbos.WithHandlePollingInterval(20 * time.Millisecond)}
+	if dl, ok := ctx.Deadline(); ok {
+		opts = append(opts, dbos.WithHandleTimeout(max(time.Until(dl), time.Millisecond)))
+	}
+	if _, err := handle.GetResult(opts...); err != nil {
+		return fmt.Errorf("result %s: %w", instanceID, err)
+	}
+	return nil
+}
+
+// stepResult carries the outcome of a step function. Errors are part of
+// the recorded result, so live and replayed executions see the same
+// error message and DBOS never retries.
+type stepResult struct {
+	Out json.RawMessage `json:"out,omitempty"`
+	Err string          `json:"err,omitempty"`
+}
+
+// durable is the core.Durable of one workflow execution. After a
+// nondeterminism error the execution is diverged: steps run without being
+// journaled and Send goes through the host, so the engine can still
+// record the end of the instance and notify the parent.
+type durable struct {
+	h        *Host
+	ctx      dbos.Context
+	mu       sync.Mutex
+	diverged bool
+}
+
+var _ core.Durable = (*durable)(nil)
+
+func (d *durable) isDiverged() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.diverged
+}
+
+// check maps DBOS determinism errors to core.ErrNondeterminism.
+func (d *durable) check(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, &dbos.Error{Code: dbos.ErrorCodeUnexpectedStep}) || errors.Is(err, dbos.ErrStepNondeterminism) {
+		d.mu.Lock()
+		d.diverged = true
+		d.mu.Unlock()
+		return fmt.Errorf("%s: %w: %w", op, core.ErrNondeterminism, err)
+	}
+	return fmt.Errorf("%s: %w", op, err)
+}
+
+func runStep(ctx context.Context, fn core.StepFunc) (stepResult, error) {
+	v, err := fn(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return stepResult{}, fmt.Errorf("step interrupted: %w", ctx.Err())
+		}
+		return stepResult{Err: err.Error()}, nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return stepResult{Err: fmt.Sprintf("encode step result: %v", err)}, nil
+	}
+	return stepResult{Out: b}, nil
+}
+
+func (d *durable) Step(ctx context.Context, name string, fn core.StepFunc, out any) error {
+	var res stepResult
+	var err error
+	if d.isDiverged() {
+		res, err = runStep(ctx, fn)
+	} else {
+		res, err = dbos.RunAsStep(d.ctx, func(sctx context.Context) (stepResult, error) {
+			return runStep(sctx, fn)
+		}, dbos.WithStepName(name), dbos.WithStepMaxRetries(0))
+	}
+	if err != nil {
+		return d.check("step "+name, err)
+	}
+	if res.Err != "" {
+		return errors.New(res.Err) //nolint:err113 // recorded step error, replayed by message
+	}
+	if out == nil || len(res.Out) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(res.Out, out); err != nil {
+		return fmt.Errorf("step %s: decode: %w", name, err)
+	}
+	return nil
+}
+
+func (d *durable) Recv(_ context.Context, topic string, timeout time.Duration, out any) (bool, error) {
+	if d.isDiverged() {
+		return false, fmt.Errorf("recv %s: %w", topic, core.ErrNondeterminism)
+	}
+	forever := timeout <= 0
+	if forever {
+		timeout = foreverTimeout
+	}
+	for {
+		msg, err := dbos.Recv[json.RawMessage](d.ctx, topic, timeout)
+		if errors.Is(err, dbos.ErrTimeout) {
+			if forever {
+				continue
+			}
+			return false, nil
+		}
+		if err != nil {
+			return false, d.check("recv "+topic, err)
+		}
+		if out != nil && len(msg) > 0 {
+			if err := json.Unmarshal(msg, out); err != nil {
+				return true, fmt.Errorf("recv %s: decode: %w", topic, err)
+			}
+		}
+		return true, nil
+	}
+}
+
+func (d *durable) Send(ctx context.Context, instanceID, topic string, msg any) error {
+	if d.isDiverged() {
+		return d.h.Send(ctx, instanceID, topic, msg)
+	}
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return fmt.Errorf("send %s/%s: %w", instanceID, topic, err)
+	}
+	return d.check("send "+instanceID+"/"+topic, unknownWorkflow(dbos.Send(d.ctx, instanceID, json.RawMessage(b), topic)))
+}
+
+func (d *durable) StartChild(_ context.Context, in core.RunInput) error {
+	if d.isDiverged() {
+		return fmt.Errorf("start child %s: %w", in.InstanceID, core.ErrNondeterminism)
+	}
+	_, err := dbos.RunWorkflow(dbos.WithoutCancel(d.ctx), d.h.fn, in, dbos.WithWorkflowID(in.InstanceID))
+	return d.check("start child "+in.InstanceID, err)
+}

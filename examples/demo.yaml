@@ -1,0 +1,73 @@
+# The demo workflow of v1 (parent): it exercises every node type together
+# with demo-task.yaml. A Jira issue of project DEMO gets the label "agent":
+# the catalog lists the project's repositories, a planner agent splits
+# the work into tasks, a script validates the plan, a map runs demo-task
+# for every task in dependency order (one task per repository at a time),
+# a Jira comment sums up, and the instance ends when a human merges a pull
+# request in one of the repositories.
+version: 1
+name: demo
+trigger:
+  on: jira.label_added
+  match: { label: agent, author: humans }
+input:
+  type: object
+  required: [subject, event]
+vars: { catalog: [], tasks: [] }
+defaults: { on: { failed: bad } }
+# the planner sees every repository of the catalog, read-only
+workspace:
+  repos: "{{vars.catalog.map(r => r.repo)}}"
+  mode: read-only
+output:
+  prs: "{{nodes.tasks.results}}"
+  merged: "{{nodes.merged.data.pr}}"
+
+nodes:
+  catalog:
+    type: repos.catalog
+    set: { catalog: "{{nodes.catalog.repos}}" }
+    on: { done: plan }
+  plan:
+    type: agent
+    prompt: |
+      Plan the work on {{input.event.data.issue}}: {{input.event.data.summary}}
+      {{input.event.data.description}}
+      Repositories:
+      {{vars.catalog.map(r => '- ' + r.repo + ': ' + r.description).join('\n')}}
+      Split the work into tasks, one repository per task, with dependencies.
+    result: { $ref: schemas/demo-plan.json }
+    on: { done: check-plan }
+  check-plan:
+    type: script
+    code: "return validatePlan(nodes.plan.tasks, vars.catalog)"
+    on: { ok: tasks, invalid: bad }
+  tasks:
+    type: map
+    items: "{{vars.tasks}}"
+    key: "{{item.id}}"
+    needs: "{{item.depends_on}}"
+    group: "{{item.repo}}"
+    concurrency: { total: 3, per_group: 1 }
+    run: demo-task
+    with: { issue: "{{input.event.data.issue}}", task: "{{item}}" }
+    on: { done: summary, failed: report, invalid: bad }
+  summary:
+    type: jira.comment
+    as: orchestrator
+    body: "Summary: every task is merged.\n\n{{renderResults(nodes.tasks.results)}}"
+    on: { done: merged }
+  # a human merge in any catalog repository since the summary started;
+  # the bot's own merges do not match
+  merged:
+    type: wait
+    event: pr.merged
+    match: { repo: "{{vars.catalog.map(r => r.repo)}}", author: humans }
+    on: { event: done }
+  report:
+    type: jira.comment
+    as: orchestrator
+    body: "Failed tasks: {{nodes.tasks.failed.join(', ')}}; blocked: {{nodes.tasks.blocked.join(', ') || 'none'}}.\n\n{{renderResults(nodes.tasks.results)}}"
+    on: { done: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }

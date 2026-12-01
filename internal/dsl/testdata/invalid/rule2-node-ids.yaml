@@ -1,0 +1,8 @@
+version: 1
+name: rule2-node-ids
+nodes:
+  Start_Here:
+    type: script
+    code: "return { port: 'ok' }"
+    on: { ok: done, failed: done }
+  done: { type: end }

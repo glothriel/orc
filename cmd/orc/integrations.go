@@ -1,0 +1,245 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/dsl"
+	"orc/internal/events"
+	"orc/internal/integrations/github"
+	"orc/internal/integrations/jira"
+	"orc/internal/nodes"
+	"orc/internal/store/sqlite"
+	"orc/internal/sys"
+)
+
+// integrations are the configured GitHub and Jira integrations: node
+// boundaries, event sources, differs and poll intervals. An absent config
+// section leaves its fields nil and nothing of it is registered.
+type integrations struct {
+	github  *githubDeps
+	jira    *jiraDeps
+	sources *core.Registry[core.Source]
+	differs *core.Registry[core.Differ]
+	polls   map[string]time.Duration
+}
+
+type githubDeps struct {
+	prs      nodes.PullRequests
+	comments nodes.Comments
+	files    nodes.RepoFiles
+}
+
+type jiraDeps struct {
+	comments nodes.Comments
+}
+
+// env reads a required environment variable named by a config key.
+func env(section, key, name string) (string, error) {
+	if name == "" {
+		return "", fmt.Errorf("config: %s.%s is required", section, key)
+	}
+	v := os.Getenv(name)
+	if v == "" {
+		return "", fmt.Errorf("config: %s.%s: environment variable %s is not set", section, key, name)
+	}
+	return v, nil
+}
+
+// optionalEnv reads an environment variable named by an optional key.
+func optionalEnv(section, key, name string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	return env(section, key, name)
+}
+
+func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
+	ints := &integrations{sources: core.NewRegistry[core.Source](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}}
+	if g := cfg.GitHub; g != nil {
+		c, botLogin, err := githubClient(g, clock)
+		if err != nil {
+			return nil, err
+		}
+		secret, err := optionalEnv("github", "webhook_secret_env", g.WebhookSecretEnv)
+		if err != nil {
+			return nil, err
+		}
+		poll, err := pollInterval("github", g.PollInterval, events.GitHubPollInterval)
+		if err != nil {
+			return nil, err
+		}
+		gcfg := github.Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos}
+		ints.github = &githubDeps{prs: github.NewPullRequests(c), comments: github.NewComments(c), files: github.NewRepoFiles(c)}
+		if err := ints.add(github.SourceName, github.NewSource(c, gcfg, clock), github.NewDiffer(botLogin), poll); err != nil {
+			return nil, err
+		}
+	}
+	if j := cfg.Jira; j != nil {
+		if j.BaseURL == "" {
+			return nil, fmt.Errorf("config: jira.base_url is required")
+		}
+		email, err := env("jira", "email_env", j.EmailEnv)
+		if err != nil {
+			return nil, err
+		}
+		token, err := env("jira", "token_env", j.TokenEnv)
+		if err != nil {
+			return nil, err
+		}
+		hook, err := optionalEnv("jira", "webhook_token_env", j.WebhookTokenEnv)
+		if err != nil {
+			return nil, err
+		}
+		poll, err := pollInterval("jira", j.PollInterval, events.JiraPollInterval)
+		if err != nil {
+			return nil, err
+		}
+		c := jira.NewClient(j.BaseURL, email, token, nil)
+		jcfg := jira.Config{BaseURL: j.BaseURL, Email: email, Token: token, BotAccountID: j.BotAccountID, WebhookToken: hook, JQL: j.JQL}
+		ints.jira = &jiraDeps{comments: jira.NewComments(c)}
+		if err := ints.add(jira.SourceName, jira.NewSource(c, jcfg, clock), jira.NewDiffer(j.BotAccountID), poll); err != nil {
+			return nil, err
+		}
+	}
+	return ints, nil
+}
+
+// appLookupTimeout bounds the GitHub App bot login lookup at start.
+const appLookupTimeout = 30 * time.Second
+
+// githubClient returns the REST client of the github section (token_env:
+// a personal access token; app_dir: a GitHub App installation) and the
+// bot login (bot_login, or <app slug>[bot] for an App without one).
+func githubClient(g *githubConfig, clock core.Clock) (*github.Client, string, error) {
+	switch {
+	case g.AppDir != "" && g.TokenEnv != "":
+		return nil, "", fmt.Errorf("config: github.app_dir and github.token_env are mutually exclusive")
+	case g.AppDir == "":
+		token, err := env("github", "token_env", g.TokenEnv)
+		if err != nil {
+			return nil, "", err
+		}
+		return github.NewClient(g.APIURL, token, nil), g.BotLogin, nil
+	case len(g.Repos) == 0:
+		return nil, "", fmt.Errorf("config: github.app_dir needs github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
+	}
+	creds, err := github.LoadAppDir(g.AppDir)
+	if err != nil {
+		return nil, "", fmt.Errorf("config: github.app_dir: %w", err)
+	}
+	app := github.NewApp(g.APIURL, creds, g.Repos[0], clock, nil)
+	login := g.BotLogin
+	if login == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), appLookupTimeout)
+		defer cancel()
+		if login, err = app.BotLogin(ctx); err != nil {
+			return nil, "", fmt.Errorf("config: github.app_dir: %w", err)
+		}
+	}
+	return github.NewClientWithTokens(g.APIURL, app, nil), login, nil
+}
+
+// pollInterval parses the poll_interval of a config section (def when empty).
+func pollInterval(section, value string, def time.Duration) (time.Duration, error) {
+	if value == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("config: %s.poll_interval: %q is not a positive duration", section, value)
+	}
+	return d, nil
+}
+
+func (i *integrations) add(name string, src core.Source, d core.Differ, interval time.Duration) error {
+	if err := i.sources.Register(name, src); err != nil {
+		return err
+	}
+	if err := i.differs.Register(name, d); err != nil {
+		return err
+	}
+	i.polls[name] = interval
+	return nil
+}
+
+// eventsRuntime is the event pipeline of a control plane.
+type eventsRuntime struct {
+	reconcile *events.Reconcile
+	queue     *events.Queue
+	pollers   []*events.Poller
+	webhooks  *events.Webhooks
+	starter   *events.InstanceStarter
+}
+
+func newEventsRuntime(db *sqlite.DB, host events.Host, ints *integrations, defs []core.Definition, eval core.Evaluator, clock core.Clock, logger *slog.Logger) *eventsRuntime {
+	starter := events.NewStarter(events.StarterDeps{Defs: db.Definitions(), Validator: dsl.NewInputValidator(), Host: host, IDs: sys.NewIDGen()})
+	router := events.NewRouter(events.RouterDeps{Subscriptions: db.Subscriptions(), Host: host, Triggers: events.NewTriggerIndex(defs),
+		Instances: db.Instances(), Starter: starter, Eval: eval, Logger: logger})
+	rec := events.NewReconcile(events.ReconcileDeps{Sources: ints.sources, Differs: ints.differs, Snapshots: db.Snapshots(),
+		Inbox: db.Inbox(), Router: router, Logger: logger})
+	queue := events.NewQueue(rec, events.DefaultWorkers, logger)
+	rt := &eventsRuntime{reconcile: rec, queue: queue, webhooks: events.NewWebhooks(ints.sources, queue, logger), starter: starter}
+	for _, name := range ints.sources.Names() {
+		src, _ := ints.sources.Get(name)
+		rt.pollers = append(rt.pollers, events.NewPoller(name, ints.polls[name],
+			events.PollerDeps{Source: src, Cursors: db.Cursors(), Queue: queue, Clock: clock, Logger: logger}))
+	}
+	return rt
+}
+
+// startEvents routes events left unrouted by a crash, then runs the
+// reconcile queue and the pollers in the background.
+func (s *system) startEvents(ctx context.Context, logger *slog.Logger) {
+	if err := s.events.reconcile.RouteUnrouted(ctx); err != nil {
+		logger.Warn("routing unrouted events failed", "err", err)
+	}
+	s.background(s.events.queue.Run)
+	for _, p := range s.events.pollers {
+		s.background(p.Run)
+	}
+}
+
+// httpHandler is the HTTP API and the front (HTTP Basic), the webhooks and /healthz.
+func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, error) {
+	password, err := env("auth", "password_env", cfg.Auth.PasswordEnv)
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Instances: s.db.Instances(), Definitions: s.db.Definitions(),
+		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Edges: s.registry,
+		Broadcaster: s.hub, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
+		cp.APIConfig{Username: cfg.Auth.Username, Password: password})
+	// the API serves /api/ and the front (every other path), both behind HTTP Basic
+	mux.Handle("/", api)
+	mux.Handle("/hooks/", s.events.webhooks)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	return mux, nil
+}
+
+// listenHTTP binds the HTTP address; the server runs in the background
+// until close.
+func (s *system) listenHTTP(addr string, h http.Handler) (string, error) {
+	lis, err := net.Listen("tcp", addr)
+	if err != nil {
+		return "", fmt.Errorf("http listen: %w", err)
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	s.background(func(ctx context.Context) error {
+		go func() { <-ctx.Done(); _ = srv.Shutdown(context.WithoutCancel(ctx)) }()
+		if err := srv.Serve(lis); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("http: %w", err)
+		}
+		return nil
+	})
+	return lis.Addr().String(), nil
+}

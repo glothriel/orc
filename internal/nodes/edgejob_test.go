@@ -1,0 +1,237 @@
+package nodes_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"orc/internal/core"
+	"orc/internal/core/mocks"
+	"orc/internal/expr"
+	"orc/internal/nodes"
+)
+
+type fixedContract struct{ err error }
+
+func (f fixedContract) Render(verdicts []string) (string, error) {
+	return "CONTRACT " + jsonString(verdicts), f.err
+}
+
+func jsonString(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func execCtx(t *testing.T, jobs core.JobRunner) core.ExecContext {
+	t.Helper()
+	d := mocks.NewMockDurable(gomock.NewController(t))
+	passThrough(d)
+	return core.ExecContext{
+		Instance: core.RunInput{InstanceID: "i"}, Node: "n", Visit: 2, Prefix: "n#2",
+		Definition: core.Definition{
+			Workspace: map[string]any{"repo": "org/api", "branch": "bot/{{input.issue}}", "from": "main"},
+			Files: map[string]string{
+				"prompts/dev.md":    "You are a developer.",
+				"prompts/task.md":   "Task: {{task}} for {{input.issue}}",
+				"schemas/plan.json": `{"type":"object","properties":{"spec":{"type":"string"}}}`,
+				"schemas/bad.json":  `{`,
+			},
+		},
+		Env: core.EvalEnv{Scope: map[string]any{
+			"input": map[string]any{"issue": "ABC-1"},
+			"nodes": map[string]any{"impl": map[string]any{"session_id": "s-1", "edge": "e1"}, "half": map[string]any{"session_id": "s-2"}},
+		}},
+		Durable: d, Jobs: jobs, Eval: expr.New(0),
+	}
+}
+
+func TestEdgeJobNodes(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name       string
+		typ        core.NodeType
+		spec       core.NodeSpec
+		wantKind   string
+		wantParams string
+		res        core.JobResult
+		wantPort   string
+	}{
+		{"check run pass", nodes.NewCheck(), spec("check", map[string]any{"run": "validate", "timeout": "1m"}), "check",
+			`{"run":"validate","timeout_s":60}`, core.JobResult{Status: core.JobOK, Port: "pass"}, "pass"},
+		{"check cmd fail", nodes.NewCheck(), spec("check", map[string]any{"cmd": "make {{input.issue}}"}), "check",
+			`{"cmd":"make ABC-1","timeout_s":1800}`, core.JobResult{Status: core.JobFailed, Port: "fail"}, "fail"},
+		{"check error", nodes.NewCheck(), spec("check", map[string]any{"run": "setup"}), "check",
+			`{"run":"setup","timeout_s":1800}`, core.JobResult{Status: core.JobError, Error: "edge lost"}, "failed"},
+		{"sync merged", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "git.sync-base", `{}`,
+			core.JobResult{Status: core.JobOK, Port: "merged"}, "merged"},
+		{"sync default port", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "git.sync-base", `{}`,
+			core.JobResult{Status: core.JobOK}, "up-to-date"},
+		{"sync from a branch", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": "feature/{{input.issue}}"}), "git.sync-base",
+			`{"from":"feature/ABC-1"}`, core.JobResult{Status: core.JobOK, Port: "conflict"}, "conflict"},
+		{"push default message", nodes.NewGitPush(), spec("git.push", nil), "git.push", `{"message":"n#2"}`,
+			core.JobResult{Status: core.JobOK, Output: map[string]any{"sha": "abc"}}, "done"},
+		{"push failed", nodes.NewGitPush(), spec("git.push", map[string]any{"message": "for {{input.issue}}"}), "git.push", `{"message":"for ABC-1"}`,
+			core.JobResult{Status: core.JobFailed}, "failed"},
+		{"status unknown", nodes.NewGitPush(), spec("git.push", nil), "git.push", `{"message":"n#2"}`,
+			core.JobResult{Status: "weird"}, "failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+			jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+					require.Equal(t, "i/n/2", req.ID)
+					require.Equal(t, tt.wantKind, req.Kind)
+					require.Equal(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/ABC-1", From: "main"}}}, req.Workspace)
+					require.JSONEq(t, tt.wantParams, string(req.Params))
+					return tt.res, nil
+				})
+			out, err := tt.typ.Execute(ctx, execCtx(t, jobs), tt.spec)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantPort, out.Port)
+			if tt.res.Status != core.JobOK && tt.res.Status != core.JobFailed {
+				require.NotEmpty(t, out.Output["error"])
+			}
+		})
+	}
+}
+
+func TestWorkspaceResolution(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name    string
+		def     map[string]any
+		node    map[string]any
+		want    core.WorkspaceRef
+		wantErr string
+	}{
+		{"node override", map[string]any{"repo": "org/api", "branch": "a"}, map[string]any{"branch": "b"}, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}, ""},
+		{"read-only repos", map[string]any{"repos": "{{['org/a', 'org/b']}}", "mode": "read-only"}, nil, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/a", ReadOnly: true}, {Repo: "org/b", ReadOnly: true}}}, ""},
+		{"none", nil, nil, core.WorkspaceRef{}, "no workspace"},
+		{"no branch", map[string]any{"repo": "org/a"}, nil, core.WorkspaceRef{}, "branch is required"},
+		{"bad repos", map[string]any{"repos": "{{1}}"}, nil, core.WorkspaceRef{}, "must render to a list"},
+		{"render error", map[string]any{"repo": "{{nope}}"}, nil, core.WorkspaceRef{}, "render job"},
+		{"mixed entries", nil, map[string]any{"repos": []any{
+			map[string]any{"repo": "org/specs", "branch": "spec/1"},
+			"org/api",
+			map[string]any{"repo": "org/web", "branch": "f", "mode": "read-only"},
+		}}, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/specs", Branch: "spec/1"}, {Repo: "org/api", ReadOnly: true}, {Repo: "org/web", Branch: "f", ReadOnly: true}}}, ""},
+		{"entries from a template", nil, map[string]any{"repos": "{{[{repo: 'org/specs', branch: 'spec/1'}].concat(['org/a', 'org/b'])}}"},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/specs", Branch: "spec/1"}, {Repo: "org/a", ReadOnly: true}, {Repo: "org/b", ReadOnly: true}}}, ""},
+		{"repo and repos", nil, map[string]any{"repo": "org/specs", "branch": "s", "from": "main", "repos": []any{"org/api"}},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/specs", Branch: "s", From: "main"}, {Repo: "org/api", ReadOnly: true}}}, ""},
+		{"mode applies to entries", nil, map[string]any{"mode": "read-only", "repos": []any{map[string]any{"repo": "org/a", "branch": "b"}}},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/a", Branch: "b", ReadOnly: true}}}, ""},
+		{"node repos replace the definition's repo", map[string]any{"repo": "org/api", "branch": "a", "from": "main"}, map[string]any{"repos": []any{"org/web"}},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", ReadOnly: true}}}, ""},
+		{"node repo replaces the definition's repos", map[string]any{"repos": []any{"org/web"}, "mode": "read-only"}, map[string]any{"repo": "org/api", "branch": "a"},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "a", ReadOnly: true}}}, ""},
+		{"writable entry without branch", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a"}}}, core.WorkspaceRef{}, "needs a branch"},
+		{"from without branch", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a", "mode": "read-only", "from": "x"}}}, core.WorkspaceRef{}, "from needs a branch"},
+		{"entry without repo", nil, map[string]any{"repos": []any{map[string]any{"branch": "b"}}}, core.WorkspaceRef{}, "repo is required"},
+		{"entry bad mode", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a", "branch": "b", "mode": "rw"}}}, core.WorkspaceRef{}, "mode must be read-only"},
+		{"entry unknown key", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a", "branch": "b", "x": "y"}}}, core.WorkspaceRef{}, `unknown key "x"`},
+		{"entry not a string", nil, map[string]any{"repos": []any{map[string]any{"repo": 1}}}, core.WorkspaceRef{}, "must be a string"},
+		{"entry empty", nil, map[string]any{"repos": []any{""}}, core.WorkspaceRef{}, "empty repository"},
+		{"entry wrong type", nil, map[string]any{"repos": []any{1}}, core.WorkspaceRef{}, "expected a repository name"},
+		{"duplicate repository", nil, map[string]any{"repo": "org/a", "branch": "b", "repos": []any{"org/a"}}, core.WorkspaceRef{}, "appears twice"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+			x := execCtx(t, jobs)
+			x.Definition.Workspace = tt.def
+			s := spec("git.push", nil)
+			s.Workspace = tt.node
+			if tt.wantErr == "" {
+				jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+					DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+						require.Equal(t, tt.want, req.Workspace)
+						return core.JobResult{Status: core.JobOK}, nil
+					})
+			}
+			_, err := nodes.NewGitPush().Execute(ctx, x, s)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+	jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return(core.JobResult{}, errors.New("dispatch failed"))
+	_, err := nodes.NewGitPush().Execute(ctx, execCtx(t, jobs), spec("git.push", nil))
+	require.ErrorContains(t, err, "dispatch failed")
+	_, err = nodes.NewCheck().Execute(ctx, execCtx(t, jobs), spec("check", map[string]any{"run": "validate", "timeout": "x"}))
+	require.Error(t, err)
+}
+
+func TestAgentExecute(t *testing.T) {
+	ctx := context.Background()
+	jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+	var params map[string]any
+	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+			require.Equal(t, "agent", req.Kind)
+			require.NoError(t, json.Unmarshal(req.Params, &params))
+			return core.JobResult{Status: core.JobOK, Port: "approve", Edge: "e1", Output: map[string]any{"verdict": "approve", "summary": "ok", "session_id": "s-9"}}, nil
+		})
+	s := spec("agent", map[string]any{
+		"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)", "runner": "codex",
+		"prompt": map[string]any{"file": "prompts/task.md", "with": map[string]any{"task": "{{ ({id: 'T1'}) }}"}},
+		"result": map[string]any{"$ref": "schemas/plan.json"},
+	})
+	out, err := nodes.NewAgent(fixedContract{}).Execute(ctx, execCtx(t, jobs), s)
+	require.NoError(t, err)
+	require.Equal(t, "approve", out.Port)
+	require.Equal(t, "e1", out.Output["edge"])
+	require.Equal(t, "s-9", out.Output["session_id"])
+	require.Equal(t, map[string]any{
+		"role": "You are a developer.", "node": `Task: {"id":"T1"} for ABC-1`, "contract": `CONTRACT ["approve","changes"]`,
+	}, params["prompt_parts"])
+	require.Equal(t, "s-1", params["session_id"])
+	require.Equal(t, "e1", params["edge"])
+	require.Equal(t, "codex", params["runner"])
+	require.Equal(t, "n#2", params["commit_message"])
+	require.Equal(t, "object", params["result_schema"].(map[string]any)["type"])
+
+	// inline result schema, string prompt, default runner, failed job
+	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+			require.NoError(t, json.Unmarshal(req.Params, &params))
+			return core.JobResult{Status: core.JobFailed, Error: "no submit_result"}, nil
+		})
+	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}})
+	out, err = nodes.NewAgent(fixedContract{}).Execute(ctx, execCtx(t, jobs), s)
+	require.NoError(t, err)
+	require.Equal(t, "failed", out.Port)
+	require.Equal(t, "claude", params["runner"])
+	require.Equal(t, "Do ABC-1", params["prompt_parts"].(map[string]any)["node"])
+
+	errorCases := []struct {
+		name     string
+		attrs    map[string]any
+		contract nodes.ContractRenderer
+		want     string
+	}{
+		{"no session to continue", map[string]any{"prompt": "x", "session": "continue(half)"}, fixedContract{}, "affinity lost"},
+		{"unknown continued node", map[string]any{"prompt": "x", "session": "continue(ghost)"}, fixedContract{}, "affinity lost"},
+		{"bad session", map[string]any{"prompt": "x", "session": "nope"}, fixedContract{}, "invalid session"},
+		{"missing schema", map[string]any{"prompt": "x", "result": map[string]any{"$ref": "schemas/none.json"}}, fixedContract{}, "not found"},
+		{"bad schema", map[string]any{"prompt": "x", "result": map[string]any{"$ref": "schemas/bad.json"}}, fixedContract{}, "schemas/bad.json"},
+		{"prompt render", map[string]any{"prompt": "{{nope}}"}, fixedContract{}, "render prompt"},
+		{"with render", map[string]any{"prompt": map[string]any{"file": "prompts/task.md", "with": map[string]any{"task": "{{nope}}"}}}, fixedContract{}, "prompt.with"},
+		{"file render", map[string]any{"prompt": map[string]any{"file": "prompts/task.md"}}, fixedContract{}, "render prompts/task.md"},
+		{"contract", map[string]any{"prompt": "x"}, fixedContract{err: errors.New("no template")}, "no template"},
+	}
+	for _, tt := range errorCases {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := nodes.NewAgent(tt.contract).Execute(ctx, execCtx(t, nil), spec("agent", tt.attrs))
+			require.ErrorContains(t, err, tt.want)
+		})
+	}
+}

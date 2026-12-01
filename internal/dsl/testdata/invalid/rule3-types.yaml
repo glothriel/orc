@@ -1,0 +1,10 @@
+version: 1
+name: rule3-types
+nodes:
+  first:
+    type: teleport
+  wait:
+    type: wait
+    event: [pr.merged, pr.merged]
+    timeout: soon
+  done: { type: end, status: maybe, workspace: { repo: org/api } }

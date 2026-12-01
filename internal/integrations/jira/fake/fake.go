@@ -1,0 +1,186 @@
+// Package fake is an in-memory Jira Cloud: it implements the comment
+// boundary directly and serves the REST endpoints used by the Jira client
+// and source over httptest, on the same state. Tests add labels, status
+// changes and comments.
+package fake
+
+import (
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"time"
+
+	"orc/internal/core"
+)
+
+// Comment is an issue comment.
+type Comment struct {
+	ID        string
+	AccountID string
+	Text      string
+	Marker    string
+}
+
+// Issue is the state of an issue; Description is plain text (served as
+// ADF paragraphs).
+type Issue struct {
+	Key         string
+	Summary     string
+	Description string
+	Labels      []string
+	Status      string
+	Comments    []Comment
+	Updated     time.Time
+}
+
+// Jira is the fake.
+type Jira struct {
+	mu      sync.Mutex
+	clock   core.Clock
+	email   string
+	token   string
+	bot     string
+	nextID  int
+	issues  map[string]*Issue
+	srv     *httptest.Server
+	baseURL string
+	// webhook delivery (SetWebhook)
+	hookURL string
+	hooks   sync.WaitGroup
+}
+
+// New returns an empty fake; bot is the account ID used by the comment
+// boundary; email and token, when set, are required by the server.
+func New(clock core.Clock, bot, email, token string) *Jira {
+	return &Jira{clock: clock, bot: bot, email: email, token: token, nextID: 10000, issues: map[string]*Issue{}, baseURL: "https://jira.test"}
+}
+
+func (j *Jira) touch(is *Issue) { is.Updated = j.clock.Now(); j.notifyLocked(is) }
+
+// AddIssue creates an issue with a status.
+func (j *Jira) AddIssue(key, status string, labels ...string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := &Issue{Key: key, Status: status, Labels: append([]string{}, labels...)}
+	j.touch(is)
+	j.issues[key] = is
+}
+
+// SetText sets the summary and the description of an issue.
+func (j *Jira) SetText(key, summary, description string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := j.issues[key]
+	is.Summary, is.Description = summary, description
+	j.touch(is)
+}
+
+// AddLabel adds a label.
+func (j *Jira) AddLabel(key, label string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := j.issues[key]
+	is.Labels = append(is.Labels, label)
+	j.touch(is)
+}
+
+// RemoveLabel removes a label.
+func (j *Jira) RemoveLabel(key, label string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := j.issues[key]
+	kept := []string{}
+	for _, l := range is.Labels {
+		if l != label {
+			kept = append(kept, l)
+		}
+	}
+	is.Labels = kept
+	j.touch(is)
+}
+
+// SetStatus changes the status.
+func (j *Jira) SetStatus(key, status string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := j.issues[key]
+	is.Status = status
+	j.touch(is)
+}
+
+// AddComment adds a comment by an account and returns its ID.
+func (j *Jira) AddComment(key, accountID, text string) string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.addCommentLocked(j.issues[key], accountID, text, "").ID
+}
+
+func (j *Jira) addCommentLocked(is *Issue, accountID, text, marker string) Comment {
+	j.nextID++
+	c := Comment{ID: fmt.Sprint(j.nextID), AccountID: accountID, Text: text, Marker: marker}
+	is.Comments = append(is.Comments, c)
+	j.touch(is)
+	return c
+}
+
+// Issue returns a copy of an issue.
+func (j *Jira) Issue(key string) (Issue, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is, ok := j.issues[key]
+	if !ok {
+		return Issue{}, false
+	}
+	c := *is
+	c.Labels = append([]string(nil), is.Labels...)
+	c.Comments = append([]Comment(nil), is.Comments...)
+	return c, true
+}
+
+// Server returns the HTTP server of the fake (started on first use).
+func (j *Jira) Server() *httptest.Server {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.srv == nil {
+		j.srv = httptest.NewServer(j.handler())
+		j.baseURL = j.srv.URL
+	}
+	return j.srv
+}
+
+// Close stops the server and waits for webhook deliveries.
+func (j *Jira) Close() {
+	j.mu.Lock()
+	srv := j.srv
+	j.srv = nil
+	j.mu.Unlock()
+	if srv != nil {
+		srv.Close()
+	}
+	j.hooks.Wait()
+}
+
+// Upsert writes the comment or updates the one carrying the marker.
+func (j *Jira) Upsert(_ context.Context, spec core.CommentSpec) (core.Comment, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is, ok := j.issues[spec.Target]
+	if !ok {
+		return core.Comment{}, fmt.Errorf("issue %s: %w", spec.Target, core.ErrNotFound)
+	}
+	text := strings.TrimSpace(spec.Body)
+	for i, c := range is.Comments {
+		if c.Marker == spec.Marker {
+			is.Comments[i].Text = text
+			return j.comment(spec.Target, c.ID), nil
+		}
+	}
+	c := j.addCommentLocked(is, j.bot, text, spec.Marker)
+	return j.comment(spec.Target, c.ID), nil
+}
+
+func (j *Jira) comment(key, id string) core.Comment {
+	return core.Comment{ID: id, URL: fmt.Sprintf("%s/browse/%s?focusedCommentId=%s", j.baseURL, key, id)}
+}

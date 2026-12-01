@@ -1,0 +1,284 @@
+// Package edge is the edge loop: it connects to the control plane, runs
+// jobs with registered handlers in locked workspaces, reports progress and
+// caches results so redelivered jobs are answered without running again.
+package edge
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"orc/internal/core"
+)
+
+const (
+	// DefaultMaxJobs is the default number of concurrent jobs.
+	DefaultMaxJobs = 4
+	// HeartbeatInterval is the heartbeat period.
+	HeartbeatInterval = 10 * time.Second
+	minBackoff        = time.Second
+	maxBackoff        = 30 * time.Second
+)
+
+// Config identifies the edge.
+type Config struct {
+	ID      string
+	Version string
+	Repos   []string
+	Runners []string
+	// Root is the state directory (results cache, repos, worktrees).
+	Root    string
+	MaxJobs int
+}
+
+// Deps are the edge dependencies.
+type Deps struct {
+	Client     core.CPClient
+	Handlers   core.Lookup[core.JobHandler]
+	Workspaces core.Workspaces
+	Clock      core.Clock
+	Logger     *slog.Logger
+}
+
+// Edge runs jobs sent by the control plane.
+type Edge struct {
+	cfg     Config
+	d       Deps
+	sem     chan struct{}
+	mu      sync.Mutex
+	running map[string]context.CancelFunc
+	active  atomic.Int32
+	wg      sync.WaitGroup
+}
+
+// New returns an edge.
+func New(cfg Config, d Deps) *Edge {
+	if cfg.MaxJobs <= 0 {
+		cfg.MaxJobs = DefaultMaxJobs
+	}
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Edge{cfg: cfg, d: d, sem: make(chan struct{}, cfg.MaxJobs), running: map[string]context.CancelFunc{}}
+}
+
+// Run connects and serves until ctx is done, reconnecting with
+// exponential backoff (1 s to 30 s). Running jobs are cancelled on return.
+func (e *Edge) Run(ctx context.Context) error {
+	defer e.wg.Wait()
+	defer e.cancelAll()
+	var backoff time.Duration
+	for {
+		connected, err := e.serve(ctx)
+		if ctx.Err() != nil {
+			_ = e.d.Client.Close()
+			return nil
+		}
+		backoff = nextBackoff(backoff, connected)
+		e.d.Logger.Warn("edge connection lost", "edge", e.cfg.ID, "error", err, "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-e.d.Clock.After(backoff):
+		}
+	}
+}
+
+// nextBackoff is the wait before the next connection attempt: 1 s after a
+// connection that was established, else double the previous wait, up to
+// 30 s.
+func nextBackoff(prev time.Duration, connected bool) time.Duration {
+	if connected || prev < minBackoff {
+		return minBackoff
+	}
+	return min(prev*2, maxBackoff)
+}
+
+// serve runs one connection; connected reports whether Connect succeeded.
+func (e *Edge) serve(ctx context.Context) (connected bool, err error) {
+	info := core.EdgeInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Runners: e.cfg.Runners, ActiveJobs: int(e.active.Load())}
+	if err := e.d.Client.Connect(ctx, info); err != nil {
+		return false, fmt.Errorf("connect: %w", err)
+	}
+	hbCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go e.heartbeat(hbCtx)
+	for {
+		msg, err := e.d.Client.Recv(ctx)
+		if err != nil {
+			return true, fmt.Errorf("recv: %w", err)
+		}
+		if msg.Job != nil {
+			e.accept(ctx, *msg.Job)
+		}
+		if msg.Cancel != "" {
+			e.cancel(msg.Cancel)
+		}
+	}
+}
+
+func (e *Edge) heartbeat(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-e.d.Clock.After(HeartbeatInterval):
+		}
+		_ = e.d.Client.Send(ctx, core.EdgeMessage{Heartbeat: &core.Heartbeat{ActiveJobs: int(e.active.Load())}})
+	}
+}
+
+// accept starts a job unless it is running or already finished.
+func (e *Edge) accept(ctx context.Context, job core.Job) {
+	e.mu.Lock()
+	if _, ok := e.running[job.ID]; ok {
+		e.mu.Unlock()
+		e.d.Logger.Debug("job already running", "job", job.ID)
+		return
+	}
+	if res, ok := e.cached(job.ID); ok {
+		e.mu.Unlock()
+		e.report(ctx, job.ID, res)
+		return
+	}
+	jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	e.running[job.ID] = cancel
+	e.active.Add(1)
+	e.wg.Add(1)
+	e.mu.Unlock()
+	_ = e.d.Client.Send(ctx, core.EdgeMessage{Accepted: job.ID})
+	go func() {
+		defer e.wg.Done()
+		res := e.execute(jobCtx, job)
+		e.mu.Lock()
+		abandoned := e.running[job.ID] == nil
+		delete(e.running, job.ID)
+		e.active.Add(-1)
+		if !abandoned {
+			e.store(job.ID, res)
+		}
+		e.mu.Unlock()
+		cancel()
+		if !abandoned {
+			e.report(context.WithoutCancel(ctx), job.ID, res)
+		}
+	}()
+}
+
+func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
+	select {
+	case e.sem <- struct{}{}:
+		defer func() { <-e.sem }()
+	case <-ctx.Done():
+		return errorResult(ctx.Err())
+	}
+	h, ok := e.d.Handlers.Get(job.Kind)
+	if !ok {
+		return errorResult(fmt.Errorf("no handler for job kind %q", job.Kind))
+	}
+	var ws core.WorkspaceDir
+	if len(job.Workspace.Repos) > 0 {
+		dir, release, err := e.d.Workspaces.Acquire(ctx, job.InstanceID, job.Workspace)
+		if err != nil {
+			return errorResult(fmt.Errorf("workspace: %w", err))
+		}
+		defer release()
+		ws = dir
+	}
+	res, err := h.Handle(ctx, job, ws, &sink{e: e, jobID: job.ID})
+	if err != nil {
+		return errorResult(err)
+	}
+	if ctx.Err() != nil {
+		return errorResult(ctx.Err())
+	}
+	return res
+}
+
+func errorResult(err error) core.JobResult {
+	return core.JobResult{Status: core.JobError, Error: err.Error()}
+}
+
+// report sends a result; a lost connection is fine because the CP resends
+// unfinished jobs on reconnect and the cache answers them.
+func (e *Edge) report(ctx context.Context, jobID string, res core.JobResult) {
+	res.Edge = e.cfg.ID
+	msg := core.EdgeMessage{Result: &core.JobMessageResult{JobID: jobID, Result: res}}
+	if err := e.d.Client.Send(ctx, msg); err != nil {
+		e.d.Logger.Warn("report result", "job", jobID, "error", err)
+	}
+}
+
+func (e *Edge) cancel(jobID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if c, ok := e.running[jobID]; ok {
+		c()
+	}
+}
+
+// cancelAll stops running jobs without caching their results (the edge
+// is going away; the CP will resend them).
+func (e *Edge) cancelAll() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, c := range e.running {
+		e.running[id] = nil
+		c()
+	}
+}
+
+func (e *Edge) cachePath(jobID string) string {
+	return filepath.Join(e.cfg.Root, "results", strings.ReplaceAll(jobID, "/", "__")+".json")
+}
+
+func (e *Edge) cached(jobID string) (core.JobResult, bool) {
+	b, err := os.ReadFile(e.cachePath(jobID))
+	if err != nil {
+		return core.JobResult{}, false
+	}
+	var res core.JobResult
+	if err := json.Unmarshal(b, &res); err != nil {
+		return core.JobResult{}, false
+	}
+	return res, true
+}
+
+func (e *Edge) store(jobID string, res core.JobResult) {
+	b, err := json.Marshal(res)
+	if err == nil {
+		path := e.cachePath(jobID)
+		if err = os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+			err = os.WriteFile(path, b, 0o600)
+		}
+	}
+	if err != nil {
+		e.d.Logger.Warn("cache result", "job", jobID, "error", err)
+	}
+}
+
+// sink sends job progress events with a growing seq.
+type sink struct {
+	e     *Edge
+	jobID string
+	seq   atomic.Int64
+}
+
+func (s *sink) Emit(ctx context.Context, kind string, data any) error {
+	b, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("emit %s: %w", kind, err)
+	}
+	ev := core.JobEvent{JobID: s.jobID, Seq: s.seq.Add(1), Kind: kind, Data: b, At: s.e.d.Clock.Now()}
+	if err := s.e.d.Client.Send(ctx, core.EdgeMessage{Event: &ev}); err != nil {
+		return fmt.Errorf("emit %s: %w", kind, err)
+	}
+	return nil
+}

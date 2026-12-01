@@ -1,0 +1,377 @@
+package fake
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func (g *GitHub) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /search/issues", g.search)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls", g.listPulls)
+	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls", g.createPull)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{n}", g.getPull)
+	mux.HandleFunc("PATCH /repos/{owner}/{repo}/pulls/{n}", g.updatePull)
+	mux.HandleFunc("PUT /repos/{owner}/{repo}/pulls/{n}/merge", g.mergePull)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{n}/reviews", g.listReviews)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{n}/comments", g.listReviewComments)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/issues/{n}", g.getIssue)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/issues/{n}/comments", g.listComments)
+	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/comments", g.createComment)
+	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", g.updateComment)
+	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/labels", g.addLabels)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/contents/{path...}", g.getContent)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", g.getInstallation)
+	mux.HandleFunc("GET /orgs/{org}/installation", g.getInstallation)
+	mux.HandleFunc("POST /app/installations/{id}/access_tokens", g.createAccessToken)
+	mux.HandleFunc("GET /app", g.getApp)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if appEndpoint(r) {
+			if err := g.checkJWTLocked(r.Header.Get("Authorization")); err != nil {
+				writeErr(w, http.StatusUnauthorized, err.Error())
+				return
+			}
+		} else if g.token != "" && r.Header.Get("Authorization") != "Bearer "+g.token {
+			writeErr(w, http.StatusUnauthorized, "Bad credentials")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"message": msg})
+}
+
+func repoOf(r *http.Request) string { return r.PathValue("owner") + "/" + r.PathValue("repo") }
+
+func (g *GitHub) prOf(w http.ResponseWriter, r *http.Request) *PR {
+	n, _ := strconv.Atoi(r.PathValue("n"))
+	p, err := g.pr(repoOf(r), n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "Not Found")
+		return nil
+	}
+	return p
+}
+
+// page applies per_page and page to a list.
+func page[T any](r *http.Request, items []T) []T {
+	per, err := strconv.Atoi(r.URL.Query().Get("per_page"))
+	if err != nil || per <= 0 {
+		per = 30
+	}
+	pg, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil || pg <= 0 {
+		pg = 1
+	}
+	from := (pg - 1) * per
+	if from >= len(items) {
+		return []T{}
+	}
+	return items[from:min(from+per, len(items))]
+}
+
+func userJSON(u User) map[string]any {
+	t := "User"
+	if u.Bot {
+		t = "Bot"
+	}
+	return map[string]any{"login": u.Login, "type": t}
+}
+
+func pullJSON(p *PR) map[string]any {
+	labels := []any{}
+	for _, l := range p.Labels {
+		labels = append(labels, map[string]any{"name": l})
+	}
+	out := map[string]any{"number": p.Number, "html_url": htmlURL(p.Repo, p.Number), "state": p.State, "merged": p.Merged,
+		"title": p.Title, "body": p.Body, "labels": labels, "head": map[string]any{"ref": p.Head}, "base": map[string]any{"ref": p.Base},
+		"user": userJSON(User{Login: "author"}), "merged_by": nil}
+	if p.Merged {
+		out["merged_by"] = userJSON(p.MergedBy)
+	}
+	return out
+}
+
+var (
+	repoQ    = regexp.MustCompile(`(?:repo|org):(\S+)`)
+	updatedQ = regexp.MustCompile(`updated:>=(\S+)`)
+)
+
+func (g *GitHub) search(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	var since time.Time
+	if m := updatedQ.FindStringSubmatch(q); m != nil {
+		t, err := time.Parse(time.RFC3339, m[1])
+		if err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, "bad updated")
+			return
+		}
+		since = t
+	}
+	items := []any{}
+	issues, prs := !strings.Contains(q, "is:pr"), !strings.Contains(q, "is:issue")
+	for _, m := range repoQ.FindAllStringSubmatch(q, -1) {
+		scope := m[1]
+		if strings.HasPrefix(m[0], "org:") {
+			scope += "/*"
+		}
+		for _, p := range g.prsOf(scope) {
+			if prs && !p.Updated.Before(since) {
+				items = append(items, map[string]any{"number": p.Number, "pull_request": map[string]any{},
+					"repository_url": "https://api.github.test/repos/" + p.Repo})
+			}
+		}
+		for _, is := range g.issuesOf(scope) {
+			if issues && !is.Updated.Before(since) {
+				items = append(items, map[string]any{"number": is.Number, "repository_url": "https://api.github.test/repos/" + is.Repo})
+			}
+		}
+	}
+	items = page(r, items)
+	writeJSON(w, http.StatusOK, map[string]any{"total_count": len(items), "items": items})
+}
+
+func (g *GitHub) listPulls(w http.ResponseWriter, r *http.Request) {
+	head := r.URL.Query().Get("head")
+	state := r.URL.Query().Get("state")
+	out := []any{}
+	for _, p := range g.prsOf(repoOf(r)) {
+		_, branch, _ := strings.Cut(head, ":")
+		if (head == "" || p.Head == branch) && (state == "" || state == "all" || p.State == state) {
+			out = append(out, pullJSON(p))
+		}
+	}
+	writeJSON(w, http.StatusOK, page(r, out))
+}
+
+type pullBody struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Head  string `json:"head"`
+	Base  string `json:"base"`
+}
+
+func (g *GitHub) createPull(w http.ResponseWriter, r *http.Request) {
+	var b pullBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Head == "" || b.Base == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "Validation Failed")
+		return
+	}
+	for _, p := range g.prsOf(repoOf(r)) {
+		if p.Head == b.Head && p.State == "open" {
+			writeErr(w, http.StatusUnprocessableEntity, "A pull request already exists")
+			return
+		}
+	}
+	n := g.addPRLocked(repoOf(r), b.Head, b.Base, b.Title, b.Body)
+	writeJSON(w, http.StatusCreated, pullJSON(g.prs[key(repoOf(r), n)]))
+}
+
+func (g *GitHub) getPull(w http.ResponseWriter, r *http.Request) {
+	if p := g.prOf(w, r); p != nil {
+		writeJSON(w, http.StatusOK, pullJSON(p))
+	}
+}
+
+func (g *GitHub) updatePull(w http.ResponseWriter, r *http.Request) {
+	p := g.prOf(w, r)
+	if p == nil {
+		return
+	}
+	var b pullBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "Validation Failed")
+		return
+	}
+	p.Title, p.Body = b.Title, b.Body
+	if b.Base != "" {
+		p.Base = b.Base
+	}
+	g.touch(p)
+	writeJSON(w, http.StatusOK, pullJSON(p))
+}
+
+func (g *GitHub) mergePull(w http.ResponseWriter, r *http.Request) {
+	p := g.prOf(w, r)
+	if p == nil {
+		return
+	}
+	var b struct {
+		Method string `json:"merge_method"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&b)
+	if p.Merged || p.State != "open" {
+		writeErr(w, http.StatusMethodNotAllowed, "Pull Request is not mergeable")
+		return
+	}
+	if b.Method == "" {
+		b.Method = "merge"
+	}
+	if err := g.mergeLocked(p, g.bot, b.Method); err != nil {
+		writeErr(w, http.StatusMethodNotAllowed, "Pull Request is not mergeable: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"merged": true})
+}
+
+func (g *GitHub) listReviews(w http.ResponseWriter, r *http.Request) {
+	p := g.prOf(w, r)
+	if p == nil {
+		return
+	}
+	out := []any{}
+	for _, rv := range p.reviews {
+		out = append(out, map[string]any{"id": rv.id, "state": rv.state, "body": rv.body, "user": userJSON(rv.user)})
+	}
+	writeJSON(w, http.StatusOK, page(r, out))
+}
+
+func (g *GitHub) listReviewComments(w http.ResponseWriter, r *http.Request) {
+	p := g.prOf(w, r)
+	if p == nil {
+		return
+	}
+	out := []any{}
+	for _, rv := range p.reviews {
+		for _, c := range rv.comments {
+			out = append(out, map[string]any{"pull_request_review_id": rv.id, "path": c.Path, "line": c.Line, "body": c.Body})
+		}
+	}
+	writeJSON(w, http.StatusOK, page(r, out))
+}
+
+func commentJSON(repo string, n int, c comment) map[string]any {
+	return map[string]any{"id": c.id, "body": c.body, "user": userJSON(c.user), "html_url": commentURL(repo, n, c.id)}
+}
+
+// threadOf resolves the issue or pull request {n} of the path (404 when
+// there is none).
+func (g *GitHub) threadOf(w http.ResponseWriter, r *http.Request) (thread, int, bool) {
+	n, _ := strconv.Atoi(r.PathValue("n"))
+	th, err := g.threadLocked(repoOf(r), n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "Not Found")
+		return thread{}, 0, false
+	}
+	return th, n, true
+}
+
+func (g *GitHub) getIssue(w http.ResponseWriter, r *http.Request) {
+	n, _ := strconv.Atoi(r.PathValue("n"))
+	if is, ok := g.issues[key(repoOf(r), n)]; ok {
+		labels := []any{}
+		for _, l := range is.Labels {
+			labels = append(labels, map[string]any{"name": l})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"number": is.Number, "title": is.Title, "body": is.Body, "state": is.State,
+			"labels": labels, "html_url": fmt.Sprintf("https://github.test/%s/issues/%d", is.Repo, is.Number), "user": userJSON(User{Login: "author"})})
+		return
+	}
+	if p, err := g.pr(repoOf(r), n); err == nil {
+		out := pullJSON(p)
+		out["pull_request"] = map[string]any{}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	writeErr(w, http.StatusNotFound, "Not Found")
+}
+
+func (g *GitHub) listComments(w http.ResponseWriter, r *http.Request) {
+	th, n, ok := g.threadOf(w, r)
+	if !ok {
+		return
+	}
+	out := []any{}
+	for _, c := range *th.comments {
+		out = append(out, commentJSON(repoOf(r), n, c))
+	}
+	writeJSON(w, http.StatusOK, page(r, out))
+}
+
+func (g *GitHub) createComment(w http.ResponseWriter, r *http.Request) {
+	th, n, ok := g.threadOf(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		Body string `json:"body"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "Validation Failed")
+		return
+	}
+	c := comment{id: g.id(), user: g.bot, body: b.Body}
+	*th.comments = append(*th.comments, c)
+	th.touch()
+	writeJSON(w, http.StatusCreated, commentJSON(repoOf(r), n, c))
+}
+
+func (g *GitHub) updateComment(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var b struct {
+		Body string `json:"body"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&b)
+	numbers := []int{}
+	for _, p := range g.prsOf(repoOf(r)) {
+		numbers = append(numbers, p.Number)
+	}
+	for _, is := range g.issuesOf(repoOf(r)) {
+		numbers = append(numbers, is.Number)
+	}
+	for _, n := range numbers {
+		th, _ := g.threadLocked(repoOf(r), n)
+		cs := *th.comments
+		for i, c := range cs {
+			if c.id == id {
+				cs[i].body = b.Body
+				writeJSON(w, http.StatusOK, commentJSON(repoOf(r), n, cs[i]))
+				return
+			}
+		}
+	}
+	writeErr(w, http.StatusNotFound, "Not Found")
+}
+
+func (g *GitHub) addLabels(w http.ResponseWriter, r *http.Request) {
+	th, _, ok := g.threadOf(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		Labels []string `json:"labels"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&b)
+	addLabelsLocked(th, b.Labels...)
+	writeJSON(w, http.StatusOK, []any{})
+}
+
+func (g *GitHub) getContent(w http.ResponseWriter, r *http.Request) {
+	path, _ := url.PathUnescape(r.PathValue("path"))
+	c, ok := g.files[repoOf(r)+":"+path]
+	if !ok {
+		writeErr(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	if !strings.Contains(r.Header.Get("Accept"), "raw") {
+		writeErr(w, http.StatusNotAcceptable, fmt.Sprintf("only raw content is served for %s", path))
+		return
+	}
+	_, _ = w.Write([]byte(c))
+}

@@ -1,0 +1,19 @@
+version: 1
+name: rule9-compile
+defaults:
+  on: { failed: done }
+nodes:
+  first:
+    type: script
+    code: "return { port: 'ok' "
+    on: { ok: second }
+  second:
+    type: wait
+    event: pr.merged
+    match: { pr: "{{ vars.pr + }}" }
+    on: { event: third }
+  third:
+    type: jira.comment
+    body: "Hello {{ unclosed"
+    on: { done: done }
+  done: { type: end }

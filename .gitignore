@@ -1,0 +1,5 @@
+/bin/
+/coverage.out
+/data/
+/cmd/orc/dist/
+/examples/.work/

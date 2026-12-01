@@ -1,0 +1,164 @@
+package github
+
+import (
+	"fmt"
+	"time"
+
+	"orc/internal/core"
+)
+
+// Event types of pull requests.
+const (
+	EventReviewSubmitted = "pr.review_submitted"
+	EventCommentAdded    = "pr.comment_added"
+	EventMerged          = "pr.merged"
+	EventClosed          = "pr.closed"
+	EventLabelAdded      = "pr.label_added"
+)
+
+// Event types of issues.
+const (
+	EventIssueLabelAdded   = "issue.label_added"
+	EventIssueCommentAdded = "issue.comment_added"
+)
+
+// Differ computes pull request and issue events from two snapshots. On
+// the first read labels are compared with the empty set and reviews,
+// comments and the state are a baseline without events.
+type Differ struct {
+	botLogin string
+}
+
+// NewDiffer returns the differ; botLogin marks the actor as a bot.
+func NewDiffer(botLogin string) *Differ { return &Differ{botLogin: botLogin} }
+
+// Diff returns the events between prev (nil on the first read) and cur.
+func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
+	if cur.Ref.Kind == KindIssue {
+		return d.diffIssue(prev, cur)
+	}
+	c, err := fromMap[prState](cur.Data)
+	if err != nil {
+		return nil, err
+	}
+	var p prState
+	if prev != nil {
+		if p, err = fromMap[prState](prev.Data); err != nil {
+			return nil, err
+		}
+	}
+	pr := fmt.Sprintf("%s#%d", c.Repo, c.Number)
+	subject := "github:" + pr
+	taken := cur.TakenAt.UTC().Format(time.RFC3339Nano)
+	newEvent := func(typ, id string, a actor, extra map[string]any) core.Event {
+		data := map[string]any{"repo": c.Repo, "number": c.Number, "pr": pr}
+		for k, v := range extra {
+			data[k] = v
+		}
+		return core.Event{Type: typ, Subject: subject, Data: data, At: cur.TakenAt,
+			Actor:     d.actor(a),
+			DedupeKey: fmt.Sprintf("%s:%s:%s", subject, typ, id)}
+	}
+	var out []core.Event
+	for _, l := range newLabels(p.Labels, c.Labels) {
+		out = append(out, newEvent(EventLabelAdded, l+"@"+taken, actor{}, map[string]any{"label": l}))
+	}
+	if prev == nil {
+		return out, nil
+	}
+	seen := map[int64]bool{}
+	for _, r := range p.Reviews {
+		if r.State != "PENDING" {
+			seen[r.ID] = true
+		}
+	}
+	for _, r := range c.Reviews {
+		if r.State == "PENDING" || seen[r.ID] {
+			continue
+		}
+		comments := make([]any, 0, len(r.Comments))
+		for _, rc := range r.Comments {
+			comments = append(comments, map[string]any{"path": rc.Path, "line": rc.Line, "body": rc.Body})
+		}
+		out = append(out, newEvent(EventReviewSubmitted, fmt.Sprint(r.ID), r.Author,
+			map[string]any{"review_id": r.ID, "state": r.State, "body": r.Body, "comments": comments}))
+	}
+	known := map[int64]bool{}
+	for _, cm := range p.Comments {
+		known[cm.ID] = true
+	}
+	for _, cm := range c.Comments {
+		if !known[cm.ID] {
+			out = append(out, newEvent(EventCommentAdded, fmt.Sprint(cm.ID), cm.Author, map[string]any{"comment_id": cm.ID, "body": cm.Body}))
+		}
+	}
+	switch {
+	case !p.Merged && c.Merged:
+		out = append(out, newEvent(EventMerged, "merged@"+taken, c.MergedBy, nil))
+	case p.State != "closed" && c.State == "closed" && !c.Merged:
+		out = append(out, newEvent(EventClosed, "closed@"+taken, actor{}, nil))
+	}
+	return out, nil
+}
+
+func (d *Differ) actor(a actor) core.Actor {
+	return core.Actor{Login: a.Login, Bot: a.Bot || isBot(a.Login, d.botLogin)}
+}
+
+// newLabels returns the labels of cur missing in prev.
+func newLabels(prev, cur []string) []string {
+	had := map[string]bool{}
+	for _, l := range prev {
+		had[l] = true
+	}
+	var out []string
+	for _, l := range cur {
+		if !had[l] {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// diffIssue computes issue.label_added and issue.comment_added; every
+// event's data carries the issue title and its body as description.
+func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
+	c, err := fromMap[issueState](cur.Data)
+	if err != nil {
+		return nil, err
+	}
+	var p issueState
+	if prev != nil {
+		if p, err = fromMap[issueState](prev.Data); err != nil {
+			return nil, err
+		}
+	}
+	ref := fmt.Sprintf("%s#%d", c.Repo, c.Number)
+	subject := "github:" + ref
+	taken := cur.TakenAt.UTC().Format(time.RFC3339Nano)
+	newEvent := func(typ, id string, a actor, extra map[string]any) core.Event {
+		data := map[string]any{"repo": c.Repo, "number": c.Number, "issue": ref, "title": c.Title, "description": c.Body}
+		for k, v := range extra {
+			data[k] = v
+		}
+		return core.Event{Type: typ, Subject: subject, Data: data, At: cur.TakenAt, Actor: d.actor(a),
+			DedupeKey: fmt.Sprintf("%s:%s:%s", subject, typ, id)}
+	}
+	var out []core.Event
+	for _, l := range newLabels(p.Labels, c.Labels) {
+		out = append(out, newEvent(EventIssueLabelAdded, l+"@"+taken, actor{}, map[string]any{"label": l}))
+	}
+	if prev == nil {
+		return out, nil
+	}
+	known := map[int64]bool{}
+	for _, cm := range p.Comments {
+		known[cm.ID] = true
+	}
+	for _, cm := range c.Comments {
+		if !known[cm.ID] {
+			out = append(out, newEvent(EventIssueCommentAdded, fmt.Sprint(cm.ID), cm.Author, map[string]any{"comment_id": cm.ID, "body": cm.Body}))
+		}
+	}
+	return out, nil
+}

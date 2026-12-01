@@ -1,0 +1,5 @@
+# valid helper definition referenced by map cases
+version: 1
+name: subflow
+nodes:
+  done: { type: end }

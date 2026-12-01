@@ -1,0 +1,6 @@
+rule1-workspace-repos.yaml:7: workspace.repos entry needs a branch (writable) or mode: read-only
+rule1-workspace-repos.yaml:8: workspace.repos entry needs repo
+rule1-workspace-repos.yaml:9: workspace.repos entry mode must be read-only
+rule1-workspace-repos.yaml:9: unknown key "colour" in workspace.repos entry
+rule1-workspace-repos.yaml:10: workspace.repos entry must be a repository or a mapping {repo, branch, from, mode}
+rule1-workspace-repos.yaml:11: workspace.repos entry must be a repository or a mapping {repo, branch, from, mode}

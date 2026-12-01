@@ -1,0 +1,146 @@
+//go:build integration
+
+package dbos_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/core/contracttest"
+	durabledbos "orc/internal/durable/dbos"
+)
+
+func newHost(t *testing.T, dir string, wf core.Workflow) *durabledbos.Host {
+	t.Helper()
+	h, err := durabledbos.New(context.Background(), durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, wf)
+	require.NoError(t, err)
+	require.NoError(t, h.Launch(context.Background()))
+	t.Cleanup(func() { _ = h.Close(context.Background()) })
+	return h
+}
+
+func TestContract(t *testing.T) {
+	contracttest.RunDurable(t, func(t *testing.T, wf core.Workflow) core.WorkflowHost {
+		return newHost(t, t.TempDir(), wf)
+	})
+}
+
+// TestNondeterminism restarts the host with a workflow that records
+// different step names: the replay reports core.ErrNondeterminism, and the
+// diverged execution can still run steps and send to its parent.
+func TestNondeterminism(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	stepped := make(chan struct{})
+	first := newHost(t, dir, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+		if err := d.Step(ctx, "a", func(context.Context) (any, error) { return 1, nil }, nil); err != nil {
+			return err
+		}
+		close(stepped)
+		_, err := d.Recv(ctx, "never", 0, nil)
+		return err
+	})
+	require.NoError(t, first.Start(ctx, core.RunInput{InstanceID: "w"}))
+	<-stepped
+	require.NoError(t, first.Close(ctx))
+
+	errs := make(chan error, 1)
+	second := newHost(t, dir, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+		err := d.Step(ctx, "b", func(context.Context) (any, error) { return 1, nil }, nil)
+		errs <- err
+		var out int
+		if err := d.Step(ctx, "finish", func(context.Context) (any, error) { return 7, nil }, &out); err != nil {
+			return err
+		}
+		if _, err := d.Recv(ctx, "x", 0, nil); err == nil {
+			t.Error("recv after divergence must fail")
+		}
+		if err := d.StartChild(ctx, core.RunInput{InstanceID: "c"}); err == nil {
+			t.Error("start child after divergence must fail")
+		}
+		return d.Send(ctx, "w", "self", out) // DBOS rejects sends to unknown workflows
+	})
+	require.ErrorIs(t, <-errs, core.ErrNondeterminism)
+	require.NoError(t, second.Wait(ctx, "w"))
+}
+
+// TestSendToUnknownWorkflow: DBOS rejects a message to a workflow that does
+// not exist; the error is core.ErrNotFound so callers drop the message.
+func TestSendToUnknownWorkflow(t *testing.T) {
+	ctx := context.Background()
+	errs := make(chan error, 1)
+	h := newHost(t, t.TempDir(), func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+		errs <- d.Send(ctx, "missing", "t", 1)
+		return nil
+	})
+	require.ErrorIs(t, h.Send(ctx, "missing", "t", 1), core.ErrNotFound)
+	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.ErrorIs(t, <-errs, core.ErrNotFound)
+	require.NoError(t, h.Wait(ctx, "w"))
+}
+
+// TestWaitDeadline: Wait gives up at the deadline of its context instead
+// of blocking on a workflow that never finishes.
+func TestWaitDeadline(t *testing.T) {
+	h := newHost(t, t.TempDir(), func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+		_, err := d.Recv(ctx, "never", 0, nil)
+		return err
+	})
+	require.NoError(t, h.Start(context.Background(), core.RunInput{InstanceID: "w"}))
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	require.Error(t, h.Wait(ctx, "w"))
+	require.Less(t, time.Since(start), 10*time.Second)
+}
+
+// TestSendWakesRecv: a message sent by the same process wakes the waiting
+// Recv at once. The poll interval is set far out so that only the local
+// wakeup (patched DBOS) can deliver in time; unpatched DBOS on SQLite polls
+// every second. Covers a send from outside a workflow (the registry
+// delivering a job result) and from a workflow (a child notifying its parent).
+func TestSendWakesRecv(t *testing.T) {
+	ctx := context.Background()
+	const budget = 200 * time.Millisecond
+	received := make(chan string, 2)
+	h, err := durabledbos.New(ctx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(t.TempDir(), "dbos.db"), PollInterval: time.Hour},
+		func(ctx context.Context, d core.Durable, in core.RunInput) error {
+			if in.InstanceID == "sender" {
+				return d.Send(ctx, "receiver", "fromwf", "b")
+			}
+			for _, topic := range []string{"outside", "fromwf"} {
+				var got string
+				if _, err := d.Recv(ctx, topic, time.Minute, &got); err != nil {
+					return err
+				}
+				received <- got
+			}
+			return nil
+		})
+	require.NoError(t, err)
+	require.NoError(t, h.Launch(ctx))
+	t.Cleanup(func() { _ = h.Close(ctx) })
+
+	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "receiver"}))
+	await := func(want string, send func()) time.Duration {
+		time.Sleep(100 * time.Millisecond) // let the receiver block in Recv
+		start := time.Now()
+		send()
+		select {
+		case got := <-received:
+			require.Equal(t, want, got)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s not received", want)
+		}
+		return time.Since(start)
+	}
+	require.Less(t, await("a", func() { require.NoError(t, h.Send(ctx, "receiver", "outside", "a")) }), budget)
+	require.Less(t, await("b", func() { require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "sender"})) }), budget)
+	require.NoError(t, h.Wait(ctx, "receiver"))
+	require.NoError(t, h.Wait(ctx, "sender"))
+}

@@ -1,0 +1,42 @@
+# Minimal valid parent: an agent with a prompt file and a result schema,
+# a script using lib/, a map over the plan's tasks, a Jira comment and a wait.
+version: 1
+name: parent
+trigger:
+  on: jira.label_added
+  match: { label: agent }
+input:
+  type: object
+  required: [subject]
+vars: { tasks: [] }
+defaults: { on: { failed: bad } }
+nodes:
+  plan:
+    type: agent
+    prompt: { file: prompts/planner.md }
+    result: { $ref: schemas/plan.json }
+    set: { tasks: "{{nodes.plan.tasks}}" }
+    on: { done: check }
+  check:
+    type: script
+    code: "return checkPlan(vars.tasks)"
+    on: { ok: run, invalid: bad }
+  run:
+    type: map
+    items: "{{vars.tasks}}"
+    key: "{{item.id}}"
+    run: child
+    with: { task: "{{item}}" }
+    on: { done: report, failed: bad, invalid: bad }
+  report:
+    type: jira.comment
+    body: "Done: {{nodes.run.results.length}} task(s)"
+    on: { done: merged }
+  merged:
+    type: wait
+    event: pr.merged
+    match: { author: humans }
+    timeout: 14d
+    on: { event: done, timeout: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }

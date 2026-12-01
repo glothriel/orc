@@ -1,0 +1,214 @@
+package nodes_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"orc/internal/core"
+	"orc/internal/core/mocks"
+	"orc/internal/expr"
+	ghfake "orc/internal/integrations/github/fake"
+	jirafake "orc/internal/integrations/jira/fake"
+	"orc/internal/nodes"
+	nodemocks "orc/internal/nodes/mocks"
+)
+
+// parseManifest is a tiny stand-in for dsl.ParseManifest: "key: value" lines.
+func parseManifest(src []byte) (core.RepoManifest, error) {
+	m := core.RepoManifest{}
+	for _, line := range strings.Split(string(src), "\n") {
+		k, v, _ := strings.Cut(line, ":")
+		v = strings.TrimSpace(v)
+		switch strings.TrimSpace(k) {
+		case "base":
+			m.Base = v
+		case "merge":
+			m.Merge = v
+		case "description":
+			m.Description = v
+		case "bad":
+			return m, errors.New("bad manifest")
+		}
+	}
+	return m, nil
+}
+
+type intFixture struct {
+	gh   *ghfake.GitHub
+	jira *jirafake.Jira
+}
+
+func newIntFixture() *intFixture {
+	clock := fixedClock{}
+	f := &intFixture{gh: ghfake.New(clock, "my-bot", ""), jira: jirafake.New(clock, "bot-id", "", "")}
+	f.gh.SetFile("org/api", ".orc/repo.yaml", "description: API\nbase: develop\nmerge: rebase\n")
+	f.gh.SetFile("org/bad", ".orc/repo.yaml", "bad: x\n")
+	f.jira.AddIssue("ABC-1", "To Do")
+	return f
+}
+
+type fixedClock struct{}
+
+func (fixedClock) Now() time.Time                       { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
+func (fixedClock) After(time.Duration) <-chan time.Time { return nil }
+
+func intCtx(t *testing.T, subject string, ws map[string]any) core.ExecContext {
+	t.Helper()
+	d := mocks.NewMockDurable(gomock.NewController(t))
+	passThrough(d)
+	return core.ExecContext{
+		Instance:   core.RunInput{InstanceID: "inst", Subject: subject},
+		Definition: core.Definition{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web"}, "BAD": {"org/bad"}}},
+		Node:       "n", Visit: 2, Prefix: "n#2", Durable: d, Eval: expr.New(0),
+		Env: core.EvalEnv{Scope: map[string]any{"input": map[string]any{"title": "Add X", "n": 1}}},
+	}
+}
+
+func TestGitHubPRExecute(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	typ := nodes.NewGitHubPR(f.gh, f.gh, parseManifest)
+	ws := map[string]any{"repo": "org/api", "branch": "feature/ABC-1"}
+	out, err := typ.Execute(ctx, intCtx(t, "", ws), spec("github.pr", map[string]any{"title": "{{input.title}}", "body": "b", "labels": "orc"}))
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	require.InDelta(t, 1, out.Output["pr"], 0)
+	require.Equal(t, "develop", out.Output["base"], "base from the manifest")
+	require.Contains(t, out.Output["url"], "org/api/pull/1")
+	pr, _ := f.gh.PR("org/api", 1)
+	require.Equal(t, "Add X", pr.Title)
+	require.Equal(t, []string{"orc"}, pr.Labels)
+
+	ws["from"] = "feature/base"
+	out, err = typ.Execute(ctx, intCtx(t, "", ws), spec("github.pr", map[string]any{"labels": []any{"a", "b"}}))
+	require.NoError(t, err)
+	require.InDelta(t, 1, out.Output["pr"], 0, "the open PR of the branch is updated")
+	pr, _ = f.gh.PR("org/api", 1)
+	require.Equal(t, "feature/base", pr.Base)
+	require.Equal(t, "feature/ABC-1", pr.Title, "title defaults to the head branch")
+
+	out, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.pr", map[string]any{"repo": "org/web", "head": "x"}))
+	require.NoError(t, err)
+	require.Equal(t, "main", out.Output["base"], "no manifest: base main")
+
+	for name, tc := range map[string]struct {
+		ws    map[string]any
+		attrs map[string]any
+	}{
+		"no repo":      {nil, map[string]any{"title": "t"}},
+		"bad labels":   {ws, map[string]any{"labels": map[string]any{"a": 1}}},
+		"bad manifest": {nil, map[string]any{"repo": "org/bad", "head": "h"}},
+		"render error": {ws, map[string]any{"title": "{{nope.x}}"}},
+	} {
+		_, err := typ.Execute(ctx, intCtx(t, "", tc.ws), spec("github.pr", tc.attrs))
+		require.Error(t, err, name)
+	}
+	prs := nodemocks.NewMockPullRequests(gomock.NewController(t))
+	prs.EXPECT().Ensure(gomock.Any(), gomock.Any()).Return(core.PullRequest{}, errors.New("api down"))
+	_, err = nodes.NewGitHubPR(prs, f.gh, parseManifest).Execute(ctx, intCtx(t, "", ws), spec("github.pr", nil))
+	require.ErrorContains(t, err, "api down")
+}
+
+func TestGitHubMergeExecute(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	n := f.gh.AddPR("org/api", "h", "develop", "t")
+	m := f.gh.AddPR("org/web", "h", "main", "t")
+	typ := nodes.NewGitHubMerge(f.gh, f.gh, parseManifest)
+	out, err := typ.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.merge", map[string]any{"pr": float64(n)}))
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	pr, _ := f.gh.PR("org/api", n)
+	require.Equal(t, "rebase", pr.Method, "method from the manifest")
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.merge", map[string]any{"pr": fmt.Sprintf("org/web#%d", m), "method": "merge"}))
+	require.NoError(t, err)
+	pr, _ = f.gh.PR("org/web", m)
+	require.Equal(t, "merge", pr.Method)
+	m2 := f.gh.AddPR("org/web", "h2", "main", "t")
+	_, err = typ.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/web"}), spec("github.merge", map[string]any{"pr": fmt.Sprintf("#%d", m2)}))
+	require.NoError(t, err)
+	pr, _ = f.gh.PR("org/web", m2)
+	require.Equal(t, "squash", pr.Method, "no manifest merge: squash")
+
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.merge", map[string]any{"pr": 3}))
+	require.Error(t, err, "a number needs workspace.repo")
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.merge", map[string]any{"pr": "org/api#99"}))
+	require.ErrorIs(t, err, core.ErrNotFound)
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.merge", map[string]any{"pr": "org/bad#1"}))
+	require.Error(t, err)
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.merge", map[string]any{"pr": "{{nope.x}}"}))
+	require.Error(t, err)
+}
+
+func TestCommentExecute(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	n := f.gh.AddPR("org/api", "h", "main", "t")
+	gc := nodes.NewGitHubComment(f.gh)
+	out, err := gc.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.comment", map[string]any{"target": "{{input.n}}", "as": "reviewer", "body": "LGTM"}))
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	require.NotEmpty(t, out.Output["url"])
+	_, err = gc.Execute(ctx, intCtx(t, "", nil), spec("github.comment", map[string]any{"target": fmt.Sprintf("org/api#%d", n), "body": "LGTM 2"}))
+	require.NoError(t, err)
+	bodies := f.gh.Comments("org/api", n)
+	require.Len(t, bodies, 1, "the same node visit writes one comment")
+	require.True(t, strings.HasPrefix(bodies[0], "LGTM 2"), bodies[0])
+	require.Contains(t, bodies[0], "orc:inst/n/2")
+	_, err = gc.Execute(ctx, intCtx(t, "", nil), spec("github.comment", map[string]any{"target": "x", "body": "b"}))
+	require.Error(t, err)
+	_, err = gc.Execute(ctx, intCtx(t, "", nil), spec("github.comment", map[string]any{"target": "{{nope.x}}", "body": "b"}))
+	require.Error(t, err)
+
+	jc := nodes.NewJiraComment(f.jira)
+	_, err = jc.Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("jira.comment", map[string]any{"as": "planner", "body": "Questions?"}))
+	require.NoError(t, err)
+	is, _ := f.jira.Issue("ABC-1")
+	require.Equal(t, "> **orc** · planner\n\nQuestions?", is.Comments[0].Text, "role banner")
+	_, err = jc.Execute(ctx, intCtx(t, "", nil), spec("jira.comment", map[string]any{"issue": "ABC-1", "body": "x"}))
+	require.NoError(t, err)
+	is, _ = f.jira.Issue("ABC-1")
+	require.Len(t, is.Comments, 1)
+	_, err = jc.Execute(ctx, intCtx(t, "github:org/api#1", nil), spec("jira.comment", map[string]any{"body": "x"}))
+	require.Error(t, err, "no issue")
+	_, err = jc.Execute(ctx, intCtx(t, "", nil), spec("jira.comment", map[string]any{"issue": "ABC-9", "body": "x"}))
+	require.ErrorIs(t, err, core.ErrNotFound)
+	_, err = jc.Execute(ctx, intCtx(t, "", nil), spec("jira.comment", map[string]any{"body": "{{nope.x}}"}))
+	require.Error(t, err)
+}
+
+func TestReposCatalogExecute(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	typ := nodes.NewReposCatalog(f.gh, parseManifest)
+	out, err := typ.Execute(ctx, intCtx(t, "jira:ABC-12", nil), spec("repos.catalog", nil))
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	require.Equal(t, "ABC", out.Output["project"])
+	repos := out.Output["repos"].([]any)
+	require.Len(t, repos, 2)
+	api := repos[0].(map[string]any)
+	require.Equal(t, "org/api", api["repo"])
+	require.Equal(t, "develop", api["base"])
+	require.Equal(t, "API", api["description"])
+	require.Equal(t, []any{}, api["setup"])
+	require.Equal(t, "main", repos[1].(map[string]any)["base"], "missing manifest: defaults")
+
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "NOPE"}))
+	require.Error(t, err)
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "BAD"}))
+	require.Error(t, err)
+	files := nodemocks.NewMockRepoFiles(gomock.NewController(t))
+	files.EXPECT().Read(gomock.Any(), "org/api", "", ".orc/repo.yaml").Return(nil, errors.New("api down"))
+	_, err = nodes.NewReposCatalog(files, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
+	require.ErrorContains(t, err, "api down")
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "{{nope.x}}"}))
+	require.Error(t, err)
+}

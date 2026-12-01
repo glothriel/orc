@@ -1,0 +1,64 @@
+GO            ?= go
+GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $(HOME)/go/bin/golangci-lint)
+BUF           ?= $(shell command -v buf 2>/dev/null || echo $(HOME)/go/bin/buf)
+COVER_PROFILE ?= coverage.out
+
+.PHONY: generate build test test-integration cover lint dev demo stop clean
+
+## generate: regenerate mocks and protobuf code; idempotent
+generate:
+	$(GO) generate ./...
+	$(BUF) lint
+	$(BUF) generate
+
+## build: build the front (web/ -> cmd/orc/dist), then the Go binary with
+## the front embedded (tag embedfront; without it the binary serves no front)
+build:
+	cd web && npm ci && npm run build
+	$(GO) build -tags embedfront -o bin/orc ./cmd/orc
+
+## test: unit tests, no network, no external processes besides the shell
+test:
+	$(GO) test -race ./...
+
+## test-integration: tests with the integration build tag (SQLite, DBOS, gRPC, git)
+test-integration:
+	$(GO) test -race -tags integration ./...
+
+## cover: line coverage per package with thresholds (85% core logic, 70% elsewhere),
+## unit and integration tests together
+cover:
+	$(GO) test -tags integration -coverpkg=./internal/... -coverprofile=$(COVER_PROFILE) ./... > /dev/null
+	$(GO) run ./tools/covercheck -profile $(COVER_PROFILE)
+
+## lint: golangci-lint (with the import rules of .golangci.yml) and eslint
+lint:
+	$(GOLANGCI_LINT) run ./...
+	$(GOLANGCI_LINT) run --build-tags integration ./...
+	cd web && ([ -d node_modules ] || npm ci) && npm run lint
+
+## dev: the demo (examples/demo.yaml) in orc dev against fake GitHub and Jira
+## (cmd/fakeservices, which also plays the humans) with the fake agent and
+## local repositories; UI on http://localhost:8080 (admin / $$ORC_UI_PASSWORD,
+## default "dev"). The run starts when fakeservices labels DEMO-1 "agent".
+dev: build
+	$(GO) build -o bin/fakeagent ./cmd/fakeagent
+	$(GO) build -o bin/fakeservices ./cmd/fakeservices
+	examples/dev/setup.sh
+	./bin/fakeservices --seed examples/.work/seed & pid=$$!; trap 'kill $$pid' EXIT; \
+	DEMO_GITHUB_TOKEN=demo-github-token DEMO_GITHUB_SECRET=demo-github-secret \
+	DEMO_JIRA_EMAIL=demo@example.com DEMO_JIRA_TOKEN=demo-jira-token DEMO_JIRA_HOOK=demo-jira-hook \
+	ORC_UI_PASSWORD=$${ORC_UI_PASSWORD:-dev} ./bin/orc dev --config examples/dev/orc.yaml --edge examples/dev/edge.yaml
+
+## demo: alias of dev
+demo: dev
+
+## stop: stop a running `make dev` / `make demo` (orc dev, fake services, fake agents)
+stop:
+	-pkill -f 'bin/orc dev --config examples/dev/orc.yaml' || true
+	-pkill -f 'bin/fakeservices' || true
+	-pkill -f 'bin/fakeagent' || true
+
+## clean: stop, then remove build outputs and the dev/demo state (data, repos, worktrees)
+clean: stop
+	rm -rf bin cmd/orc/dist examples/.work data $(COVER_PROFILE)

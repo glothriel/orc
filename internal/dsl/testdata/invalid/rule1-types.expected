@@ -1,0 +1,6 @@
+rule1-types.yaml:4: budget "b": max must be a positive integer
+rule1-types.yaml:4: unknown key "reset" in budget "b"
+rule1-types.yaml:7: unknown key "set" in defaults (only on is allowed)
+rule1-types.yaml:8: workspace.mode must be read-only
+rule1-types.yaml:10: node "first": missing required attribute "code"
+rule1-types.yaml:12: node "first": unknown attribute "cod" for type script

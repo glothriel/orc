@@ -1,0 +1,152 @@
+package nodes
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"orc/internal/core"
+)
+
+//go:generate go tool mockgen -source=integration.go -destination=mocks/integration.go -package=mocks
+
+// PullRequests creates, updates and merges pull requests (github.pr,
+// github.merge).
+type PullRequests interface {
+	// Ensure creates a pull request from spec.Head or updates the open one.
+	Ensure(ctx context.Context, spec core.PullRequestSpec) (core.PullRequest, error)
+	// Merge merges; an already merged pull request is not an error.
+	Merge(ctx context.Context, repo string, number int, method string) error
+}
+
+// Comments writes comments idempotently by marker (github.comment,
+// jira.comment).
+type Comments interface {
+	Upsert(ctx context.Context, spec core.CommentSpec) (core.Comment, error)
+}
+
+// RepoFiles reads repository files (manifests).
+type RepoFiles interface {
+	// Read returns a file at ref ("" = default branch); a missing file
+	// wraps core.ErrNotFound.
+	Read(ctx context.Context, repo, ref, path string) ([]byte, error)
+}
+
+// ManifestParser parses .orc/repo.yaml (dsl.ParseManifest in the
+// composition root; nodes may not import YAML).
+type ManifestParser func(src []byte) (core.RepoManifest, error)
+
+// ManifestPath is the repository manifest.
+const ManifestPath = ".orc/repo.yaml"
+
+// renderAttrs renders the type-specific attributes and the merged
+// workspace (definition default + node override) in <prefix>/render.
+func renderAttrs(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (map[string]any, map[string]any, error) {
+	ws := mergeWorkspace(x.Definition.Workspace, spec.Workspace)
+	var out struct {
+		Attrs     map[string]any `json:"attrs"`
+		Workspace map[string]any `json:"workspace"`
+	}
+	if err := x.Durable.Step(ctx, x.Prefix+"/render", func(ctx context.Context) (any, error) {
+		v, err := x.Eval.Render(ctx, x.Env, map[string]any{"attrs": spec.Attrs, "workspace": ws})
+		if err != nil {
+			return nil, fmt.Errorf("render: %w", err)
+		}
+		return v, nil
+	}, &out); err != nil {
+		return nil, nil, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	if out.Attrs == nil {
+		out.Attrs = map[string]any{}
+	}
+	if out.Workspace == nil {
+		out.Workspace = map[string]any{}
+	}
+	return out.Attrs, out.Workspace, nil
+}
+
+// effect runs a side effect in the durable step <prefix>/<name> and
+// returns its JSON result.
+func effect(ctx context.Context, x core.ExecContext, spec core.NodeSpec, name string, fn core.StepFunc) (map[string]any, error) {
+	var out map[string]any
+	if err := x.Durable.Step(ctx, x.Prefix+"/"+name, fn, &out); err != nil {
+		return nil, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out, nil
+}
+
+// marker identifies the comment of one node visit.
+func marker(x core.ExecContext) string {
+	return fmt.Sprintf("%s/%s/%d", x.Instance.InstanceID, x.Node, x.Visit)
+}
+
+// banner prefixes a comment body with the role it is written as.
+func banner(as, body string) string {
+	if as == "" {
+		return body
+	}
+	return fmt.Sprintf("> **orc** · %s\n\n%s", as, body)
+}
+
+func str(m map[string]any, k string) string {
+	switch v := m[k].(type) {
+	case string:
+		return v
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case nil:
+		return ""
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+// prTarget resolves "org/repo#12", "#12" or 12 against the workspace repo.
+func prTarget(v any, wsRepo string) (string, int, error) {
+	s := strings.TrimPrefix(str(map[string]any{"v": v}, "v"), "#")
+	repo, num, ok := strings.Cut(s, "#")
+	if !ok {
+		repo, num = wsRepo, s
+	}
+	n, err := strconv.Atoi(num)
+	if err != nil || n <= 0 || repo == "" {
+		return "", 0, fmt.Errorf("pull request %v: expected org/repo#N or a number with workspace.repo", v)
+	}
+	return repo, n, nil
+}
+
+// manifest reads and parses the manifest of a repository; a missing
+// manifest gives the defaults (base main).
+func manifest(ctx context.Context, files RepoFiles, parse ManifestParser, repo string) (core.RepoManifest, error) {
+	src, err := files.Read(ctx, repo, "", ManifestPath)
+	m := core.RepoManifest{}
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+	case err != nil:
+		return m, fmt.Errorf("manifest of %s: %w", repo, err)
+	default:
+		if m, err = parse(src); err != nil {
+			return m, fmt.Errorf("manifest of %s: %w", repo, err)
+		}
+	}
+	m.Repo = repo
+	if m.Base == "" {
+		m.Base = "main"
+	}
+	return m, nil
+}
+
+// subjectID strips the source prefix of an instance subject
+// ("jira:ABC-1" -> "ABC-1").
+func subjectID(subject, source string) string {
+	id, ok := strings.CutPrefix(subject, source+":")
+	if !ok {
+		return ""
+	}
+	return id
+}

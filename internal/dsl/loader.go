@@ -1,0 +1,267 @@
+// Package dsl parses workflow definitions (YAML) into core.Definition and
+// validates them statically.
+package dsl
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"orc/internal/core"
+)
+
+// ProjectsFile maps Jira projects to repositories; it is not a definition.
+const ProjectsFile = "projects.yaml"
+
+// Loader loads and validates definitions from a definitions directory.
+type Loader struct {
+	types    core.Lookup[core.NodeType]
+	analyzer core.ExprAnalyzer
+}
+
+// NewLoader returns a loader validating node types against types and
+// expressions with analyzer.
+func NewLoader(types core.Lookup[core.NodeType], analyzer core.ExprAnalyzer) *Loader {
+	return &Loader{types: types, analyzer: analyzer}
+}
+
+// dirContext is the shared content of a definitions directory.
+type dirContext struct {
+	dir         string
+	files       map[string]string
+	projects    map[string][]string
+	projectsRaw []byte
+	defFiles    []string
+	defNames    map[string]bool
+	problems    []core.Problem
+}
+
+// LoadDir loads and validates every definition in dir. Definitions with
+// problems are not returned.
+func (l *Loader) LoadDir(dir string) ([]core.Definition, []core.Problem, error) {
+	dc, err := l.loadContext(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	probs := append([]core.Problem(nil), dc.problems...)
+	var defs []core.Definition
+	for _, f := range dc.defFiles {
+		def, p, err := l.loadDefinition(dc, f)
+		if err != nil {
+			return nil, nil, err
+		}
+		probs = append(probs, p...)
+		if len(p) == 0 && len(dc.problems) == 0 {
+			defs = append(defs, def)
+		}
+	}
+	return defs, probs, nil
+}
+
+// LoadFile loads and validates one definition file. Other definitions in
+// the same directory are known by name (map.run).
+func (l *Loader) LoadFile(path string) (core.Definition, []core.Problem, error) {
+	dc, err := l.loadContext(filepath.Dir(path))
+	if err != nil {
+		return core.Definition{}, nil, err
+	}
+	def, probs, err := l.loadDefinition(dc, filepath.Base(path))
+	if err != nil {
+		return core.Definition{}, nil, err
+	}
+	return def, append(append([]core.Problem(nil), dc.problems...), probs...), nil
+}
+
+func (l *Loader) loadContext(dir string) (*dirContext, error) {
+	dc := &dirContext{dir: dir, files: map[string]string{}, defNames: map[string]bool{}}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read definitions dir: %w", err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		ext := filepath.Ext(name)
+		if e.IsDir() || name == ProjectsFile || (ext != ".yaml" && ext != ".yml") {
+			continue
+		}
+		dc.defFiles = append(dc.defFiles, name)
+		dc.defNames[strings.TrimSuffix(name, ext)] = true
+	}
+	for _, sub := range []string{"prompts", "schemas", "lib"} {
+		if err := dc.readTree(sub); err != nil {
+			return nil, err
+		}
+	}
+	if err := dc.readProjects(); err != nil {
+		return nil, err
+	}
+	dc.checkContent(l.analyzer)
+	return dc, nil
+}
+
+func (dc *dirContext) readTree(sub string) error {
+	root := filepath.Join(dc.dir, sub)
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read: %w", err)
+		}
+		rel, err := filepath.Rel(dc.dir, path)
+		if err != nil {
+			return fmt.Errorf("relative path: %w", err)
+		}
+		dc.files[filepath.ToSlash(rel)] = string(b)
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read %s: %w", sub, err)
+	}
+	return nil
+}
+
+func (dc *dirContext) readProjects() error {
+	b, err := os.ReadFile(filepath.Join(dc.dir, ProjectsFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", ProjectsFile, err)
+	}
+	dc.projectsRaw = b
+	root, err := parseYAML(b)
+	if err != nil {
+		dc.problems = append(dc.problems, yamlProblem(ProjectsFile, err))
+		return nil
+	}
+	dc.projects = map[string][]string{}
+	if !root.isMap {
+		dc.problems = append(dc.problems, core.Problem{File: ProjectsFile, Line: root.line, Message: "projects must map a Jira project to a list of repositories"})
+		return nil
+	}
+	for _, p := range root.pairs {
+		repos, ok := stringList(p.val.toAny())
+		if !ok {
+			dc.problems = append(dc.problems, core.Problem{File: ProjectsFile, Line: p.line, Message: fmt.Sprintf("project %q must be a list of repositories", p.key)})
+			continue
+		}
+		dc.projects[p.key] = repos
+	}
+	return nil
+}
+
+// checkContent compiles the JS library and the JSON schemas.
+func (dc *dirContext) checkContent(analyzer core.ExprAnalyzer) {
+	for _, name := range sortedKeys(dc.files) {
+		src := dc.files[name]
+		switch {
+		case strings.HasPrefix(name, "lib/"):
+			if err := analyzer.CheckLibrary(src); err != nil {
+				dc.problems = append(dc.problems, core.Problem{File: name, Line: 1, Message: err.Error()})
+			}
+		case strings.HasPrefix(name, "schemas/"):
+			if err := compileSchema(name, []byte(src)); err != nil {
+				dc.problems = append(dc.problems, core.Problem{File: name, Line: 1, Message: err.Error()})
+			}
+		}
+	}
+}
+
+func compileSchema(name string, src []byte) error {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(src))
+	if err != nil {
+		return fmt.Errorf("schema %s: %w", name, err)
+	}
+	c := jsonschema.NewCompiler()
+	url := "mem:///" + name
+	if err := c.AddResource(url, doc); err != nil {
+		return fmt.Errorf("schema %s: %w", name, err)
+	}
+	if _, err := c.Compile(url); err != nil {
+		return fmt.Errorf("schema %s: %w", name, err)
+	}
+	return nil
+}
+
+func (l *Loader) loadDefinition(dc *dirContext, file string) (core.Definition, []core.Problem, error) {
+	src, err := os.ReadFile(filepath.Join(dc.dir, file))
+	if err != nil {
+		return core.Definition{}, nil, fmt.Errorf("read definition: %w", err)
+	}
+	root, err := parseYAML(src)
+	if err != nil {
+		return core.Definition{}, []core.Problem{yamlProblem(file, err)}, nil
+	}
+	v := &validator{l: l, dc: dc, file: file}
+	def := v.build(root)
+	def.Files = dc.files
+	def.Projects = dc.projects
+	def.Hash = hashDefinition(src, dc)
+	v.validate(&def)
+	sort.SliceStable(v.probs, func(i, j int) bool { return v.probs[i].Line < v.probs[j].Line })
+	return def, v.probs, nil
+}
+
+func yamlProblem(file string, err error) core.Problem {
+	var yerr *yamlError
+	if errors.As(err, &yerr) {
+		return core.Problem{File: file, Line: yerr.line, Message: yerr.msg}
+	}
+	return core.Problem{File: file, Line: 1, Message: err.Error()}
+}
+
+// hashDefinition hashes the definition source and every file it may use.
+func hashDefinition(src []byte, dc *dirContext) string {
+	h := sha256.New()
+	write := func(parts ...string) {
+		for _, p := range parts {
+			h.Write([]byte(p))
+			h.Write([]byte{0})
+		}
+	}
+	write("definition", string(src))
+	for _, name := range sortedKeys(dc.files) {
+		write(name, dc.files[name])
+	}
+	write(ProjectsFile, string(dc.projectsRaw))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func stringList(v any) ([]string, bool) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		s, ok := x.(string)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}

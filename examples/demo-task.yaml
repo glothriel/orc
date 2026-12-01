@@ -1,0 +1,79 @@
+# One task of the demo (map item of demo.yaml): sync with the base branch,
+# a developer agent, the manifest's validate check with budgeted fixes in
+# the same agent session, push, pull request, review rounds by a reviewer
+# agent (changes are addressed in the developer's session), an approving
+# comment and the merge.
+version: 1
+name: demo-task
+input:
+  type: object
+  required: [issue, task]
+  properties:
+    issue: { type: string }
+    task: { type: object }
+workspace:
+  repo: "{{input.task.repo}}"
+  branch: "demo/{{input.issue}}-{{input.task.id}}"
+vars: { round: 1 }
+budgets:
+  fix: { max: 2 }
+  review: { max: 2 }
+defaults: { on: { failed: bad, exhausted: bad } }
+output:
+  repo: "{{input.task.repo}}"
+  pr: "{{nodes.pr.pr}}"
+  url: "{{nodes.pr.url}}"
+
+nodes:
+  sync:
+    type: git.sync-base
+    on: { up-to-date: develop, merged: develop, conflict: bad }
+  develop:
+    type: agent
+    prompt: "Implement task {{input.task.id}} of {{input.issue}} in {{input.task.repo}}: {{input.task.title}}"
+    on: { done: check }
+  check:
+    type: check
+    run: validate
+    timeout: 2m
+    on: { pass: push, fail: fix }
+  fix:
+    type: agent
+    session: continue(develop)
+    budget: fix
+    prompt: "The check of task {{input.task.id}} failed:\n\n{{nodes.check.output}}\n\nFix the cause."
+    on: { done: check }
+  push:
+    type: git.push
+    message: "{{input.issue}} {{input.task.id}}: {{input.task.title}}"
+    on: { done: pr }
+  pr:
+    type: github.pr
+    title: "[{{input.issue}}] {{input.task.title}}"
+    body: "{{nodes.develop.summary}}"
+    labels: [demo]
+    on: { done: review }
+  review:
+    type: agent
+    prompt: "Review round {{vars.round}} of task {{input.task.id}}: pull request {{input.task.repo}}#{{nodes.pr.pr}}."
+    verdicts: [approve, changes]
+    set: { round: "{{vars.round + 1}}" }
+    on: { approve: approve, changes: address }
+  address:
+    type: agent
+    session: continue(develop)
+    budget: review
+    prompt: "The reviewer of task {{input.task.id}} asked for changes:\n\n{{nodes.review.summary}}"
+    on: { done: check }
+  approve:
+    type: github.comment
+    target: "{{nodes.pr.pr}}"
+    as: reviewer
+    body: "{{nodes.review.summary}}"
+    on: { done: merge }
+  merge:
+    type: github.merge
+    pr: "{{nodes.pr.pr}}"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }

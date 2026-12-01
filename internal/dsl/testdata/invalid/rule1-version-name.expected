@@ -1,0 +1,2 @@
+rule1-version-name.yaml:1: version must be 1
+rule1-version-name.yaml:2: name "something-else" must equal the file name "rule1-version-name"

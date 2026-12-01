@@ -1,0 +1,70 @@
+package core
+
+import "fmt"
+
+// Definition is a parsed and validated workflow together with its prompts,
+// schemas and JS library. It is immutable and identified by Hash.
+type Definition struct {
+	Name      string
+	Hash      string
+	Version   int
+	Trigger   *Trigger
+	Input     map[string]any
+	Vars      map[string]any
+	Budgets   map[string]Budget
+	Defaults  Defaults
+	Workspace map[string]any
+	Output    map[string]any
+	// Nodes keeps definition order; the first node is the start node.
+	Nodes []NodeSpec
+	// Files maps a path relative to the definitions dir (prompts/x.md,
+	// schemas/x.json, lib/x.js) to its content.
+	Files map[string]string
+	// Projects maps a Jira project key to its allowed repositories.
+	Projects map[string][]string
+}
+
+// Trigger starts a definition on a domain event.
+type Trigger struct {
+	On    string
+	Match map[string]any
+}
+
+// Budget limits how many times nodes using it may execute.
+type Budget struct {
+	Max     int
+	ResetOn []string
+}
+
+// Defaults holds definition-wide defaults.
+type Defaults struct {
+	On map[string]string
+}
+
+// NodeSpec is one node of a definition. Common attributes are typed
+// fields; type-specific attributes stay in Attrs and are interpreted by
+// the node type.
+type NodeSpec struct {
+	ID        string
+	Type      string
+	On        map[string]string
+	Budget    string
+	Set       map[string]any
+	Workspace map[string]any
+	Attrs     map[string]any
+	// Line is the line of the node id; Lines maps attribute name -> line.
+	Line  int
+	Lines map[string]int
+}
+
+// Problem is one static validation finding.
+type Problem struct {
+	File    string
+	Line    int
+	Message string
+}
+
+// String formats the problem as file:line: message.
+func (p Problem) String() string {
+	return fmt.Sprintf("%s:%d: %s", p.File, p.Line, p.Message)
+}

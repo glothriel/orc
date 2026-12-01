@@ -1,0 +1,90 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"orc/internal/core"
+)
+
+// MaxOutput is the maximum length of the check output kept in the result.
+const MaxOutput = 20000
+
+// Check runs manifest commands (run) or one command (cmd) in the worktree.
+type Check struct {
+	exec core.Exec
+}
+
+// NewCheck returns the check handler.
+func NewCheck(exec core.Exec) *Check { return &Check{exec: exec} }
+
+type checkParams struct {
+	Run      string  `json:"run"`
+	Cmd      string  `json:"cmd"`
+	TimeoutS float64 `json:"timeout_s"`
+}
+
+// Handle runs the commands until the first failure.
+func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
+	p, err := params[checkParams](job)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	repo, err := ws.Target()
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	var cmds []string
+	switch {
+	case p.Cmd != "":
+		cmds = []string{p.Cmd}
+	case p.Run == "validate":
+		cmds = repo.Manifest.Validate
+	case p.Run == "setup":
+		cmds = repo.Manifest.Setup
+	default:
+		return core.JobResult{}, fmt.Errorf("check: unknown run %q", p.Run)
+	}
+	if p.TimeoutS > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(p.TimeoutS*float64(time.Second)))
+		defer cancel()
+	}
+	var out strings.Builder
+	code := 0
+	for _, cmd := range cmds {
+		fmt.Fprintf(&out, "$ %s\n", cmd)
+		res, err := c.exec.Run(ctx, core.ExecSpec{Command: cmd, Shell: true, Dir: repo.Path})
+		out.WriteString(res.Stdout + res.Stderr)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			fmt.Fprintf(&out, "\ntimeout after %gs\n", p.TimeoutS)
+			code = -1
+			break
+		}
+		if err != nil {
+			return core.JobResult{}, fmt.Errorf("check %q: %w", cmd, err)
+		}
+		if res.ExitCode != 0 {
+			code = res.ExitCode
+			break
+		}
+	}
+	text := tail(out.String(), MaxOutput)
+	_ = sink.Emit(ctx, "check_output", map[string]any{"output": text, "exit_code": code})
+	output := map[string]any{"exit_code": code, "output": text}
+	if code != 0 {
+		return core.JobResult{Status: core.JobFailed, Port: "fail", Output: output}, nil
+	}
+	return core.JobResult{Status: core.JobOK, Port: "pass", Output: output}, nil
+}
+
+// tail keeps the last n bytes of s (the end of a log matters most).
+func tail(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[len(s)-n:]
+}

@@ -1,0 +1,14 @@
+version: 1
+name: rule1-types
+budgets:
+  b: { max: 0, reset: [] }
+defaults:
+  on: { failed: done }
+  set: {}
+workspace: { repo: org/api, mode: write }
+nodes:
+  first:
+    type: script
+    cod: "return { port: 'ok' }"
+    on: { ok: done }
+  done: { type: end }

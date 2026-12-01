@@ -1,0 +1,76 @@
+// Live instance detail: the SSE stream is opened first and the snapshot
+// loaded on every (re)connect; events that arrive while the snapshot is
+// loading are applied on top of it, so no change is lost.
+import { useEffect, useState } from 'react'
+import { type Instance, type InstanceDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
+
+type Change =
+  | { kind: 'node_run'; data: NodeRun }
+  | { kind: 'state'; data: State }
+  | { kind: 'map'; data: MapExpansion }
+  | { kind: 'instance'; data: Instance }
+
+export function apply(d: InstanceDetail, c: Change): InstanceDetail {
+  switch (c.kind) {
+    case 'node_run': {
+      const runs = d.node_runs.filter((r) => !(r.node === c.data.node && r.visit === c.data.visit))
+      return { ...d, node_runs: [...runs, c.data] }
+    }
+    case 'state':
+      return { ...d, state: c.data }
+    case 'map': {
+      const maps = d.maps.filter((m) => m.node !== c.data.node)
+      return { ...d, maps: [...maps, c.data] }
+    }
+    case 'instance':
+      return { ...d, instance: c.data }
+  }
+}
+
+export function useInstance(id: string): { detail: InstanceDetail | null; error: string; live: boolean } {
+  const [detail, setDetail] = useState<InstanceDetail | null>(null)
+  const [error, setError] = useState('')
+  const [live, setLive] = useState(false)
+
+  useEffect(() => {
+    let closed = false
+    let pending: Change[] | null = null
+    let ctl: AbortController | null = null
+    const es = new EventSource(`/api/instances/${enc(id)}/stream`)
+    const load = () => {
+      ctl?.abort()
+      ctl = new AbortController()
+      pending = []
+      getJSON<InstanceDetail>(`/api/instances/${enc(id)}`, ctl.signal)
+        .then((snap) => {
+          if (closed) return
+          const buffered = pending ?? []
+          pending = null
+          setDetail(buffered.reduce(apply, snap))
+          setError('')
+        })
+        .catch((e: Error) => {
+          if (!closed && e.name !== 'AbortError') setError(e.message)
+        })
+    }
+    es.onopen = () => {
+      setLive(true)
+      load()
+    }
+    es.onerror = () => setLive(false)
+    for (const kind of ['node_run', 'state', 'map', 'instance'] as const) {
+      es.addEventListener(kind, (ev) => {
+        const c = { kind, data: JSON.parse((ev as MessageEvent<string>).data) } as Change
+        if (pending) pending.push(c)
+        else setDetail((d) => (d ? apply(d, c) : d))
+      })
+    }
+    return () => {
+      closed = true
+      ctl?.abort()
+      es.close()
+    }
+  }, [id])
+
+  return { detail, error, live }
+}

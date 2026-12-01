@@ -1,0 +1,38 @@
+package core
+
+import "errors"
+
+// Domain error sentinels. Wrap them with fmt.Errorf("...: %w", err).
+var (
+	// ErrBudgetExhausted means a node budget reached its maximum.
+	ErrBudgetExhausted = errors.New("budget exhausted")
+	// ErrNondeterminism means a replay diverged from the recorded journal.
+	ErrNondeterminism = errors.New("nondeterminism detected during replay")
+	// ErrAffinityLost means a session or edge required for continuation is gone.
+	ErrAffinityLost = errors.New("affinity lost")
+	// ErrNoResult means an agent finished without a valid submit_result.
+	ErrNoResult = errors.New("no submit_result")
+	// ErrStepLimit means an instance exceeded the node transition fuse.
+	ErrStepLimit = errors.New("step limit exceeded")
+	// ErrNotFound means a requested entity does not exist.
+	ErrNotFound = errors.New("not found")
+	// ErrAlreadyExists means an entity with the same identity is already registered.
+	ErrAlreadyExists = errors.New("already exists")
+	// ErrNotImplemented marks functionality scheduled for a later milestone.
+	ErrNotImplemented = errors.New("not implemented")
+	// ErrInvalidDefinition means a definition failed static validation.
+	ErrInvalidDefinition = errors.New("invalid definition")
+	// ErrNotConnected means the peer (edge or control plane) is not connected.
+	ErrNotConnected = errors.New("not connected")
+	// ErrUnauthorized means a request failed authentication (webhook
+	// signature or token, API credentials).
+	ErrUnauthorized = errors.New("unauthorized")
+	// ErrInvalidInput means an instance input does not match the definition
+	// input schema or a request is malformed.
+	ErrInvalidInput = errors.New("invalid input")
+	// ErrPortNotConnected means a node exited through a port with no target.
+	ErrPortNotConnected = errors.New("port not connected")
+	// ErrUndeclaredPort means a node exited through a port its type does
+	// not declare for it.
+	ErrUndeclaredPort = errors.New("undeclared port")
+)

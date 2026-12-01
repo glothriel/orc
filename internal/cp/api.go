@@ -1,0 +1,265 @@
+package cp
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strings"
+
+	"orc/internal/core"
+)
+
+// InstanceStarter starts instances of the latest definition with a name
+// (events.InstanceStarter in the composition root).
+type InstanceStarter interface {
+	Start(ctx context.Context, req core.StartRequest) (string, error)
+}
+
+// DefinitionGetter reads a definition by hash.
+type DefinitionGetter interface {
+	Get(ctx context.Context, hash string) (core.Definition, error)
+}
+
+// NodeRunLister lists the node runs of an instance.
+type NodeRunLister interface {
+	List(ctx context.Context, instanceID string) ([]core.NodeRun, error)
+}
+
+// MapLister lists the map expansions of an instance.
+type MapLister interface {
+	List(ctx context.Context, instanceID string) ([]core.MapExpansion, error)
+}
+
+// JobEventReader reads job progress events after a sequence number.
+type JobEventReader interface {
+	After(ctx context.Context, jobID string, after int64) ([]core.JobEvent, error)
+}
+
+// EdgeLister lists the known edges (the Registry).
+type EdgeLister interface {
+	Edges() []core.EdgeInfo
+}
+
+// APIConfig holds the HTTP Basic credentials of the API.
+type APIConfig struct {
+	Username string
+	Password string
+}
+
+// APIDeps are the dependencies of the HTTP API. Front serves every path
+// outside /api (nil: 404).
+type APIDeps struct {
+	Starter     InstanceStarter
+	Instances   core.InstanceReader
+	Definitions DefinitionGetter
+	NodeRuns    NodeRunLister
+	Maps        MapLister
+	JobEvents   JobEventReader
+	Edges       EdgeLister
+	Broadcaster Broadcaster
+	Clock       core.Clock
+	Front       http.Handler
+	Logger      *slog.Logger
+}
+
+// API is the HTTP API of the control plane (HTTP Basic on every path it
+// serves): /api and the front.
+type API struct {
+	d   APIDeps
+	cfg APIConfig
+	mux *http.ServeMux
+}
+
+// NewAPI returns the API handler.
+func NewAPI(d APIDeps, cfg APIConfig) *API {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	a := &API{d: d, cfg: cfg, mux: http.NewServeMux()}
+	a.mux.HandleFunc("POST /api/instances", a.startInstance)
+	a.mux.HandleFunc("GET /api/instances", a.listInstances)
+	a.mux.HandleFunc("GET /api/instances/{id}", a.getInstance)
+	a.mux.HandleFunc("GET /api/instances/{id}/stream", a.streamInstance)
+	a.mux.HandleFunc("GET /api/jobs/{id}/events", a.jobEvents)
+	a.mux.HandleFunc("GET /api/jobs/{id}/stream", a.streamJob)
+	a.mux.HandleFunc("GET /api/edges", a.listEdges)
+	// every other path: the front, except unknown /api/ paths (a pattern
+	// "/api/" would hide the 405 of known paths)
+	a.mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if d.Front == nil || strings.HasPrefix(r.URL.Path, "/api/") {
+			writeError(w, http.StatusNotFound, "not found")
+			return
+		}
+		d.Front.ServeHTTP(w, r)
+	})
+	return a
+}
+
+func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	u, p, ok := r.BasicAuth()
+	if !ok || a.cfg.Password == "" ||
+		subtle.ConstantTimeCompare([]byte(u), []byte(a.cfg.Username)) != 1 ||
+		subtle.ConstantTimeCompare([]byte(p), []byte(a.cfg.Password)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Basic realm="orc"`)
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	a.mux.ServeHTTP(w, r)
+}
+
+// StartRequest is the body of POST /api/instances.
+type StartRequest struct {
+	Definition string         `json:"definition"`
+	Input      map[string]any `json:"input"`
+	Subject    string         `json:"subject"`
+}
+
+// StartResponse is the answer of POST /api/instances.
+type StartResponse struct {
+	ID string `json:"id"`
+}
+
+func (a *API) startInstance(w http.ResponseWriter, r *http.Request) {
+	var req StartRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || req.Definition == "" {
+		writeError(w, http.StatusBadRequest, "expected {definition, input, subject}")
+		return
+	}
+	id, err := a.d.Starter.Start(r.Context(), core.StartRequest{Definition: req.Definition, Input: req.Input, Subject: req.Subject})
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	case errors.Is(err, core.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	case err != nil:
+		a.d.Logger.Error("start instance", "definition", req.Definition, "err", err)
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, StartResponse{ID: id})
+}
+
+// listInstances lists instances (only roots unless parent is given),
+// most recently updated first, with their current node.
+func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := core.InstanceFilter{Status: core.InstanceStatus(q.Get("status")), Definition: q.Get("definition"), ParentID: q.Get("parent")}
+	f.RootsOnly = f.ParentID == ""
+	list, err := a.d.Instances.List(r.Context(), f)
+	if err != nil {
+		a.internal(w, "list instances", err)
+		return
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
+	out := make([]InstanceView, 0, len(list))
+	for _, inst := range list {
+		v := instanceView(inst)
+		st, err := a.d.Instances.State(r.Context(), inst.ID)
+		switch {
+		case err == nil:
+			v.Node = st.Node
+		case !errors.Is(err, core.ErrNotFound):
+			a.internal(w, "instance state", err)
+			return
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
+	ctx, id := r.Context(), r.PathValue("id")
+	inst, err := a.d.Instances.Get(ctx, id)
+	if errors.Is(err, core.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "instance not found")
+		return
+	}
+	if err != nil {
+		a.internal(w, "get instance", err)
+		return
+	}
+	detail := InstanceDetail{Instance: instanceView(inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
+	st, err := a.d.Instances.State(ctx, id)
+	switch {
+	case err == nil:
+		sv := stateView(st)
+		detail.State = &sv
+	case !errors.Is(err, core.ErrNotFound):
+		a.internal(w, "instance state", err)
+		return
+	}
+	def, err := a.d.Definitions.Get(ctx, inst.DefinitionHash)
+	switch {
+	case err == nil:
+		detail.Definition = definitionView(def)
+	case errors.Is(err, core.ErrNotFound):
+		detail.Definition = DefinitionView{Name: inst.DefinitionName, Hash: inst.DefinitionHash, Nodes: []NodeView{}, Edges: []EdgeView{}}
+	default:
+		a.internal(w, "definition", err)
+		return
+	}
+	runs, err := a.d.NodeRuns.List(ctx, id)
+	if err != nil {
+		a.internal(w, "node runs", err)
+		return
+	}
+	for _, run := range runs {
+		detail.NodeRuns = append(detail.NodeRuns, nodeRunView(run))
+	}
+	maps, err := a.d.Maps.List(ctx, id)
+	if err != nil {
+		a.internal(w, "maps", err)
+		return
+	}
+	for _, m := range maps {
+		detail.Maps = append(detail.Maps, mapView(m))
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func (a *API) jobEvents(w http.ResponseWriter, r *http.Request) {
+	after, ok := afterParam(w, r)
+	if !ok {
+		return
+	}
+	evs, err := a.d.JobEvents.After(r.Context(), r.PathValue("id"), after)
+	if err != nil {
+		a.internal(w, "job events", err)
+		return
+	}
+	out := make([]JobEventView, 0, len(evs))
+	for _, ev := range evs {
+		out = append(out, jobEventView(ev))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) listEdges(w http.ResponseWriter, _ *http.Request) {
+	edges := a.d.Edges.Edges()
+	out := make([]EdgeInfoView, 0, len(edges))
+	for _, e := range edges {
+		out = append(out, edgeInfoView(e))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *API) internal(w http.ResponseWriter, what string, err error) {
+	a.d.Logger.Error(what, "err", err)
+	writeError(w, http.StatusInternalServerError, what+": "+err.Error())
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

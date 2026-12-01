@@ -1,0 +1,233 @@
+package nodes
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"orc/internal/core"
+)
+
+// scheduler is the deterministic map planning loop. Its state is derived
+// only from durable results (expansion step, child messages).
+type scheduler struct {
+	m        *Map
+	x        core.ExecContext
+	spec     core.NodeSpec
+	exp      core.MapExpansion
+	total    int
+	perGroup int
+	running  int
+	groups   map[string]int
+	idx      map[string]int
+}
+
+func (s *scheduler) limits() {
+	s.groups = map[string]int{}
+	s.idx = map[string]int{}
+	for i, it := range s.exp.Items {
+		s.idx[it.Key] = i
+	}
+	if _, ok := s.spec.Attrs["group"]; ok {
+		s.perGroup = 1
+	}
+	c, _ := s.spec.Attrs["concurrency"].(map[string]any)
+	if n, ok := c["total"].(float64); ok {
+		s.total = int(n)
+	}
+	if n, ok := c["per_group"].(float64); ok {
+		s.perGroup = int(n)
+	}
+}
+
+func (s *scheduler) run(ctx context.Context) error {
+	for {
+		if err := s.startReady(ctx); err != nil {
+			return err
+		}
+		if s.running == 0 {
+			return s.blockStuck(ctx)
+		}
+		res, i, err := s.recvChild(ctx)
+		if err != nil {
+			return err
+		}
+		it := &s.exp.Items[i]
+		s.running--
+		s.groups[it.Group]--
+		it.Output = res.Output
+		it.Status = core.MapItemDone
+		if res.Status != core.InstanceSuccess {
+			it.Status = core.MapItemFailed
+			s.block(it.Key)
+		}
+		if err := s.project(ctx, "result:"+it.Key); err != nil {
+			return err
+		}
+	}
+}
+
+// startReady starts pending items whose needs are done, in list order,
+// within the concurrency limits.
+func (s *scheduler) startReady(ctx context.Context) error {
+	for i := range s.exp.Items {
+		it := s.exp.Items[i]
+		if it.Status != core.MapItemPending || !s.needsDone(it) {
+			continue
+		}
+		if s.total > 0 && s.running >= s.total {
+			return nil
+		}
+		if it.Group != "" && s.perGroup > 0 && s.groups[it.Group] >= s.perGroup {
+			continue
+		}
+		if err := s.start(ctx, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *scheduler) needsDone(it core.MapItem) bool {
+	for _, n := range it.Needs {
+		if s.exp.Items[s.idx[n]].Status != core.MapItemDone {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *scheduler) start(ctx context.Context, i int) error {
+	it := &s.exp.Items[i]
+	needsResults := map[string]any{}
+	for _, n := range it.Needs {
+		needsResults[n] = s.exp.Items[s.idx[n]].Output
+	}
+	var with map[string]any
+	if err := s.x.Durable.Step(ctx, s.x.Prefix+"/with:"+it.Key, func(ctx context.Context) (any, error) {
+		w, ok := s.spec.Attrs["with"]
+		if !ok {
+			return map[string]any{}, nil
+		}
+		env := withScope(s.x.Env, map[string]any{"item": it.Item, "needs_results": needsResults})
+		v, err := s.x.Eval.Render(ctx, env, w)
+		if err != nil {
+			return nil, fmt.Errorf("render with: %w", err)
+		}
+		return v, nil
+	}, &with); err != nil {
+		return fmt.Errorf("item %s: %w", it.Key, err)
+	}
+	it.Attempt++
+	it.ChildID = fmt.Sprintf("%s/%s/%s", s.x.Instance.InstanceID, s.spec.ID, it.Key)
+	if it.Attempt > 1 {
+		it.ChildID = fmt.Sprintf("%s@%d", it.ChildID, it.Attempt)
+	}
+	child := core.RunInput{
+		InstanceID: it.ChildID, DefinitionHash: s.exp.RunHash, Input: with,
+		ParentID: s.x.Instance.InstanceID, ParentNode: s.spec.ID, Key: it.Key, Subject: s.x.Instance.Subject,
+	}
+	if err := s.x.Durable.StartChild(ctx, child); err != nil {
+		return fmt.Errorf("start child %s: %w", it.ChildID, err)
+	}
+	it.Status = core.MapItemRunning
+	s.running++
+	s.groups[it.Group]++
+	return s.project(ctx, "running:"+it.Key)
+}
+
+// recvChild waits for the result of a running child of this map.
+func (s *scheduler) recvChild(ctx context.Context) (core.ChildResult, int, error) {
+	for {
+		var res core.ChildResult
+		ok, err := s.x.Durable.Recv(ctx, core.TopicChild, childRecvTimeout, &res)
+		if err != nil {
+			return res, 0, fmt.Errorf("recv child: %w", err)
+		}
+		if !ok {
+			continue
+		}
+		i, known := s.idx[res.Key]
+		if known && s.exp.Items[i].ChildID == res.InstanceID && s.exp.Items[i].Status == core.MapItemRunning {
+			return res, i, nil
+		}
+	}
+}
+
+// block marks every pending descendant of key as blocked.
+func (s *scheduler) block(key string) {
+	for i := range s.exp.Items {
+		it := &s.exp.Items[i]
+		if it.Status != core.MapItemPending {
+			continue
+		}
+		for _, n := range it.Needs {
+			if n == key {
+				it.Status = core.MapItemBlocked
+				s.block(it.Key)
+				break
+			}
+		}
+	}
+}
+
+// blockStuck marks pending items that can never start as blocked.
+func (s *scheduler) blockStuck(ctx context.Context) error {
+	changed := false
+	for i := range s.exp.Items {
+		if s.exp.Items[i].Status == core.MapItemPending {
+			s.exp.Items[i].Status = core.MapItemBlocked
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.project(ctx, "blocked")
+}
+
+func (s *scheduler) project(ctx context.Context, what string) error {
+	exp := s.exp
+	if err := s.x.Durable.Step(ctx, s.x.Prefix+"/"+what, func(ctx context.Context) (any, error) {
+		if err := s.m.maps.Upsert(ctx, exp); err != nil {
+			return nil, fmt.Errorf("save expansion: %w", err)
+		}
+		return nil, nil
+	}, nil); err != nil {
+		return fmt.Errorf("project %s: %w", what, err)
+	}
+	return nil
+}
+
+func (s *scheduler) outcome() core.Outcome {
+	results := map[string]any{}
+	failed, blocked := []any{}, []any{}
+	for _, it := range s.exp.Items {
+		switch it.Status {
+		case core.MapItemDone:
+			results[it.Key] = it.Output
+		case core.MapItemFailed:
+			failed = append(failed, it.Key)
+		case core.MapItemBlocked:
+			blocked = append(blocked, it.Key)
+		case core.MapItemPending, core.MapItemRunning:
+		}
+	}
+	out := map[string]any{"results": results, "failed": failed, "blocked": blocked}
+	if len(failed) == 0 && len(blocked) == 0 {
+		return core.Outcome{Port: PortDone, Output: out}
+	}
+	out["error"] = fmt.Sprintf("failed items: %s; blocked: %s", keyList(failed), keyList(blocked))
+	return core.Outcome{Port: PortFailed, Output: out}
+}
+
+func keyList(keys []any) string {
+	if len(keys) == 0 {
+		return "none"
+	}
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = fmt.Sprint(k)
+	}
+	return strings.Join(parts, ", ")
+}

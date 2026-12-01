@@ -1,0 +1,107 @@
+package core
+
+import "context"
+
+// Boundaries of the CP <-> edge protocol, the edge and the agent.
+
+// EdgeMessage is a message from an edge to the CP.
+type EdgeMessage struct {
+	Register  *EdgeInfo
+	Accepted  string
+	Event     *JobEvent
+	Result    *JobMessageResult
+	Heartbeat *Heartbeat
+}
+
+// JobMessageResult is a job result reported by an edge.
+type JobMessageResult struct {
+	JobID  string
+	Result JobResult
+}
+
+// Heartbeat reports edge liveness.
+type Heartbeat struct {
+	ActiveJobs int
+}
+
+// CPMessage is a message from the CP to an edge.
+type CPMessage struct {
+	Job    *Job
+	Cancel string
+}
+
+// EdgeHandler receives edge connections on the CP side.
+type EdgeHandler interface {
+	// Connected is called after an edge registered; the handler may send
+	// to the edge right away.
+	Connected(ctx context.Context, info EdgeInfo) error
+	Message(ctx context.Context, edgeID string, msg EdgeMessage) error
+	Disconnected(ctx context.Context, edgeID string)
+}
+
+// EdgeServer accepts edge connections (CP side of the transport).
+type EdgeServer interface {
+	// Serve accepts edges until ctx is done.
+	Serve(ctx context.Context, h EdgeHandler) error
+	// SendTo returns ErrNotConnected when the edge is not connected.
+	SendTo(ctx context.Context, edgeID string, msg CPMessage) error
+}
+
+// CPClient is the edge side of the transport. Connect may be called again
+// after an error to reconnect.
+type CPClient interface {
+	Connect(ctx context.Context, reg EdgeInfo) error
+	// Recv returns ErrNotConnected once the connection is gone.
+	Recv(ctx context.Context) (CPMessage, error)
+	Send(ctx context.Context, msg EdgeMessage) error
+	Close() error
+}
+
+// ProgressSink receives job progress events.
+type ProgressSink interface {
+	Emit(ctx context.Context, kind string, data any) error
+}
+
+// JobHandler executes one kind of job in a workspace.
+type JobHandler interface {
+	Handle(ctx context.Context, job Job, ws WorkspaceDir, sink ProgressSink) (JobResult, error)
+}
+
+// Workspaces allocates worktrees on an edge.
+type Workspaces interface {
+	// Acquire prepares the workspace and locks it until release is called.
+	Acquire(ctx context.Context, instanceID string, ref WorkspaceRef) (ws WorkspaceDir, release func(), err error)
+	Release(ctx context.Context, instanceID string) error
+}
+
+// AgentSession is an open agent session.
+type AgentSession interface {
+	ID() string
+	Prompt(ctx context.Context, text string, sink ProgressSink) error
+	Close() error
+}
+
+// AgentRunner opens agent sessions (new or resumed).
+type AgentRunner interface {
+	Open(ctx context.Context, spec AgentSpec) (AgentSession, error)
+}
+
+// ResultCollector collects submit_result calls of agent jobs.
+type ResultCollector interface {
+	Expect(ctx context.Context, jobID string, c ResultContract) (MCPServer, error)
+	Take(jobID string) (AgentResult, bool)
+	Forget(jobID string)
+}
+
+// Source is an external event source (GitHub, Jira).
+type Source interface {
+	Changed(ctx context.Context, since PollCursor) ([]EntityRef, PollCursor, error)
+	// Webhook verifies a webhook delivery and returns the referenced entities.
+	Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]EntityRef, error)
+	Fetch(ctx context.Context, ref EntityRef) (EntitySnapshot, error)
+}
+
+// Differ computes domain events from a pair of snapshots.
+type Differ interface {
+	Diff(prev *EntitySnapshot, cur EntitySnapshot) ([]Event, error)
+}

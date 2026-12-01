@@ -1,0 +1,33 @@
+# Minimal valid child: a developer in a worktree, a budgeted fix loop and a push.
+version: 1
+name: child
+input:
+  type: object
+  required: [task]
+  properties: { task: { type: object } }
+workspace:
+  repo: "{{input.task.repo}}"
+  branch: "bot/{{input.task.id}}"
+budgets: { fix: { max: 2 } }
+defaults: { on: { failed: bad, exhausted: bad } }
+nodes:
+  develop:
+    type: agent
+    prompt: "Implement {{input.task.id}}"
+    on: { done: check }
+  check:
+    type: check
+    run: validate
+    on: { pass: push, fail: fix }
+  fix:
+    type: agent
+    session: continue(develop)
+    budget: fix
+    prompt: "Fix: {{nodes.check.output}}"
+    on: { done: check }
+  push:
+    type: git.push
+    message: "{{input.task.id}}"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }

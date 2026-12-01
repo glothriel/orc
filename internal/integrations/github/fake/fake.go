@@ -1,0 +1,499 @@
+// Package fake is an in-memory GitHub: it implements the pull request,
+// comment and repository file boundaries directly and serves the REST
+// endpoints used by the GitHub client and source over httptest, on the
+// same state. Tests add issues, reviews, comments, labels and merges.
+// Issues and pull requests share the numbers of a repository, as on
+// GitHub.
+package fake
+
+import (
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"orc/internal/core"
+)
+
+// User is a GitHub account.
+type User struct {
+	Login string
+	Bot   bool
+}
+
+// ReviewComment is a line comment of a review.
+type ReviewComment struct {
+	Path string
+	Line int
+	Body string
+}
+
+type review struct {
+	id       int64
+	user     User
+	state    string
+	body     string
+	comments []ReviewComment
+}
+
+type comment struct {
+	id   int64
+	user User
+	body string
+}
+
+// PR is the state of a pull request.
+type PR struct {
+	Repo     string
+	Number   int
+	Title    string
+	Body     string
+	Head     string
+	Base     string
+	State    string
+	Merged   bool
+	Method   string
+	MergedBy User
+	Labels   []string
+	Updated  time.Time
+	reviews  []review
+	comments []comment
+}
+
+// Issue is the state of an issue.
+type Issue struct {
+	Repo     string
+	Number   int
+	Title    string
+	Body     string
+	State    string
+	Labels   []string
+	Updated  time.Time
+	comments []comment
+}
+
+// Merger is called for every merge of a pull request (SetMerger); an
+// error leaves the pull request open and the merge API answers 405.
+type Merger func(pr PR, method string) error
+
+// GitHub is the fake.
+type GitHub struct {
+	mu     sync.Mutex
+	clock  core.Clock
+	token  string
+	bot    User
+	nextID int64
+	prs    map[string]*PR
+	issues map[string]*Issue
+	files  map[string]string
+	merger Merger
+	app    *App
+	// tokensIssued counts installation tokens (App)
+	tokensIssued int
+	srv          *httptest.Server
+	// webhook delivery (SetWebhook)
+	hookURL, hookSecret string
+	hooks               sync.WaitGroup
+}
+
+// New returns an empty fake; bot is the account used by the boundaries;
+// token, when set, is required by the server as a bearer token.
+func New(clock core.Clock, bot, token string) *GitHub {
+	return &GitHub{clock: clock, token: token, bot: User{Login: bot, Bot: true}, nextID: 1000,
+		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}}
+}
+
+// SetMerger installs a hook run on every merge (tests move git branches
+// with it); nil turns it off.
+func (g *GitHub) SetMerger(m Merger) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.merger = m
+}
+
+func key(repo string, n int) string { return fmt.Sprintf("%s#%d", repo, n) }
+
+func (g *GitHub) id() int64 { g.nextID++; return g.nextID }
+
+func (g *GitHub) pr(repo string, n int) (*PR, error) {
+	p, ok := g.prs[key(repo, n)]
+	if !ok {
+		return nil, fmt.Errorf("pull request %s: %w", key(repo, n), core.ErrNotFound)
+	}
+	return p, nil
+}
+
+func (g *GitHub) touch(p *PR) { p.Updated = g.clock.Now(); g.notifyLocked(p) }
+
+// AddPR opens a pull request and returns its number.
+func (g *GitHub) AddPR(repo, head, base, title string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.addPRLocked(repo, head, base, title, "")
+}
+
+// nextNumberLocked is the next number of a repository (issues and pull
+// requests share them).
+func (g *GitHub) nextNumberLocked(repo string) int {
+	n := len(g.prsOf(repo)) + 1
+	for _, is := range g.issues {
+		if is.Repo == repo {
+			n++
+		}
+	}
+	return n
+}
+
+// AddIssue opens an issue and returns its number.
+func (g *GitHub) AddIssue(repo, title, body string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	is := &Issue{Repo: repo, Number: g.nextNumberLocked(repo), Title: title, Body: body, State: "open", Labels: []string{}}
+	g.issues[key(repo, is.Number)] = is
+	g.touchIssue(is)
+	return is.Number
+}
+
+// SetIssueText changes the title and body of an issue.
+func (g *GitHub) SetIssueText(repo string, n int, title, body string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	is := g.issues[key(repo, n)]
+	is.Title, is.Body = title, body
+	g.touchIssue(is)
+}
+
+// Issue returns a copy of an issue.
+func (g *GitHub) Issue(repo string, n int) (Issue, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	is, ok := g.issues[key(repo, n)]
+	if !ok {
+		return Issue{}, false
+	}
+	c := *is
+	c.Labels = append([]string(nil), is.Labels...)
+	c.comments = append([]comment(nil), is.comments...)
+	return c, true
+}
+
+// issuesOf and prsOf take a repository or org/* (every repository of org).
+func (g *GitHub) issuesOf(repo string) []*Issue {
+	var out []*Issue
+	for _, is := range g.issues {
+		if inScope(repo, is.Repo) {
+			out = append(out, is)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
+	return out
+}
+
+func (g *GitHub) touchIssue(is *Issue) { is.Updated = g.clock.Now(); g.notifyIssueLocked(is) }
+
+// thread is what pull requests and issues share: comments and labels.
+type thread struct {
+	comments *[]comment
+	labels   *[]string
+	touch    func()
+}
+
+func (g *GitHub) threadLocked(repo string, n int) (thread, error) {
+	if p, ok := g.prs[key(repo, n)]; ok {
+		return thread{comments: &p.comments, labels: &p.Labels, touch: func() { g.touch(p) }}, nil
+	}
+	if is, ok := g.issues[key(repo, n)]; ok {
+		return thread{comments: &is.comments, labels: &is.Labels, touch: func() { g.touchIssue(is) }}, nil
+	}
+	return thread{}, fmt.Errorf("issue or pull request %s: %w", key(repo, n), core.ErrNotFound)
+}
+
+func (g *GitHub) addPRLocked(repo, head, base, title, body string) int {
+	n := g.nextNumberLocked(repo)
+	p := &PR{Repo: repo, Number: n, Title: title, Body: body, Head: head, Base: base, State: "open", Labels: []string{}}
+	g.touch(p)
+	g.prs[key(repo, n)] = p
+	return n
+}
+
+func (g *GitHub) prsOf(repo string) []*PR {
+	var out []*PR
+	for _, p := range g.prs {
+		if inScope(repo, p.Repo) {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
+	return out
+}
+
+// PR returns a copy of a pull request.
+func (g *GitHub) PR(repo string, n int) (PR, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p, ok := g.prs[key(repo, n)]
+	if !ok {
+		return PR{}, false
+	}
+	c := *p
+	c.Labels = append([]string(nil), p.Labels...)
+	return c, true
+}
+
+// AddReview submits a review (state APPROVED, CHANGES_REQUESTED,
+// COMMENTED or PENDING) and returns its ID.
+func (g *GitHub) AddReview(repo string, n int, u User, state, body string, comments ...ReviewComment) int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.prs[key(repo, n)]
+	r := review{id: g.id(), user: u, state: state, body: body, comments: comments}
+	p.reviews = append(p.reviews, r)
+	g.touch(p)
+	return r.id
+}
+
+// AddComment adds a comment to an issue or a pull request and returns
+// its ID.
+func (g *GitHub) AddComment(repo string, n int, u User, body string) int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		panic(err)
+	}
+	c := comment{id: g.id(), user: u, body: body}
+	*th.comments = append(*th.comments, c)
+	th.touch()
+	return c.id
+}
+
+// Comments returns the comment bodies of an issue or a pull request.
+func (g *GitHub) Comments(repo string, n int) []string {
+	return g.CommentsBy(repo, n, "")
+}
+
+// CommentsBy returns the comment bodies of an issue or a pull request
+// written by login ("" = everybody).
+func (g *GitHub) CommentsBy(repo string, n int, login string) []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []string
+	if th, err := g.threadLocked(repo, n); err == nil {
+		for _, c := range *th.comments {
+			if login == "" || c.user.Login == login {
+				out = append(out, c.body)
+			}
+		}
+	}
+	return out
+}
+
+// AddLabel adds a label to an issue or a pull request.
+func (g *GitHub) AddLabel(repo string, n int, label string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		panic(err)
+	}
+	addLabelsLocked(th, label)
+}
+
+// RemoveLabel removes a label from an issue or a pull request.
+func (g *GitHub) RemoveLabel(repo string, n int, label string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		panic(err)
+	}
+	var keep []string
+	for _, l := range *th.labels {
+		if l != label {
+			keep = append(keep, l)
+		}
+	}
+	*th.labels = append([]string{}, keep...)
+	th.touch()
+}
+
+func addLabelsLocked(th thread, labels ...string) {
+	for _, l := range labels {
+		if !contains(*th.labels, l) {
+			*th.labels = append(*th.labels, l)
+		}
+	}
+	th.touch()
+}
+
+// MergePR merges a pull request as u (a merge commit); when the merger
+// fails the pull request stays open.
+func (g *GitHub) MergePR(repo string, n int, u User) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.prs[key(repo, n)]
+	_ = g.mergeLocked(p, u, "merge")
+}
+
+func (g *GitHub) mergeLocked(p *PR, u User, method string) error {
+	if g.merger != nil {
+		if err := g.merger(*p, method); err != nil {
+			return fmt.Errorf("merge %s: %w", key(p.Repo, p.Number), err)
+		}
+	}
+	p.Merged, p.State, p.MergedBy, p.Method = true, "closed", u, method
+	g.touch(p)
+	return nil
+}
+
+// ClosePR closes a pull request without merging.
+func (g *GitHub) ClosePR(repo string, n int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.prs[key(repo, n)]
+	p.State = "closed"
+	g.touch(p)
+}
+
+// SetFile stores a file of a repository on its default branch.
+func (g *GitHub) SetFile(repo, path, content string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.files[repo+":"+strings.TrimLeft(path, "/")] = content
+}
+
+// Server returns the HTTP server of the fake (started on first use;
+// closed by Close).
+func (g *GitHub) Server() *httptest.Server {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.srv == nil {
+		g.srv = httptest.NewServer(g.handler())
+	}
+	return g.srv
+}
+
+// Close stops the server and waits for webhook deliveries.
+func (g *GitHub) Close() {
+	g.mu.Lock()
+	srv := g.srv
+	g.srv = nil
+	g.mu.Unlock()
+	if srv != nil {
+		srv.Close()
+	}
+	g.hooks.Wait()
+}
+
+// ---- boundaries -------------------------------------------------------
+
+// Ensure creates a pull request from spec.Head or updates the open one.
+func (g *GitHub) Ensure(_ context.Context, spec core.PullRequestSpec) (core.PullRequest, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.ensureLocked(spec.Repo, spec.Head, spec.Base, spec.Title, spec.Body)
+	th, _ := g.threadLocked(p.Repo, p.Number)
+	addLabelsLocked(th, spec.Labels...)
+	return core.PullRequest{Repo: p.Repo, Number: p.Number, URL: htmlURL(p.Repo, p.Number)}, nil
+}
+
+func (g *GitHub) ensureLocked(repo, head, base, title, body string) *PR {
+	for _, p := range g.prsOf(repo) {
+		if p.Head == head && p.State == "open" {
+			p.Title, p.Body, p.Base = title, body, base
+			g.touch(p)
+			return p
+		}
+	}
+	return g.prs[key(repo, g.addPRLocked(repo, head, base, title, body))]
+}
+
+func htmlURL(repo string, n int) string {
+	return fmt.Sprintf("https://github.test/%s/pull/%d", repo, n)
+}
+
+// Merge merges a pull request; an already merged one is left as it is.
+func (g *GitHub) Merge(_ context.Context, repo string, number int, method string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p, err := g.pr(repo, number)
+	if err != nil {
+		return err
+	}
+	if !p.Merged {
+		return g.mergeLocked(p, g.bot, method)
+	}
+	return nil
+}
+
+// MarkerTag is how a marker is embedded in a comment body (same as the
+// real client).
+func MarkerTag(marker string) string { return "<!-- orc:" + marker + " -->" }
+
+// Upsert writes the comment or updates the one carrying the marker.
+func (g *GitHub) Upsert(_ context.Context, spec core.CommentSpec) (core.Comment, error) {
+	repo, num, _ := strings.Cut(spec.Target, "#")
+	var n int
+	if _, err := fmt.Sscanf(num, "%d", &n); err != nil {
+		return core.Comment{}, fmt.Errorf("target %q: %w", spec.Target, core.ErrNotFound)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		return core.Comment{}, err
+	}
+	body := spec.Body + "\n\n" + MarkerTag(spec.Marker)
+	c := g.upsertLocked(th, body, MarkerTag(spec.Marker))
+	return core.Comment{ID: fmt.Sprint(c.id), URL: commentURL(repo, n, c.id)}, nil
+}
+
+func (g *GitHub) upsertLocked(th thread, body, tag string) comment {
+	cs := *th.comments
+	for i, c := range cs {
+		if strings.Contains(c.body, tag) {
+			cs[i].body = body
+			return cs[i]
+		}
+	}
+	c := comment{id: g.id(), user: g.bot, body: body}
+	*th.comments = append(cs, c)
+	th.touch()
+	return c
+}
+
+func commentURL(repo string, n int, id int64) string {
+	return fmt.Sprintf("%s#issuecomment-%d", htmlURL(repo, n), id)
+}
+
+// Read returns a file of a repository (any ref reads the default branch).
+func (g *GitHub) Read(_ context.Context, repo, _, path string) ([]byte, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	c, ok := g.files[repo+":"+strings.TrimLeft(path, "/")]
+	if !ok {
+		return nil, fmt.Errorf("file %s:%s: %w", repo, path, core.ErrNotFound)
+	}
+	return []byte(c), nil
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// inScope reports whether repo is scope or, for scope org/*, of org.
+func inScope(scope, repo string) bool {
+	if org, ok := strings.CutSuffix(scope, "/*"); ok {
+		repoOrg, _, _ := strings.Cut(repo, "/")
+		return strings.EqualFold(org, repoOrg) // GitHub names are case-insensitive
+	}
+	return scope == repo
+}

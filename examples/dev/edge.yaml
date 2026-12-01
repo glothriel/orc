@@ -1,0 +1,9 @@
+# The edge of "make dev": local bare repositories in ../.work/remotes and
+# the fake agent (cmd/fakeagent) driven by scenario.json.
+id: laptop
+root: ../.work/edge
+max_jobs: 4
+git_url: "../.work/remotes/{repo}.git"
+repos: [demo/api, demo/web, demo/worker]
+runners:
+  claude: { command: ./fakeagent.sh }

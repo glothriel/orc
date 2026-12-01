@@ -1,0 +1,140 @@
+package github_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/core/contracttest"
+	"orc/internal/integrations/github"
+	"orc/internal/integrations/github/fake"
+	sysmem "orc/internal/sys/memory"
+)
+
+func TestIssueCommentsContract(t *testing.T) {
+	t.Run("fake", func(t *testing.T) {
+		contracttest.RunComments(t, func(*testing.T) (contracttest.Comments, string) {
+			gh := fake.New(sysmem.NewClock(t0()), "bot", "")
+			return gh, "org/api#" + itoa(gh.AddIssue("org/api", "t", "b"))
+		}, "org/api#99")
+	})
+	t.Run("rest", func(t *testing.T) {
+		contracttest.RunComments(t, func(t *testing.T) (contracttest.Comments, string) {
+			e := newEnv(t)
+			return github.NewComments(e.c), "org/api#" + itoa(e.gh.AddIssue("org/api", "t", "b"))
+		}, "org/api#99")
+	})
+}
+
+func TestChangedIssues(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	pr := e.gh.AddPR("org/api", "a", "main", "pr")
+	is := e.gh.AddIssue("org/api", "Greeting", "Say hello.")
+	require.Equal(t, 2, is, "issues and pull requests share numbers")
+	refs, _, err := e.source().Changed(ctx, core.PollCursor{Name: "poll:github"})
+	require.NoError(t, err)
+	require.Equal(t, []core.EntityRef{{Source: "github", Kind: "pr", ID: "org/api#" + itoa(pr)},
+		{Source: "github", Kind: "issue", ID: "org/api#2"}}, refs)
+}
+
+func TestFetchAndDiffIssue(t *testing.T) {
+	e := newEnv(t)
+	d := github.NewDiffer("my-bot")
+	n := e.gh.AddIssue("org/api", "Greeting", "Say hello.")
+	e.gh.AddLabel("org/api", n, "agent")
+	e.gh.AddComment("org/api", n, fake.User{Login: "alice"}, "baseline")
+	ref := core.EntityRef{Source: "github", Kind: "issue", ID: "org/api#1"}
+	first, err := e.source().Fetch(context.Background(), ref)
+	require.NoError(t, err)
+	evs, err := d.Diff(nil, first)
+	require.NoError(t, err)
+	require.Equal(t, []string{"issue.label_added"}, types(evs), "first read: only labels")
+	ev := evs[0]
+	require.Equal(t, "github:org/api#1", ev.Subject)
+	require.Equal(t, map[string]any{"repo": "org/api", "number": 1, "issue": "org/api#1", "title": "Greeting",
+		"description": "Say hello.", "label": "agent"}, ev.Data)
+	require.Equal(t, "github:org/api#1:issue.label_added:agent@2026-01-01T12:00:00Z", ev.DedupeKey)
+
+	e.clock.Advance(time.Minute)
+	e.gh.SetIssueText("org/api", n, "Greeting v2", "Say hello twice.")
+	cid := e.gh.AddComment("org/api", n, fake.User{Login: "bob"}, "1 ok")
+	e.gh.AddComment("org/api", n, fake.User{Login: "My-Bot"}, "from orc")
+	e.gh.AddComment("org/api", n, fake.User{Login: "app[bot]", Bot: true}, "from an app")
+	e.gh.AddLabel("org/api", n, "resume")
+	second, err := e.source().Fetch(context.Background(), ref)
+	require.NoError(t, err)
+	evs, err = d.Diff(&first, second)
+	require.NoError(t, err)
+	require.Equal(t, []string{"issue.label_added", "issue.comment_added", "issue.comment_added", "issue.comment_added"}, types(evs))
+	require.Equal(t, "resume", evs[0].Data["label"])
+	c := evs[1]
+	require.Equal(t, "bob", c.Actor.Login)
+	require.False(t, c.Actor.Bot)
+	require.Equal(t, "1 ok", c.Data["body"])
+	require.Equal(t, cid, c.Data["comment_id"])
+	require.Equal(t, "Say hello twice.", c.Data["description"])
+	require.Equal(t, "Greeting v2", c.Data["title"])
+	require.True(t, evs[2].Actor.Bot, "bot_login (any case) marks the bot")
+	require.True(t, evs[3].Actor.Bot, "type Bot marks the bot")
+
+	_, err = d.Diff(nil, core.EntitySnapshot{Ref: ref, Data: map[string]any{"number": "x"}})
+	require.Error(t, err)
+	_, err = d.Diff(&core.EntitySnapshot{Ref: ref, Data: map[string]any{"number": "x"}}, second)
+	require.Error(t, err)
+	_, err = e.source().Fetch(context.Background(), core.EntityRef{Source: "github", Kind: "issue", ID: "org/api#9"})
+	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
+func TestFakeIssueAPI(t *testing.T) {
+	e := newEnv(t)
+	n := e.gh.AddIssue("org/api", "t", "b")
+	is, ok := e.gh.Issue("org/api", n)
+	require.True(t, ok)
+	require.Equal(t, "open", is.State)
+	_, ok = e.gh.Issue("org/api", 42)
+	require.False(t, ok)
+	e.gh.AddLabel("org/api", n, "agent")
+	e.gh.RemoveLabel("org/api", n, "agent")
+	is, _ = e.gh.Issue("org/api", n)
+	require.Empty(t, is.Labels)
+	// labels through the API work on issues too
+	pr, err := github.NewPullRequests(e.c).Ensure(context.Background(), core.PullRequestSpec{Repo: "org/api", Head: "h", Base: "main", Title: "x", Labels: []string{"stage:plan"}})
+	require.NoError(t, err)
+	require.Equal(t, 2, pr.Number)
+	p, _ := e.gh.PR("org/api", 2)
+	require.Equal(t, []string{"stage:plan"}, p.Labels)
+	e.gh.AddComment("org/api", n, fake.User{Login: "alice"}, "hi")
+	require.Equal(t, []string{"hi"}, e.gh.CommentsBy("org/api", n, "alice"))
+	require.Empty(t, e.gh.CommentsBy("org/api", n, "bob"))
+}
+
+func TestFakeMerger(t *testing.T) {
+	e := newEnv(t)
+	prs := github.NewPullRequests(e.c)
+	n := e.gh.AddPR("org/api", "h", "main", "t")
+	var seen []string
+	fail := true
+	e.gh.SetMerger(func(pr fake.PR, method string) error {
+		seen = append(seen, pr.Head+">"+pr.Base+":"+method)
+		if fail {
+			return errors.New("conflict")
+		}
+		return nil
+	})
+	err := prs.Merge(context.Background(), "org/api", n, "squash")
+	require.Error(t, err)
+	p, _ := e.gh.PR("org/api", n)
+	require.False(t, p.Merged, "a failed merger leaves the pull request open")
+	fail = false
+	require.NoError(t, prs.Merge(context.Background(), "org/api", n, "squash"))
+	require.Equal(t, []string{"h>main:squash", "h>main:squash"}, seen)
+	m := e.gh.AddPR("org/api", "g", "main", "t")
+	e.gh.MergePR("org/api", m, fake.User{Login: "alice"})
+	p, _ = e.gh.PR("org/api", m)
+	require.True(t, p.Merged)
+}

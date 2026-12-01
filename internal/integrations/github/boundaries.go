@@ -1,0 +1,116 @@
+package github
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"orc/internal/core"
+)
+
+// PullRequests creates, updates and merges pull requests.
+type PullRequests struct{ c *Client }
+
+// NewPullRequests returns the pull request boundary.
+func NewPullRequests(c *Client) *PullRequests { return &PullRequests{c: c} }
+
+// Ensure creates a pull request from spec.Head or updates the open one
+// (title, body, base), then adds the labels.
+func (p *PullRequests) Ensure(ctx context.Context, spec core.PullRequestSpec) (core.PullRequest, error) {
+	owner, _, _ := strings.Cut(spec.Repo, "/")
+	open, err := list[pull](ctx, p.c, fmt.Sprintf("/repos/%s/pulls?state=open&head=%s", spec.Repo, url.QueryEscape(owner+":"+spec.Head)))
+	if err != nil {
+		return core.PullRequest{}, err
+	}
+	var pr pull
+	if len(open) > 0 {
+		err = p.c.do(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/pulls/%d", spec.Repo, open[0].Number),
+			map[string]any{"title": spec.Title, "body": spec.Body, "base": spec.Base}, &pr)
+	} else {
+		err = p.c.do(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls", spec.Repo),
+			map[string]any{"title": spec.Title, "body": spec.Body, "head": spec.Head, "base": spec.Base}, &pr)
+	}
+	if err != nil {
+		return core.PullRequest{}, err
+	}
+	if len(spec.Labels) > 0 {
+		if err := p.c.do(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/labels", spec.Repo, pr.Number),
+			map[string]any{"labels": spec.Labels}, nil); err != nil {
+			return core.PullRequest{}, err
+		}
+	}
+	return core.PullRequest{Repo: spec.Repo, Number: pr.Number, URL: pr.HTMLURL}, nil
+}
+
+// Merge merges a pull request with a method (merge, squash, rebase); an
+// already merged pull request is left as it is.
+func (p *PullRequests) Merge(ctx context.Context, repo string, number int, method string) error {
+	path := fmt.Sprintf("/repos/%s/pulls/%d", repo, number)
+	var pr pull
+	if err := p.c.do(ctx, http.MethodGet, path, nil, &pr); err != nil {
+		return err
+	}
+	if pr.Merged {
+		return nil
+	}
+	return p.c.do(ctx, http.MethodPut, path+"/merge", map[string]any{"merge_method": method}, nil)
+}
+
+// Comments writes idempotent comments on pull requests: the marker is
+// kept in an HTML comment at the end of the body.
+type Comments struct{ c *Client }
+
+// NewComments returns the comment boundary.
+func NewComments(c *Client) *Comments { return &Comments{c: c} }
+
+// MarkerTag is how a marker is embedded in a comment body.
+func MarkerTag(marker string) string { return "<!-- orc:" + marker + " -->" }
+
+// Upsert writes the comment or updates the one carrying the marker.
+func (cs *Comments) Upsert(ctx context.Context, spec core.CommentSpec) (core.Comment, error) {
+	repo, n, err := splitTarget(spec.Target)
+	if err != nil {
+		return core.Comment{}, err
+	}
+	tag := MarkerTag(spec.Marker)
+	body := spec.Body + "\n\n" + tag
+	existing, err := list[issueComment](ctx, cs.c, fmt.Sprintf("/repos/%s/issues/%d/comments", repo, n))
+	if err != nil {
+		return core.Comment{}, err
+	}
+	var out issueComment
+	for _, c := range existing {
+		if !strings.Contains(c.Body, tag) {
+			continue
+		}
+		if c.Body == body {
+			return core.Comment{ID: fmt.Sprint(c.ID), URL: c.HTMLURL}, nil
+		}
+		if err := cs.c.do(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", repo, c.ID), map[string]any{"body": body}, &out); err != nil {
+			return core.Comment{}, err
+		}
+		return core.Comment{ID: fmt.Sprint(out.ID), URL: out.HTMLURL}, nil
+	}
+	if err := cs.c.do(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", repo, n), map[string]any{"body": body}, &out); err != nil {
+		return core.Comment{}, err
+	}
+	return core.Comment{ID: fmt.Sprint(out.ID), URL: out.HTMLURL}, nil
+}
+
+// RepoFiles reads files of repositories.
+type RepoFiles struct{ c *Client }
+
+// NewRepoFiles returns the repository file boundary.
+func NewRepoFiles(c *Client) *RepoFiles { return &RepoFiles{c: c} }
+
+// Read returns a file at a ref ("" = the default branch); a missing file
+// wraps core.ErrNotFound.
+func (f *RepoFiles) Read(ctx context.Context, repo, ref, path string) ([]byte, error) {
+	p := fmt.Sprintf("/repos/%s/contents/%s", repo, strings.TrimLeft(path, "/"))
+	if ref != "" {
+		p += "?ref=" + url.QueryEscape(ref)
+	}
+	return f.c.raw(ctx, http.MethodGet, p, nil, "application/vnd.github.raw+json")
+}

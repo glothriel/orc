@@ -1,0 +1,269 @@
+package result
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"orc/internal/core"
+)
+
+// ToolName is the name of the MCP tool agents call with their result.
+const ToolName = "submit_result"
+
+// InputSchema builds the submit_result input schema from a contract:
+// summary (required), verdict (enum, required when there are verdicts)
+// and the properties of the result schema. Nothing else is accepted
+// (additionalProperties: false), so a stray field, e.g. a verdict left
+// over from a continued session, is a validation error the agent fixes.
+func InputSchema(c core.ResultContract) (map[string]any, error) {
+	props := map[string]any{"summary": map[string]any{"type": "string", "description": "Short summary of what you did and found."}}
+	required := []any{"summary"}
+	if len(c.Verdicts) > 0 {
+		enum := make([]any, len(c.Verdicts))
+		for i, v := range c.Verdicts {
+			enum[i] = v
+		}
+		props["verdict"] = map[string]any{"type": "string", "enum": enum}
+		required = append(required, "verdict")
+	}
+	schema := map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+	if len(c.ResultSchema) > 0 && string(c.ResultSchema) != "null" {
+		var rs map[string]any
+		if err := json.Unmarshal(c.ResultSchema, &rs); err != nil {
+			return nil, fmt.Errorf("result schema: %w", err)
+		}
+		if bad := core.ReservedFieldsIn(rs); len(bad) > 0 {
+			return nil, fmt.Errorf("result schema declares fields set by orc: %s", strings.Join(bad, ", "))
+		}
+		if p, ok := rs["properties"].(map[string]any); ok {
+			for k, v := range p {
+				props[k] = v
+			}
+		}
+		if r, ok := rs["required"].([]any); ok {
+			schema["required"] = append(required, r...)
+		}
+		if defs, ok := rs["$defs"]; ok {
+			schema["$defs"] = defs
+		}
+	}
+	return schema, nil
+}
+
+type expectation struct {
+	schema map[string]any
+	valid  *jsonschema.Schema
+	last   *core.AgentResult
+}
+
+// Collector receives submit_result calls from orc mcp-result processes
+// over a unix socket (core.ResultCollector).
+type Collector struct {
+	socket  string
+	command string
+	logger  *slog.Logger
+	mu      sync.Mutex
+	jobs    map[string]*expectation
+	ln      net.Listener
+}
+
+var _ core.ResultCollector = (*Collector)(nil)
+
+// NewCollector returns a collector listening on socket; command is the
+// orc binary started as the MCP server (os.Executable() in production).
+func NewCollector(socket, command string, logger *slog.Logger) *Collector {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return &Collector{socket: socket, command: command, logger: logger, jobs: map[string]*expectation{}}
+}
+
+// Listen binds the unix socket; call it before Serve so agents started
+// right after can connect.
+func (c *Collector) Listen(ctx context.Context) error {
+	if err := os.MkdirAll(filepath.Dir(c.socket), 0o700); err != nil {
+		return fmt.Errorf("result socket: %w", err)
+	}
+	_ = os.Remove(c.socket)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "unix", c.socket)
+	if err != nil {
+		return fmt.Errorf("result socket: %w", err)
+	}
+	c.mu.Lock()
+	c.ln = ln
+	c.mu.Unlock()
+	return nil
+}
+
+// Serve accepts connections until ctx is done (binding first if needed).
+func (c *Collector) Serve(ctx context.Context) error {
+	c.mu.Lock()
+	ln := c.ln
+	c.mu.Unlock()
+	if ln == nil {
+		if err := c.Listen(ctx); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		ln = c.ln
+		c.mu.Unlock()
+	}
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("result socket: %w", err)
+		}
+		go c.handle(conn)
+	}
+}
+
+// Expect registers the contract of a job and returns the MCP server to
+// hand to the agent.
+func (c *Collector) Expect(_ context.Context, jobID string, contract core.ResultContract) (core.MCPServer, error) {
+	schema, err := InputSchema(contract)
+	if err != nil {
+		return core.MCPServer{}, err
+	}
+	b, err := json.Marshal(schema)
+	if err != nil {
+		return core.MCPServer{}, fmt.Errorf("input schema: %w", err)
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
+	if err != nil {
+		return core.MCPServer{}, fmt.Errorf("input schema: %w", err)
+	}
+	comp := jsonschema.NewCompiler()
+	if err := comp.AddResource("mem:///submit_result.json", doc); err != nil {
+		return core.MCPServer{}, fmt.Errorf("input schema: %w", err)
+	}
+	valid, err := comp.Compile("mem:///submit_result.json")
+	if err != nil {
+		return core.MCPServer{}, fmt.Errorf("input schema: %w", err)
+	}
+	c.mu.Lock()
+	c.jobs[jobID] = &expectation{schema: schema, valid: valid}
+	c.mu.Unlock()
+	return core.MCPServer{Name: "orc", Command: c.command, Args: []string{"mcp-result", "--job", jobID, "--socket", c.socket}}, nil
+}
+
+// Take returns the last valid result of a job.
+func (c *Collector) Take(jobID string) (core.AgentResult, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.jobs[jobID]
+	if !ok || e.last == nil {
+		return core.AgentResult{}, false
+	}
+	return *e.last, true
+}
+
+// Forget drops a job.
+func (c *Collector) Forget(jobID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.jobs, jobID)
+}
+
+// request and response are the JSON lines of the socket protocol.
+type request struct {
+	Op   string          `json:"op"`
+	Job  string          `json:"job"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+type response struct {
+	Schema map[string]any `json:"schema,omitempty"`
+	Error  string         `json:"error,omitempty"`
+}
+
+func (c *Collector) handle(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	enc := json.NewEncoder(conn)
+	for sc.Scan() {
+		var req request
+		var resp response
+		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+			resp.Error = "bad request: " + err.Error()
+		} else {
+			resp = c.serve(req)
+		}
+		if err := enc.Encode(resp); err != nil {
+			c.logger.Warn("result socket write", "error", err)
+			return
+		}
+	}
+}
+
+func (c *Collector) serve(req request) response {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.jobs[req.Job]
+	if !ok {
+		return response{Error: fmt.Sprintf("job %s is not expecting a result", req.Job)}
+	}
+	switch req.Op {
+	case "schema":
+		return response{Schema: e.schema}
+	case "submit":
+		res, err := validate(e.valid, req.Args)
+		if err != nil {
+			return response{Error: err.Error()}
+		}
+		e.last = &res
+		return response{}
+	default:
+		return response{Error: fmt.Sprintf("unknown op %q", req.Op)}
+	}
+}
+
+func validate(schema *jsonschema.Schema, args json.RawMessage) (core.AgentResult, error) {
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(args))
+	if err != nil {
+		return core.AgentResult{}, fmt.Errorf("invalid JSON: %w", err)
+	}
+	if err := schema.Validate(inst); err != nil {
+		var ve *jsonschema.ValidationError
+		if errors.As(err, &ve) {
+			return core.AgentResult{}, fmt.Errorf("invalid result: %s", ve.Error())
+		}
+		return core.AgentResult{}, fmt.Errorf("invalid result: %w", err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(args, &fields); err != nil {
+		return core.AgentResult{}, fmt.Errorf("invalid result: %w", err)
+	}
+	res := core.AgentResult{Fields: map[string]any{}}
+	res.Summary, _ = fields["summary"].(string)
+	res.Verdict, _ = fields["verdict"].(string)
+	for k, v := range fields {
+		if k != "summary" && k != "verdict" {
+			res.Fields[k] = v
+		}
+	}
+	return res, nil
+}

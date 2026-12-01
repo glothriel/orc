@@ -1,0 +1,294 @@
+package edge_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"orc/internal/core"
+	"orc/internal/core/mocks"
+	"orc/internal/edge"
+	sysmem "orc/internal/sys/memory"
+	"orc/internal/transport/inproc"
+)
+
+// fakeCP records edge messages and resends pending jobs on connect.
+type fakeCP struct {
+	server    func() core.EdgeServer
+	mu        sync.Mutex
+	pending   []core.Job
+	msgs      chan core.EdgeMessage
+	connected chan string
+}
+
+func (f *fakeCP) Connected(ctx context.Context, info core.EdgeInfo) error {
+	f.mu.Lock()
+	jobs := append([]core.Job(nil), f.pending...)
+	f.mu.Unlock()
+	for i := range jobs {
+		if err := f.server().SendTo(ctx, info.ID, core.CPMessage{Job: &jobs[i]}); err != nil {
+			return err
+		}
+	}
+	f.connected <- info.ID
+	return nil
+}
+
+func (f *fakeCP) Message(_ context.Context, edgeID string, msg core.EdgeMessage) error {
+	if msg.Result != nil {
+		msg.Result.Result.Edge = edgeID
+	}
+	if msg.Heartbeat == nil {
+		f.msgs <- msg
+	}
+	return nil
+}
+
+func (f *fakeCP) Disconnected(context.Context, string) {}
+
+// next returns the next message of a kind (result, accepted or event).
+func (f *fakeCP) next(t *testing.T) core.EdgeMessage {
+	t.Helper()
+	return <-f.msgs
+}
+
+func (f *fakeCP) result(t *testing.T) core.JobMessageResult {
+	t.Helper()
+	for {
+		if m := f.next(t); m.Result != nil {
+			return *m.Result
+		}
+	}
+}
+
+// transport builds the CP server and edge clients of one transport.
+type transport struct {
+	name string
+	// newServer returns a server for one Serve call (restartable).
+	newServer func(t *testing.T) core.EdgeServer
+	newClient func() core.CPClient
+}
+
+func inprocTransport() transport {
+	hub := inproc.NewHub()
+	return transport{name: "inproc", newServer: func(*testing.T) core.EdgeServer { return hub }, newClient: func() core.CPClient { return hub.Client() }}
+}
+
+// edgeTests are the edge scenarios, run on every transport.
+func edgeTests() map[string]func(*testing.T, transport) {
+	return map[string]func(*testing.T, transport){
+		"job runs and reports progress": testJobRunsAndReportsProgress,
+		"redelivery during and after":   testRedeliveryDuringAndAfter,
+		"edge restart during job":       testEdgeRestartDuringJob,
+		"cancel and errors":             testCancelAndErrors,
+		"reconnect":                     testReconnect,
+	}
+}
+
+func TestEdgeInproc(t *testing.T) {
+	for name, fn := range edgeTests() {
+		t.Run(name, func(t *testing.T) { fn(t, inprocTransport()) })
+	}
+}
+
+type env struct {
+	t        *testing.T
+	ctx      context.Context //nolint:containedctx // test lifetime
+	cp       *fakeCP
+	tr       transport
+	srvMu    sync.Mutex
+	srv      core.EdgeServer
+	clock    *sysmem.Clock
+	handler  *mocks.MockJobHandler
+	ws       *mocks.MockWorkspaces
+	handlers *core.Registry[core.JobHandler]
+	root     string
+	stopHub  context.CancelFunc
+}
+
+func newEnv(t *testing.T, tr transport) *env {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	e := &env{t: t, ctx: context.Background(), tr: tr, clock: sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+		handler: mocks.NewMockJobHandler(ctrl), ws: mocks.NewMockWorkspaces(ctrl), handlers: core.NewRegistry[core.JobHandler](), root: t.TempDir()}
+	e.cp = &fakeCP{server: e.server, msgs: make(chan core.EdgeMessage, 100), connected: make(chan string, 10)}
+	require.NoError(t, e.handlers.Register("check", e.handler))
+	e.serve()
+	t.Cleanup(func() { e.stopHub() })
+	return e
+}
+
+func (e *env) server() core.EdgeServer {
+	e.srvMu.Lock()
+	defer e.srvMu.Unlock()
+	return e.srv
+}
+
+func (e *env) serve() {
+	ctx, cancel := context.WithCancel(e.ctx)
+	done := make(chan struct{})
+	srv := e.tr.newServer(e.t)
+	// a server that listens (gRPC) listens before the edge dials: the
+	// edge's reconnect backoff runs on the fake clock and would never fire
+	if l, ok := srv.(interface {
+		Listen(ctx context.Context) (string, error)
+	}); ok {
+		_, err := l.Listen(ctx)
+		require.NoError(e.t, err)
+	}
+	e.srvMu.Lock()
+	e.srv = srv
+	e.srvMu.Unlock()
+	go func() { _ = srv.Serve(ctx, e.cp); close(done) }()
+	e.stopHub = func() { cancel(); <-done }
+}
+
+// start runs an edge until the returned stop is called.
+func (e *env) start() (stop func()) {
+	ed := edge.New(edge.Config{ID: "e1", Repos: []string{"org/api"}, Root: e.root, MaxJobs: 2},
+		edge.Deps{Client: e.tr.newClient(), Handlers: e.handlers, Workspaces: e.ws, Clock: e.clock})
+	ctx, cancel := context.WithCancel(e.ctx)
+	done := make(chan struct{})
+	go func() { _ = ed.Run(ctx); close(done) }()
+	require.Equal(e.t, "e1", <-e.cp.connected)
+	return func() { cancel(); <-done }
+}
+
+func (e *env) send(job core.Job) {
+	require.NoError(e.t, e.server().SendTo(e.ctx, "e1", core.CPMessage{Job: &job}))
+}
+
+func testJob() core.Job { return core.Job{ID: "i/check/1", InstanceID: "i", Kind: "check"} }
+
+func testJobRunsAndReportsProgress(t *testing.T, tr transport) {
+	e := newEnv(t, tr)
+	stop := e.start()
+	defer stop()
+	release := func() {}
+	e.ws.EXPECT().Acquire(gomock.Any(), "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}).
+		Return(core.WorkspaceDir{Path: "/w"}, func() { release() }, nil)
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), core.WorkspaceDir{Path: "/w"}, gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ core.Job, _ core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
+			require.NoError(t, sink.Emit(ctx, "check_output", map[string]any{"line": 1}))
+			require.NoError(t, sink.Emit(ctx, "check_output", map[string]any{"line": 2}))
+			require.Error(t, sink.Emit(ctx, "bad", func() {}))
+			return core.JobResult{Status: core.JobOK, Port: "pass"}, nil
+		})
+	j := testJob()
+	j.Workspace = core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}
+	e.send(j)
+	require.Equal(t, j.ID, e.cp.next(t).Accepted)
+	ev1, ev2 := e.cp.next(t).Event, e.cp.next(t).Event
+	require.Equal(t, []int64{1, 2}, []int64{ev1.Seq, ev2.Seq})
+	res := e.cp.result(t)
+	require.Equal(t, core.JobOK, res.Result.Status)
+	require.Equal(t, "e1", res.Result.Edge)
+}
+
+// testRedeliveryDuringAndAfter: a job delivered again while it runs is
+// ignored; delivered after it finished, it is answered from the cache.
+func testRedeliveryDuringAndAfter(t *testing.T, tr transport) {
+	job := testJob()
+	e := newEnv(t, tr)
+	stop := e.start()
+	defer stop()
+	unblock := make(chan struct{})
+	started := make(chan struct{})
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, core.Job, core.WorkspaceDir, core.ProgressSink) (core.JobResult, error) {
+			close(started)
+			<-unblock
+			return core.JobResult{Status: core.JobOK, Port: "pass"}, nil
+		}).Times(1)
+	e.send(job)
+	require.Equal(t, job.ID, e.cp.next(t).Accepted)
+	<-started
+	e.send(job) // while running
+	close(unblock)
+	require.Equal(t, core.JobOK, e.cp.result(t).Result.Status)
+	e.send(job) // after it finished
+	res := e.cp.result(t)
+	require.Equal(t, "pass", res.Result.Port)
+}
+
+// testEdgeRestartDuringJob: an edge that dies in the middle of a job does
+// not cache it; the restarted edge gets the job again on connect and runs
+// it from the start.
+func testEdgeRestartDuringJob(t *testing.T, tr transport) {
+	job := testJob()
+	e := newEnv(t, tr)
+	e.cp.pending = []core.Job{job}
+	started := make(chan struct{}, 2)
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			return core.JobResult{}, ctx.Err()
+		})
+	stop := e.start()
+	require.Equal(t, job.ID, e.cp.next(t).Accepted)
+	<-started
+	stop()
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(core.JobResult{Status: core.JobOK, Port: "pass"}, nil)
+	stop = e.start()
+	defer stop()
+	require.Equal(t, job.ID, e.cp.next(t).Accepted)
+	require.Equal(t, core.JobOK, e.cp.result(t).Result.Status)
+}
+
+func testCancelAndErrors(t *testing.T, tr transport) {
+	job := testJob()
+	e := newEnv(t, tr)
+	stop := e.start()
+	defer stop()
+	started := make(chan struct{})
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
+			close(started)
+			<-ctx.Done()
+			return core.JobResult{Status: core.JobOK}, nil
+		})
+	e.send(job)
+	<-started
+	require.NoError(t, e.server().SendTo(e.ctx, "e1", core.CPMessage{Cancel: job.ID}))
+	res := e.cp.result(t)
+	require.Equal(t, core.JobError, res.Result.Status)
+	require.Contains(t, res.Result.Error, "context canceled")
+
+	e.send(core.Job{ID: "i/x/1", InstanceID: "i", Kind: "unknown"})
+	require.Contains(t, e.cp.result(t).Result.Error, `no handler for job kind "unknown"`)
+
+	e.ws.EXPECT().Acquire(gomock.Any(), "i", gomock.Any()).Return(core.WorkspaceDir{}, nil, errors.New("no manifest"))
+	e.send(core.Job{ID: "i/y/1", InstanceID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}})
+	require.Contains(t, e.cp.result(t).Result.Error, "workspace: no manifest")
+
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(core.JobResult{}, errors.New("handler failed"))
+	e.send(core.Job{ID: "i/z/1", InstanceID: "i", Kind: "check"})
+	require.Contains(t, e.cp.result(t).Result.Error, "handler failed")
+}
+
+// testReconnect: when the CP goes away the edge reconnects with backoff
+// and receives the unfinished jobs again.
+func testReconnect(t *testing.T, tr transport) {
+	job := testJob()
+	e := newEnv(t, tr)
+	stop := e.start()
+	defer stop()
+	e.clock.BlockUntil(1) // heartbeat timer
+	e.clock.Advance(edge.HeartbeatInterval)
+	e.stopHub()
+	e.clock.BlockUntil(2) // the next heartbeat and the backoff
+	e.cp.pending = []core.Job{job}
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(core.JobResult{Status: core.JobOK, Port: "pass"}, nil)
+	e.serve()
+	e.clock.Advance(time.Second)
+	require.Equal(t, "e1", <-e.cp.connected)
+	require.Equal(t, core.JobOK, e.cp.result(t).Result.Status)
+}

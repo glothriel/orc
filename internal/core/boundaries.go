@@ -1,0 +1,115 @@
+package core
+
+import (
+	"context"
+	"time"
+)
+
+//go:generate go tool mockgen -source=boundaries.go -destination=mocks/boundaries.go -package=mocks
+//go:generate go tool mockgen -source=stores.go -destination=mocks/stores.go -package=mocks
+//go:generate go tool mockgen -source=edge.go -destination=mocks/edge.go -package=mocks
+
+// NodeType is one node type of the DSL: its ports, the validation of its
+// attributes and its execution. One type = one implementation.
+type NodeType interface {
+	// Ports lists the ports the node exposes, excluding "exhausted", which
+	// the engine adds for nodes with a budget.
+	Ports(spec NodeSpec) []string
+	// Validate checks type-specific attributes.
+	Validate(spec NodeSpec, vc ValidationContext) []Problem
+	// Execute runs one visit of the node.
+	Execute(ctx context.Context, x ExecContext, spec NodeSpec) (Outcome, error)
+}
+
+// ValidationContext gives node types access to the definition being
+// validated and its surroundings.
+type ValidationContext interface {
+	// File returns a file of the definitions dir (path relative to it).
+	File(path string) (string, bool)
+	// DefinitionExists reports whether a definition with this name exists.
+	DefinitionExists(name string) bool
+	// Node returns another node of the same definition.
+	Node(id string) (NodeSpec, bool)
+	// Script compiles a script attribute and checks its node references.
+	Script(spec NodeSpec, attr, code string) []Problem
+}
+
+// StepFunc is the body of a durable step. Its result is JSON-encoded in
+// the journal.
+type StepFunc func(ctx context.Context) (any, error)
+
+// Workflow is the single durable workflow function (engine.RunInstance).
+type Workflow func(ctx context.Context, d Durable, in RunInput) error
+
+// Durable is the set of durable operations available inside a workflow.
+// Implementations detect step name divergence on replay and return
+// ErrNondeterminism.
+type Durable interface {
+	// Step runs fn once and records its result; on replay it returns the
+	// recorded result. The result is JSON-decoded into out (may be nil).
+	Step(ctx context.Context, name string, fn StepFunc, out any) error
+	// Recv waits for a message on topic. ok is false on timeout.
+	Recv(ctx context.Context, topic string, timeout time.Duration, out any) (ok bool, err error)
+	// Send delivers msg to another instance on topic.
+	Send(ctx context.Context, instanceID, topic string, msg any) error
+	// StartChild starts a child instance; it is idempotent by InstanceID.
+	StartChild(ctx context.Context, in RunInput) error
+}
+
+// WorkflowHost operates workflows from the outside.
+type WorkflowHost interface {
+	// Start starts an instance; idempotent by InstanceID.
+	Start(ctx context.Context, in RunInput) error
+	// Send delivers a message to an instance.
+	Send(ctx context.Context, instanceID, topic string, msg any) error
+	// Launch resumes interrupted instances after a restart.
+	Launch(ctx context.Context) error
+	// Close stops the host.
+	Close(ctx context.Context) error
+}
+
+// Evaluator renders {{...}} templates and runs scripts in a sandbox.
+type Evaluator interface {
+	// Render renders templates in a string, list or map, recursively.
+	Render(ctx context.Context, env EvalEnv, tmpl any) (any, error)
+	// Script runs the body of a JS function and returns its result.
+	Script(ctx context.Context, env EvalEnv, code string) (any, error)
+}
+
+// ExprAnalyzer compiles expressions statically (validation).
+type ExprAnalyzer interface {
+	// CheckTemplate compiles every {{...}} expression in src.
+	CheckTemplate(src string) (ExprInfo, error)
+	// CheckScript compiles a script body.
+	CheckScript(src string) (ExprInfo, error)
+	// CheckLibrary compiles a lib/*.js source.
+	CheckLibrary(src string) error
+}
+
+// JobRunner executes a job on an edge from the workflow's perspective:
+// durable dispatch and waiting for the result.
+type JobRunner interface {
+	Run(ctx context.Context, d Durable, req JobRequest) (JobResult, error)
+}
+
+// EventWaiter subscribes to domain events, receives one and unsubscribes,
+// including events that arrived before the subscription.
+type EventWaiter interface {
+	Wait(ctx context.Context, d Durable, req WaitRequest) (WaitResult, error)
+}
+
+// Clock is the only source of time.
+type Clock interface {
+	Now() time.Time
+	After(d time.Duration) <-chan time.Time
+}
+
+// IDGen is the only source of random identifiers.
+type IDGen interface {
+	NewID() string
+}
+
+// Exec is the only way to run external processes.
+type Exec interface {
+	Run(ctx context.Context, spec ExecSpec) (ExecResult, error)
+}

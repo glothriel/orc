@@ -1,0 +1,165 @@
+package cp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"orc/internal/core"
+)
+
+const (
+	// resultTimeout is the Recv timeout between liveness checks.
+	resultTimeout = 10 * time.Minute
+	// lostAfter is how long an edge may stay disconnected before its
+	// jobs fail with core.ErrAffinityLost.
+	lostAfter = 5 * time.Minute
+)
+
+// DispatcherDeps are the dependencies of the job dispatcher.
+type DispatcherDeps struct {
+	Registry *Registry
+	Jobs     core.JobStore
+	Affinity core.AffinityStore
+	Server   core.EdgeServer
+	Clock    core.Clock
+	Logger   *slog.Logger
+}
+
+// Dispatcher runs jobs on edges from a workflow (core.JobRunner).
+type Dispatcher struct {
+	d DispatcherDeps
+}
+
+var _ core.JobRunner = (*Dispatcher)(nil)
+
+// NewDispatcher returns a dispatcher.
+func NewDispatcher(d DispatcherDeps) *Dispatcher {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Dispatcher{d: d}
+}
+
+// Run dispatches the job in a durable step and waits for its result.
+func (s *Dispatcher) Run(ctx context.Context, d core.Durable, req core.JobRequest) (core.JobResult, error) {
+	var job core.Job
+	if err := d.Step(ctx, "dispatch:"+req.ID, func(ctx context.Context) (any, error) {
+		return s.dispatch(ctx, req)
+	}, &job); err != nil {
+		return core.JobResult{}, fmt.Errorf("dispatch %s: %w", req.ID, err)
+	}
+	for check := 1; ; check++ {
+		var res core.JobResult
+		ok, err := d.Recv(ctx, JobTopic(req.ID), resultTimeout, &res)
+		if err != nil {
+			return core.JobResult{}, fmt.Errorf("job %s: %w", req.ID, err)
+		}
+		if ok {
+			return res, nil
+		}
+		var lost bool
+		if err := d.Step(ctx, fmt.Sprintf("job:%s/check#%d", req.ID, check), func(ctx context.Context) (any, error) {
+			return s.lost(ctx, req.ID)
+		}, &lost); err != nil {
+			return core.JobResult{}, fmt.Errorf("job %s: %w", req.ID, err)
+		}
+		if lost {
+			return core.JobResult{Status: core.JobError, Error: fmt.Sprintf("job %s: edge disconnected for more than %s: %v", req.ID, lostAfter, core.ErrAffinityLost)}, nil
+		}
+	}
+}
+
+func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Job, error) {
+	if job, err := s.d.Jobs.Get(ctx, req.ID); err == nil {
+		// re-executed step after a crash: keep the earlier assignment
+		return job, s.send(ctx, job)
+	} else if !errors.Is(err, core.ErrNotFound) {
+		return core.Job{}, fmt.Errorf("load job: %w", err)
+	}
+	edge, err := s.pick(ctx, req)
+	if err != nil {
+		return core.Job{}, err
+	}
+	job := core.Job{ID: req.ID, InstanceID: req.InstanceID, Kind: req.Kind, Edge: edge,
+		Workspace: req.Workspace, Params: req.Params, CreatedAt: s.d.Clock.Now()}
+	if err := s.d.Jobs.Put(ctx, job); err != nil {
+		return core.Job{}, fmt.Errorf("store job: %w", err)
+	}
+	if edge != "" {
+		for _, key := range affinityKeys(req.Workspace, edge) {
+			if err := s.d.Affinity.Put(ctx, req.InstanceID, key, edge); err != nil {
+				return core.Job{}, fmt.Errorf("store affinity: %w", err)
+			}
+		}
+	}
+	return job, s.send(ctx, job)
+}
+
+// pick chooses the edge: the edge requested by the job (session
+// continuation), the (instance, repo) affinity of the workspace's
+// worktrees on branches, then the least busy edge that has every
+// repository.
+func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
+	var params struct {
+		Edge string `json:"edge"`
+	}
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return "", fmt.Errorf("job params: %w", err)
+		}
+	}
+	if params.Edge != "" {
+		return params.Edge, nil
+	}
+	// the worktrees on branches of the workspace must all live on one edge
+	found := ""
+	for _, r := range req.Workspace.Repos {
+		if r.Branch == "" {
+			continue
+		}
+		edge, err := s.d.Affinity.Get(ctx, req.InstanceID, r.Repo)
+		if errors.Is(err, core.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("load affinity: %w", err)
+		}
+		if found != "" && edge != found {
+			return "", fmt.Errorf("job %s: the worktrees of its workspace are on different edges (%s, %s)", req.ID, found, edge)
+		}
+		found = edge
+	}
+	if found != "" {
+		return found, nil
+	}
+	return s.d.Registry.choose(req.Workspace), nil
+}
+
+// send delivers a job to its edge when that edge is connected; otherwise
+// the job waits in Unfinished until the edge connects.
+func (s *Dispatcher) send(ctx context.Context, job core.Job) error {
+	if job.Edge == "" {
+		return nil
+	}
+	err := s.d.Server.SendTo(ctx, job.Edge, core.CPMessage{Job: &job})
+	if err != nil && !errors.Is(err, core.ErrNotConnected) {
+		return fmt.Errorf("send job: %w", err)
+	}
+	return nil
+}
+
+// lost reports whether the edge of a job has been gone for too long.
+func (s *Dispatcher) lost(ctx context.Context, jobID string) (bool, error) {
+	job, err := s.d.Jobs.Get(ctx, jobID)
+	if err != nil {
+		return false, fmt.Errorf("load job: %w", err)
+	}
+	if job.Edge == "" {
+		return false, nil
+	}
+	return s.d.Registry.disconnectedFor(job.Edge) > lostAfter, nil
+}

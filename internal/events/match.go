@@ -1,0 +1,85 @@
+package events
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"orc/internal/core"
+)
+
+// Match keys with a special meaning.
+const (
+	matchAuthor  = "author"
+	matchSubject = "subject"
+	authorHumans = "humans"
+)
+
+// Matches reports whether an event satisfies every key of match:
+// author: humans means a non-bot actor (any other author value is
+// compared with the actor login), subject is compared with the event
+// subject and every other key with event.data[key]; a list in match
+// accepts any of its elements.
+func Matches(match map[string]any, ev core.Event) bool {
+	for k, want := range match {
+		var got any
+		switch k {
+		case matchAuthor:
+			if want == authorHumans {
+				if ev.Actor.Bot {
+					return false
+				}
+				continue
+			}
+			got = ev.Actor.Login
+		case matchSubject:
+			got = ev.Subject
+		default:
+			got = ev.Data[k]
+		}
+		if !matchValue(want, got) {
+			return false
+		}
+	}
+	return true
+}
+
+// Accepts reports whether a subscription receives an event: its type,
+// At not before Since, not excluded (already consumed) and match.
+func Accepts(sub core.Subscription, ev core.Event) bool {
+	return slices.Contains(sub.Types, ev.Type) && !ev.At.Before(sub.Since) &&
+		!slices.Contains(sub.Exclude, ev.DedupeKey) && Matches(sub.Match, ev)
+}
+
+func matchValue(want, got any) bool {
+	if list, ok := want.([]any); ok {
+		for _, w := range list {
+			if equalJSON(w, got) {
+				return true
+			}
+		}
+		return false
+	}
+	return equalJSON(want, got)
+}
+
+// equalJSON compares values by their JSON form, so 12 equals 12.0.
+func equalJSON(a, b any) bool {
+	ja, errA := json.Marshal(a)
+	jb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(ja) == string(jb)
+}
+
+// toJSONMap returns the JSON form of v as a map (the event in input and
+// expressions).
+func toJSONMap(v any) (map[string]any, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("encode: %w", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
+	}
+	return m, nil
+}

@@ -1,0 +1,60 @@
+# Test fixture: one change on its own branch from "feature", a pull
+# request into it, a sync with the current "feature" right before the
+# merge (a conflict goes back to the agent's session), and a new sync when
+# the merge fails.
+version: 1
+name: change
+input:
+  type: object
+  required: [issue, id]
+  properties:
+    issue: { type: string }
+    id: { type: string }
+workspace:
+  repo: "{{input.issue.split('#')[0]}}"
+  branch: "change/{{input.id}}"
+  from: feature
+budgets:
+  merge_fix:  { max: 2 }
+  merge_sync: { max: 2 }
+defaults:
+  on: { failed: stop, exhausted: stop }
+output:
+  pr: "{{nodes.pr.pr}}"
+nodes:
+  implement:
+    type: agent
+    prompt: "Implement change {{input.id}}."
+    on: { done: push }
+  push:
+    type: git.push
+    on: { done: pr }
+  pr:
+    type: github.pr
+    title: "change {{input.id}}"
+    on: { done: sync }
+  sync:
+    type: git.sync-base
+    from: feature
+    on: { up-to-date: merge, merged: push-sync, conflict: resolve }
+  resolve:
+    type: agent
+    session: continue(implement)
+    budget: merge_fix
+    prompt: "Resolve the conflicts in {{nodes.sync.conflicts.join(', ')}}."
+    on: { done: push-sync }
+  push-sync:
+    type: git.push
+    message: "Merge feature into change/{{input.id}}"
+    on: { done: merge }
+  merge:
+    type: github.merge
+    pr: "{{nodes.pr.repo + '#' + nodes.pr.pr}}"
+    on: { done: done, failed: resync }
+  resync:
+    type: script
+    budget: merge_sync
+    code: "return { port: 'sync' }"
+    on: { sync: sync }
+  done: { type: end }
+  stop: { type: end, status: failed }

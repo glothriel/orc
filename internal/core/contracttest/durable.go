@@ -1,0 +1,115 @@
+package contracttest
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+)
+
+// NewHostFunc builds a WorkflowHost running wf. Recv timeouts must elapse
+// in real time (or the factory must arrange for them to fire).
+type NewHostFunc func(t *testing.T, wf core.Workflow) core.WorkflowHost
+
+type stepOut struct {
+	N    int
+	Text string
+}
+
+// RunDurable runs the Durable/WorkflowHost battery.
+func RunDurable(t *testing.T, newHost NewHostFunc) {
+	t.Helper()
+	ctx := context.Background()
+
+	t.Run("step result and error", func(t *testing.T) {
+		got := make(chan stepOut, 1)
+		errs := make(chan error, 1)
+		h := newHost(t, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+			var out stepOut
+			if err := d.Step(ctx, "a", func(context.Context) (any, error) { return stepOut{N: 7, Text: "x"}, nil }, &out); err != nil {
+				return err
+			}
+			got <- out
+			errs <- d.Step(ctx, "b", func(context.Context) (any, error) { return nil, core.ErrAffinityLost }, nil)
+			return nil
+		})
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.Equal(t, stepOut{N: 7, Text: "x"}, <-got)
+		require.ErrorContains(t, <-errs, core.ErrAffinityLost.Error())
+	})
+
+	t.Run("start is idempotent", func(t *testing.T) {
+		var runs atomic.Int32
+		release := make(chan struct{})
+		done := make(chan struct{}, 2)
+		h := newHost(t, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+			runs.Add(1)
+			<-release
+			done <- struct{}{}
+			return nil
+		})
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		close(release)
+		<-done
+		require.Equal(t, int32(1), runs.Load())
+	})
+
+	t.Run("send from host and recv", func(t *testing.T) {
+		got := make(chan stepOut, 1)
+		h := newHost(t, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+			var msg stepOut
+			ok, err := d.Recv(ctx, "topic", time.Hour, &msg)
+			if err != nil || !ok {
+				return err
+			}
+			got <- msg
+			return nil
+		})
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Send(ctx, "w1", "topic", stepOut{N: 1}))
+		require.Equal(t, stepOut{N: 1}, <-got)
+	})
+
+	t.Run("recv timeout", func(t *testing.T) {
+		got := make(chan bool, 1)
+		h := newHost(t, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+			ok, err := d.Recv(ctx, "never", time.Millisecond, nil)
+			got <- ok
+			return err
+		})
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.False(t, <-got)
+	})
+
+	t.Run("child sends to parent", func(t *testing.T) {
+		got := make(chan core.ChildResult, 1)
+		h := newHost(t, func(ctx context.Context, d core.Durable, in core.RunInput) error {
+			if in.ParentID != "" {
+				return d.Send(ctx, in.ParentID, core.TopicChild, core.ChildResult{InstanceID: in.InstanceID, Key: in.Key, Status: core.InstanceSuccess})
+			}
+			child := core.RunInput{InstanceID: in.InstanceID + "/c", ParentID: in.InstanceID, Key: "k"}
+			if err := d.StartChild(ctx, child); err != nil {
+				return err
+			}
+			if err := d.StartChild(ctx, core.RunInput{InstanceID: in.InstanceID + "/c", ParentID: in.InstanceID, Key: "k"}); err != nil {
+				return err
+			}
+			var res core.ChildResult
+			if _, err := d.Recv(ctx, core.TopicChild, time.Hour, &res); err != nil {
+				return err
+			}
+			got <- res
+			return nil
+		})
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "p"}))
+		res := <-got
+		require.Equal(t, "p/c", res.InstanceID)
+		require.Equal(t, "k", res.Key)
+		require.Equal(t, core.InstanceSuccess, res.Status)
+	})
+}

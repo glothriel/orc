@@ -1,0 +1,259 @@
+//go:build integration
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// TestMain builds the orc and fakeagent binaries used by agent tests
+// (orc mcp-result must be a real orc binary).
+func TestMain(m *testing.M) {
+	if os.Getenv(helperEnv) != "" {
+		os.Exit(m.Run())
+	}
+	dir, err := os.MkdirTemp("", "orc-bin-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	for _, b := range []string{"orc", "fakeagent"} {
+		out, err := exec.Command("go", "build", "-o", filepath.Join(dir, b), "orc/cmd/"+b).CombinedOutput()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "build %s: %v\n%s", b, err, out)
+			os.Exit(2)
+		}
+	}
+	_ = os.Setenv("ORC_TEST_BIN", dir)
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func bin(name string) string { return filepath.Join(os.Getenv("ORC_TEST_BIN"), name) }
+
+type agentState struct {
+	Sessions []string `json:"sessions"`
+	Prompts  []struct {
+		Session string `json:"session"`
+		Text    string `json:"text"`
+		Rule    int    `json:"rule"`
+	} `json:"prompts"`
+}
+
+// agentFixture runs orc dev with fakeagent as the claude runner.
+func agentFixture(t *testing.T, definition string, scenario map[string]any) (devFixture, string) {
+	t.Helper()
+	scenarioPath := filepath.Join(t.TempDir(), "scenario.json")
+	b, err := json.Marshal(scenario)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(scenarioPath, b, 0o600))
+	extra := fmt.Sprintf("mcp_command: %s\nrunners:\n  claude: { command: %s, args: [--scenario, %s] }\n", bin("orc"), bin("fakeagent"), scenarioPath)
+	return newDevFixture(t, map[string]string{"work.yaml": definition, "schemas/count.json": `{"type":"object","required":["count"],"properties":{"count":{"type":"integer"}}}`}, extra), scenarioPath
+}
+
+func readState(t *testing.T, scenarioPath string) agentState {
+	t.Helper()
+	b, err := os.ReadFile(scenarioPath + ".state.json")
+	require.NoError(t, err)
+	var st agentState
+	require.NoError(t, json.Unmarshal(b, &st))
+	return st
+}
+
+const agentDefinition = `version: 1
+name: work
+workspace: { repo: org/api, branch: bot/agent }
+defaults: { on: { failed: bad } }
+output: { summary: "{{nodes.implement.summary}}", count: "{{nodes.implement.count}}", verdict: "{{nodes.implement.verdict}}" }
+nodes:
+  implement:
+    type: agent
+    prompt: "Implement the task for {{input.issue}}"
+    verdicts: [approve, changes]
+    result: { $ref: schemas/count.json }
+    on: { approve: done, changes: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+func submit(summary string, count any) map[string]any {
+	return map[string]any{"submit": map[string]any{"summary": summary, "verdict": "approve", "count": count}}
+}
+
+// TestAgentReminderThenSuccess: no submit_result, the reminder in the same
+// session, then a valid result. The agent's file is committed and pushed.
+func TestAgentReminderThenSuccess(t *testing.T) {
+	f, sc := agentFixture(t, agentDefinition, map[string]any{"rules": []any{
+		map[string]any{"match": "Implement the task for ABC-1", "actions": []any{
+			map[string]any{"write_file": map[string]any{"path": "feature.txt", "content": "done\n"}},
+			map[string]any{"permission": "Edit feature.txt"},
+			map[string]any{"message": "I changed feature.txt"},
+		}},
+		map[string]any{"match": "ended your turn without calling submit_result", "actions": []any{submit("all good", 3)}},
+	}})
+	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
+	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
+	require.Contains(t, out, `"count":3`)
+	require.Contains(t, out, `"summary":"all good"`)
+	st := readState(t, sc)
+	require.Len(t, st.Prompts, 2)
+	require.Contains(t, st.Prompts[0].Text, "call the tool `submit_result` exactly once", "the contract is appended")
+	require.Contains(t, st.Prompts[0].Text, "Allowed values of `verdict`: approve, changes.")
+	require.Equal(t, st.Prompts[0].Session, st.Prompts[1].Session, "the reminder goes to the same session")
+	require.Equal(t, "done", gitRun(t, f.bare, "show", "bot/agent:feature.txt"))
+	require.Equal(t, "implement#1", gitRun(t, f.bare, "log", "-1", "--format=%s", "bot/agent"))
+}
+
+// TestAgentNoResultAfterReminder: still no result after the reminder
+// gives the failed port.
+func TestAgentNoResultAfterReminder(t *testing.T) {
+	f, sc := agentFixture(t, agentDefinition, map[string]any{"rules": []any{
+		map[string]any{"match": ".", "actions": []any{map[string]any{"message": "thinking"}}},
+	}})
+	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
+	require.Equal(t, 1, code, out)
+	require.Contains(t, errOut, "instance failed")
+	require.Len(t, readState(t, sc).Prompts, 2)
+	runs := nodeRuns(t, f)
+	require.Contains(t, runs["implement"], "no submit_result")
+	require.Contains(t, runs["implement"], "disableSideloadFlags")
+}
+
+// TestAgentInvalidResultCorrected: a result rejected by the schema is
+// corrected in the same turn.
+func TestAgentInvalidResultCorrected(t *testing.T) {
+	f, sc := agentFixture(t, agentDefinition, map[string]any{"rules": []any{
+		map[string]any{"match": "Implement", "actions": []any{submit("first", "three"), submit("second", 3)}},
+	}})
+	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
+	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
+	require.Contains(t, out, `"summary":"second"`)
+	require.Len(t, readState(t, sc).Prompts, 1, "no reminder needed")
+	events := jobEvents(t, f, "implement")
+	require.Contains(t, events, "invalid result", "the agent saw the validation error")
+}
+
+const continueDefinition = `version: 1
+name: work
+workspace: { repo: org/api, branch: bot/agent }
+defaults: { on: { failed: bad } }
+nodes:
+  implement:
+    type: agent
+    prompt: "Implement it"
+    on: { done: fix }
+  fix:
+    type: agent
+    session: continue(implement)
+    prompt: "Fix it"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+// TestAgentSessionLoad: continue(X) resumes the session with session/load.
+func TestAgentSessionLoad(t *testing.T) {
+	f, sc := agentFixture(t, continueDefinition, map[string]any{"load_session": true, "rules": []any{
+		map[string]any{"match": "it", "actions": []any{map[string]any{"submit": map[string]any{"summary": "ok"}}}},
+	}})
+	code, out, errOut := f.run(t, "--start", "work", "--exit")
+	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
+	st := readState(t, sc)
+	require.Len(t, st.Sessions, 1, "the second job loads the first session")
+	require.Len(t, st.Prompts, 2)
+	require.Equal(t, st.Prompts[0].Session, st.Prompts[1].Session)
+}
+
+// TestAgentWithoutLoadSession: an agent without loadSession fails the
+// continuing node with ErrAffinityLost.
+func TestAgentWithoutLoadSession(t *testing.T) {
+	f, _ := agentFixture(t, continueDefinition, map[string]any{"load_session": false, "rules": []any{
+		map[string]any{"match": "it", "actions": []any{map[string]any{"submit": map[string]any{"summary": "ok"}}}},
+	}})
+	code, _, _ := f.run(t, "--start", "work", "--exit")
+	require.Equal(t, 1, code)
+	require.Contains(t, nodeRuns(t, f)["fix"], "affinity lost")
+}
+
+// nodeRuns returns node id -> error of its last run, read from orc.db.
+func nodeRuns(t *testing.T, f devFixture) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	rows := sqliteQuery(t, filepath.Join(f.dir, "data", "orc.db"), "SELECT data FROM node_runs")
+	for _, r := range rows {
+		var nr struct {
+			NodeID string
+			Error  string
+		}
+		require.NoError(t, json.Unmarshal([]byte(r), &nr))
+		out[nr.NodeID] = nr.Error
+	}
+	return out
+}
+
+// jobEvents returns the concatenated events of the first job of a node.
+func jobEvents(t *testing.T, f devFixture, node string) string {
+	t.Helper()
+	rows := sqliteQuery(t, filepath.Join(f.dir, "data", "orc.db"), "SELECT data FROM job_events WHERE job_id LIKE '%/"+node+"/1' ORDER BY seq")
+	return strings.Join(rows, "\n")
+}
+
+const specDefinition = `version: 1
+name: work
+workspace:
+  repos:
+    - { repo: org/specs, branch: "spec/{{input.issue}}" }
+    - org/api
+defaults: { on: { failed: bad } }
+nodes:
+  plan:
+    type: agent
+    prompt: "Write the spec for {{input.issue}}"
+    on: { done: check }
+  check:
+    type: check
+    workspace: { repo: org/specs, branch: "spec/{{input.issue}}" }
+    cmd: "test -f spec.md"
+    on: { pass: done, fail: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+// TestAgentMixedWorkspace: one agent reads org/api at its base and writes
+// the spec into org/specs on a branch; only org/specs is committed and
+// pushed, its rules reach the prompt, and a later single-repository node
+// sees the same worktree.
+func TestAgentMixedWorkspace(t *testing.T) {
+	f, sc := agentFixture(t, specDefinition, map[string]any{"rules": []any{
+		map[string]any{"match": "Write the spec for ABC-1", "actions": []any{
+			map[string]any{"write_file": map[string]any{"path": "org__specs/spec.md", "content": "# Spec of ABC-1\n"}},
+			map[string]any{"write_file": map[string]any{"path": "org__api/stray.txt", "content": "not pushed\n"}},
+			map[string]any{"submit": map[string]any{"summary": "spec written"}},
+		}},
+	}})
+	specs := makeRemote(t, f.remotes, "org/specs", map[string]string{
+		".orc/repo.yaml": "description: specs\nbase: main\nrules: RULES.md\n",
+		"RULES.md":       "Specs follow the template.\n",
+	})
+	edge, err := os.ReadFile(f.edgeYAML)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(f.edgeYAML, []byte(strings.Replace(string(edge), "repos: [org/api]", "repos: [org/api, org/specs]", 1)), 0o600))
+
+	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
+	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
+	require.Equal(t, "# Spec of ABC-1", gitRun(t, specs, "show", "spec/ABC-1:spec.md"))
+	require.Equal(t, "plan#1", gitRun(t, specs, "log", "-1", "--format=%s", "spec/ABC-1"))
+	require.NotContains(t, gitRun(t, f.bare, "branch", "--list"), "spec/", "the read-only repository is not pushed")
+	st := readState(t, sc)
+	require.Len(t, st.Prompts, 1)
+	require.Contains(t, st.Prompts[0].Text, "Specs follow the template.")
+}

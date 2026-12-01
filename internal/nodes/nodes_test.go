@@ -1,0 +1,301 @@
+package nodes_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"orc/internal/core"
+	"orc/internal/core/mocks"
+	"orc/internal/nodes"
+	storemem "orc/internal/store/memory"
+)
+
+// vc is a ValidationContext mock that knows a few files, definitions and nodes.
+func vc(t *testing.T) *mocks.MockValidationContext {
+	ctrl := gomock.NewController(t)
+	m := mocks.NewMockValidationContext(ctrl)
+	files := map[string]string{"prompts/dev.md": "dev", "prompts/x.md": "x",
+		"schemas/plan.json":     `{"type":"object","properties":{"title":{"type":"string"}}}`,
+		"schemas/reserved.json": `{"type":"object","properties":{"verdict":{"type":"string"},"session_id":{"type":"string"}}}`,
+		"schemas/broken.json":   `{`}
+	m.EXPECT().File(gomock.Any()).DoAndReturn(func(p string) (string, bool) { src, ok := files[p]; return src, ok }).AnyTimes()
+	m.EXPECT().DefinitionExists(gomock.Any()).DoAndReturn(func(n string) bool { return n == "task" }).AnyTimes()
+	m.EXPECT().Node(gomock.Any()).DoAndReturn(func(id string) (core.NodeSpec, bool) {
+		switch id {
+		case "impl":
+			return core.NodeSpec{ID: "impl", Type: "agent"}, true
+		case "chk":
+			return core.NodeSpec{ID: "chk", Type: "check"}, true
+		}
+		return core.NodeSpec{}, false
+	}).AnyTimes()
+	m.EXPECT().Script(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	return m
+}
+
+func spec(typ string, attrs map[string]any) core.NodeSpec {
+	return core.NodeSpec{ID: "n", Type: typ, Line: 3, Lines: map[string]int{}, Attrs: attrs}
+}
+
+func messages(probs []core.Problem) []string {
+	var out []string
+	for _, p := range probs {
+		out = append(out, p.Message)
+	}
+	return out
+}
+
+func TestValidate(t *testing.T) {
+	maps := storemem.NewMaps()
+	defs := storemem.NewDefinitions()
+	tests := []struct {
+		name string
+		typ  core.NodeType
+		spec core.NodeSpec
+		want []string
+	}{
+		{"end ok", nodes.NewEnd(), spec("end", map[string]any{"status": "failed"}), nil},
+		{"end bad status", nodes.NewEnd(), spec("end", map[string]any{"status": 1.0}), []string{`node "n": attribute "status" must be a string`}},
+		{"script missing code", nodes.NewScript(), spec("script", map[string]any{}), []string{`node "n": missing required attribute "code"`}},
+		{"wait ok", nodes.NewWait(), spec("wait", map[string]any{"event": []any{"a", "b"}, "timeout": "30m", "match": map[string]any{}}), nil},
+		{"wait empty list", nodes.NewWait(), spec("wait", map[string]any{"event": []any{}}), []string{`node "n": event list is empty`}},
+		{"wait timeout port name", nodes.NewWait(), spec("wait", map[string]any{"event": "timeout"}), []string{`node "n": event types must be unique, non-empty and not "timeout"`}},
+		{"wait bad types", nodes.NewWait(), spec("wait", map[string]any{"event": 1.0, "timeout": 5.0, "match": "x"}), []string{
+			`node "n": attribute "event" must be a string or a list of strings`,
+			`node "n": attribute "match" must be a mapping`,
+			`node "n": attribute "timeout" must be a duration (e.g. 30m, 14d)`,
+		}},
+		{"wait bad day duration", nodes.NewWait(), spec("wait", map[string]any{"event": "x", "timeout": "xd"}), []string{`node "n": attribute "timeout" must be a duration (e.g. 30m, 14d)`}},
+		{"map ok", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "concurrency": map[string]any{"total": 2.0, "per_group": 1.0}}), nil},
+		{"map bad", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "nope", "concurrency": map[string]any{"total": 0.5, "max": 1.0}}), []string{
+			`node "n": run: definition "nope" does not exist`,
+			`node "n": unknown concurrency key "max"`,
+			`node "n": concurrency.total must be a positive integer`,
+		}},
+		{"agent ok", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)",
+			"prompt": map[string]any{"file": "prompts/x.md", "with": map[string]any{}}, "result": map[string]any{"$ref": "schemas/plan.json"}}), nil},
+		{"agent needs role or prompt", nodes.NewAgent(nil), spec("agent", map[string]any{}), []string{`node "n": agent needs role or prompt`}},
+		{"agent bad", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "ghost", "verdicts": []any{"failed"}, "session": "resume(impl)",
+			"result": map[string]any{"$ref": "schemas/none.json"}}), []string{
+			`node "n": role file prompts/ghost.md does not exist`,
+			`node "n": verdicts must be unique, non-empty and not "failed"`,
+			`node "n": result $ref schemas/none.json does not exist`,
+			`node "n": session must be continue(<agent node>), got "resume(impl)"`,
+		}},
+		{"agent result reserved ref", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "result": map[string]any{"$ref": "schemas/reserved.json"}}),
+			[]string{`node "n": result schema declares fields set by orc: verdict, session_id`}},
+		{"agent result reserved inline", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x",
+			"result": map[string]any{"type": "object", "properties": map[string]any{"edge": map[string]any{}}}}),
+			[]string{`node "n": result schema declares fields set by orc: edge`}},
+		{"agent result broken ref", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "result": map[string]any{"$ref": "schemas/broken.json"}}),
+			[]string{`node "n": result $ref schemas/broken.json: unexpected end of JSON input`}},
+		{"agent continue missing", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "session": "continue(ghost)"}), []string{`node "n": continue(ghost): node does not exist`}},
+		{"agent continue non agent", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "session": "continue(chk)"}), []string{`node "n": continue(chk): node is check, not agent`}},
+		{"agent continue self", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "session": "continue(n)"}), []string{`node "n": continue(n) must point to another agent node`}},
+		{"agent prompt map bad", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": map[string]any{"file": "prompts/none.md", "with": 1.0, "extra": 1.0}}), []string{
+			`node "n": unknown prompt key "extra"`,
+			`node "n": prompt file prompts/none.md does not exist`,
+			`node "n": prompt.with must be a mapping`,
+		}},
+		{"agent prompt map without file", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": map[string]any{}}), []string{`node "n": prompt.file must be a string`}},
+		{"agent prompt wrong type", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": 1.0}), []string{`node "n": prompt must be a string or {file, with}`}},
+		{"check run", nodes.NewCheck(), spec("check", map[string]any{"run": "validate", "timeout": "1h"}), nil},
+		{"check neither", nodes.NewCheck(), spec("check", map[string]any{}), []string{`node "n": exactly one of run and cmd is required`}},
+		{"check bad run", nodes.NewCheck(), spec("check", map[string]any{"run": "lint"}), []string{`node "n": run must be validate or setup, got "lint"`}},
+		{"declared unknown attr", nodes.NewGitPush(), spec("git.push", map[string]any{"msg": "x"}), []string{`node "n": unknown attribute "msg" for type git.push`}},
+		{"declared required", nodes.NewJiraComment(nil), spec("jira.comment", map[string]any{}), []string{`node "n": missing required attribute "body"`}},
+		{"declared list attr", nodes.NewGitHubPR(nil, nil, nil), spec("github.pr", map[string]any{"labels": []any{"a"}}), nil},
+		{"sync-base from", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": "feature/x"}), nil},
+		{"sync-base from type", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": 1}), []string{`node "n": attribute "from" must be a string`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, messages(tt.typ.Validate(tt.spec, vc(t))))
+		})
+	}
+}
+
+func TestWorkspaceOnlyOnEdgeTypes(t *testing.T) {
+	ws := map[string]any{"repo": "org/api"}
+	for _, typ := range []core.NodeType{nodes.NewEnd(), nodes.NewWait(), nodes.NewJiraComment(nil), nodes.NewReposCatalog(nil, nil), nodes.NewGitHubComment(nil), nodes.NewGitHubMerge(nil, nil, nil)} {
+		s := spec("x", map[string]any{"event": "e", "body": "b", "target": "t", "pr": "1"})
+		s.Workspace = ws
+		require.Contains(t, messages(typ.Validate(s, vc(t))), `node "n": type x does not accept workspace`)
+	}
+	for _, typ := range []core.NodeType{nodes.NewGitPush(), nodes.NewGitSyncBase(), nodes.NewGitHubPR(nil, nil, nil)} {
+		s := spec("x", nil)
+		s.Workspace = ws
+		require.Empty(t, typ.Validate(s, vc(t)))
+	}
+	s := spec("script", map[string]any{"code": "return {port: 'a'}"})
+	s.Workspace = ws
+	require.Len(t, nodes.NewScript().Validate(s, vc(t)), 1)
+	s = spec("map", map[string]any{"items": "x", "key": "k", "run": "task"})
+	s.Workspace = ws
+	require.Len(t, nodes.NewMap(nil, nil).Validate(s, vc(t)), 1)
+}
+
+func TestPorts(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  core.NodeType
+		spec core.NodeSpec
+		want []string
+	}{
+		{"end", nodes.NewEnd(), spec("end", nil), nil},
+		{"script", nodes.NewScript(), core.NodeSpec{On: map[string]string{"b": "x", "a": "y", "failed": "z"}}, []string{"failed", "a", "b"}},
+		{"wait single", nodes.NewWait(), spec("wait", map[string]any{"event": "e"}), []string{"event"}},
+		{"wait list timeout", nodes.NewWait(), spec("wait", map[string]any{"event": []any{"a", "b"}, "timeout": "1h"}), []string{"a", "b", "timeout"}},
+		{"map", nodes.NewMap(nil, nil), spec("map", nil), []string{"done", "failed", "invalid"}},
+		{"agent verdicts", nodes.NewAgent(nil), spec("agent", map[string]any{"verdicts": []any{"approve", "changes"}}), []string{"approve", "changes", "failed"}},
+		{"agent done", nodes.NewAgent(nil), spec("agent", nil), []string{"done", "failed"}},
+		{"check", nodes.NewCheck(), spec("check", nil), []string{"pass", "fail", "failed"}},
+		{"git.sync-base", nodes.NewGitSyncBase(), spec("x", nil), []string{"up-to-date", "merged", "conflict", "failed"}},
+		{"git.push", nodes.NewGitPush(), spec("x", nil), []string{"done", "failed"}},
+		{"github.pr", nodes.NewGitHubPR(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
+		{"github.comment", nodes.NewGitHubComment(nil), spec("x", nil), []string{"done", "failed"}},
+		{"github.merge", nodes.NewGitHubMerge(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
+		{"jira.comment", nodes.NewJiraComment(nil), spec("x", nil), []string{"done", "failed"}},
+		{"repos.catalog", nodes.NewReposCatalog(nil, nil), spec("x", nil), []string{"done", "failed"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, tt.typ.Ports(tt.spec))
+		})
+	}
+}
+
+// passThrough makes a Durable mock run steps live with JSON round trips.
+func passThrough(d *mocks.MockDurable) {
+	d.EXPECT().Step(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ string, fn core.StepFunc, out any) error {
+			v, err := fn(ctx)
+			if err != nil {
+				return err
+			}
+			if out == nil {
+				return nil
+			}
+			b, _ := json.Marshal(v)
+			return json.Unmarshal(b, out)
+		}).AnyTimes()
+}
+
+func TestWaitExecute(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	d := mocks.NewMockDurable(ctrl)
+	passThrough(d)
+	ev := mocks.NewMockEvaluator(ctrl)
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), map[string]any{"pr": "{{input.pr}}"}).Return(map[string]any{"pr": "org/a#1"}, nil)
+	waiter := mocks.NewMockEventWaiter(ctrl)
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	since := started.Add(-time.Minute)
+	waiter.EXPECT().Wait(gomock.Any(), d, core.WaitRequest{
+		SubscriptionID: "i/w/2", InstanceID: "i", Prefix: "w#2", Types: []string{"pr.merged", "pr.closed"},
+		Match: map[string]any{"pr": "org/a#1"}, Since: since, Exclude: []string{"k1"}, Timeout: 48 * time.Hour,
+	}).Return(core.WaitResult{Event: core.Event{Type: "pr.closed", Data: map[string]any{"pr": "org/a#1"}}}, nil)
+	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Node: "w", Visit: 2, Prefix: "w#2", StartedAt: started,
+		EventsSince: since, Consumed: []string{"k1"}, Durable: d, Eval: ev, Events: waiter}
+	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{
+		"event": []any{"pr.merged", "pr.closed"}, "match": map[string]any{"pr": "{{input.pr}}"}, "timeout": "2d",
+	}))
+	require.NoError(t, err)
+	require.Equal(t, "pr.closed", out.Port)
+	require.Equal(t, "pr.closed", out.Event.Type)
+	require.Equal(t, map[string]any{"pr": "org/a#1"}, out.Output["data"])
+
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("bad template"))
+	_, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": "e", "match": map[string]any{"x": "{{"}}))
+	require.ErrorContains(t, err, "bad template")
+}
+
+func TestScriptExecute(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	d := mocks.NewMockDurable(ctrl)
+	passThrough(d)
+	ev := mocks.NewMockEvaluator(ctrl)
+	x := core.ExecContext{Prefix: "s#1", Durable: d, Eval: ev}
+	s := spec("script", map[string]any{"code": "return x"})
+	s.On = map[string]string{"ok": "next"}
+	tests := []struct {
+		name    string
+		result  any
+		err     error
+		want    core.Outcome
+		wantErr string
+	}{
+		{"ok", map[string]any{"port": "ok", "vars": map[string]any{"a": 1.0}, "output": "o"}, nil,
+			core.Outcome{Port: "ok", Vars: map[string]any{"a": 1.0}, Output: map[string]any{"output": "o"}}, ""},
+		{"null vars", map[string]any{"port": "ok", "vars": nil}, nil, core.Outcome{Port: "ok", Output: map[string]any{"output": nil}}, ""},
+		{"eval error", nil, errors.New("boom"), core.Outcome{}, "boom"},
+		{"not an object", "x", nil, core.Outcome{}, "must return an object"},
+		{"no port", map[string]any{}, nil, core.Outcome{}, "no string port"},
+		{"unknown port", map[string]any{"port": "zz"}, nil, core.Outcome{}, `port "zz"`},
+		{"bad vars", map[string]any{"port": "ok", "vars": []any{}}, nil, core.Outcome{}, "vars must be an object"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ev.EXPECT().Script(gomock.Any(), gomock.Any(), "return x").Return(tt.result, tt.err)
+			out, err := nodes.NewScript().Execute(context.Background(), x, s)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, out)
+		})
+	}
+}
+
+func TestEndExecute(t *testing.T) {
+	out, err := nodes.NewEnd().Execute(context.Background(), core.ExecContext{}, spec("end", nil))
+	require.NoError(t, err)
+	require.Equal(t, core.InstanceSuccess, out.Final.Status)
+	out, err = nodes.NewEnd().Execute(context.Background(), core.ExecContext{}, spec("end", map[string]any{"status": "failed"}))
+	require.NoError(t, err)
+	require.Equal(t, core.InstanceFailed, out.Final.Status)
+}
+
+func TestMapExpandStoreErrors(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	d := mocks.NewMockDurable(ctrl)
+	passThrough(d)
+	ev := mocks.NewMockEvaluator(ctrl)
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, env core.EvalEnv, v any) (any, error) {
+		if v == "{{items}}" {
+			return []any{"a"}, nil
+		}
+		return env.Scope["item"], nil
+	}).AnyTimes()
+	maps := mocks.NewMockMapStore(ctrl)
+	defs := mocks.NewMockDefinitionStore(ctrl)
+	defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Definition{Hash: "h"}, nil).AnyTimes()
+	s := spec("map", map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task"})
+	s.ID = "m"
+	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}}}
+
+	maps.EXPECT().Get(gomock.Any(), "i", "m").Return(core.MapExpansion{}, errors.New("db down"))
+	_, err := nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
+	require.ErrorContains(t, err, "db down")
+
+	maps.EXPECT().Get(gomock.Any(), "i", "m").Return(core.MapExpansion{}, core.ErrNotFound)
+	maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(errors.New("disk full"))
+	_, err = nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
+	require.ErrorContains(t, err, "disk full")
+
+	maps.EXPECT().Get(gomock.Any(), "i", "m").Return(core.MapExpansion{}, core.ErrNotFound)
+	maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
+	d2 := mocks.NewMockDurable(ctrl)
+	passThrough(d2)
+	d2.EXPECT().StartChild(gomock.Any(), core.RunInput{InstanceID: "i/m/a", DefinitionHash: "h", Input: map[string]any{}, ParentID: "i", ParentNode: "m", Key: "a"}).
+		Return(errors.New("host down"))
+	x.Durable = d2
+	_, err = nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
+	require.ErrorContains(t, err, "host down")
+}

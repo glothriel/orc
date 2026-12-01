@@ -1,0 +1,148 @@
+// Package jira is the Jira Cloud integration: a REST client, the event
+// source (poller and webhooks) and differ for issues, and the comment
+// boundary of the jira.comment node.
+package jira
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"orc/internal/core"
+)
+
+// SourceName is the name of the source and EntityRef.Source.
+const SourceName = "jira"
+
+// Config configures the integration (orc.yaml jira section with the
+// secrets resolved).
+type Config struct {
+	BaseURL      string
+	Email        string
+	Token        string
+	BotAccountID string
+	WebhookToken string
+	JQL          string
+}
+
+// Client is a minimal Jira Cloud REST client (basic auth email:token).
+type Client struct {
+	base, email, token string
+	http               *http.Client
+}
+
+// NewClient returns a client of the site at baseURL.
+func NewClient(baseURL, email, token string, hc *http.Client) *Client {
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	return &Client{base: strings.TrimRight(baseURL, "/"), email: email, token: token, http: hc}
+}
+
+// StatusError is a non-2xx answer of the API.
+type StatusError struct {
+	Method, Path string
+	Status       int
+	Message      string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("jira %s %s: %d %s", e.Method, e.Path, e.Status, e.Message)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("jira %s %s: encode: %w", method, path, err)
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return fmt.Errorf("jira %s %s: %w", method, path, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.SetBasicAuth(c.email, c.token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("jira %s %s: %w", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("jira %s %s: read: %w", method, path, err)
+	}
+	if resp.StatusCode/100 != 2 {
+		var msg struct {
+			ErrorMessages []string `json:"errorMessages"`
+		}
+		_ = json.Unmarshal(b, &msg)
+		se := &StatusError{Method: method, Path: path, Status: resp.StatusCode, Message: strings.Join(msg.ErrorMessages, "; ")}
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			return fmt.Errorf("%w: %w", se, core.ErrNotFound)
+		case http.StatusUnauthorized:
+			return fmt.Errorf("%w: %w", se, core.ErrUnauthorized)
+		}
+		return se
+	}
+	if out == nil || len(b) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return fmt.Errorf("jira %s %s: decode: %w", method, path, err)
+	}
+	return nil
+}
+
+type account struct {
+	AccountID   string `json:"accountId"`
+	DisplayName string `json:"displayName"`
+}
+
+type property struct {
+	Key   string         `json:"key"`
+	Value map[string]any `json:"value"`
+}
+
+type apiComment struct {
+	ID         string     `json:"id"`
+	Author     account    `json:"author"`
+	Body       any        `json:"body"`
+	Properties []property `json:"properties"`
+}
+
+type commentPage struct {
+	StartAt    int          `json:"startAt"`
+	MaxResults int          `json:"maxResults"`
+	Total      int          `json:"total"`
+	Comments   []apiComment `json:"comments"`
+}
+
+// comments lists every comment of an issue.
+func (c *Client) comments(ctx context.Context, key, expand string) ([]apiComment, error) {
+	var all []apiComment
+	for {
+		path := fmt.Sprintf("/rest/api/3/issue/%s/comment?startAt=%d&maxResults=100", key, len(all))
+		if expand != "" {
+			path += "&expand=" + expand
+		}
+		var page commentPage
+		if err := c.do(ctx, http.MethodGet, path, nil, &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Comments...)
+		if len(page.Comments) == 0 || len(all) >= page.Total {
+			return all, nil
+		}
+	}
+}

@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+// Protocol between the control plane (CP) and edges. The edge always
+// connects outbound and keeps one bidirectional stream. Job parameters and
+// results are JSON so a new job kind does not change the protocol.
+package orc.v1;
+
+option go_package = "orc/internal/transport/grpc/orcv1;orcv1";
+
+service EdgeService {
+  // Connect opens the edge stream; the first edge message is Register.
+  // Authentication: metadata "authorization: Bearer <token>".
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+}
+
+// ConnectRequest is a message from an edge to the CP.
+message ConnectRequest {
+  oneof msg {
+    Register register = 1;
+    Accepted accepted = 2;
+    JobEvent event = 3;
+    JobResult result = 4;
+    Heartbeat heartbeat = 5;
+  }
+}
+
+// ConnectResponse is a message from the CP to an edge.
+message ConnectResponse {
+  oneof msg {
+    Job job = 1;
+    Cancel cancel = 2;
+  }
+}
+
+message Register {
+  string edge_id = 1;
+  string version = 2;
+  repeated string repos = 3;
+  repeated string runners = 4;
+  int32 active_jobs = 5;
+}
+
+message Accepted {
+  string job_id = 1;
+}
+
+message JobEvent {
+  string job_id = 1;
+  int64 seq = 2;
+  string kind = 3;
+  // JSON.
+  bytes data = 4;
+  int64 at_unix_nano = 5;
+}
+
+message JobResult {
+  string job_id = 1;
+  string status = 2;
+  string port = 3;
+  // JSON object.
+  bytes output = 4;
+  string error = 5;
+}
+
+message Heartbeat {
+  int32 active_jobs = 1;
+}
+
+// Workspace is the set of repositories a job runs in.
+message Workspace {
+  repeated RepoRef repos = 1;
+}
+
+// RepoRef is one repository of a workspace: writable on branch, or
+// read-only (on branch, or at the manifest base without a branch).
+message RepoRef {
+  string repo = 1;
+  string branch = 2;
+  string from = 3;
+  bool read_only = 4;
+}
+
+message Job {
+  string id = 1;
+  string instance_id = 2;
+  string kind = 3;
+  Workspace workspace = 4;
+  // JSON object.
+  bytes params = 5;
+  string edge = 6;
+  int64 created_at_unix_nano = 7;
+}
+
+message Cancel {
+  string job_id = 1;
+}

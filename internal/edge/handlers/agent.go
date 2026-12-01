@@ -1,0 +1,143 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"orc/internal/core"
+)
+
+// NoResultHint explains a missing submit_result.
+const NoResultHint = "the agent ended its turn twice without a valid submit_result; " +
+	"if the tool was not offered at all, a managed policy such as disableSideloadFlags may have disabled client MCP servers"
+
+// Agent runs one agent turn (plus one reminder) and collects its result.
+type Agent struct {
+	runner   core.AgentRunner
+	results  core.ResultCollector
+	exec     core.Exec
+	reminder string
+}
+
+// NewAgent returns the agent handler; reminder is sent when the first
+// turn ends without a valid result.
+func NewAgent(runner core.AgentRunner, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
+	return &Agent{runner: runner, results: results, exec: exec, reminder: reminder}
+}
+
+type agentParams struct {
+	Runner      string `json:"runner"`
+	PromptParts struct {
+		Role     string `json:"role"`
+		Node     string `json:"node"`
+		Contract string `json:"contract"`
+	} `json:"prompt_parts"`
+	SessionID     string          `json:"session_id"`
+	Verdicts      []string        `json:"verdicts"`
+	ResultSchema  json.RawMessage `json:"result_schema"`
+	CommitMessage string          `json:"commit_message"`
+}
+
+// Handle runs the agent in the workspace.
+func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
+	p, err := params[agentParams](job)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	mcp, err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema})
+	if err != nil {
+		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
+	}
+	defer a.results.Forget(job.ID)
+
+	rules := repoRules(ws)
+	var parts []string
+	for _, part := range []string{p.PromptParts.Role, rules, p.PromptParts.Node, p.PromptParts.Contract} {
+		if strings.TrimSpace(part) != "" {
+			parts = append(parts, strings.TrimSpace(part))
+		}
+	}
+	prompt := strings.Join(parts, "\n\n")
+
+	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Cwd: ws.Path, SessionID: p.SessionID, MCP: []core.MCPServer{mcp}})
+	if err != nil {
+		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
+	}
+	defer func() { _ = session.Close() }()
+	if err := session.Prompt(ctx, prompt, sink); err != nil {
+		return core.JobResult{}, err
+	}
+	res, ok := a.results.Take(job.ID)
+	if !ok {
+		_ = sink.Emit(ctx, "reminder", map[string]any{"text": a.reminder})
+		if err := session.Prompt(ctx, a.reminder, sink); err != nil {
+			return core.JobResult{}, err
+		}
+		res, ok = a.results.Take(job.ID)
+	}
+	own := map[string]any{"session_id": session.ID(), "prompt": prompt}
+	output := maps.Clone(own)
+	if !ok {
+		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: fmt.Sprintf("%v: %s", core.ErrNoResult, NoResultHint), Output: output}, nil
+	}
+	for _, r := range ws.Repos {
+		if r.ReadOnly {
+			continue
+		}
+		d, err := dirty(ctx, a.exec, r.Path)
+		if err != nil {
+			return core.JobResult{}, err
+		}
+		if d {
+			if _, err := CommitAndPush(ctx, a.exec, r.Path, p.CommitMessage); err != nil {
+				return core.JobResult{}, fmt.Errorf("%s: %w", r.Repo, err)
+			}
+		}
+	}
+	// the result fields first: orc's own fields (core.ReservedResultFields)
+	// always win
+	for k, v := range res.Fields {
+		output[k] = v
+	}
+	maps.Copy(output, own)
+	output["summary"] = res.Summary
+	port := "done"
+	if res.Verdict != "" {
+		output["verdict"] = res.Verdict
+		port = res.Verdict
+	}
+	return core.JobResult{Status: core.JobOK, Port: port, Output: output}, nil
+}
+
+// repoRules reads the rules file of every repository on a branch (the
+// repositories the instance works in; base checkouts are only context).
+// Several are headed with their repository.
+func repoRules(ws core.WorkspaceDir) string {
+	var parts []string
+	var onBranch int
+	for _, r := range ws.Repos {
+		if r.Branch != "" {
+			onBranch++
+		}
+	}
+	for _, r := range ws.Repos {
+		if r.Branch == "" || r.Manifest.Rules == "" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(r.Path, r.Manifest.Rules))
+		if err != nil || strings.TrimSpace(string(b)) == "" {
+			continue
+		}
+		if onBranch > 1 {
+			parts = append(parts, fmt.Sprintf("Rules of %s (%s/):\n\n%s", r.Repo, filepath.Base(r.Path), strings.TrimSpace(string(b))))
+		} else {
+			parts = append(parts, strings.TrimSpace(string(b)))
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}

@@ -1,0 +1,17 @@
+{
+  "load_session": true,
+  "rules": [
+    { "match": "Resolve the conflicts in CONFLICT.txt", "actions": [
+      { "run": "printf 'a\\nb\\n' > CONFLICT.txt" },
+      { "submit": { "summary": "kept both lines" } } ] },
+    { "match": "Implement change a\\.", "actions": [
+      { "run": "sleep 2; echo a > CONFLICT.txt; echo a > a.txt" },
+      { "submit": { "summary": "a" } } ] },
+    { "match": "Implement change b\\.", "actions": [
+      { "run": "sleep 3; echo b > CONFLICT.txt; echo b > b.txt" },
+      { "submit": { "summary": "b" } } ] },
+    { "match": "Implement change c\\.", "actions": [
+      { "run": "cat a.txt b.txt > c.txt" },
+      { "submit": { "summary": "c" } } ] }
+  ]
+}

@@ -1,0 +1,216 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// JobID is the ID of the job of a node visit: "<instance>/<node>/<visit>".
+func JobID(instanceID, node string, visit int) string {
+	return fmt.Sprintf("%s/%s/%d", instanceID, node, visit)
+}
+
+// JobStatus is the closed set of job result statuses.
+type JobStatus string
+
+// Job statuses.
+const (
+	JobOK     JobStatus = "ok"
+	JobFailed JobStatus = "failed"
+	JobError  JobStatus = "error"
+)
+
+// WorkspaceRef describes the workspace a job runs in: one or more
+// repositories, each writable on a branch or read-only.
+type WorkspaceRef struct {
+	Repos []RepoRef
+}
+
+// RepoRef is one repository of a workspace. With Branch it is the
+// instance's worktree on that branch (started from From, else the
+// manifest base, when the branch does not exist yet); ReadOnly then only
+// means that nothing is committed. Without Branch it must be ReadOnly and
+// is a detached checkout of the manifest base.
+type RepoRef struct {
+	Repo     string
+	Branch   string
+	From     string
+	ReadOnly bool
+}
+
+// RepoNames returns the repositories of the workspace in order.
+func (w WorkspaceRef) RepoNames() []string {
+	out := make([]string, len(w.Repos))
+	for i, r := range w.Repos {
+		out[i] = r.Repo
+	}
+	return out
+}
+
+// JobRequest is what a node asks the job runner to execute.
+type JobRequest struct {
+	// ID is "<instance>/<node>/<visit>".
+	ID         string
+	InstanceID string
+	Node       string
+	Visit      int
+	Kind       string
+	Workspace  WorkspaceRef
+	Params     json.RawMessage
+}
+
+// Job is a unit of work on an edge (CP record).
+type Job struct {
+	ID         string
+	InstanceID string
+	Kind       string
+	Edge       string
+	Workspace  WorkspaceRef
+	Params     json.RawMessage
+	Result     *JobResult
+	CreatedAt  time.Time
+}
+
+// JobResult is the outcome of a job.
+type JobResult struct {
+	Status JobStatus
+	Port   string
+	Output map[string]any
+	Error  string
+	Edge   string
+}
+
+// JobEvent is one element of a job progress stream.
+type JobEvent struct {
+	JobID string
+	Seq   int64
+	Kind  string
+	Data  json.RawMessage
+	At    time.Time
+}
+
+// EdgeInfo describes a known edge.
+type EdgeInfo struct {
+	ID         string
+	Version    string
+	Repos      []string
+	Runners    []string
+	Connected  bool
+	ActiveJobs int
+	LastSeen   time.Time
+}
+
+// ResultContract is the decision contract of an agent job.
+type ResultContract struct {
+	Verdicts     []string
+	ResultSchema json.RawMessage
+}
+
+// ReservedResultFields are the agent node output fields set by orc; a
+// result schema must not declare them.
+func ReservedResultFields() []string {
+	return []string{"summary", "verdict", "session_id", "prompt", "edge", "error"}
+}
+
+// ReservedFieldsIn returns the top-level properties of a JSON schema that
+// are in ReservedResultFields().
+func ReservedFieldsIn(schema map[string]any) []string {
+	props, _ := schema["properties"].(map[string]any)
+	var bad []string
+	for _, k := range ReservedResultFields() {
+		if _, ok := props[k]; ok {
+			bad = append(bad, k)
+		}
+	}
+	return bad
+}
+
+// AgentResult is the last valid submit_result of an agent.
+type AgentResult struct {
+	Verdict string
+	Summary string
+	Fields  map[string]any
+}
+
+// MCPServer describes a stdio MCP server handed to an agent.
+type MCPServer struct {
+	Name    string
+	Command string
+	Args    []string
+	Env     map[string]string
+}
+
+// AgentSpec describes an agent session to open.
+type AgentSpec struct {
+	Runner    string
+	Cwd       string
+	SessionID string
+	MCP       []MCPServer
+}
+
+// RepoManifest is .orc/repo.yaml of a repository.
+type RepoManifest struct {
+	Repo        string
+	Description string
+	Base        string
+	Merge       string
+	Rules       string
+	Setup       []string
+	Validate    []string
+	Interfaces  []string
+}
+
+// WorkspaceDir is an acquired workspace on an edge. Path is the working
+// directory of the job: the worktree itself for a single repository, else
+// a directory holding every repository as <org>__<repo>.
+type WorkspaceDir struct {
+	Path  string
+	Repos []RepoDir
+}
+
+// RepoDir is one acquired repository of a workspace.
+type RepoDir struct {
+	Repo     string
+	Branch   string
+	Path     string
+	Manifest RepoManifest
+	ReadOnly bool
+}
+
+// Target is the repository a single-repository job (check, git.push,
+// git.sync-base) works on: the only writable one, else the only one.
+func (w WorkspaceDir) Target() (RepoDir, error) {
+	var writable []RepoDir
+	for _, r := range w.Repos {
+		if !r.ReadOnly {
+			writable = append(writable, r)
+		}
+	}
+	switch {
+	case len(writable) == 1:
+		return writable[0], nil
+	case len(writable) == 0 && len(w.Repos) == 1:
+		return w.Repos[0], nil
+	}
+	return RepoDir{}, fmt.Errorf("the job needs exactly one writable repository, the workspace has %d (%d writable); narrow the node's workspace",
+		len(w.Repos), len(writable))
+}
+
+// ExecSpec describes an external process.
+type ExecSpec struct {
+	Command string
+	Args    []string
+	Dir     string
+	Env     []string
+	// Shell runs Command through "bash -lc".
+	Shell   bool
+	Timeout time.Duration
+}
+
+// ExecResult is the outcome of an external process.
+type ExecResult struct {
+	ExitCode int
+	Stdout   string
+	Stderr   string
+}

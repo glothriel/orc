@@ -1,0 +1,262 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	ghfake "orc/internal/integrations/github/fake"
+	jirafake "orc/internal/integrations/jira/fake"
+	"orc/internal/sys"
+)
+
+const flowDefinition = `version: 1
+name: flow
+trigger:
+  on: jira.label_added
+  match: { label: agent, author: humans }
+input:
+  type: object
+  required: [subject, event]
+workspace: { repo: org/api, branch: "feature/{{input.event.data.issue}}", from: main }
+output: { pr: "{{nodes.pr.pr}}", answer: "{{nodes.answer.data.body}}" }
+nodes:
+  catalog:
+    type: repos.catalog
+    on: { done: ask, failed: bad }
+  ask:
+    type: jira.comment
+    as: planner
+    body: "Repos: {{nodes.catalog.repos.map(r => r.repo).join(',')}}"
+    on: { done: answer, failed: bad }
+  answer:
+    type: wait
+    event: jira.comment_added
+    match: { author: humans, issue: "{{input.event.data.issue}}" }
+    on: { event: pr }
+  pr:
+    type: github.pr
+    title: "[{{input.event.data.issue}}] {{nodes.answer.data.body}}"
+    on: { done: note, failed: bad }
+  note:
+    type: github.comment
+    target: "org/api#{{nodes.pr.pr}}"
+    as: reviewer
+    body: Please merge
+    on: { done: merged, failed: bad }
+  merged:
+    type: wait
+    event: pr.merged
+    match: { pr: "org/api#{{nodes.pr.pr}}" }
+    on: { event: done }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+const helloDefinition = `version: 1
+name: hello
+input:
+  type: object
+  required: [n]
+  properties: { n: { type: integer } }
+output: { n: "{{input.n}}" }
+nodes:
+  done: { type: end }
+`
+
+type eventsFixture struct {
+	t     *testing.T
+	gh    *ghfake.GitHub
+	jira  *jirafake.Jira
+	sys   *system
+	base  string
+	orcDB string
+}
+
+func newEventsFixture(t *testing.T) *eventsFixture {
+	t.Helper()
+	clock := sys.NewClock()
+	f := &eventsFixture{t: t, gh: ghfake.New(clock, "my-bot", "gh-tok"), jira: jirafake.New(clock, "bot-id", "me@x", "jt")}
+	t.Cleanup(f.gh.Close)
+	t.Cleanup(f.jira.Close)
+	f.gh.SetFile("org/api", ".orc/repo.yaml", "base: main\n")
+	f.jira.AddIssue("ABC-1", "To Do", "agent")
+	for k, v := range map[string]string{"ORC_UI_PASSWORD": "pw", "GH_TOKEN": "gh-tok", "GH_SECRET": "s3", "JIRA_EMAIL": "me@x", "JIRA_TOKEN": "jt", "JIRA_HOOK": "hook"} {
+		t.Setenv(k, v)
+	}
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := lis.Addr().String()
+	require.NoError(t, lis.Close())
+	f.base = "http://" + addr
+
+	dev := newDevFixture(t, map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "projects.yaml": "ABC: [org/api]\n"}, "")
+	cfg := fmt.Sprintf(`data_dir: data
+definitions_dir: defs
+listen: { http: %q }
+auth: { username: admin, password_env: ORC_UI_PASSWORD }
+github: { api_url: %q, token_env: GH_TOKEN, bot_login: my-bot, webhook_secret_env: GH_SECRET, repos: [org/api] }
+jira: { base_url: %q, email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, bot_account_id: bot-id, webhook_token_env: JIRA_HOOK, jql: "project = ABC" }
+`, addr, f.gh.Server().URL, f.jira.Server().URL)
+	require.NoError(t, os.WriteFile(dev.orcYAML, []byte(cfg), 0o600))
+	cpCfg, err := loadCPConfig(dev.orcYAML)
+	require.NoError(t, err)
+	edgeCfg, err := loadEdgeConfig(dev.edgeYAML)
+	require.NoError(t, err)
+	f.orcDB = filepath.Join(cpCfg.DataDir, "orc.db")
+	ctx := context.Background()
+	s, err := newSystem(ctx, cpCfg, edgeCfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(s.close)
+	require.NoError(t, s.launch(ctx))
+	f.sys = s
+	return f
+}
+
+func (f *eventsFixture) post(path string, body string, headers map[string]string) int {
+	f.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, f.base+path, bytes.NewBufferString(body))
+	require.NoError(f.t, err)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(f.t, err)
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func (f *eventsFixture) jiraHook(key string) {
+	f.t.Helper()
+	require.Equal(f.t, http.StatusAccepted, f.post("/hooks/jira/hook", `{"webhookEvent":"jira:issue_updated","issue":{"key":"`+key+`"}}`, nil))
+	<-f.sys.events.queue.Idle()
+}
+
+func (f *eventsFixture) githubHook(event, body string) {
+	f.t.Helper()
+	m := hmac.New(sha256.New, []byte("s3"))
+	m.Write([]byte(body))
+	require.Equal(f.t, http.StatusAccepted, f.post("/hooks/github", body,
+		map[string]string{"X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + hex.EncodeToString(m.Sum(nil))}))
+	<-f.sys.events.queue.Idle()
+}
+
+func (f *eventsFixture) instances(def string) []core.Instance {
+	f.t.Helper()
+	list, err := f.sys.db.Instances().List(context.Background(), core.InstanceFilter{Definition: def})
+	require.NoError(f.t, err)
+	return list
+}
+
+// TestEventsEndToEnd on fakes: a Jira label triggers
+// an instance (webhook and the startup poll give one event), the instance
+// comments on Jira, waits for a human answer (the bot's own comment does
+// not match), opens a pull request, comments on it and waits for the
+// merge; a second label while it runs does not start another instance.
+func TestEventsEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	f := newEventsFixture(t)
+
+	require.Equal(t, http.StatusUnauthorized, f.post("/hooks/jira/wrong", `{"issue":{"key":"ABC-1"}}`, nil))
+	require.Equal(t, http.StatusUnauthorized, f.post("/hooks/github", `{}`, map[string]string{"X-Hub-Signature-256": "sha256=00"}))
+	f.jiraHook("ABC-1")
+	var id string
+	require.Eventually(t, func() bool {
+		list := f.instances("flow")
+		if len(list) == 1 {
+			id = list[0].ID
+		}
+		return len(list) == 1
+	}, 30*time.Second, 50*time.Millisecond)
+	require.Regexp(t, `^flow/jira:ABC-1/[0-9a-f]{8}$`, id)
+	labelEvents := func() []string {
+		return sqliteQuery(t, f.orcDB, `SELECT dedupe_key FROM inbox WHERE dedupe_key LIKE 'jira:ABC-1:jira.label_added:agent@%'`)
+	}
+	require.Len(t, labelEvents(), 1, "the webhook and the startup poll give one event")
+
+	require.Eventually(t, func() bool { is, _ := f.jira.Issue("ABC-1"); return len(is.Comments) == 1 }, 30*time.Second, 50*time.Millisecond)
+	is, _ := f.jira.Issue("ABC-1")
+	require.Equal(t, "> **orc** · planner\n\nRepos: org/api", is.Comments[0].Text)
+	require.Equal(t, "bot-id", is.Comments[0].AccountID)
+	f.jiraHook("ABC-1") // the bot's own comment: a bot event the wait does not accept
+
+	// a new agent label while the instance runs: no second instance
+	f.jira.RemoveLabel("ABC-1", "agent")
+	f.jiraHook("ABC-1")
+	f.jira.AddLabel("ABC-1", "agent")
+	f.jiraHook("ABC-1")
+	require.Len(t, labelEvents(), 2)
+	require.Len(t, f.instances("flow"), 1, "a trigger does not start a second instance while one is active")
+
+	f.jira.AddComment("ABC-1", "alice", "Ship it")
+	f.jiraHook("ABC-1")
+	require.Eventually(t, func() bool { pr, ok := f.gh.PR("org/api", 1); return ok && pr.Title == "[ABC-1] Ship it" }, 30*time.Second, 50*time.Millisecond)
+	pr, _ := f.gh.PR("org/api", 1)
+	require.Equal(t, "feature/ABC-1", pr.Head)
+	require.Equal(t, "main", pr.Base)
+	prHook := `{"action":"opened","repository":{"full_name":"org/api"},"pull_request":{"number":1}}`
+	f.githubHook("pull_request", prHook) // first read: baseline
+	require.Eventually(t, func() bool { return len(f.gh.Comments("org/api", 1)) == 1 }, 30*time.Second, 50*time.Millisecond)
+	require.True(t, strings.HasPrefix(f.gh.Comments("org/api", 1)[0], "> **orc** · reviewer\n\nPlease merge"))
+
+	// the human merges as soon as asked, possibly before the wait node
+	// started: the wait accepts events since the previous node started
+	f.gh.MergePR("org/api", 1, ghfake.User{Login: "carol"})
+	f.githubHook("pull_request", prHook)
+	wctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	require.NoError(t, f.sys.host.Wait(wctx, id))
+	inst, err := f.sys.db.Instances().Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, "Ship it", inst.Output["answer"])
+	require.InDelta(t, 1, inst.Output["pr"], 0)
+	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT dedupe_key FROM inbox WHERE routed = 0`))
+	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions`))
+}
+
+func TestStartThroughAPI(t *testing.T) {
+	f := newEventsFixture(t)
+	resp, err := http.Get(f.base + "/healthz")
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var out, errOut bytes.Buffer
+	code := run([]string{"orc", "start", "--url", f.base, "--subject", "manual", "--input", "n=3", "hello"}, &out, &errOut)
+	require.Equal(t, 0, code, errOut.String())
+	id := strings.TrimSpace(strings.TrimPrefix(out.String(), "started "))
+	require.Regexp(t, `^hello/[0-9a-f]{8}$`, id)
+	require.NoError(t, f.sys.host.Wait(context.Background(), id))
+	inst, err := f.sys.db.Instances().Get(context.Background(), id)
+	require.NoError(t, err)
+	require.Equal(t, core.InstanceSuccess, inst.Status)
+	require.Equal(t, "manual", inst.Subject)
+
+	errOut.Reset()
+	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "--input", "n=x", "hello"}, &out, &errOut))
+	require.Contains(t, errOut.String(), "400 Bad Request")
+	errOut.Reset()
+	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "nope"}, &out, &errOut))
+	require.Contains(t, errOut.String(), "404 Not Found")
+	t.Setenv("ORC_UI_PASSWORD", "wrong")
+	errOut.Reset()
+	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "hello"}, &out, &errOut))
+	require.Contains(t, errOut.String(), "401 Unauthorized")
+}

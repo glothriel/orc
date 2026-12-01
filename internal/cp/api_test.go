@@ -1,0 +1,549 @@
+package cp_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"orc/internal/core"
+	"orc/internal/core/mocks"
+	"orc/internal/cp"
+	"orc/internal/store/memory"
+	sysmemory "orc/internal/sys/memory"
+)
+
+type starterFunc func(context.Context, core.StartRequest) (string, error)
+
+func (f starterFunc) Start(ctx context.Context, r core.StartRequest) (string, error) {
+	return f(ctx, r)
+}
+
+type edgesFunc func() []core.EdgeInfo
+
+func (f edgesFunc) Edges() []core.EdgeInfo { return f() }
+
+var t0 = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // test apiFixture
+
+// apiFixture is an API over in-memory stores wrapped by the publishing
+// decorators, as in the composition root.
+type apiFixture struct {
+	api       *cp.API
+	hub       *cp.Hub
+	clock     *sysmemory.Clock
+	instances *memory.Instances
+	defs      *memory.Definitions
+	runs      core.NodeRunStore
+	maps      core.MapStore
+	jobEvents core.JobEventStore
+	writer    core.InstanceWriter
+}
+
+func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
+	t.Helper()
+	f := &apiFixture{hub: cp.NewHub(), clock: sysmemory.NewClock(t0), instances: memory.NewInstances(), defs: memory.NewDefinitions()}
+	pub := cp.NewPublishing(f.hub, nil)
+	f.runs = pub.NodeRuns(memory.NewNodeRuns())
+	f.maps = pub.Maps(memory.NewMaps())
+	f.jobEvents = pub.JobEvents(memory.NewJobEvents())
+	f.writer = pub.Instances(f.instances, f.instances)
+	f.api = cp.NewAPI(cp.APIDeps{
+		Starter:     starterFunc(func(context.Context, core.StartRequest) (string, error) { return "x/1", nil }),
+		Instances:   f.instances,
+		Definitions: f.defs,
+		NodeRuns:    f.runs,
+		Maps:        f.maps,
+		JobEvents:   f.jobEvents,
+		Edges: edgesFunc(func() []core.EdgeInfo {
+			return []core.EdgeInfo{{ID: "laptop", Version: "v1", Repos: []string{"org/api"}, Connected: true, ActiveJobs: 1, LastSeen: t0}, {ID: "old"}}
+		}),
+		Broadcaster: f.hub,
+		Clock:       f.clock,
+		Front:       front,
+	}, cp.APIConfig{Username: "admin", Password: "pw"})
+	return f
+}
+
+func (f *apiFixture) get(t *testing.T, path string, out any) int {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.SetBasicAuth("admin", "pw")
+	rr := httptest.NewRecorder()
+	f.api.ServeHTTP(rr, req)
+	if out != nil && rr.Code == http.StatusOK {
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), out), rr.Body.String())
+	}
+	return rr.Code
+}
+
+// seed stores a root instance with state, node runs and a map, plus a
+// child and a finished instance.
+func (f *apiFixture) seed(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "demo", Hash: "h1",
+		Budgets: map[string]core.Budget{"fix": {Max: 3}},
+		Nodes: []core.NodeSpec{
+			{ID: "plan", Type: "agent", On: map[string]string{"done": "fan", "failed": "bad"}, Attrs: map[string]any{"role": "planner"}},
+			{ID: "fan", Type: "map", Budget: "fix", On: map[string]string{"done": "end", "invalid": "bad", "exhausted": ""}, Attrs: map[string]any{"run": "task"}},
+			{ID: "end", Type: "end"},
+			{ID: "bad", Type: "end"},
+		}}))
+	require.NoError(t, f.writer.Create(ctx, core.Instance{ID: "demo/1", DefinitionName: "demo", DefinitionHash: "h1", Subject: "ABC-1", Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0.Add(time.Minute)}))
+	require.NoError(t, f.writer.SaveState(ctx, core.InstanceState{InstanceID: "demo/1", Node: "fan", Visits: map[string]int{"plan": 1, "fan": 1}, Budgets: map[string]int{"fix": 1}, Ports: map[string]string{"plan": "done"}}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "demo/1", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, Port: "done", JobID: "demo/1/plan/1", StartedAt: t0, FinishedAt: t0.Add(time.Second)}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "demo/1", NodeID: "fan", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0.Add(2 * time.Second)}))
+	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{InstanceID: "demo/1", NodeID: "fan", Run: "task", Items: []core.MapItem{
+		{Key: "T1", ChildID: "demo/1/fan/T1", Status: core.MapItemDone, Output: map[string]any{"ok": true}},
+		{Key: "T2", Needs: []string{"T1"}, Group: "org/api", ChildID: "demo/1/fan/T2", Status: core.MapItemRunning},
+	}}))
+	require.NoError(t, f.writer.Create(ctx, core.Instance{ID: "demo/1/fan/T1", DefinitionName: "task", DefinitionHash: "gone", ParentID: "demo/1", ParentNode: "fan", Key: "T1", Status: core.InstanceRunning, CreatedAt: t0}))
+	require.NoError(t, f.writer.Finish(ctx, "demo/1/fan/T1", core.InstanceEnd{Status: core.InstanceSuccess, At: t0.Add(time.Minute)}))
+	require.NoError(t, f.writer.Create(ctx, core.Instance{ID: "other/2", DefinitionName: "other", DefinitionHash: "h2", Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, f.writer.Finish(ctx, "other/2", core.InstanceEnd{Status: core.InstanceFailed, Error: "boom", At: t0.Add(2 * time.Minute)}))
+	for seq := int64(1); seq <= 3; seq++ {
+		require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: "demo/1/plan/1", Seq: seq, Kind: "agent_message", Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, seq)), At: t0}))
+	}
+}
+
+func TestAPIStartInstance(t *testing.T) {
+	var got core.StartRequest
+	api := cp.NewAPI(cp.APIDeps{Starter: starterFunc(func(_ context.Context, r core.StartRequest) (string, error) {
+		got = r
+		switch r.Definition {
+		case "nope":
+			return "", fmt.Errorf("x: %w", core.ErrNotFound)
+		case "bad":
+			return "", fmt.Errorf("x: %w", core.ErrInvalidInput)
+		case "boom":
+			return "", errors.New("boom")
+		}
+		return r.Definition + "/1234", nil
+	})}, cp.APIConfig{Username: "admin", Password: "pw"})
+	for _, tc := range []struct {
+		name, user, pass, method, body string
+		code                           int
+	}{
+		{"ok", "admin", "pw", http.MethodPost, `{"definition":"smoke","subject":"s","input":{"k":"v"}}`, http.StatusCreated},
+		{"no auth", "", "", http.MethodPost, `{"definition":"smoke"}`, http.StatusUnauthorized},
+		{"bad password", "admin", "x", http.MethodPost, `{"definition":"smoke"}`, http.StatusUnauthorized},
+		{"bad user", "root", "pw", http.MethodPost, `{"definition":"smoke"}`, http.StatusUnauthorized},
+		{"bad json", "admin", "pw", http.MethodPost, `{`, http.StatusBadRequest},
+		{"no definition", "admin", "pw", http.MethodPost, `{}`, http.StatusBadRequest},
+		{"unknown", "admin", "pw", http.MethodPost, `{"definition":"nope"}`, http.StatusNotFound},
+		{"invalid input", "admin", "pw", http.MethodPost, `{"definition":"bad"}`, http.StatusBadRequest},
+		{"error", "admin", "pw", http.MethodPost, `{"definition":"boom"}`, http.StatusInternalServerError},
+		{"put", "admin", "pw", http.MethodPut, ``, http.StatusMethodNotAllowed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "/api/instances", bytes.NewBufferString(tc.body))
+			if tc.user != "" {
+				req.SetBasicAuth(tc.user, tc.pass)
+			}
+			rr := httptest.NewRecorder()
+			api.ServeHTTP(rr, req)
+			require.Equal(t, tc.code, rr.Code, rr.Body.String())
+		})
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/instances", bytes.NewBufferString(`{"definition":"smoke","subject":"s","input":{"k":"v"}}`))
+	req.SetBasicAuth("admin", "pw")
+	rr := httptest.NewRecorder()
+	api.ServeHTTP(rr, req)
+	var res cp.StartResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
+	require.Equal(t, "smoke/1234", res.ID)
+	require.Equal(t, core.StartRequest{Definition: "smoke", Subject: "s", Input: map[string]any{"k": "v"}}, got)
+
+	noPass := cp.NewAPI(cp.APIDeps{}, cp.APIConfig{Username: "admin"})
+	req = httptest.NewRequest(http.MethodPost, "/api/instances", nil)
+	req.SetBasicAuth("admin", "")
+	rr = httptest.NewRecorder()
+	noPass.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusUnauthorized, rr.Code, "an empty password never authenticates")
+}
+
+func TestAPIListInstances(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	for _, tc := range []struct {
+		name, query string
+		ids         []string
+	}{
+		{"roots, most recent first", "", []string{"other/2", "demo/1"}},
+		{"status", "?status=running", []string{"demo/1"}},
+		{"definition", "?definition=other", []string{"other/2"}},
+		{"children of a parent", "?parent=demo/1", []string{"demo/1/fan/T1"}},
+		{"none", "?status=success", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var list []cp.InstanceView
+			require.Equal(t, http.StatusOK, f.get(t, "/api/instances"+tc.query, &list))
+			ids := []string{}
+			for _, i := range list {
+				ids = append(ids, i.ID)
+			}
+			require.Equal(t, tc.ids, ids)
+		})
+	}
+	var list []cp.InstanceView
+	f.get(t, "/api/instances?status=running", &list)
+	require.Equal(t, "fan", list[0].Node, "current node from the state")
+	require.Equal(t, "ABC-1", list[0].Subject)
+	require.Equal(t, "running", list[0].Status)
+}
+
+func TestAPIGetInstance(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	var d cp.InstanceDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/"+url.PathEscape("demo/1"), &d))
+	require.Equal(t, "demo/1", d.Instance.ID)
+	require.NotNil(t, d.State)
+	require.Equal(t, "fan", d.State.Node)
+	require.Equal(t, map[string]int{"fix": 1}, d.State.Budgets)
+	require.Equal(t, "done", d.State.Ports["plan"])
+
+	require.Equal(t, "demo", d.Definition.Name)
+	require.Len(t, d.Definition.Nodes, 4)
+	fan := d.Definition.Nodes[1]
+	require.Equal(t, cp.NodeView{ID: "fan", Type: "map", Ports: []string{"done", "exhausted", "invalid"}, Budget: "fix", BudgetMax: 3, Attrs: map[string]any{"run": "task"}}, fan)
+	require.Equal(t, []cp.EdgeView{
+		{From: "plan", Port: "done", To: "fan"}, {From: "plan", Port: "failed", To: "bad"},
+		{From: "fan", Port: "done", To: "end"}, {From: "fan", Port: "invalid", To: "bad"},
+	}, d.Definition.Edges, "ports without a target have no edge")
+
+	require.Len(t, d.NodeRuns, 2)
+	require.Equal(t, "plan", d.NodeRuns[0].Node)
+	require.Equal(t, "demo/1/plan/1", d.NodeRuns[0].JobID)
+	require.NotNil(t, d.NodeRuns[0].FinishedAt)
+	require.Nil(t, d.NodeRuns[1].FinishedAt)
+
+	require.Len(t, d.Maps, 1)
+	require.Equal(t, "task", d.Maps[0].Run)
+	require.Equal(t, []string{}, d.Maps[0].Items[0].Needs)
+	require.Equal(t, cp.MapItemView{Key: "T2", Needs: []string{"T1"}, Group: "org/api", ChildID: "demo/1/fan/T2", Status: "running"}, d.Maps[0].Items[1])
+
+	// a child whose definition is unknown still renders (empty graph), without state
+	var child cp.InstanceDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/"+url.PathEscape("demo/1/fan/T1"), &child))
+	require.Equal(t, "success", child.Instance.Status)
+	require.Equal(t, "demo/1", child.Instance.ParentID)
+	require.Nil(t, child.State)
+	require.Equal(t, "task", child.Definition.Name)
+	require.Empty(t, child.Definition.Nodes)
+	require.Empty(t, child.NodeRuns)
+	require.Empty(t, child.Maps)
+
+	require.Equal(t, http.StatusNotFound, f.get(t, "/api/instances/nope", nil))
+}
+
+func TestAPIJobEventsAndEdges(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	job := "/api/jobs/" + url.PathEscape("demo/1/plan/1") + "/events"
+	for _, tc := range []struct {
+		name, query string
+		code        int
+		seqs        []int64
+	}{
+		{"all", "", http.StatusOK, []int64{1, 2, 3}},
+		{"after", "?after=1", http.StatusOK, []int64{2, 3}},
+		{"after the last", "?after=3", http.StatusOK, []int64{}},
+		{"bad after", "?after=x", http.StatusBadRequest, nil},
+		{"negative after", "?after=-1", http.StatusBadRequest, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var evs []cp.JobEventView
+			require.Equal(t, tc.code, f.get(t, job+tc.query, &evs))
+			if tc.code != http.StatusOK {
+				return
+			}
+			seqs := []int64{}
+			for _, e := range evs {
+				seqs = append(seqs, e.Seq)
+			}
+			require.Equal(t, tc.seqs, seqs)
+		})
+	}
+	var evs []cp.JobEventView
+	f.get(t, job, &evs)
+	require.Equal(t, cp.JobEventView{Seq: 1, Kind: "agent_message", Data: json.RawMessage(`{"n":1}`), At: t0}, evs[0])
+
+	var edges []cp.EdgeInfoView
+	require.Equal(t, http.StatusOK, f.get(t, "/api/edges", &edges))
+	require.Equal(t, []cp.EdgeInfoView{
+		{ID: "laptop", Version: "v1", Repos: []string{"org/api"}, Runners: []string{}, Connected: true, ActiveJobs: 1, LastSeen: t0},
+		{ID: "old", Repos: []string{}, Runners: []string{}},
+	}, edges)
+
+	require.Equal(t, http.StatusNotFound, f.get(t, "/api/nope", nil))
+	require.Equal(t, http.StatusNotFound, f.get(t, "/instances/x", nil), "no front configured")
+}
+
+func TestAPIFront(t *testing.T) {
+	fsys := fstest.MapFS{
+		"index.html":       {Data: []byte("<html>orc</html>")},
+		"assets/app-1.js":  {Data: []byte("console.log(1)")},
+		"favicon.svg":      {Data: []byte("<svg/>")},
+		"assets/dir/x.css": {Data: []byte("a{}")},
+	}
+	f := newAPIFixture(t, cp.NewFront(fsys))
+	for _, tc := range []struct {
+		name, method, path string
+		code               int
+		body, cache        string
+	}{
+		{"root", http.MethodGet, "/", http.StatusOK, "<html>orc</html>", "no-cache"},
+		{"index", http.MethodGet, "/index.html", http.StatusOK, "<html>orc</html>", "no-cache"},
+		{"spa route", http.MethodGet, "/instances/" + url.PathEscape("demo/1"), http.StatusOK, "<html>orc</html>", "no-cache"},
+		{"edges route", http.MethodGet, "/edges", http.StatusOK, "<html>orc</html>", "no-cache"},
+		{"asset", http.MethodGet, "/assets/app-1.js", http.StatusOK, "console.log(1)", "public, max-age=31536000, immutable"},
+		{"file", http.MethodGet, "/favicon.svg", http.StatusOK, "<svg/>", ""},
+		{"missing asset", http.MethodGet, "/assets/nope.js", http.StatusNotFound, "", ""},
+		{"directory", http.MethodGet, "/assets/dir", http.StatusNotFound, "", ""},
+		{"post", http.MethodPost, "/", http.StatusMethodNotAllowed, "", ""},
+		{"post api", http.MethodPost, "/api/edges", http.StatusMethodNotAllowed, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.SetBasicAuth("admin", "pw")
+			rr := httptest.NewRecorder()
+			f.api.ServeHTTP(rr, req)
+			require.Equal(t, tc.code, rr.Code, rr.Body.String())
+			if tc.body != "" {
+				require.Equal(t, tc.body, rr.Body.String())
+			}
+			require.Equal(t, tc.cache, rr.Header().Get("Cache-Control"))
+		})
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+	f.api.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusUnauthorized, rr.Code, "the front is behind HTTP Basic too")
+
+	for _, h := range []http.Handler{cp.NewFront(nil), cp.NewFront(fstest.MapFS{})} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+		require.Equal(t, http.StatusNotFound, rr.Code)
+		require.Contains(t, rr.Body.String(), "make build")
+	}
+}
+
+// sseEvent is one parsed server-sent event.
+type sseEvent struct {
+	id, event, data string
+}
+
+// sseStream reads events from a live SSE response.
+type sseStream struct {
+	events chan sseEvent
+	resp   *http.Response
+}
+
+func openSSE(t *testing.T, srv *httptest.Server, path string, header http.Header) *sseStream {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, nil)
+	require.NoError(t, err)
+	req.SetBasicAuth("admin", "pw")
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	resp, err := srv.Client().Do(req)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+	s := &sseStream{events: make(chan sseEvent, 64), resp: resp}
+	go func() {
+		defer close(s.events)
+		sc := bufio.NewScanner(resp.Body)
+		var ev sseEvent
+		for sc.Scan() {
+			line := sc.Text()
+			switch {
+			case line == "":
+				if ev != (sseEvent{}) {
+					s.events <- ev
+				}
+				ev = sseEvent{}
+			case strings.HasPrefix(line, "id: "):
+				ev.id = strings.TrimPrefix(line, "id: ")
+			case strings.HasPrefix(line, "event: "):
+				ev.event = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "data: "):
+				ev.data = strings.TrimPrefix(line, "data: ")
+			case strings.HasPrefix(line, ":"):
+				ev.event = "comment"
+			}
+		}
+	}()
+	return s
+}
+
+func (s *sseStream) next(t *testing.T) sseEvent {
+	t.Helper()
+	select {
+	case ev, ok := <-s.events:
+		require.True(t, ok, "stream ended")
+		return ev
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event")
+		return sseEvent{}
+	}
+}
+
+func TestAPIStreamInstance(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	srv := httptest.NewServer(f.api)
+	t.Cleanup(srv.Close) // after the streams are cancelled (cleanups run last-in first-out)
+	s := openSSE(t, srv, "/api/instances/"+url.PathEscape("demo/1")+"/stream", nil)
+	ctx := context.Background()
+
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "other/2", NodeID: "x", Visit: 1, Status: core.NodeRunRunning}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "demo/1", NodeID: "fan", Visit: 1, Status: core.NodeRunDone, Port: "done"}))
+	ev := s.next(t)
+	require.Equal(t, cp.EventNodeRun, ev.event, "other instances are not streamed")
+	var run cp.NodeRunView
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &run))
+	require.Equal(t, "fan", run.Node)
+	require.Equal(t, "done", run.Port)
+
+	require.NoError(t, f.writer.SaveState(ctx, core.InstanceState{InstanceID: "demo/1", Node: "end"}))
+	ev = s.next(t)
+	require.Equal(t, cp.EventState, ev.event)
+	require.Contains(t, ev.data, `"node":"end"`)
+
+	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{InstanceID: "demo/1", NodeID: "fan", Run: "task", Items: []core.MapItem{{Key: "T1", Status: core.MapItemFailed}}}))
+	ev = s.next(t)
+	require.Equal(t, cp.EventMap, ev.event)
+	require.Contains(t, ev.data, `"status":"failed"`)
+
+	require.NoError(t, f.writer.Finish(ctx, "demo/1", core.InstanceEnd{Status: core.InstanceSuccess, At: t0.Add(time.Hour)}))
+	ev = s.next(t)
+	require.Equal(t, cp.EventInstance, ev.event)
+	var inst cp.InstanceView
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &inst))
+	require.Equal(t, "success", inst.Status)
+
+	// idle streams get a keep-alive comment
+	f.clock.BlockUntil(1)
+	f.clock.Advance(15 * time.Second)
+	require.Equal(t, "comment", s.next(t).event)
+}
+
+func TestAPIStreamJob(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	srv := httptest.NewServer(f.api)
+	t.Cleanup(srv.Close) // after the streams are cancelled (cleanups run last-in first-out)
+	path := "/api/jobs/" + url.PathEscape("demo/1/plan/1") + "/stream"
+	ctx := context.Background()
+
+	s := openSSE(t, srv, path+"?after=1", nil)
+	for _, want := range []string{"2", "3"} {
+		ev := s.next(t)
+		require.Equal(t, cp.EventJob, ev.event)
+		require.Equal(t, want, ev.id, "stored events after ?after first")
+	}
+	require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: "demo/1/plan/1", Seq: 4, Kind: "tool_call", Data: json.RawMessage(`{}`), At: t0}))
+	ev := s.next(t)
+	require.Equal(t, "4", ev.id)
+	var view cp.JobEventView
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &view))
+	require.Equal(t, "tool_call", view.Kind)
+
+	// a reconnecting EventSource resumes after Last-Event-ID
+	s2 := openSSE(t, srv, path, http.Header{"Last-Event-ID": []string{"3"}})
+	require.Equal(t, "4", s2.next(t).id)
+
+	// events published again (duplicates) are not sent twice
+	f.hub.Publish(cp.JobEventsTopic("demo/1/plan/1"), cp.Message{Event: cp.EventJob, ID: "4", Data: map[string]any{}})
+	f.hub.Publish(cp.JobEventsTopic("demo/1/plan/1"), cp.Message{Event: cp.EventJob, ID: "bad", Data: map[string]any{}})
+	require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: "demo/1/plan/1", Seq: 5, Kind: "agent_message", At: t0}))
+	ev = s2.next(t)
+	require.Equal(t, "5", ev.id)
+	require.Contains(t, ev.data, `"data":null`)
+
+	req := httptest.NewRequest(http.MethodGet, path+"?after=x", nil)
+	req.SetBasicAuth("admin", "pw")
+	rr := httptest.NewRecorder()
+	f.api.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestAPIStoreErrors(t *testing.T) {
+	boom := errors.New("boom")
+	inst := core.Instance{ID: "x", DefinitionHash: "h"}
+	for _, tc := range []struct {
+		name, path string
+		setup      func(i *mocks.MockInstanceReader, d *mocks.MockDefinitionStore, r *mocks.MockNodeRunStore, m *mocks.MockMapStore, e *mocks.MockJobEventStore)
+	}{
+		{"list", "/api/instances", func(i *mocks.MockInstanceReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+			i.EXPECT().List(gomock.Any(), gomock.Any()).Return(nil, boom)
+		}},
+		{"list state", "/api/instances", func(i *mocks.MockInstanceReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+			i.EXPECT().List(gomock.Any(), gomock.Any()).Return([]core.Instance{inst}, nil)
+			i.EXPECT().State(gomock.Any(), "x").Return(core.InstanceState{}, boom)
+		}},
+		{"get", "/api/instances/x", func(i *mocks.MockInstanceReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+			i.EXPECT().Get(gomock.Any(), "x").Return(core.Instance{}, boom)
+		}},
+		{"state", "/api/instances/x", func(i *mocks.MockInstanceReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
+			i.EXPECT().State(gomock.Any(), "x").Return(core.InstanceState{}, boom)
+		}},
+		{"definition", "/api/instances/x", func(i *mocks.MockInstanceReader, d *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
+			i.EXPECT().State(gomock.Any(), "x").Return(core.InstanceState{}, core.ErrNotFound)
+			d.EXPECT().Get(gomock.Any(), "h").Return(core.Definition{}, boom)
+		}},
+		{"node runs", "/api/instances/x", func(i *mocks.MockInstanceReader, d *mocks.MockDefinitionStore, r *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
+			i.EXPECT().State(gomock.Any(), "x").Return(core.InstanceState{}, core.ErrNotFound)
+			d.EXPECT().Get(gomock.Any(), "h").Return(core.Definition{}, nil)
+			r.EXPECT().List(gomock.Any(), "x").Return(nil, boom)
+		}},
+		{"maps", "/api/instances/x", func(i *mocks.MockInstanceReader, d *mocks.MockDefinitionStore, r *mocks.MockNodeRunStore, m *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
+			i.EXPECT().State(gomock.Any(), "x").Return(core.InstanceState{}, core.ErrNotFound)
+			d.EXPECT().Get(gomock.Any(), "h").Return(core.Definition{}, nil)
+			r.EXPECT().List(gomock.Any(), "x").Return(nil, nil)
+			m.EXPECT().List(gomock.Any(), "x").Return(nil, boom)
+		}},
+		{"job events", "/api/jobs/x/events", func(_ *mocks.MockInstanceReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
+			e.EXPECT().After(gomock.Any(), "x", int64(0)).Return(nil, boom)
+		}},
+		{"job stream", "/api/jobs/x/stream", func(_ *mocks.MockInstanceReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
+			e.EXPECT().After(gomock.Any(), "x", int64(0)).Return(nil, boom)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			i, d, r := mocks.NewMockInstanceReader(ctrl), mocks.NewMockDefinitionStore(ctrl), mocks.NewMockNodeRunStore(ctrl)
+			m, e := mocks.NewMockMapStore(ctrl), mocks.NewMockJobEventStore(ctrl)
+			tc.setup(i, d, r, m, e)
+			api := cp.NewAPI(cp.APIDeps{Instances: i, Definitions: d, NodeRuns: r, Maps: m, JobEvents: e, Broadcaster: cp.NewHub()},
+				cp.APIConfig{Username: "admin", Password: "pw"})
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.SetBasicAuth("admin", "pw")
+			rr := httptest.NewRecorder()
+			api.ServeHTTP(rr, req)
+			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		})
+	}
+}

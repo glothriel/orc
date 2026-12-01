@@ -1,0 +1,15 @@
+version: 1
+name: rule4-ports
+budgets:
+  b: { max: 2 }
+nodes:
+  first:
+    type: script
+    budget: b
+    code: "return { port: 'ok' }"
+    on: { ok: second }
+  second:
+    type: wait
+    event: pr.merged
+    on: { event: nowhere, timeout: done }
+  done: { type: end }

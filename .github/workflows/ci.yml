@@ -1,0 +1,31 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: generate (must be a no-op)
+        run: |
+          make generate
+          git diff --exit-code
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.14.0
+      - run: cd web && npm ci && npm run lint
+      - run: make build
+      - run: make test
+      - run: make cover
+      - run: make test-integration

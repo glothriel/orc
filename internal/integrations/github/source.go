@@ -1,0 +1,354 @@
+package github
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"orc/internal/core"
+)
+
+// cursorLag is subtracted from the poll time to tolerate clock skew and
+// search index lag.
+const cursorLag = 2 * time.Minute
+
+// prState is the snapshot of a pull request (EntitySnapshot.Data).
+type prState struct {
+	Repo     string    `json:"repo"`
+	Number   int       `json:"number"`
+	State    string    `json:"state"`
+	Merged   bool      `json:"merged"`
+	MergedBy actor     `json:"merged_by"`
+	Labels   []string  `json:"labels"`
+	Reviews  []rev     `json:"reviews"`
+	Comments []comment `json:"comments"`
+}
+
+type actor struct {
+	Login string `json:"login"`
+	Bot   bool   `json:"bot"`
+}
+
+type rev struct {
+	ID       int64        `json:"id"`
+	State    string       `json:"state"`
+	Body     string       `json:"body"`
+	Author   actor        `json:"author"`
+	Comments []revComment `json:"comments"`
+}
+
+type revComment struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Body string `json:"body"`
+}
+
+type comment struct {
+	ID     int64  `json:"id"`
+	Body   string `json:"body"`
+	Author actor  `json:"author"`
+}
+
+func toActor(u *user) actor {
+	if u == nil {
+		return actor{}
+	}
+	return actor{Login: u.Login, Bot: u.Type == "Bot"}
+}
+
+// Source is the GitHub core.Source of pull requests and issues in the
+// configured repositories.
+type Source struct {
+	c      *Client
+	cfg    Config
+	clock  core.Clock
+	secret []byte
+}
+
+// NewSource returns the source.
+func NewSource(c *Client, cfg Config, clock core.Clock) *Source {
+	return &Source{c: c, cfg: cfg, clock: clock, secret: []byte(cfg.WebhookSecret)}
+}
+
+// Changed searches pull requests and issues updated since the cursor in
+// every configured repository (one search per organization for org/*);
+// the next cursor is the time of this pass minus 2 minutes (a zero cursor
+// starts 2 minutes back).
+func (s *Source) Changed(ctx context.Context, since core.PollCursor) ([]core.EntityRef, core.PollCursor, error) {
+	now := s.clock.Now()
+	from := since.At
+	if from.IsZero() {
+		from = now.Add(-cursorLag)
+	}
+	var refs []core.EntityRef
+	for _, scope := range searchScopes(s.cfg.Repos) {
+		for _, kind := range []struct {
+			q   string
+			ref func(string, int) core.EntityRef
+		}{{"is:pr", prRef}, {"is:issue", issueRef}} {
+			found, err := s.search(ctx, fmt.Sprintf("%s %s updated:>=%s", kind.q, scope, from.UTC().Format(time.RFC3339)))
+			if err != nil {
+				return nil, since, err
+			}
+			for _, f := range found {
+				if core.MatchAnyRepo(s.cfg.Repos, f.repo) {
+					refs = append(refs, kind.ref(f.repo, f.number))
+				}
+			}
+		}
+	}
+	return refs, core.PollCursor{Name: since.Name, At: now.Add(-cursorLag)}, nil
+}
+
+// searchScopes turns repository patterns into search qualifiers: org:X
+// for X/*, repo:X/Y otherwise (repositories of a listed organization are
+// covered by its qualifier).
+func searchScopes(patterns []string) []string {
+	var orgs, scopes []string
+	for _, p := range patterns {
+		if org, ok := strings.CutSuffix(p, "/*"); ok {
+			orgs = append(orgs, org)
+			scopes = append(scopes, "org:"+org)
+		}
+	}
+	for _, p := range patterns {
+		if strings.HasSuffix(p, "/*") || core.MatchAnyRepo(orgPatterns(orgs), p) {
+			continue
+		}
+		scopes = append(scopes, "repo:"+p)
+	}
+	return scopes
+}
+
+func orgPatterns(orgs []string) []string {
+	out := make([]string, len(orgs))
+	for i, o := range orgs {
+		out[i] = o + "/*"
+	}
+	return out
+}
+
+type found struct {
+	repo   string
+	number int
+}
+
+// search returns the repository and number of every item on every page
+// of an issue search.
+func (s *Source) search(ctx context.Context, q string) ([]found, error) {
+	var out []found
+	for page := 1; ; page++ {
+		var res struct {
+			Items []struct {
+				Number        int    `json:"number"`
+				RepositoryURL string `json:"repository_url"`
+			} `json:"items"`
+		}
+		path := fmt.Sprintf("/search/issues?q=%s&per_page=100&page=%d", url.QueryEscape(q), page)
+		if err := s.c.do(ctx, http.MethodGet, path, nil, &res); err != nil {
+			return nil, err
+		}
+		for _, it := range res.Items {
+			_, repo, ok := strings.Cut(it.RepositoryURL, "/repos/")
+			if !ok || strings.Count(repo, "/") != 1 {
+				return nil, fmt.Errorf("github search: unexpected repository_url %q", it.RepositoryURL)
+			}
+			out = append(out, found{repo: repo, number: it.Number})
+		}
+		if len(res.Items) < 100 {
+			return out, nil
+		}
+	}
+}
+
+// Entity kinds of the source.
+const (
+	KindPR    = "pr"
+	KindIssue = "issue"
+)
+
+func prRef(repo string, n int) core.EntityRef {
+	return core.EntityRef{Source: SourceName, Kind: KindPR, ID: fmt.Sprintf("%s#%d", repo, n)}
+}
+
+func issueRef(repo string, n int) core.EntityRef {
+	return core.EntityRef{Source: SourceName, Kind: KindIssue, ID: fmt.Sprintf("%s#%d", repo, n)}
+}
+
+// Webhook verifies X-Hub-Signature-256 and returns the pull request of a
+// pull_request, pull_request_review, pull_request_review_comment or
+// issue_comment (on a pull request) delivery, or the issue of an issues or
+// issue_comment (on an issue) delivery, in a configured repository.
+func (s *Source) Webhook(_ context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
+	h := http.Header(headers)
+	sig, ok := strings.CutPrefix(h.Get("X-Hub-Signature-256"), "sha256=")
+	got, err := hex.DecodeString(sig)
+	if len(s.secret) == 0 || !ok || err != nil {
+		return nil, fmt.Errorf("github webhook signature: %w", core.ErrUnauthorized)
+	}
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write(body)
+	if !hmac.Equal(got, mac.Sum(nil)) {
+		return nil, fmt.Errorf("github webhook signature: %w", core.ErrUnauthorized)
+	}
+	var p struct {
+		Repository struct {
+			FullName string `json:"full_name"`
+		} `json:"repository"`
+		PullRequest *struct {
+			Number int `json:"number"`
+		} `json:"pull_request"`
+		Issue *struct {
+			Number      int             `json:"number"`
+			PullRequest json.RawMessage `json:"pull_request"`
+		} `json:"issue"`
+	}
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, fmt.Errorf("github webhook: %w", err)
+	}
+	if !core.MatchAnyRepo(s.cfg.Repos, p.Repository.FullName) {
+		return nil, nil
+	}
+	switch h.Get("X-GitHub-Event") {
+	case "pull_request", "pull_request_review", "pull_request_review_comment":
+		if p.PullRequest != nil {
+			return []core.EntityRef{prRef(p.Repository.FullName, p.PullRequest.Number)}, nil
+		}
+	case "issue_comment", "issues":
+		switch {
+		case p.Issue == nil:
+		case len(p.Issue.PullRequest) > 0 && string(p.Issue.PullRequest) != "null":
+			return []core.EntityRef{prRef(p.Repository.FullName, p.Issue.Number)}, nil
+		default:
+			return []core.EntityRef{issueRef(p.Repository.FullName, p.Issue.Number)}, nil
+		}
+	}
+	return nil, nil
+}
+
+// Fetch reads a pull request (its reviews with their comments, issue
+// comments and labels) or an issue (title, body, comments and labels).
+func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnapshot, error) {
+	repo, n, err := splitTarget(ref.ID)
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	taken := s.clock.Now()
+	if ref.Kind == KindIssue {
+		return s.fetchIssue(ctx, ref, repo, n, taken)
+	}
+	base := fmt.Sprintf("/repos/%s/pulls/%d", repo, n)
+	var pr pull
+	if err := s.c.do(ctx, http.MethodGet, base, nil, &pr); err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	reviews, err := list[review](ctx, s.c, base+"/reviews")
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	rcs, err := list[reviewComment](ctx, s.c, base+"/comments")
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	ics, err := list[issueComment](ctx, s.c, fmt.Sprintf("/repos/%s/issues/%d/comments", repo, n))
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	st := prState{Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
+		Labels: []string{}, Reviews: []rev{}, Comments: []comment{}}
+	for _, l := range pr.Labels {
+		st.Labels = append(st.Labels, l.Name)
+	}
+	byReview := map[int64][]revComment{}
+	for _, rc := range rcs {
+		line := 0
+		switch {
+		case rc.Line != nil:
+			line = *rc.Line
+		case rc.OriginalLine != nil:
+			line = *rc.OriginalLine
+		}
+		byReview[rc.ReviewID] = append(byReview[rc.ReviewID], revComment{Path: rc.Path, Line: line, Body: rc.Body})
+	}
+	for _, r := range reviews {
+		cs := byReview[r.ID]
+		if cs == nil {
+			cs = []revComment{}
+		}
+		st.Reviews = append(st.Reviews, rev{ID: r.ID, State: r.State, Body: r.Body, Author: toActor(&r.User), Comments: cs})
+	}
+	for _, c := range ics {
+		st.Comments = append(st.Comments, comment{ID: c.ID, Body: c.Body, Author: toActor(&c.User)})
+	}
+	data, err := toMap(st)
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	return core.EntitySnapshot{Ref: ref, Data: data, TakenAt: taken}, nil
+}
+
+// issueState is the snapshot of an issue (EntitySnapshot.Data).
+type issueState struct {
+	Repo     string    `json:"repo"`
+	Number   int       `json:"number"`
+	State    string    `json:"state"`
+	Title    string    `json:"title"`
+	Body     string    `json:"body"`
+	Labels   []string  `json:"labels"`
+	Comments []comment `json:"comments"`
+}
+
+func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string, n int, taken time.Time) (core.EntitySnapshot, error) {
+	base := fmt.Sprintf("/repos/%s/issues/%d", repo, n)
+	var is issue
+	if err := s.c.do(ctx, http.MethodGet, base, nil, &is); err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	ics, err := list[issueComment](ctx, s.c, base+"/comments")
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: []string{}, Comments: []comment{}}
+	for _, l := range is.Labels {
+		st.Labels = append(st.Labels, l.Name)
+	}
+	for _, c := range ics {
+		st.Comments = append(st.Comments, comment{ID: c.ID, Body: c.Body, Author: toActor(&c.User)})
+	}
+	data, err := toMap(st)
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	return core.EntitySnapshot{Ref: ref, Data: data, TakenAt: taken}, nil
+}
+
+func toMap(v any) (map[string]any, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot: %w", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("snapshot: %w", err)
+	}
+	return m, nil
+}
+
+func fromMap[T any](m map[string]any) (T, error) {
+	var v T
+	b, err := json.Marshal(m)
+	if err != nil {
+		return v, fmt.Errorf("snapshot: %w", err)
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return v, fmt.Errorf("snapshot: %w", err)
+	}
+	return v, nil
+}

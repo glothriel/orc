@@ -1,0 +1,193 @@
+package nodes
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"orc/internal/core"
+)
+
+// jobRequest renders the workspace (definition default merged with the
+// node override) and the templated params of an edge job in a durable
+// step; raw params are added as they are.
+func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind string, params, raw map[string]any) (core.JobRequest, error) {
+	req := core.JobRequest{
+		ID:         core.JobID(x.Instance.InstanceID, x.Node, x.Visit),
+		InstanceID: x.Instance.InstanceID, Node: x.Node, Visit: x.Visit, Kind: kind,
+	}
+	tmpl := mergeWorkspace(x.Definition.Workspace, spec.Workspace)
+	var rendered struct {
+		Workspace map[string]any `json:"workspace"`
+		Params    map[string]any `json:"params"`
+	}
+	if err := x.Durable.Step(ctx, x.Prefix+"/job", func(ctx context.Context) (any, error) {
+		v, err := x.Eval.Render(ctx, x.Env, map[string]any{"workspace": tmpl, "params": params})
+		if err != nil {
+			return nil, fmt.Errorf("render job: %w", err)
+		}
+		return v, nil
+	}, &rendered); err != nil {
+		return req, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	ws, err := workspaceRef(rendered.Workspace)
+	if err != nil {
+		return req, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	req.Workspace = ws
+	if rendered.Params == nil {
+		rendered.Params = map[string]any{}
+	}
+	for k, v := range raw {
+		rendered.Params[k] = v
+	}
+	b, err := json.Marshal(rendered.Params)
+	if err != nil {
+		return req, fmt.Errorf("node %s: encode params: %w", spec.ID, err)
+	}
+	req.Params = b
+	return req, nil
+}
+
+// mergeWorkspace merges a node's workspace over the definition's. A node
+// naming repositories (repo or repos) replaces the definition's set
+// (repo, branch, from, repos); other keys (mode) are merged.
+func mergeWorkspace(def, node map[string]any) map[string]any {
+	out := map[string]any{}
+	_, nodeRepo := node["repo"]
+	_, nodeRepos := node["repos"]
+	for k, v := range def {
+		if (nodeRepo || nodeRepos) && (k == "repo" || k == "branch" || k == "from" || k == "repos") {
+			continue
+		}
+		out[k] = v
+	}
+	for k, v := range node {
+		out[k] = v
+	}
+	return out
+}
+
+// workspaceRef converts a rendered workspace: repo/branch/from is the
+// first repository; every entry of repos is a repository name (read-only,
+// at the manifest base) or a map {repo, branch, from, mode}; mode
+// read-only applies to every repository.
+func workspaceRef(m map[string]any) (core.WorkspaceRef, error) {
+	ws := core.WorkspaceRef{}
+	readOnly := m["mode"] == "read-only"
+	if repo, _ := m["repo"].(string); repo != "" {
+		branch, _ := m["branch"].(string)
+		from, _ := m["from"].(string)
+		if branch == "" {
+			return ws, fmt.Errorf("workspace.branch is required with workspace.repo")
+		}
+		ws.Repos = append(ws.Repos, core.RepoRef{Repo: repo, Branch: branch, From: from, ReadOnly: readOnly})
+	}
+	if r, ok := m["repos"]; ok {
+		list, ok := r.([]any)
+		if !ok {
+			return ws, fmt.Errorf("workspace.repos must render to a list, got %T", r)
+		}
+		for i, e := range list {
+			ref, err := repoEntry(e, readOnly)
+			if err != nil {
+				return ws, fmt.Errorf("workspace.repos[%d]: %w", i, err)
+			}
+			ws.Repos = append(ws.Repos, ref)
+		}
+	}
+	if len(ws.Repos) == 0 {
+		return ws, fmt.Errorf("no workspace: set workspace.repo or workspace.repos")
+	}
+	seen := map[string]bool{}
+	for _, r := range ws.Repos {
+		if seen[r.Repo] {
+			return ws, fmt.Errorf("workspace: repository %s appears twice", r.Repo)
+		}
+		seen[r.Repo] = true
+	}
+	return ws, nil
+}
+
+func repoEntry(e any, readOnly bool) (core.RepoRef, error) {
+	switch v := e.(type) {
+	case string:
+		if v == "" {
+			return core.RepoRef{}, fmt.Errorf("empty repository")
+		}
+		return core.RepoRef{Repo: v, ReadOnly: true}, nil
+	case map[string]any:
+		ref := core.RepoRef{ReadOnly: readOnly}
+		for k, val := range v {
+			s, ok := val.(string)
+			if !ok {
+				return ref, fmt.Errorf("%s must be a string, got %T", k, val)
+			}
+			switch k {
+			case "repo":
+				ref.Repo = s
+			case "branch":
+				ref.Branch = s
+			case "from":
+				ref.From = s
+			case "mode":
+				if s != "read-only" {
+					return ref, fmt.Errorf("mode must be read-only, got %q", s)
+				}
+				ref.ReadOnly = true
+			default:
+				return ref, fmt.Errorf("unknown key %q", k)
+			}
+		}
+		switch {
+		case ref.Repo == "":
+			return ref, fmt.Errorf("repo is required")
+		case ref.Branch == "" && !ref.ReadOnly:
+			return ref, fmt.Errorf("%s: a writable repository needs a branch (or mode: read-only)", ref.Repo)
+		case ref.Branch == "" && ref.From != "":
+			return ref, fmt.Errorf("%s: from needs a branch", ref.Repo)
+		}
+		return ref, nil
+	}
+	return core.RepoRef{}, fmt.Errorf("expected a repository name or {repo, branch, from, mode}, got %T", e)
+}
+
+// jobOutcome maps a job result to a port: ok -> the result port or
+// okPort, failed -> failedPort, error -> failed.
+func jobOutcome(res core.JobResult, okPort, failedPort string) core.Outcome {
+	out := map[string]any{}
+	for k, v := range res.Output {
+		out[k] = v
+	}
+	if res.Error != "" {
+		out["error"] = res.Error
+	}
+	switch res.Status {
+	case core.JobOK:
+		port := res.Port
+		if port == "" {
+			port = okPort
+		}
+		return core.Outcome{Port: port, Output: out}
+	case core.JobFailed:
+		return core.Outcome{Port: failedPort, Output: out}
+	default:
+		if res.Error == "" {
+			out["error"] = fmt.Sprintf("job ended with status %q", res.Status)
+		}
+		return core.Outcome{Port: PortFailed, Output: out}
+	}
+}
+
+// runEdgeJob builds the request, runs the job and maps its result.
+func runEdgeJob(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind string, params map[string]any, okPort, failedPort string) (core.Outcome, error) {
+	req, err := jobRequest(ctx, x, spec, kind, params, nil)
+	if err != nil {
+		return core.Outcome{}, err
+	}
+	res, err := x.Jobs.Run(ctx, x.Durable, req)
+	if err != nil {
+		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	return jobOutcome(res, okPort, failedPort), nil
+}

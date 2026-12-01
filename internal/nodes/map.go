@@ -1,0 +1,268 @@
+package nodes
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"orc/internal/core"
+)
+
+// childRecvTimeout is the Recv timeout of the map scheduler loop.
+const childRecvTimeout = 24 * time.Hour
+
+// DefinitionLookup finds the latest definition by name.
+type DefinitionLookup interface {
+	Latest(ctx context.Context, name string) (core.Definition, error)
+}
+
+// Map runs a subflow per element of a runtime list, optionally as a DAG
+// (needs) with concurrency limits (total, per group).
+type Map struct {
+	maps core.MapStore
+	defs DefinitionLookup
+}
+
+// NewMap returns the map node type.
+func NewMap(maps core.MapStore, defs DefinitionLookup) *Map {
+	return &Map{maps: maps, defs: defs}
+}
+
+// Ports returns done, failed and invalid.
+func (*Map) Ports(core.NodeSpec) []string {
+	return []string{PortDone, PortFailed, PortInvalid}
+}
+
+// Validate checks the attributes and the subflow name.
+func (*Map) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Problem {
+	probs := checkAttrs(spec, []attr{
+		{name: "items", kind: kindAny, required: true},
+		{name: "key", kind: kindString, required: true},
+		{name: "needs", kind: kindString},
+		{name: "group", kind: kindString},
+		{name: "concurrency", kind: kindMap},
+		{name: "run", kind: kindString, required: true},
+		{name: "with", kind: kindMap},
+	})
+	if run, ok := spec.Attrs["run"].(string); ok && !vc.DefinitionExists(run) {
+		probs = append(probs, problem(spec, "run", "run: definition %q does not exist", run))
+	}
+	if c, ok := spec.Attrs["concurrency"].(map[string]any); ok {
+		for _, k := range sortedKeys(c) {
+			if k != "total" && k != "per_group" {
+				probs = append(probs, problem(spec, "concurrency", "unknown concurrency key %q", k))
+				continue
+			}
+			if n, ok := c[k].(float64); !ok || n < 1 || n != float64(int(n)) {
+				probs = append(probs, problem(spec, "concurrency", "concurrency.%s must be a positive integer", k))
+			}
+		}
+	}
+	return append(probs, noWorkspace(spec)...)
+}
+
+type expandResult struct {
+	Expansion core.MapExpansion
+	Errors    []string
+}
+
+// Execute expands the items and schedules the children.
+func (m *Map) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
+	var res expandResult
+	if err := x.Durable.Step(ctx, x.Prefix+"/expand", func(ctx context.Context) (any, error) {
+		return m.expand(ctx, x, spec)
+	}, &res); err != nil {
+		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	if len(res.Errors) > 0 {
+		errs := make([]any, len(res.Errors))
+		for i, e := range res.Errors {
+			errs[i] = e
+		}
+		return core.Outcome{Port: PortInvalid, Failed: true, Output: map[string]any{"errors": errs, "error": strings.Join(res.Errors, "; ")}}, nil
+	}
+	s := &scheduler{m: m, x: x, spec: spec, exp: res.Expansion, total: 0, perGroup: 0}
+	s.limits()
+	if err := s.run(ctx); err != nil {
+		return core.Outcome{}, err
+	}
+	return s.outcome(), nil
+}
+
+func (m *Map) expand(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (expandResult, error) {
+	run, _ := spec.Attrs["run"].(string)
+	def, err := m.defs.Latest(ctx, run)
+	if err != nil {
+		return expandResult{}, fmt.Errorf("definition %q: %w", run, err)
+	}
+	rendered, err := x.Eval.Render(ctx, x.Env, spec.Attrs["items"])
+	if err != nil {
+		return expandResult{}, fmt.Errorf("render items: %w", err)
+	}
+	list, ok := rendered.([]any)
+	if !ok {
+		return expandResult{Errors: []string{fmt.Sprintf("items must be a list, got %T", rendered)}}, nil
+	}
+	exp := core.MapExpansion{InstanceID: x.Instance.InstanceID, NodeID: spec.ID, Run: run, RunHash: def.Hash}
+	var errs []string
+	for i, item := range list {
+		it, ierrs, err := renderItem(ctx, x, spec, item)
+		if err != nil {
+			return expandResult{}, fmt.Errorf("item %d: %w", i, err)
+		}
+		for _, e := range ierrs {
+			errs = append(errs, fmt.Sprintf("item %d: %s", i, e))
+		}
+		exp.Items = append(exp.Items, it)
+	}
+	errs = append(errs, checkGraph(exp.Items)...)
+	if len(errs) > 0 {
+		return expandResult{Errors: errs}, nil
+	}
+	prev, err := m.maps.Get(ctx, exp.InstanceID, exp.NodeID)
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return expandResult{}, fmt.Errorf("load expansion: %w", err)
+	}
+	merge(&exp, prev)
+	if err := m.maps.Upsert(ctx, exp); err != nil {
+		return expandResult{}, fmt.Errorf("save expansion: %w", err)
+	}
+	return expandResult{Expansion: exp}, nil
+}
+
+func renderItem(ctx context.Context, x core.ExecContext, spec core.NodeSpec, item any) (core.MapItem, []string, error) {
+	env := withScope(x.Env, map[string]any{"item": item})
+	it := core.MapItem{Item: item, Status: core.MapItemPending}
+	var errs []string
+	key, err := x.Eval.Render(ctx, env, spec.Attrs["key"])
+	if err != nil {
+		return it, nil, fmt.Errorf("render key: %w", err)
+	}
+	it.Key = scalarString(key)
+	if it.Key == "" {
+		errs = append(errs, fmt.Sprintf("key must be a non-empty string or number, got %v", key))
+	}
+	if t, ok := spec.Attrs["needs"]; ok {
+		v, err := x.Eval.Render(ctx, env, t)
+		if err != nil {
+			return it, nil, fmt.Errorf("render needs: %w", err)
+		}
+		if v != nil {
+			list, ok := v.([]any)
+			if !ok {
+				errs = append(errs, fmt.Sprintf("needs must be a list, got %T", v))
+			}
+			for _, n := range list {
+				it.Needs = append(it.Needs, scalarString(n))
+			}
+		}
+	}
+	if t, ok := spec.Attrs["group"]; ok {
+		v, err := x.Eval.Render(ctx, env, t)
+		if err != nil {
+			return it, nil, fmt.Errorf("render group: %w", err)
+		}
+		it.Group = scalarString(v)
+	}
+	return it, errs, nil
+}
+
+func scalarString(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	default:
+		return ""
+	}
+}
+
+// checkGraph validates unique keys, known needs and the absence of cycles.
+func checkGraph(items []core.MapItem) []string {
+	var errs []string
+	idx := map[string]int{}
+	for i, it := range items {
+		if it.Key == "" {
+			continue
+		}
+		if _, dup := idx[it.Key]; dup {
+			errs = append(errs, fmt.Sprintf("duplicate key %q", it.Key))
+			continue
+		}
+		idx[it.Key] = i
+	}
+	for _, it := range items {
+		for _, n := range it.Needs {
+			if _, ok := idx[n]; !ok {
+				errs = append(errs, fmt.Sprintf("item %q needs unknown key %q", it.Key, n))
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+	const (
+		white = iota
+		grey
+		black
+	)
+	color := make([]int, len(items))
+	var cycle string
+	var visit func(i int) bool
+	visit = func(i int) bool {
+		color[i] = grey
+		for _, n := range items[i].Needs {
+			j := idx[n]
+			if color[j] == grey {
+				cycle = fmt.Sprintf("needs cycle through %q and %q", items[i].Key, n)
+				return true
+			}
+			if color[j] == white && visit(j) {
+				return true
+			}
+		}
+		color[i] = black
+		return false
+	}
+	for i := range items {
+		if color[i] == white && visit(i) {
+			return []string{cycle}
+		}
+	}
+	return nil
+}
+
+// merge keeps done items of a previous expansion and the attempt counter
+// of the others.
+func merge(exp *core.MapExpansion, prev core.MapExpansion) {
+	old := map[string]core.MapItem{}
+	for _, it := range prev.Items {
+		old[it.Key] = it
+	}
+	for i, it := range exp.Items {
+		p, ok := old[it.Key]
+		if !ok {
+			continue
+		}
+		if p.Status == core.MapItemDone {
+			it.Status, it.Output, it.ChildID = p.Status, p.Output, p.ChildID
+		}
+		it.Attempt = p.Attempt
+		exp.Items[i] = it
+	}
+}
+
+func withScope(env core.EvalEnv, extra map[string]any) core.EvalEnv {
+	scope := make(map[string]any, len(env.Scope)+len(extra))
+	for k, v := range env.Scope {
+		scope[k] = v
+	}
+	for k, v := range extra {
+		scope[k] = v
+	}
+	return core.EvalEnv{Lib: env.Lib, Scope: scope}
+}

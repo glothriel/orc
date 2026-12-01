@@ -1,0 +1,197 @@
+package dsl_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// writeDir creates a definitions directory from path -> content.
+func writeDir(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+	}
+	return dir
+}
+
+func TestLoadDirProblems(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{
+			name: "lib, schema and projects problems",
+			files: map[string]string{
+				"a.yaml":            "version: 1\nname: a\nnodes:\n  done: { type: end }\n",
+				"lib/bad.js":        "function (",
+				"schemas/bad.json":  `{"type": 12}`,
+				"schemas/json.json": `{`,
+				"projects.yaml":     "ABC: org/api\n",
+			},
+			want: []string{
+				"lib/bad.js:1: compile library: SyntaxError: Unexpected token (",
+				`projects.yaml:1: project "ABC" must be a list of repositories`,
+				"schemas/bad.json:1: schema schemas/bad.json: \"mem:///schemas/bad.json#\" is not valid against metaschema",
+				"schemas/json.json:1: schema schemas/json.json: unexpected EOF",
+			},
+		},
+		{
+			name:  "projects not a mapping",
+			files: map[string]string{"projects.yaml": "- a\n"},
+			want:  []string{"projects.yaml:1: projects must map a Jira project to a list of repositories"},
+		},
+		{
+			name:  "projects yaml error",
+			files: map[string]string{"projects.yaml": "a: [\n"},
+			want:  []string{"projects.yaml:1: yaml: sequence end token ']' not found"},
+		},
+		{
+			name: "structure",
+			files: map[string]string{
+				"s.yaml": `version: "1"
+name: 7
+trigger: { match: [], x: 1 }
+input: { type: 12 }
+vars: []
+budgets: { a: 3, b: { reset_on: x } }
+defaults: []
+workspace: { repo: [], repos: 3, other: 1 }
+output: 1
+nodes:
+  done: { type: end, on: [], budget: [], set: 1 }
+  x: 3
+  y: { on: { a: 1 } }
+`,
+			},
+			want: []string{
+				"s.yaml:1: version must be 1",
+				"s.yaml:2: name must be a string",
+				"s.yaml:3: trigger.match must be a mapping",
+				"s.yaml:3: unknown key \"x\" in trigger",
+				"s.yaml:3: trigger.on is required",
+				"s.yaml:5: vars must be a mapping",
+				"s.yaml:6: budget \"a\" must be a mapping {max, reset_on}",
+				"s.yaml:6: budget \"b\": reset_on must be a list of node ids",
+				"s.yaml:6: budget \"b\": max is required",
+				"s.yaml:7: defaults must be a mapping",
+				"s.yaml:8: workspace.repo must be a string",
+				"s.yaml:8: workspace.repos must be a template or a list",
+				"s.yaml:8: unknown key \"other\" in workspace",
+				"s.yaml:9: output must be a mapping",
+				"s.yaml:11: node \"done\": on must be a mapping",
+				"s.yaml:11: node \"done\": budget must be a string",
+				"s.yaml:11: node \"done\": set must be a mapping",
+				"s.yaml:12: node \"x\" must be a mapping",
+				"s.yaml:13: node \"y\": missing required key \"type\"",
+				"s.yaml:13: node \"y\": on.a must be a string",
+				"s.yaml:4: input: schema input: \"mem:///input#\" is not valid against metaschema",
+			},
+		},
+		{
+			name:  "not a mapping",
+			files: map[string]string{"m.yaml": "- 1\n"},
+			want:  []string{"m.yaml:1: definition must be a mapping"},
+		},
+		{
+			name:  "empty nodes and aliases",
+			files: map[string]string{"e.yaml": "version: 1\nname: e\nnodes: {}\n", "f.yaml": "version: 1\nname: &n f\nother: *n\nnodes: {}\n"},
+			want:  []string{"e.yaml:3: nodes must be a non-empty mapping", "f.yaml:3: yaml: aliases are not supported"},
+		},
+		{
+			name:  "empty document",
+			files: map[string]string{"g.yaml": "# nothing\n"},
+			want:  []string{"g.yaml:1: yaml: expected exactly one non-empty document"},
+		},
+		{
+			name: "defaults targets and trigger templates",
+			files: map[string]string{"h.yaml": `version: 1
+name: h
+trigger: { on: x, match: { a: "{{nodes.zz.a}}" } }
+defaults: { on: { failed: ghost } }
+workspace: { repo: "{{nodes.yy.r}}" }
+nodes:
+  done: { type: end }
+`},
+			want: []string{
+				"h.yaml:3: trigger.match.a: reference to unknown node \"zz\"",
+				"h.yaml:4: defaults.on.failed: node \"ghost\" does not exist",
+				"h.yaml:5: workspace.repo: reference to unknown node \"yy\"",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := writeDir(t, tt.files)
+			defs, probs, err := loader(t).LoadDir(dir)
+			require.NoError(t, err)
+			got := strs(probs)
+			require.Len(t, got, len(tt.want), got)
+			for _, w := range tt.want {
+				found := false
+				for _, g := range got {
+					found = found || strings.HasPrefix(g, w)
+				}
+				require.True(t, found, "missing %q in %q", w, got)
+			}
+			if len(probs) > 0 {
+				require.Empty(t, defs)
+			}
+		})
+	}
+}
+
+func TestLoadIOErrors(t *testing.T) {
+	_, _, err := loader(t).LoadDir(filepath.Join(t.TempDir(), "missing"))
+	require.Error(t, err)
+	_, _, err = loader(t).LoadFile(filepath.Join(t.TempDir(), "missing.yaml"))
+	require.Error(t, err)
+	_, _, err = loader(t).LoadFile(filepath.Join(t.TempDir(), "missing", "x.yaml"))
+	require.Error(t, err)
+}
+
+func TestHashDependsOnContent(t *testing.T) {
+	a := writeDir(t, map[string]string{"a.yaml": "version: 1\nname: a\nnodes:\n  done: { type: end }\n", "prompts/p.md": "x"})
+	b := writeDir(t, map[string]string{"a.yaml": "version: 1\nname: a\nnodes:\n  done: { type: end }\n", "prompts/p.md": "y"})
+	da, probs, err := loader(t).LoadFile(filepath.Join(a, "a.yaml"))
+	require.NoError(t, err)
+	require.Empty(t, probs)
+	db, _, err := loader(t).LoadFile(filepath.Join(b, "a.yaml"))
+	require.NoError(t, err)
+	da2, _, err := loader(t).LoadFile(filepath.Join(a, "a.yaml"))
+	require.NoError(t, err)
+	require.NotEqual(t, da.Hash, db.Hash)
+	require.Equal(t, da.Hash, da2.Hash)
+	require.Equal(t, "x", da.Files["prompts/p.md"])
+}
+
+func TestDefaultsAndBudgetsAreMerged(t *testing.T) {
+	dir := writeDir(t, map[string]string{"m.yml": `version: 1
+name: m
+input: { $ref: schemas/in.json }
+budgets: { b: { max: 2, reset_on: [first] } }
+defaults: { on: { failed: bad, exhausted: bad } }
+nodes:
+  first:
+    type: script
+    budget: b
+    code: "return { port: 'ok' }"
+    on: { ok: done }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`, "schemas/in.json": `{"type": "object"}`})
+	def, probs, err := loader(t).LoadFile(filepath.Join(dir, "m.yml"))
+	require.NoError(t, err)
+	require.Empty(t, strs(probs))
+	require.Equal(t, map[string]string{"ok": "done", "failed": "bad", "exhausted": "bad"}, def.Nodes[0].On)
+	require.Nil(t, def.Nodes[1].On)
+	require.Equal(t, 2, def.Budgets["b"].Max)
+	require.Equal(t, []string{"first"}, def.Budgets["b"].ResetOn)
+}

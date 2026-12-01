@@ -1,0 +1,3 @@
+When you have finished, call the tool `submit_result` exactly once with your final result.
+{{if .Verdicts}}Allowed values of `verdict`: {{join .Verdicts ", "}}.{{end}}
+Do not end your turn without calling `submit_result`. If it returns a validation error, fix the input and call it again.
