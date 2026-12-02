@@ -16,7 +16,7 @@ func TestParseManifest(t *testing.T) {
 		Setup: []string{"make deps"}, Validate: []string{"make lint", "make test"}, Interfaces: []string{"api.yaml"}}, m)
 	m, err = dsl.ParseManifest([]byte("validate: [true]\n"))
 	require.NoError(t, err)
-	require.Equal(t, "main", m.Base)
+	require.Empty(t, m.Base, "no base: the readers fill the default branch")
 	_, err = dsl.ParseManifest([]byte("colour: blue\n"))
 	require.ErrorContains(t, err, "colour")
 }

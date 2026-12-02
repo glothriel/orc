@@ -89,6 +89,7 @@ type GitHub struct {
 	prs    map[string]*PR
 	issues map[string]*Issue
 	files  map[string]string
+	repos  map[string]core.Repository
 	merger Merger
 	app    *App
 	// tokensIssued counts installation tokens (App)
@@ -103,7 +104,7 @@ type GitHub struct {
 // token, when set, is required by the server as a bearer token.
 func New(clock core.Clock, bot, token string) *GitHub {
 	return &GitHub{clock: clock, token: token, bot: User{Login: bot, Bot: true}, nextID: 1000,
-		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}}
+		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, repos: map[string]core.Repository{}}
 }
 
 // SetMerger installs a hook run on every merge (tests move git branches
@@ -358,6 +359,24 @@ func (g *GitHub) ClosePR(repo string, n int) {
 	g.touch(p)
 }
 
+// DefaultBranch is the default branch of a repository not set with
+// SetRepo (every repository exists in the fake, as created on GitHub).
+const DefaultBranch = "main"
+
+// SetRepo sets the default branch and description of a repository.
+func (g *GitHub) SetRepo(repo, defaultBranch, description string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.repos[repo] = core.Repository{DefaultBranch: defaultBranch, Description: description}
+}
+
+func (g *GitHub) repoLocked(repo string) core.Repository {
+	if r, ok := g.repos[repo]; ok {
+		return r
+	}
+	return core.Repository{DefaultBranch: DefaultBranch}
+}
+
 // SetFile stores a file of a repository on its default branch.
 func (g *GitHub) SetFile(repo, path, content string) {
 	g.mu.Lock()
@@ -467,6 +486,13 @@ func (g *GitHub) upsertLocked(th thread, body, tag string) comment {
 
 func commentURL(repo string, n int, id int64) string {
 	return fmt.Sprintf("%s#issuecomment-%d", htmlURL(repo, n), id)
+}
+
+// Repo returns the default branch and description of a repository.
+func (g *GitHub) Repo(_ context.Context, repo string) (core.Repository, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.repoLocked(repo), nil
 }
 
 // Read returns a file of a repository (any ref reads the default branch).

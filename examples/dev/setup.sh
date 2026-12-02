@@ -11,7 +11,7 @@ for repo in api web worker; do
   seed="$work/seed/demo/$repo"
   mkdir -p "$seed/.orc" "$work/remotes/demo"
   git -C "$seed" init -q -b main
-  printf 'description: demo %s repository\nbase: main\nvalidate: [grep -qx ready CHANGES.md]\n' "$repo" > "$seed/.orc/repo.yaml"
+  printf 'description: demo %s repository\nvalidate: [grep -qx ready CHANGES.md]\n' "$repo" > "$seed/.orc/repo.yaml"
   printf '# demo/%s\n' "$repo" > "$seed/README.md"
   git -C "$seed" add -A
   git -C "$seed" -c user.name=orc -c user.email=orc@localhost commit -q -m init

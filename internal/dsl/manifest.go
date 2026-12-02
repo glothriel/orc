@@ -19,17 +19,13 @@ type manifestFile struct {
 	Edge        any      `yaml:"edge"`
 }
 
-// DefaultBase is the base branch of a manifest without base.
-const DefaultBase = "main"
-
-// ParseManifest parses .orc/repo.yaml. Unknown keys are errors.
+// ParseManifest parses .orc/repo.yaml. Unknown keys are errors. Absent
+// fields stay empty: their defaults (base: the default branch) come from
+// the repository, filled by the readers.
 func ParseManifest(src []byte) (core.RepoManifest, error) {
 	var m manifestFile
 	if err := yaml.UnmarshalWithOptions(src, &m, yaml.DisallowUnknownField()); err != nil {
 		return core.RepoManifest{}, fmt.Errorf("manifest: %s", yaml.FormatError(err, false, false))
-	}
-	if m.Base == "" {
-		m.Base = DefaultBase
 	}
 	return core.RepoManifest{
 		Description: m.Description, Base: m.Base, Merge: m.Merge, Rules: m.Rules,

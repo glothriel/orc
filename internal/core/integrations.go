@@ -17,6 +17,13 @@ type PullRequest struct {
 	URL    string
 }
 
+// Repository is what a hosting service knows of a repository: the
+// defaults of its manifest (base, description).
+type Repository struct {
+	DefaultBranch string
+	Description   string
+}
+
 // CommentSpec is an idempotent comment: a comment carrying Marker is
 // written at most once per target and updated instead of duplicated.
 type CommentSpec struct {

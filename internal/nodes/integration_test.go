@@ -50,6 +50,9 @@ func newIntFixture() *intFixture {
 	f := &intFixture{gh: ghfake.New(clock, "my-bot", ""), jira: jirafake.New(clock, "bot-id", "", "")}
 	f.gh.SetFile("org/api", ".orc/repo.yaml", "description: API\nbase: develop\nmerge: rebase\n")
 	f.gh.SetFile("org/bad", ".orc/repo.yaml", "bad: x\n")
+	f.gh.SetFile("org/docs", ".orc/repo.yaml", "description: Docs\n")
+	f.gh.SetRepo("org/docs", "trunk", "from GitHub")
+	f.gh.SetRepo("org/web", "master", "Web shop") // no manifest
 	f.jira.AddIssue("ABC-1", "To Do")
 	return f
 }
@@ -65,7 +68,7 @@ func intCtx(t *testing.T, subject string, ws map[string]any) core.ExecContext {
 	passThrough(d)
 	return core.ExecContext{
 		Instance:   core.RunInput{InstanceID: "inst", Subject: subject},
-		Definition: core.Definition{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web"}, "BAD": {"org/bad"}}},
+		Definition: core.Definition{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web", "org/docs"}, "BAD": {"org/bad"}}},
 		Node:       "n", Visit: 2, Prefix: "n#2", Durable: d, Eval: expr.New(0),
 		Env: core.EvalEnv{Scope: map[string]any{"input": map[string]any{"title": "Add X", "n": 1}}},
 	}
@@ -96,7 +99,10 @@ func TestGitHubPRExecute(t *testing.T) {
 
 	out, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.pr", map[string]any{"repo": "org/web", "head": "x"}))
 	require.NoError(t, err)
-	require.Equal(t, "main", out.Output["base"], "no manifest: base main")
+	require.Equal(t, "master", out.Output["base"], "no manifest: the default branch")
+	out, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.pr", map[string]any{"repo": "org/docs", "head": "x"}))
+	require.NoError(t, err)
+	require.Equal(t, "trunk", out.Output["base"], "a manifest without base: the default branch")
 
 	for name, tc := range map[string]struct {
 		ws    map[string]any
@@ -120,7 +126,7 @@ func TestGitHubMergeExecute(t *testing.T) {
 	ctx := context.Background()
 	f := newIntFixture()
 	n := f.gh.AddPR("org/api", "h", "develop", "t")
-	m := f.gh.AddPR("org/web", "h", "main", "t")
+	m := f.gh.AddPR("org/web", "h", "master", "t")
 	typ := nodes.NewGitHubMerge(f.gh, f.gh, parseManifest)
 	out, err := typ.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.merge", map[string]any{"pr": float64(n)}))
 	require.NoError(t, err)
@@ -131,7 +137,7 @@ func TestGitHubMergeExecute(t *testing.T) {
 	require.NoError(t, err)
 	pr, _ = f.gh.PR("org/web", m)
 	require.Equal(t, "merge", pr.Method)
-	m2 := f.gh.AddPR("org/web", "h2", "main", "t")
+	m2 := f.gh.AddPR("org/web", "h2", "master", "t")
 	_, err = typ.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/web"}), spec("github.merge", map[string]any{"pr": fmt.Sprintf("#%d", m2)}))
 	require.NoError(t, err)
 	pr, _ = f.gh.PR("org/web", m2)
@@ -193,13 +199,18 @@ func TestReposCatalogExecute(t *testing.T) {
 	require.Equal(t, "done", out.Port)
 	require.Equal(t, "ABC", out.Output["project"])
 	repos := out.Output["repos"].([]any)
-	require.Len(t, repos, 2)
+	require.Len(t, repos, 3)
 	api := repos[0].(map[string]any)
 	require.Equal(t, "org/api", api["repo"])
 	require.Equal(t, "develop", api["base"])
 	require.Equal(t, "API", api["description"])
 	require.Equal(t, []any{}, api["setup"])
-	require.Equal(t, "main", repos[1].(map[string]any)["base"], "missing manifest: defaults")
+	web := repos[1].(map[string]any)
+	require.Equal(t, map[string]any{"repo": "org/web", "description": "Web shop", "base": "master", "merge": "", "rules": "",
+		"setup": []any{}, "validate": []any{}, "interfaces": []any{}}, web, "no manifest: the empty manifest with the repository's defaults")
+	docs := repos[2].(map[string]any)
+	require.Equal(t, "trunk", docs["base"], "a manifest without base")
+	require.Equal(t, "Docs", docs["description"], "the manifest's description wins")
 
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "NOPE"}))
 	require.Error(t, err)
@@ -209,6 +220,11 @@ func TestReposCatalogExecute(t *testing.T) {
 	files.EXPECT().Read(gomock.Any(), "org/api", "", ".orc/repo.yaml").Return(nil, errors.New("api down"))
 	_, err = nodes.NewReposCatalog(files, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
 	require.ErrorContains(t, err, "api down")
+	files = nodemocks.NewMockRepoFiles(gomock.NewController(t))
+	files.EXPECT().Read(gomock.Any(), "org/api", "", ".orc/repo.yaml").Return(nil, core.ErrNotFound)
+	files.EXPECT().Repo(gomock.Any(), "org/api").Return(core.Repository{}, errors.New("repo down"))
+	_, err = nodes.NewReposCatalog(files, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
+	require.ErrorContains(t, err, "repo down")
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "{{nope.x}}"}))
 	require.Error(t, err)
 }

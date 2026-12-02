@@ -20,8 +20,12 @@ import (
 	"orc/internal/core"
 )
 
-// ManifestFile is the path of the repository manifest.
+// ManifestFile is the path of the repository manifest. It is optional: a
+// repository without it has the empty manifest.
 const ManifestFile = ".orc/repo.yaml"
+
+// originHead is the remote's default branch in a bare clone.
+const originHead = "refs/remotes/origin/HEAD"
 
 // ManifestParser parses .orc/repo.yaml.
 type ManifestParser func(src []byte) (core.RepoManifest, error)
@@ -50,7 +54,8 @@ func New(exec core.Exec, root, gitURL string, parse ManifestParser) *Git {
 // repository with a branch is the instance's worktree on that branch at
 // <instance>/<org__repo> (shared by every job of the instance in that
 // repository); a read-only repository without a branch is a detached
-// checkout of the manifest base at <instance>/base/<org__repo>. A single
+// checkout of the manifest base (by default the remote's default branch)
+// at <instance>/base/<org__repo>. A single
 // repository is the job's working directory itself; several are linked
 // into <instance>/views/<key>/<org__repo>.
 func (g *Git) Acquire(ctx context.Context, instanceID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
@@ -153,7 +158,7 @@ func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref c
 			if r.Branch != "" && g.hasRef(ctx, bare, "refs/remotes/origin/"+r.Branch) {
 				start = "origin/" + r.Branch
 			} else {
-				base, err := g.base(ctx, bare)
+				base, err := g.base(ctx, bare, r.Repo)
 				if err != nil {
 					return nil, err
 				}
@@ -169,7 +174,7 @@ func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref c
 		if note != "" {
 			notes = append(notes, note)
 		}
-		m, err := g.manifest(wt, r.Repo)
+		m, err := g.manifest(ctx, wt, r.Repo)
 		if err != nil {
 			return core.WorkspaceDir{}, nil, err
 		}
@@ -232,7 +237,7 @@ func (g *Git) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.R
 	if err != nil {
 		return core.RepoDir{}, err
 	}
-	m, err := g.manifest(wt, ref.Repo)
+	m, err := g.manifest(ctx, wt, ref.Repo)
 	if err != nil {
 		return core.RepoDir{}, err
 	}
@@ -253,7 +258,7 @@ func (g *Git) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.R
 // atBase prepares a detached, read-only checkout of the manifest base.
 func (g *Git) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.RepoDir, error) {
 	if _, err := g.syncAndAdd(ctx, ref.Repo, wt, func(bare string) ([]string, error) {
-		base, err := g.base(ctx, bare)
+		base, err := g.base(ctx, bare, ref.Repo)
 		if err != nil {
 			return nil, err
 		}
@@ -261,7 +266,7 @@ func (g *Git) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.Rep
 	}); err != nil {
 		return core.RepoDir{}, err
 	}
-	m, err := g.manifest(wt, ref.Repo)
+	m, err := g.manifest(ctx, wt, ref.Repo)
 	if err != nil {
 		return core.RepoDir{}, err
 	}
@@ -322,7 +327,8 @@ func (g *Git) lockRepo(repo string) func() {
 }
 
 // sync makes sure the bare clone exists and fetches it (under the
-// repository's lock, see syncAndAdd).
+// repository's lock, see syncAndAdd). The clone records the remote's
+// default branch as origin/HEAD (also in a clone made without it).
 func (g *Git) sync(ctx context.Context, repo string) (string, error) {
 	bare := g.barePath(repo)
 	if _, err := os.Stat(bare); errors.Is(err, fs.ErrNotExist) {
@@ -343,6 +349,11 @@ func (g *Git) sync(ctx context.Context, repo string) (string, error) {
 	if _, err := g.git(ctx, bare, "fetch", "--prune", "origin"); err != nil {
 		return "", err
 	}
+	if !g.hasRef(ctx, bare, originHead) {
+		if _, err := g.git(ctx, bare, "remote", "set-head", "origin", "--auto"); err != nil {
+			return "", err
+		}
+	}
 	return bare, nil
 }
 
@@ -354,24 +365,36 @@ func (g *Git) startPoint(ctx context.Context, bare string, ref core.RepoRef) (st
 			return "origin/" + b, nil
 		}
 	}
-	base, err := g.base(ctx, bare)
+	base, err := g.base(ctx, bare, ref.Repo)
 	if err != nil {
 		return "", err
 	}
 	return "origin/" + base, nil
 }
 
-// base reads the manifest base from the default branch of the remote.
-func (g *Git) base(ctx context.Context, bare string) (string, error) {
-	src, err := g.git(ctx, bare, "show", "HEAD:"+ManifestFile)
-	if err != nil {
-		return "", fmt.Errorf("no manifest: %w", err)
+// base is the manifest base of a repository, read on the remote's
+// default branch.
+func (g *Git) base(ctx context.Context, bare, repo string) (string, error) {
+	var src []byte
+	if path := originHead + ":" + ManifestFile; g.hasRef(ctx, bare, path) {
+		out, err := g.git(ctx, bare, "show", path)
+		if err != nil {
+			return "", err
+		}
+		src = []byte(out)
 	}
-	m, err := g.parse([]byte(src))
+	m, err := g.complete(ctx, repo, src)
+	return m.Base, err
+}
+
+// defaultBranch is the remote's default branch (origin/HEAD of the bare
+// clone, recorded by sync).
+func (g *Git) defaultBranch(ctx context.Context, repo string) (string, error) {
+	out, err := g.git(ctx, g.barePath(repo), "symbolic-ref", "--short", originHead)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("default branch of %s: %w", repo, err)
 	}
-	return m.Base, nil
+	return strings.TrimPrefix(strings.TrimSpace(out), "origin/"), nil
 }
 
 func (g *Git) hasRef(ctx context.Context, bare, ref string) bool {
@@ -379,16 +402,33 @@ func (g *Git) hasRef(ctx context.Context, bare, ref string) bool {
 	return err == nil && res.ExitCode == 0
 }
 
-func (g *Git) manifest(wt, repo string) (core.RepoManifest, error) {
+// manifest reads the manifest of a worktree of repo.
+func (g *Git) manifest(ctx context.Context, wt, repo string) (core.RepoManifest, error) {
 	src, err := os.ReadFile(filepath.Join(wt, ManifestFile))
-	if err != nil {
-		return core.RepoManifest{}, fmt.Errorf("no manifest in %s: %w", repo, err)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return core.RepoManifest{}, fmt.Errorf("manifest of %s: %w", repo, err)
 	}
-	m, err := g.parse(src)
-	if err != nil {
-		return core.RepoManifest{}, err
+	return g.complete(ctx, repo, src)
+}
+
+// complete parses a manifest (nil: no manifest file, the empty manifest)
+// and fills its defaults: base is the remote's default branch.
+func (g *Git) complete(ctx context.Context, repo string, src []byte) (core.RepoManifest, error) {
+	var m core.RepoManifest
+	if src != nil {
+		var err error
+		if m, err = g.parse(src); err != nil {
+			return core.RepoManifest{}, fmt.Errorf("manifest of %s: %w", repo, err)
+		}
 	}
 	m.Repo = repo
+	if m.Base == "" {
+		base, err := g.defaultBranch(ctx, repo)
+		if err != nil {
+			return core.RepoManifest{}, err
+		}
+		m.Base = base
+	}
 	return m, nil
 }
 

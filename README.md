@@ -64,16 +64,21 @@ flow on one repository). A deployment needs:
 
 1. A definitions directory (workflow YAMLs, `prompts/`, `schemas/`, `lib/`,
    and `projects.yaml` when a workflow uses `repos.catalog`).
-2. A manifest `.orc/repo.yaml` on the default branch of every repository:
+2. Optionally, a manifest `.orc/repo.yaml` on the default branch of a
+   repository. Without it orc still reads and writes the repository, as if
+   the manifest were empty; add one (or a field) only to change a default:
 
    ```yaml
-   description: HTTP API of the shop
-   base: main                       # final pull requests go here
-   validate: ["go test ./..."]      # the gate after every developer turn
-   setup: ["go mod download"]       # run once per new worktree
-   rules: AGENTS.md                 # appended to every agent prompt
-   interfaces: ["REST /api/v1"]     # what other repositories consume
+   description: HTTP API of the shop  # default: the GitHub repository description
+   base: develop                    # final pull requests go here; default: the default branch
+   validate: ["go test ./..."]      # the gate after every developer turn; default: none (passes)
+   setup: ["go mod download"]       # run once per new worktree; default: none
+   rules: AGENTS.md                 # appended to every agent prompt; default: none
+   interfaces: ["REST /api/v1"]     # what other repositories consume; default: none
+   merge: rebase                    # github.merge method; default: squash
    ```
+
+   A manifest that does not parse is an error.
 
 3. `orc.yaml` with `definitions_dir`, the `github` and/or `jira` sections and
    their webhooks (`/hooks/github`, `/hooks/jira/<token>`); pollers catch

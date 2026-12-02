@@ -155,7 +155,10 @@ type AgentSpec struct {
 	MCP       []MCPServer
 }
 
-// RepoManifest is .orc/repo.yaml of a repository.
+// RepoManifest is .orc/repo.yaml of a repository. The file is optional:
+// a repository without it has the empty manifest. Base defaults to the
+// repository's default branch, Description to its description where the
+// hosting service is at hand (control plane).
 type RepoManifest struct {
 	Repo        string
 	Description string

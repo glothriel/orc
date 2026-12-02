@@ -159,6 +159,11 @@ type user struct {
 	Type  string `json:"type"`
 }
 
+type repository struct {
+	DefaultBranch string `json:"default_branch"`
+	Description   string `json:"description"`
+}
+
 type label struct {
 	Name string `json:"name"`
 }

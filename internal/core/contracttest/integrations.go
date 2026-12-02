@@ -23,6 +23,7 @@ type Comments interface {
 
 // RepoFiles is the repository file boundary.
 type RepoFiles interface {
+	Repo(ctx context.Context, repo string) (core.Repository, error)
 	Read(ctx context.Context, repo, ref, path string) ([]byte, error)
 }
 
@@ -80,7 +81,8 @@ func RunComments(t *testing.T, newComments func(t *testing.T) (Comments, string)
 }
 
 // RunRepoFiles runs the repository file battery; newFiles must serve
-// .orc/repo.yaml of org/api with content "base: main\n".
+// .orc/repo.yaml of org/api with content "base: main\n" and org/api
+// with default branch "develop" and description "API".
 func RunRepoFiles(t *testing.T, newFiles func(t *testing.T) RepoFiles) {
 	t.Helper()
 	ctx := context.Background()
@@ -92,4 +94,7 @@ func RunRepoFiles(t *testing.T, newFiles func(t *testing.T) RepoFiles) {
 	require.ErrorIs(t, err, core.ErrNotFound)
 	_, err = f.Read(ctx, "org/other", "", ".orc/repo.yaml")
 	require.ErrorIs(t, err, core.ErrNotFound)
+	r, err := f.Repo(ctx, "org/api")
+	require.NoError(t, err)
+	require.Equal(t, core.Repository{DefaultBranch: "develop", Description: "API"}, r)
 }

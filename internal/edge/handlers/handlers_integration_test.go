@@ -44,8 +44,14 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 // remote creates <remotes>/<repo>.git with files on main.
 func remote(t *testing.T, remotes, repo string, files map[string]string) string {
 	t.Helper()
+	return remoteOn(t, remotes, repo, "main", files)
+}
+
+// remoteOn creates <remotes>/<repo>.git with files on its default branch.
+func remoteOn(t *testing.T, remotes, repo, branch string, files map[string]string) string {
+	t.Helper()
 	work := t.TempDir()
-	gitRun(t, work, "init", "-q", "-b", "main")
+	gitRun(t, work, "init", "-q", "-b", branch)
 	writeFiles(t, work, files)
 	gitRun(t, work, "add", "-A")
 	gitRun(t, work, "commit", "-q", "-m", "init")
@@ -67,11 +73,13 @@ func commitTo(t *testing.T, bare, branch string, files map[string]string) {
 	gitRun(t, work, "push", "-q", "origin", branch)
 }
 
-const manifest = "base: main\nvalidate: [test -f ok.txt, echo validated]\nsetup: [touch .orc/setup-ran]\n"
+// manifest has no base: the base is the default branch (main).
+const manifest = "validate: [test -f ok.txt, echo validated]\nsetup: [touch .orc/setup-ran]\n"
 
 type fixture struct {
 	ctx     context.Context //nolint:containedctx // test lifetime
 	remotes string
+	root    string
 	ws      *workspace.Git
 	exec    core.Exec
 	sink    *mocks.MockProgressSink
@@ -81,13 +89,14 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	remotes := t.TempDir()
 	remote(t, remotes, "org/api", map[string]string{".orc/repo.yaml": manifest, "a.txt": "base\n"})
-	remote(t, remotes, "org/web", map[string]string{".orc/repo.yaml": "base: main\n", "web.txt": "web\n"})
+	remoteOn(t, remotes, "org/web", "master", map[string]string{"web.txt": "web\n"}) // no manifest
 	ctrl := gomock.NewController(t)
 	sink := mocks.NewMockProgressSink(ctrl)
 	sink.EXPECT().Emit(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	ex := sys.NewExec()
-	return &fixture{ctx: context.Background(), remotes: remotes, exec: ex, sink: sink,
-		ws: workspace.New(ex, filepath.Join(t.TempDir(), "root"), "file://"+remotes+"/{repo}.git", dsl.ParseManifest)}
+	root := filepath.Join(t.TempDir(), "root")
+	return &fixture{ctx: context.Background(), remotes: remotes, root: root, exec: ex, sink: sink,
+		ws: workspace.New(ex, root, "file://"+remotes+"/{repo}.git", dsl.ParseManifest)}
 }
 
 func (f *fixture) acquire(t *testing.T, ref core.WorkspaceRef) (core.WorkspaceDir, func()) {
@@ -105,7 +114,7 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	f := newFixture(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/x", From: "feature/none"}}}
 	ws, release := f.acquire(t, ref)
-	require.Equal(t, "main", ws.Repos[0].Manifest.Base)
+	require.Equal(t, "main", ws.Repos[0].Manifest.Base, "a manifest without base: the default branch")
 	require.Equal(t, "org/api", ws.Repos[0].Manifest.Repo)
 	require.FileExists(t, filepath.Join(ws.Path, ".orc", "setup-ran"))
 	require.Equal(t, "bot/x", gitRun(t, ws.Path, "rev-parse", "--abbrev-ref", "HEAD"))
@@ -369,9 +378,11 @@ func TestWorkspaceErrors(t *testing.T) {
 	f := newFixture(t)
 	_, _, err := f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing", Branch: "b"}}})
 	require.ErrorContains(t, err, "clone")
-	remote(t, f.remotes, "org/nomanifest", map[string]string{"x": "y"})
-	_, _, err = f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/nomanifest", Branch: "b"}}})
-	require.ErrorContains(t, err, "no manifest")
+	remote(t, f.remotes, "org/badmanifest", map[string]string{".orc/repo.yaml": "colour: blue\n"})
+	_, _, err = f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", ReadOnly: true}}})
+	require.ErrorContains(t, err, "manifest of org/badmanifest", "a manifest that does not parse is an error")
+	_, _, err = f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", Branch: "b"}}})
+	require.ErrorContains(t, err, "colour")
 	remote(t, f.remotes, "org/badsetup", map[string]string{".orc/repo.yaml": "setup: [exit 3]\n"})
 	_, _, err = f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badsetup", Branch: "b"}}})
 	require.ErrorContains(t, err, "exited with 3")
@@ -390,6 +401,47 @@ func TestWorkspaceErrors(t *testing.T) {
 	require.ErrorContains(t, err, "unknown run")
 	_, err = handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`[`), core.WorkspaceDir{}, f.sink)
 	require.Error(t, err)
+}
+
+// TestNoManifest: a repository without .orc/repo.yaml (org/web, default
+// branch master) has the empty manifest: read-only and branch checkouts
+// of its default branch, no setup, a validate without commands passes,
+// git.sync-base merges the default branch.
+func TestNoManifest(t *testing.T) {
+	f := newFixture(t)
+	bare := filepath.Join(f.remotes, "org/web.git")
+	empty := core.RepoManifest{Repo: "org/web", Base: "master"}
+
+	ro, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", ReadOnly: true}}})
+	require.Equal(t, empty, ro.Repos[0].Manifest)
+	require.True(t, ro.Repos[0].ReadOnly)
+	require.Equal(t, gitRun(t, bare, "rev-parse", "master"), gitRun(t, ro.Path, "rev-parse", "HEAD"), "detached at the default branch")
+	release()
+
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "bot/w"}}}
+	ws, release := f.acquire(t, ref)
+	require.Equal(t, empty, ws.Repos[0].Manifest)
+	require.Equal(t, "bot/w", gitRun(t, ws.Path, "rev-parse", "--abbrev-ref", "HEAD"))
+	require.FileExists(t, filepath.Join(ws.Path, "web.txt"), "started from the default branch")
+	res, err := handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`{"run":"validate"}`), ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "pass", res.Port, "no validate commands")
+	release()
+
+	commitTo(t, bare, "master", map[string]string{"more.txt": "more\n"})
+	ws, release = f.acquire(t, ref)
+	res, err = handlers.NewSyncBase(f.exec).Handle(f.ctx, jobWith(`{}`), ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "merged", res.Port)
+	require.FileExists(t, filepath.Join(ws.Path, "more.txt"))
+	release()
+
+	// a clone made before origin/HEAD was recorded gets it on the next sync
+	clone := filepath.Join(f.root, "repos", "org/web.git")
+	gitRun(t, clone, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+	_, release = f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "bot/w2"}}})
+	release()
+	require.Equal(t, "origin/master", gitRun(t, clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"))
 }
 
 // TestChatSnapshot: a chat's read-only checkout of the chatted branches
@@ -437,6 +489,11 @@ func TestChatSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"org/api: branch bot/gone no longer exists, the snapshot shows main"}, notes)
 	require.NoFileExists(t, filepath.Join(gone.Path, "plan.md"))
+
+	web, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/2", "c5", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "bot/gone", ReadOnly: true}}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"org/web: branch bot/gone no longer exists, the snapshot shows master"}, notes, "no manifest: the default branch")
+	require.FileExists(t, filepath.Join(web.Path, "web.txt"))
 
 	_, _, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c3", core.WorkspaceRef{})
 	require.Error(t, err)

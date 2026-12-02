@@ -221,12 +221,18 @@ workspace:
   repos:
     - { repo: org/specs, branch: "spec/{{input.issue}}" }
     - org/api
+    - org/docs
 defaults: { on: { failed: bad } }
 nodes:
   plan:
     type: agent
     prompt: "Write the spec for {{input.issue}}"
-    on: { done: check }
+    on: { done: docs }
+  docs:
+    type: check
+    workspace: { repos: [org/docs] }
+    cmd: "test -f guide.md"
+    on: { pass: check, fail: bad }
   check:
     type: check
     workspace: { repo: org/specs, branch: "spec/{{input.issue}}" }
@@ -239,7 +245,8 @@ nodes:
 // TestAgentMixedWorkspace: one agent reads org/api at its base and writes
 // the spec into org/specs on a branch; only org/specs is committed and
 // pushed, its rules reach the prompt, and a later single-repository node
-// sees the same worktree.
+// sees the same worktree. org/docs has no manifest and the default branch
+// master: the agent and a check read it at master.
 func TestAgentMixedWorkspace(t *testing.T) {
 	f, sc := agentFixture(t, specDefinition, map[string]any{"rules": []any{
 		map[string]any{"match": "Write the spec for ABC-1", "actions": []any{
@@ -249,12 +256,13 @@ func TestAgentMixedWorkspace(t *testing.T) {
 		}},
 	}})
 	specs := makeRemote(t, f.remotes, "org/specs", map[string]string{
-		".orc/repo.yaml": "description: specs\nbase: main\nrules: RULES.md\n",
+		".orc/repo.yaml": "description: specs\nrules: RULES.md\n",
 		"RULES.md":       "Specs follow the template.\n",
 	})
+	makeRemoteOn(t, f.remotes, "org/docs", "master", map[string]string{"guide.md": "# Guide\n"})
 	edge, err := os.ReadFile(f.edgeYAML)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(f.edgeYAML, []byte(strings.Replace(string(edge), "repos: [org/api]", "repos: [org/api, org/specs]", 1)), 0o600))
+	require.NoError(t, os.WriteFile(f.edgeYAML, []byte(strings.Replace(string(edge), "repos: [org/api]", "repos: [org/api, org/specs, org/docs]", 1)), 0o600))
 
 	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
 	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
@@ -264,4 +272,5 @@ func TestAgentMixedWorkspace(t *testing.T) {
 	st := readState(t, sc)
 	require.Len(t, st.Prompts, 1)
 	require.Contains(t, st.Prompts[0].Text, "Specs follow the template.")
+	require.Contains(t, nodeRuns(t, f), "docs", "the check ran on the repository without a manifest")
 }

@@ -106,11 +106,21 @@ func (cs *Comments) Upsert(ctx context.Context, spec core.CommentSpec) (core.Com
 	return core.Comment{ID: fmt.Sprint(out.ID), URL: out.HTMLURL}, nil
 }
 
-// RepoFiles reads files of repositories.
+// RepoFiles reads repositories and their files.
 type RepoFiles struct{ c *Client }
 
 // NewRepoFiles returns the repository file boundary.
 func NewRepoFiles(c *Client) *RepoFiles { return &RepoFiles{c: c} }
+
+// Repo returns the default branch and description of a repository; an
+// unknown repository wraps core.ErrNotFound.
+func (f *RepoFiles) Repo(ctx context.Context, repo string) (core.Repository, error) {
+	var r repository
+	if err := f.c.do(ctx, http.MethodGet, "/repos/"+repo, nil, &r); err != nil {
+		return core.Repository{}, err
+	}
+	return core.Repository{DefaultBranch: r.DefaultBranch, Description: r.Description}, nil
+}
 
 // Read returns a file at a ref ("" = the default branch); a missing file
 // wraps core.ErrNotFound.

@@ -147,3 +147,18 @@ func (mr *MockRepoFilesMockRecorder) Read(ctx, repo, ref, path any) *gomock.Call
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Read", reflect.TypeOf((*MockRepoFiles)(nil).Read), ctx, repo, ref, path)
 }
+
+// Repo mocks base method.
+func (m *MockRepoFiles) Repo(ctx context.Context, repo string) (core.Repository, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Repo", ctx, repo)
+	ret0, _ := ret[0].(core.Repository)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Repo indicates an expected call of Repo.
+func (mr *MockRepoFilesMockRecorder) Repo(ctx, repo any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Repo", reflect.TypeOf((*MockRepoFiles)(nil).Repo), ctx, repo)
+}

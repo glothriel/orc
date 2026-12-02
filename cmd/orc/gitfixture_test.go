@@ -27,9 +27,15 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 // holds files (path -> content).
 func makeRemote(t *testing.T, dir, repo string, files map[string]string) string {
 	t.Helper()
+	return makeRemoteOn(t, dir, repo, "main", files)
+}
+
+// makeRemoteOn is makeRemote with files on the default branch branch.
+func makeRemoteOn(t *testing.T, dir, repo, branch string, files map[string]string) string {
+	t.Helper()
 	work := filepath.Join(t.TempDir(), "work")
 	require.NoError(t, os.MkdirAll(work, 0o755))
-	gitRun(t, work, "init", "-q", "-b", "main")
+	gitRun(t, work, "init", "-q", "-b", branch)
 	writeFiles(t, work, files)
 	gitRun(t, work, "add", "-A")
 	gitRun(t, work, "commit", "-q", "-m", "init")

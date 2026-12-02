@@ -26,6 +26,7 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/comments", g.createComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", g.updateComment)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/labels", g.addLabels)
+	mux.HandleFunc("GET /repos/{owner}/{repo}", g.getRepo)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/contents/{path...}", g.getContent)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", g.getInstallation)
 	mux.HandleFunc("GET /orgs/{org}/installation", g.getInstallation)
@@ -360,6 +361,15 @@ func (g *GitHub) addLabels(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&b)
 	addLabelsLocked(th, b.Labels...)
 	writeJSON(w, http.StatusOK, []any{})
+}
+
+func (g *GitHub) getRepo(w http.ResponseWriter, r *http.Request) {
+	repo := g.repoLocked(repoOf(r))
+	var desc any // null when empty, as on GitHub
+	if repo.Description != "" {
+		desc = repo.Description
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"full_name": repoOf(r), "default_branch": repo.DefaultBranch, "description": desc})
 }
 
 func (g *GitHub) getContent(w http.ResponseWriter, r *http.Request) {

@@ -65,6 +65,7 @@ func TestRepoFilesContract(t *testing.T) {
 		contracttest.RunRepoFiles(t, func(*testing.T) contracttest.RepoFiles {
 			gh := fake.New(sysmem.NewClock(t0()), "bot", "")
 			gh.SetFile("org/api", ".orc/repo.yaml", "base: main\n")
+			gh.SetRepo("org/api", "develop", "API")
 			return gh
 		})
 	})
@@ -72,6 +73,7 @@ func TestRepoFilesContract(t *testing.T) {
 		contracttest.RunRepoFiles(t, func(t *testing.T) contracttest.RepoFiles {
 			e := newEnv(t)
 			e.gh.SetFile("org/api", ".orc/repo.yaml", "base: main\n")
+			e.gh.SetRepo("org/api", "develop", "API")
 			return github.NewRepoFiles(e.c)
 		})
 	})

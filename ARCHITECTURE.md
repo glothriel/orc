@@ -133,9 +133,20 @@ output), `event` (the last event a `wait` took), `item` inside `map`, and
 `failure` (the last failure: node, port, budget, error), which workflows use
 to explain an escalation and resume from the last safe node.
 
-Every repository carries a manifest `.orc/repo.yaml` (`description`, `base`,
+A repository may carry a manifest `.orc/repo.yaml` (`description`, `base`,
 `validate`, `setup`, `merge`, `rules`, `interfaces`) that the `check`,
-`git.*`, `github.pr` and `repos.catalog` nodes read.
+`git.*`, `github.*` and `repos.catalog` nodes read. It is optional: a
+repository without it has the empty manifest, and every field missing
+from a manifest gets the same default:
+
+- `base`: the repository's default branch (on an edge, `origin/HEAD` of
+  its bare clone; on the CP, GitHub's `default_branch`);
+- `description`: on the CP (`repos.catalog`), the GitHub repository's
+  description; on an edge, empty;
+- `validate`, `setup`, `interfaces`: none (`check run: validate` passes),
+  `rules`: none, `merge`: the node's default (squash).
+
+A manifest that exists but does not parse is an error.
 
 ### Workspaces
 
@@ -322,7 +333,8 @@ sequenceDiagram
 - **At-least-once, idempotent.** Jobs have deterministic IDs; the edge
   caches results on disk and the CP keeps the first result. After a restart
   of either side, unfinished jobs are sent again and answered from the cache.
-- **Workspaces.** Per repository, one bare clone (made on first use); per
+- **Workspaces.** Per repository, one bare clone (made on first use,
+  recording the remote's default branch as `origin/HEAD`); per
   instance, a worktree per repository on a branch (`<instance>/<org__repo>`)
   and a detached checkout per read-only base (`<instance>/base/...`); a
   multi-repository job runs in `<instance>/views/<key>/` with a link to

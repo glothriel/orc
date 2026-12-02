@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -50,7 +51,7 @@ func main() {
 	flag.StringVar(&o.github, "github", "127.0.0.1:8091", "address of the fake GitHub")
 	flag.StringVar(&o.jira, "jira", "127.0.0.1:8092", "address of the fake Jira")
 	flag.StringVar(&o.orc, "orc", "http://127.0.0.1:8080", "orc HTTP address (webhooks, /healthz)")
-	flag.StringVar(&o.seed, "seed", "examples/.work/seed", "directory with <repo>/.orc/repo.yaml of every repository")
+	flag.StringVar(&o.seed, "seed", "examples/.work/seed", "directory with <repo>/.orc/repo.yaml of the repositories that have a manifest")
 	flag.StringVar(&o.repos, "repos", "demo/api,demo/web,demo/worker", "repositories (comma-separated)")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -67,6 +68,9 @@ func run(ctx context.Context, o options) error {
 	repos := strings.Split(o.repos, ",")
 	for _, repo := range repos {
 		b, err := os.ReadFile(filepath.Join(o.seed, repo, ".orc", "repo.yaml"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // no manifest: the defaults
+		}
 		if err != nil {
 			return fmt.Errorf("manifest of %s: %w", repo, err)
 		}

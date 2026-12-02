@@ -27,8 +27,11 @@ type Comments interface {
 	Upsert(ctx context.Context, spec core.CommentSpec) (core.Comment, error)
 }
 
-// RepoFiles reads repository files (manifests).
+// RepoFiles reads repositories and their files (manifests).
 type RepoFiles interface {
+	// Repo returns the repository's default branch and description; an
+	// unknown repository wraps core.ErrNotFound.
+	Repo(ctx context.Context, repo string) (core.Repository, error)
 	// Read returns a file at ref ("" = default branch); a missing file
 	// wraps core.ErrNotFound.
 	Read(ctx context.Context, repo, ref, path string) ([]byte, error)
@@ -121,7 +124,8 @@ func prTarget(v any, wsRepo string) (string, int, error) {
 }
 
 // manifest reads and parses the manifest of a repository; a missing
-// manifest gives the defaults (base main).
+// file is the empty manifest. An empty base is the repository's default
+// branch, an empty description the repository's description.
 func manifest(ctx context.Context, files RepoFiles, parse ManifestParser, repo string) (core.RepoManifest, error) {
 	src, err := files.Read(ctx, repo, "", ManifestPath)
 	m := core.RepoManifest{}
@@ -135,8 +139,12 @@ func manifest(ctx context.Context, files RepoFiles, parse ManifestParser, repo s
 		}
 	}
 	m.Repo = repo
-	if m.Base == "" {
-		m.Base = "main"
+	if m.Base == "" || m.Description == "" {
+		r, err := files.Repo(ctx, repo)
+		if err != nil {
+			return m, fmt.Errorf("repository %s: %w", repo, err)
+		}
+		m.Base, m.Description = first(m.Base, r.DefaultBranch), first(m.Description, r.Description)
 	}
 	return m, nil
 }
