@@ -118,6 +118,54 @@ func (f *apiFixture) seed(t *testing.T) {
 	}
 }
 
+// stopper stops instances with one function, given the action.
+type stopper func(ctx context.Context, action, id string) error
+
+func (f stopper) Terminate(ctx context.Context, id string) error { return f(ctx, "terminate", id) }
+func (f stopper) Interrupt(ctx context.Context, id string) error { return f(ctx, "interrupt", id) }
+
+// TestAPIStopInstance: terminate and interrupt answer the instance, 409
+// when it ended, 404 when unknown.
+func TestAPIStopInstance(t *testing.T) {
+	for action, status := range map[string]string{"terminate": "terminated", "interrupt": "running"} {
+		t.Run(action, func(t *testing.T) {
+			ctx := context.Background()
+			instances := memory.NewInstances()
+			require.NoError(t, instances.Create(ctx, core.Instance{ID: "i/1", DefinitionName: "d", Status: core.InstanceRunning, CreatedAt: t0}))
+			api := cp.NewAPI(cp.APIDeps{Instances: instances, Stopper: stopper(func(ctx context.Context, got, id string) error {
+				require.Equal(t, action, got)
+				switch id {
+				case "i/1":
+					if action == "terminate" {
+						return instances.Finish(ctx, id, core.InstanceEnd{Status: core.InstanceTerminated, At: t0})
+					}
+					return nil
+				case "ended":
+					return fmt.Errorf("%s %s: %w", action, id, core.ErrInstanceEnded)
+				case "boom":
+					return errors.New("boom")
+				}
+				return fmt.Errorf("instance %s: %w", id, core.ErrNotFound)
+			})}, cp.APIConfig{Username: "admin", Password: "pw"})
+			post := func(id string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodPost, "/api/instances/"+url.PathEscape(id)+"/"+action, nil)
+				req.SetBasicAuth("admin", "pw")
+				rr := httptest.NewRecorder()
+				api.ServeHTTP(rr, req)
+				return rr
+			}
+			rr := post("i/1")
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var v cp.InstanceView
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &v))
+			require.Equal(t, status, v.Status)
+			require.Equal(t, http.StatusConflict, post("ended").Code)
+			require.Equal(t, http.StatusNotFound, post("nope").Code)
+			require.Equal(t, http.StatusInternalServerError, post("boom").Code)
+		})
+	}
+}
+
 func TestAPIStartInstance(t *testing.T) {
 	var got core.StartRequest
 	api := cp.NewAPI(cp.APIDeps{Starter: starterFunc(func(_ context.Context, r core.StartRequest) (string, error) {

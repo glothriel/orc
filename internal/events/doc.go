@@ -33,6 +33,11 @@ type Router interface {
 // Host is the part of the workflow host the router and the starter use.
 type Host interface {
 	Start(ctx context.Context, in core.RunInput) error
+	Sender
+}
+
+// Sender delivers messages to instances (the waiter's cancellations).
+type Sender interface {
 	Send(ctx context.Context, instanceID, topic string, msg any) error
 }
 

@@ -1,4 +1,4 @@
 rule4-ports.yaml:6: node "first": port "failed" is not connected
 rule4-ports.yaml:6: node "first": port "exhausted" is not connected
-rule4-ports.yaml:14: node "second": on.event: node "nowhere" does not exist
+rule4-ports.yaml:14: node "second": on.pr.merged: node "nowhere" does not exist
 rule4-ports.yaml:14: node "second": on.timeout: type wait has no port "timeout"

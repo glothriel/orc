@@ -15,6 +15,8 @@ const (
 	EventMap      = "map"
 	EventInstance = "instance"
 	EventJob      = "job_event"
+	// EventChat is a chat change (instance stream, chats stream).
+	EventChat = "chat"
 )
 
 // Publishing wraps projection stores: after a successful write it

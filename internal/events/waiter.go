@@ -2,31 +2,60 @@ package events
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"orc/internal/core"
 )
 
-// Waiter is the core.EventWaiter: subscribe (with the replay of inbox
-// events since req.Since, the start of the previous node visit), receive,
-// unsubscribe.
+// Waiter is the core.EventWaiter: offer the instance's pending events,
+// else subscribe (with the replay of inbox events since req.Since, the
+// start of the previous node visit), receive, unsubscribe and report what
+// the subscription accepted but did not take.
 type Waiter struct {
 	subs  core.SubscriptionStore
 	inbox core.Inbox
+	host  Sender
 }
 
-// NewWaiter returns the event waiter.
-func NewWaiter(subs core.SubscriptionStore, inbox core.Inbox) *Waiter {
-	return &Waiter{subs: subs, inbox: inbox}
+// NewWaiter returns the event waiter; host delivers the cancellation of a
+// subscription to its instance.
+func NewWaiter(subs core.SubscriptionStore, inbox core.Inbox, host Sender) *Waiter {
+	return &Waiter{subs: subs, inbox: inbox, host: host}
 }
 
-// Wait subscribes in the step <prefix>/subscribe. An inbox event since
-// req.Since that the subscription accepts is returned at once (the event
-// came before the subscription; consumed events in req.Exclude are
-// skipped); otherwise the event is received on
-// event:<sub>. The subscription is removed in <prefix>/unsubscribe.
+// delivery is a message on a subscription's topic: an event (the router)
+// or the cancellation of the subscription (Cancel).
+type delivery struct {
+	core.Event
+	Cancelled bool `json:"cancelled,omitempty"`
+}
+
+// Wait takes the earliest pending event (req.Pending: received by an
+// earlier wait of the instance, not taken) that the subscription accepts,
+// regardless of req.Since, without subscribing. Otherwise it subscribes in
+// the step <prefix>/subscribe: an inbox event since req.Since that the
+// subscription accepts is returned at once (the event came before the
+// subscription; consumed events in req.Exclude are skipped); otherwise the
+// event is received on event:<sub>. The step <prefix>/unsubscribe removes
+// the subscription and then collects every inbox event the subscription
+// accepted besides the one taken (WaitResult.Leftover): it was delivered
+// to this wait (or would have been) and must not be lost. A timed-out wait
+// reports leftovers the same way (events that came while it was ending),
+// and so does a wait cut short (WaitResult.Interrupted): its instance was
+// interrupted (core.ErrInterrupted from Recv) or Cancel was called.
+// Events without a dedupe key are never leftovers (they cannot be told
+// apart from the taken one).
 func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest) (core.WaitResult, error) {
-	sub := core.Subscription{ID: req.SubscriptionID, InstanceID: req.InstanceID, Types: req.Types, Match: req.Match, Since: req.Since, Exclude: req.Exclude}
+	sub := core.Subscription{ID: req.SubscriptionID, InstanceID: req.InstanceID, Events: req.Events, Since: req.Since, Exclude: req.Exclude}
+	anyTime := sub
+	anyTime.Since = time.Time{}
+	for _, ev := range req.Pending {
+		if Accepts(anyTime, ev) {
+			return core.WaitResult{Event: ev}, nil
+		}
+	}
 	var early *core.Event
 	if err := d.Step(ctx, req.Prefix+"/subscribe", func(ctx context.Context) (any, error) {
 		if err := w.subs.Add(ctx, sub); err != nil {
@@ -49,19 +78,56 @@ func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest)
 	if early != nil {
 		res.Event = *early
 	} else {
-		ok, err := d.Recv(ctx, TopicPrefix+req.SubscriptionID, req.Timeout, &res.Event)
-		if err != nil {
+		var msg delivery
+		ok, err := d.Recv(ctx, TopicPrefix+req.SubscriptionID, req.Timeout, &msg)
+		switch {
+		case errors.Is(err, core.ErrInterrupted):
+			res.Interrupted = true
+		case err != nil:
 			return core.WaitResult{}, fmt.Errorf("wait %s: %w", req.SubscriptionID, err)
+		case msg.Cancelled:
+			res.Interrupted = true
+		default:
+			res.Event, res.TimedOut = msg.Event, !ok
 		}
-		res.TimedOut = !ok
 	}
+	taken := !res.TimedOut && !res.Interrupted
 	if err := d.Step(ctx, req.Prefix+"/unsubscribe", func(ctx context.Context) (any, error) {
+		// remove first: an event the router sees after this is not
+		// delivered to the subscription, one before it is in the inbox
 		if err := w.subs.Remove(ctx, req.SubscriptionID); err != nil {
 			return nil, fmt.Errorf("unsubscribe: %w", err)
 		}
-		return nil, nil
-	}, nil); err != nil {
+		evs, err := w.inbox.Since(ctx, req.Since)
+		if err != nil {
+			return nil, fmt.Errorf("unsubscribe: %w", err)
+		}
+		var left []core.Event
+		for _, ev := range evs {
+			if ev.DedupeKey == "" || (taken && ev.DedupeKey == res.Event.DedupeKey) || !Accepts(sub, ev) {
+				continue
+			}
+			left = append(left, ev)
+		}
+		return left, nil
+	}, &res.Leftover); err != nil {
 		return core.WaitResult{}, fmt.Errorf("wait %s: %w", req.SubscriptionID, err)
 	}
 	return res, nil
+}
+
+// Cancel removes a subscription (its instance was terminated or
+// interrupted): the router no longer delivers events to it. Then the
+// cancellation is sent on its topic, so a Wait blocked on it returns
+// (Interrupted); a visit that is not waiting never reads it (the topic
+// is the visit's own).
+func (w *Waiter) Cancel(ctx context.Context, instanceID, subscriptionID string) error {
+	if err := w.subs.Remove(ctx, subscriptionID); err != nil {
+		return fmt.Errorf("cancel subscription %s: %w", subscriptionID, err)
+	}
+	err := w.host.Send(ctx, instanceID, TopicPrefix+subscriptionID, delivery{Cancelled: true})
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		return fmt.Errorf("cancel subscription %s: %w", subscriptionID, err)
+	}
+	return nil
 }

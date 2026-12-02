@@ -1,3 +1,3 @@
 rule9-compile.yaml:8: node "first": code: compile script: SyntaxError: Unexpected token ) at script.js:3:2
-rule9-compile.yaml:13: node "second": match.pr: compile "vars.pr +": SyntaxError: Unexpected token ) at template.js:2:1
+rule9-compile.yaml:12: node "second": event[0].match.pr: compile "vars.pr +": SyntaxError: Unexpected token ) at template.js:2:1
 rule9-compile.yaml:17: node "third": body: unclosed {{ in "Hello {{ unclosed"

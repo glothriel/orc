@@ -27,6 +27,10 @@ type workflow struct {
 	journal  []entry
 	running  bool
 	finished bool
+	// cancelled: stopped for good by Cancel (finished as well).
+	cancelled bool
+	// stop interrupts the running execution.
+	stop     context.CancelFunc
 	err      error
 	done     chan struct{}
 	wake     chan struct{}
@@ -92,7 +96,8 @@ func (h *Host) startLocked(in core.RunInput) {
 
 func (h *Host) spawnLocked(w *workflow) {
 	w.running = true
-	ctx := h.procCtx
+	ctx, stop := context.WithCancel(h.procCtx)
+	w.stop = stop
 	h.wg.Add(1)
 	go h.run(ctx, w)
 }
@@ -104,11 +109,54 @@ func (h *Host) run(ctx context.Context, w *workflow) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	w.running, w.parked = false, false
-	if ctx.Err() == nil {
-		w.finished, w.err = true, err
-		close(w.done)
+	switch {
+	case w.cancelled:
+		h.finishLocked(w, fmt.Errorf("workflow %s: %w", w.in.InstanceID, errCancelled))
+	case ctx.Err() == nil:
+		h.finishLocked(w, err)
 	}
+	w.stop()
 	h.signalIdleLocked()
+}
+
+// errCancelled is the result of a cancelled workflow.
+var errCancelled = errors.New("cancelled")
+
+func (h *Host) finishLocked(w *workflow, err error) {
+	if w.finished {
+		return
+	}
+	w.finished, w.err = true, err
+	close(w.done)
+}
+
+// Cancel stops a workflow for good: a running execution is interrupted
+// (Cancel waits until it returned) and Launch never resumes it.
+func (h *Host) Cancel(ctx context.Context, instanceID string) error {
+	h.mu.Lock()
+	w, ok := h.flows[instanceID]
+	if !ok {
+		h.mu.Unlock()
+		return fmt.Errorf("cancel %s: %w", instanceID, core.ErrNotFound)
+	}
+	if w.finished && !w.cancelled {
+		h.mu.Unlock()
+		return fmt.Errorf("cancel %s: %w", instanceID, core.ErrInstanceEnded)
+	}
+	w.cancelled = true
+	if w.running {
+		w.stop()
+	} else {
+		h.finishLocked(w, fmt.Errorf("workflow %s: %w", instanceID, errCancelled))
+	}
+	done := w.done
+	h.mu.Unlock()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("cancel %s: %w", instanceID, ctx.Err())
+	}
 }
 
 // Send delivers a message to an instance (from outside a workflow).
@@ -417,6 +465,11 @@ func (d *durable) Recv(_ context.Context, topic string, timeout time.Duration, o
 			d.w.parked = false
 			d.h.mu.Unlock()
 			return false, fmt.Errorf("%s: %w", name, err)
+		}
+		if timeout < 0 {
+			err := d.commitLocked(entry{Name: name, OK: false}, nil)
+			d.h.mu.Unlock()
+			return false, err
 		}
 		d.w.parked, d.w.topic, d.w.deadline = true, topic, deadline
 		wake := d.w.wake

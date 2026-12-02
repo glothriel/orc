@@ -22,6 +22,29 @@ import (
 // ToolName is the name of the MCP tool agents call with their result.
 const ToolName = "submit_result"
 
+// SendToolName is the MCP tool of a side chat that sends feedback to the
+// chat's workflow.
+const SendToolName = core.SendToWorkflowTool
+
+// SendToolDescription is what the chat agent reads about send_to_workflow.
+const SendToolDescription = "Send feedback to the running workflow this chat belongs to: the workflow " +
+	"(for example the next planning round) receives the text and acts on it. Only call it after the " +
+	"user explicitly confirmed in this chat that you should send it, and after you showed them the exact " +
+	"text: propose the text, ask for an OK, and send exactly what they approved. Never send on your own " +
+	"initiative. If it returns an error (for example the workflow does not accept feedback right now), " +
+	"tell the user."
+
+// SendInputSchema is the input of send_to_workflow.
+func SendInputSchema() map[string]any {
+	return map[string]any{"type": "object", "additionalProperties": false, "required": []any{"text"},
+		"properties": map[string]any{"text": map[string]any{"type": "string", "minLength": 1,
+			"description": "The feedback for the workflow, exactly as the user approved it."}}}
+}
+
+// SendFunc sends a chat's feedback to its workflow; the message (or the
+// error) is what the agent reads.
+type SendFunc = func(ctx context.Context, text string) (string, error)
+
 // InputSchema builds the submit_result input schema from a contract:
 // summary (required), verdict (enum, required when there are verdicts)
 // and the properties of the result schema. Nothing else is accepted
@@ -66,6 +89,8 @@ type expectation struct {
 	schema map[string]any
 	valid  *jsonschema.Schema
 	last   *core.AgentResult
+	// send is set for a chat job: its tool is send_to_workflow
+	send SendFunc
 }
 
 // Collector receives submit_result calls from orc mcp-result processes
@@ -166,6 +191,15 @@ func (c *Collector) Expect(_ context.Context, jobID string, contract core.Result
 	return core.MCPServer{Name: "orc", Command: c.command, Args: []string{"mcp-result", "--job", jobID, "--socket", c.socket}}, nil
 }
 
+// ExpectChat registers a side chat job: its MCP server offers
+// send_to_workflow, whose calls go to send.
+func (c *Collector) ExpectChat(_ context.Context, jobID string, send SendFunc) (core.MCPServer, error) {
+	c.mu.Lock()
+	c.jobs[jobID] = &expectation{schema: SendInputSchema(), send: send}
+	c.mu.Unlock()
+	return core.MCPServer{Name: "orc", Command: c.command, Args: []string{"mcp-result", "--job", jobID, "--socket", c.socket}}, nil
+}
+
 // Take returns the last valid result of a job.
 func (c *Collector) Take(jobID string) (core.AgentResult, bool) {
 	c.mu.Lock()
@@ -193,7 +227,10 @@ type request struct {
 
 type response struct {
 	Schema map[string]any `json:"schema,omitempty"`
-	Error  string         `json:"error,omitempty"`
+	// Tool is the tool of the job: submit_result ("") or send_to_workflow.
+	Tool    string `json:"tool,omitempty"`
+	Message string `json:"message,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 func (c *Collector) handle(conn net.Conn) {
@@ -218,15 +255,27 @@ func (c *Collector) handle(conn net.Conn) {
 
 func (c *Collector) serve(req request) response {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	e, ok := c.jobs[req.Job]
 	if !ok {
+		c.mu.Unlock()
 		return response{Error: fmt.Sprintf("job %s is not expecting a result", req.Job)}
 	}
+	if req.Op == "send" {
+		send := e.send
+		c.mu.Unlock()
+		return serveSend(send, req.Args)
+	}
+	defer c.mu.Unlock()
 	switch req.Op {
 	case "schema":
+		if e.send != nil {
+			return response{Schema: e.schema, Tool: SendToolName}
+		}
 		return response{Schema: e.schema}
 	case "submit":
+		if e.send != nil {
+			return response{Error: "this chat has no submit_result"}
+		}
 		res, err := validate(e.valid, req.Args)
 		if err != nil {
 			return response{Error: err.Error()}
@@ -236,6 +285,25 @@ func (c *Collector) serve(req request) response {
 	default:
 		return response{Error: fmt.Sprintf("unknown op %q", req.Op)}
 	}
+}
+
+// serveSend runs send_to_workflow outside the collector's lock (it waits
+// for the control plane).
+func serveSend(send SendFunc, args json.RawMessage) response {
+	if send == nil {
+		return response{Error: "this job has no " + SendToolName}
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(args, &in); err != nil || strings.TrimSpace(in.Text) == "" {
+		return response{Error: "expected {\"text\": \"...\"} with the approved feedback"}
+	}
+	msg, err := send(context.Background(), in.Text)
+	if err != nil {
+		return response{Error: err.Error()}
+	}
+	return response{Message: msg}
 }
 
 func validate(schema *jsonschema.Schema, args json.RawMessage) (core.AgentResult, error) {

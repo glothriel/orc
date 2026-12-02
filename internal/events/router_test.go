@@ -68,6 +68,16 @@ func TestTriggerStartsInstance(t *testing.T) {
 	require.NoError(t, f.router.Route(ctx, bot), "author: humans rejects a bot")
 }
 
+// TestDirectedEventStartsNothing: an event for one instance never starts
+// a triggered definition, even when its type and match fit.
+func TestDirectedEventStartsNothing(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterFixture(t, issueDef(map[string]any{"label": "agent"}))
+	e := labelEvent()
+	e.Instance = "some/instance"
+	require.NoError(t, f.router.Route(ctx, e), "no Start expected")
+}
+
 func TestTriggerDoesNotStartSecondInstance(t *testing.T) {
 	ctx := context.Background()
 	f := newRouterFixture(t, issueDef(map[string]any{"label": "agent"}))
@@ -101,10 +111,10 @@ func TestTriggerTemplatedMatchAndErrors(t *testing.T) {
 func TestRouteToSubscriptions(t *testing.T) {
 	ctx := context.Background()
 	f := newRouterFixture(t)
-	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i1/w/1", InstanceID: "i1", Types: []string{"jira.label_added"}, Since: t0}))
-	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i2/w/1", InstanceID: "i2", Types: []string{"jira.label_added"},
-		Match: map[string]any{"label": "other"}, Since: t0}))
-	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i3/w/1", InstanceID: "i3", Types: []string{"jira.label_added"}, Since: t0}))
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i1/w/1", InstanceID: "i1", Events: []core.EventFilter{{Type: "jira.label_added"}}, Since: t0}))
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i2/w/1", InstanceID: "i2",
+		Events: []core.EventFilter{{Type: "jira.label_added", Match: map[string]any{"label": "other"}}}, Since: t0}))
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i3/w/1", InstanceID: "i3", Events: []core.EventFilter{{Type: "jira.label_added"}}, Since: t0}))
 	e := labelEvent()
 	f.host.EXPECT().Send(ctx, "i1", "event:i1/w/1", e).Return(nil)
 	f.host.EXPECT().Send(ctx, "i3", "event:i3/w/1", e).Return(core.ErrNotFound)
@@ -151,4 +161,21 @@ func TestStarter(t *testing.T) {
 	require.ErrorIs(t, err, core.ErrNotFound)
 	_, err = s.Start(ctx, core.StartRequest{Definition: "smoke", Input: map[string]any{"bad": true}})
 	require.ErrorIs(t, err, core.ErrInvalidInput)
+}
+
+func TestAccepting(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterFixture(t)
+	fb := core.Event{Type: core.ChatFeedbackEvent, At: t0, Instance: "i"}
+	ok, err := f.router.Accepting(ctx, fb)
+	require.NoError(t, err)
+	require.False(t, ok, "nothing waits")
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "j/w/1", InstanceID: "j", Events: []core.EventFilter{{Type: core.ChatFeedbackEvent}}, Since: t0}))
+	ok, err = f.router.Accepting(ctx, fb)
+	require.NoError(t, err)
+	require.False(t, ok, "another instance waits")
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i/w/1", InstanceID: "i", Events: []core.EventFilter{{Type: core.ChatFeedbackEvent}}, Since: t0}))
+	ok, err = f.router.Accepting(ctx, fb)
+	require.NoError(t, err)
+	require.True(t, ok)
 }

@@ -10,6 +10,6 @@ nodes:
     on: { ok: second }
   second:
     type: wait
-    event: pr.merged
-    on: { event: nowhere, timeout: done }
+    event: [{ type: pr.merged }]
+    on: { pr.merged: nowhere, timeout: done }
   done: { type: end }

@@ -65,8 +65,15 @@ type Comments struct{ c *Client }
 // NewComments returns the comment boundary.
 func NewComments(c *Client) *Comments { return &Comments{c: c} }
 
+// markerOpen starts the hidden tag that carries a marker in a body.
+const markerOpen = "<!-- orc:"
+
 // MarkerTag is how a marker is embedded in a comment body.
-func MarkerTag(marker string) string { return "<!-- orc:" + marker + " -->" }
+func MarkerTag(marker string) string { return markerOpen + marker + " -->" }
+
+// hasMarkerTag reports whether a body carries an orc marker, i.e. was
+// written by orc.
+func hasMarkerTag(body string) bool { return strings.Contains(body, markerOpen) }
 
 // Upsert writes the comment or updates the one carrying the marker.
 func (cs *Comments) Upsert(ctx context.Context, spec core.CommentSpec) (core.Comment, error) {

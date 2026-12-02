@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -25,9 +26,17 @@ type eventsHarness struct {
 func newEventsHarness(t *testing.T) *eventsHarness {
 	t.Helper()
 	inbox, subs := storemem.NewInbox(), storemem.NewSubscriptions()
-	h := newHarness(t, func(d *engine.Deps) { d.Events = events.NewWaiter(subs, inbox) })
+	var h *harness
+	send := sender(func(ctx context.Context, id, topic string, msg any) error { return h.host.Send(ctx, id, topic, msg) })
+	h = newHarness(t, func(d *engine.Deps) { d.Events = events.NewWaiter(subs, inbox, send) })
 	return &eventsHarness{harness: h, inbox: inbox, subs: subs,
 		router: events.NewRouter(events.RouterDeps{Subscriptions: subs, Host: h.host, Triggers: events.NewTriggerIndex(nil)})}
+}
+
+type sender func(ctx context.Context, id, topic string, msg any) error
+
+func (f sender) Send(ctx context.Context, id, topic string, msg any) error {
+	return f(ctx, id, topic, msg)
 }
 
 // observe does what reconcile does with a new event: inbox, then route.
@@ -68,7 +77,7 @@ func TestWaitSeesEventsSincePreviousNode(t *testing.T) {
 	}}))
 	h.put(def("d",
 		n("note", "act", on("done", "merged"), nil),
-		n("merged", "wait", on("event", "done"), map[string]any{"event": "pr.merged", "match": map[string]any{"pr": "org/api#1"}}),
+		n("merged", "wait", on("pr.merged", "done"), map[string]any{"event": []any{map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "org/api#1"}}}}),
 		end("done")))
 	h.start("i", "d", nil)
 	h.idle()
@@ -85,7 +94,7 @@ func TestWaitSeesEventsSincePreviousNode(t *testing.T) {
 func TestWaitDoesNotRedeliverConsumedEvent(t *testing.T) {
 	h := newEventsHarness(t)
 	wait := func(id, next string) core.NodeSpec {
-		return n(id, "wait", on("event", next), map[string]any{"event": "pr.comment_added"})
+		return n(id, "wait", on("pr.comment_added", next), map[string]any{"event": []any{map[string]any{"type": "pr.comment_added"}}})
 	}
 	h.put(def("d", wait("w1", "w2"), wait("w2", "done"), end("done")))
 	h.start("i", "d", nil)
@@ -103,4 +112,122 @@ func TestWaitDoesNotRedeliverConsumedEvent(t *testing.T) {
 	require.Equal(t, "c1", h.state("i").Outputs["w1"]["dedupe_key"])
 	require.Equal(t, "c2", h.state("i").Outputs["w2"]["dedupe_key"])
 	require.Equal(t, []string{"c1", "c2"}, h.state("i").Consumed)
+}
+
+// tick registers the node type "tick": it advances the clock by d during
+// its visit, so a later wait's Since lies after the events delivered
+// before it (they reach that wait only as pending events).
+func (h *eventsHarness) tick(d time.Duration) {
+	h.t.Helper()
+	require.NoError(h.t, h.types.Register("tick", actNode{fn: func() { h.clock.Advance(d) }}))
+}
+
+func waitFor(id string, on map[string]string, types ...string) core.NodeSpec {
+	var evs []any
+	for _, t := range types {
+		evs = append(evs, map[string]any{"type": t})
+	}
+	return n(id, "wait", on, map[string]any{"event": evs})
+}
+
+// TestWaitKeepsEventsDeliveredTogether reproduces a final pull request
+// that was approved and merged in one poll batch (or while the instance
+// was down): the wait takes the approval, a script ignores it and the
+// wait runs again, so the merge must not be lost although it is older
+// than the second visit's Since.
+func TestWaitKeepsEventsDeliveredTogether(t *testing.T) {
+	h := newEventsHarness(t)
+	h.tick(time.Minute)
+	h.put(def("d",
+		waitFor("human", map[string]string{"pr.review_submitted": "triage", "pr.merged": "done"}, "pr.review_submitted", "pr.merged"),
+		n("triage", "tick", on("done", "ignore"), nil),
+		script("ignore", "return { port: 'ignore' }", map[string]string{"ignore": "human"}),
+		end("done")))
+	for _, ev := range []core.Event{humanEvent("pr.review_submitted", "approve", h.clock.Now()), humanEvent("pr.merged", "merge", h.clock.Now().Add(time.Millisecond))} {
+		_, err := h.inbox.Add(h.ctx, ev)
+		require.NoError(t, err)
+	}
+	h.start("i", "d", nil)
+	inst := h.wait("i")
+	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	st := h.state("i")
+	require.Equal(t, []string{"approve", "merge"}, st.Consumed)
+	require.Equal(t, 2, st.Visits["human"])
+	require.Empty(t, st.Pending, "taken, and cleared at the end anyway")
+}
+
+// TestPendingEventWaitsForAMatchingWait: a leftover that the next wait
+// does not accept stays pending and is taken by a later wait that does;
+// an event never delivered to a wait of the instance is never pending.
+func TestPendingEventWaitsForAMatchingWait(t *testing.T) {
+	h := newEventsHarness(t)
+	h.tick(0)
+	h.put(def("d",
+		waitFor("w1", map[string]string{"pr.comment_added": "w2"}, "pr.comment_added"),
+		waitFor("w2", map[string]string{"pr.merged": "later"}, "pr.merged"),
+		n("later", "tick", on("done", "w3"), nil),
+		waitFor("w3", map[string]string{"pr.comment_added": "done", "pr.label_added": "done"}, "pr.comment_added", "pr.label_added"),
+		end("done")))
+	now := h.clock.Now()
+	for _, ev := range []core.Event{
+		humanEvent("pr.comment_added", "c1", now),
+		humanEvent("pr.comment_added", "c2", now.Add(time.Millisecond)),
+		humanEvent("pr.label_added", "label", now.Add(2*time.Millisecond)), // w1 does not accept it
+	} {
+		_, err := h.inbox.Add(h.ctx, ev)
+		require.NoError(t, err)
+	}
+	h.start("i", "d", nil)
+	h.idle()
+	st := h.state("i") // saved when w1 ended; w2 waits
+	require.Equal(t, "w1", st.Node)
+	require.Equal(t, []string{"c1"}, st.Consumed)
+	require.Len(t, st.Pending, 1)
+	require.Equal(t, "c2", st.Pending[0].DedupeKey, "w2 does not accept it; it stays pending")
+
+	h.clock.Advance(time.Hour) // w3's Since (the start of "later") is an hour after c2
+	h.observe(humanEvent("pr.merged", "m", h.clock.Now()))
+	inst := h.wait("i")
+	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	st = h.state("i")
+	require.Equal(t, []string{"c1", "m", "c2"}, st.Consumed, "w3 takes the pending comment, an hour old, not the label w1 never received")
+	require.Empty(t, st.Pending)
+}
+
+// TestPendingSurvivesCrash: a crash after any journal entry of the
+// approve-and-merge run replays to the same end: the leftover is journaled
+// with the unsubscribe step, the pending state derives from it.
+func TestPendingSurvivesCrash(t *testing.T) {
+	setup := func(t *testing.T) *eventsHarness {
+		h := newEventsHarness(t)
+		h.tick(time.Minute)
+		h.put(def("d",
+			waitFor("human", map[string]string{"pr.review_submitted": "triage", "pr.merged": "done"}, "pr.review_submitted", "pr.merged"),
+			n("triage", "tick", on("done", "ignore"), nil),
+			script("ignore", "return { port: 'ignore' }", map[string]string{"ignore": "human"}),
+			end("done")))
+		for _, ev := range []core.Event{humanEvent("pr.review_submitted", "approve", h.clock.Now()), humanEvent("pr.merged", "merge", h.clock.Now().Add(time.Millisecond))} {
+			_, err := h.inbox.Add(h.ctx, ev)
+			require.NoError(t, err)
+		}
+		return h
+	}
+	clean := setup(t)
+	clean.start("i", "d", nil)
+	require.Equal(t, core.InstanceSuccess, clean.wait("i").Status)
+	journal := clean.host.Journal("i")
+	require.Contains(t, journal, "human#1/unsubscribe")
+	for i := range journal {
+		t.Run(fmt.Sprintf("%02d %s", i, journal[i]), func(t *testing.T) {
+			h := setup(t)
+			h.host.CrashAfter("i", i)
+			h.start("i", "d", nil)
+			<-h.host.Crashed()
+			require.NoError(t, h.host.Launch(h.ctx))
+			inst := h.wait("i")
+			require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+			require.Equal(t, []string{"approve", "merge"}, h.state("i").Consumed)
+			require.Equal(t, journal, h.host.Journal("i"))
+		})
+	}
 }

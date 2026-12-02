@@ -59,6 +59,18 @@ func RunInbox(t *testing.T, newStore func(t *testing.T) core.Inbox) {
 		require.Equal(t, "alice", all[0].Actor.Login)
 		require.Equal(t, "k1", all[0].Data["body"])
 		require.True(t, all[0].At.Equal(at))
+		require.Empty(t, all[0].Instance)
+	})
+	t.Run("directed event keeps its instance", func(t *testing.T) {
+		s := newStore(t)
+		e := ev("d1", 0)
+		e.Instance = "issue/1"
+		_, err := s.Add(ctx, e)
+		require.NoError(t, err)
+		un, err := s.Unrouted(ctx)
+		require.NoError(t, err)
+		require.Len(t, un, 1)
+		require.Equal(t, "issue/1", un[0].Instance)
 	})
 	t.Run("unrouted and mark", func(t *testing.T) {
 		s := newStore(t)
@@ -100,15 +112,15 @@ func RunSubscriptionStore(t *testing.T, newStore func(t *testing.T) core.Subscri
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	t.Run("add matching remove", func(t *testing.T) {
 		s := newStore(t)
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", InstanceID: "i2", Types: []string{"pr.merged", "pr.closed"}, Since: at}))
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/1", InstanceID: "i1", Types: []string{"pr.merged"},
-			Match: map[string]any{"pr": "org/api#1"}, Since: at}))
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i3/w/1", InstanceID: "i3", Types: []string{"jira.comment_added"}, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", InstanceID: "i2", Events: []core.EventFilter{{Type: "pr.merged"}, {Type: "pr.closed"}}, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/1", InstanceID: "i1",
+			Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}}, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i3/w/1", InstanceID: "i3", Events: []core.EventFilter{{Type: "jira.comment_added"}}, Since: at}))
 		got, err := s.Matching(ctx, core.Event{Type: "pr.merged"})
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 		require.Equal(t, "i1/w/1", got[0].ID)
-		require.Equal(t, "org/api#1", got[0].Match["pr"])
+		require.Equal(t, []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}}, got[0].Events)
 		require.True(t, got[0].Since.Equal(at))
 		require.Equal(t, "i2/w/1", got[1].ID)
 		require.NoError(t, s.Remove(ctx, "i1/w/1"))
@@ -122,7 +134,7 @@ func RunSubscriptionStore(t *testing.T, newStore func(t *testing.T) core.Subscri
 	})
 	t.Run("add is idempotent", func(t *testing.T) {
 		s := newStore(t)
-		sub := core.Subscription{ID: "i1/w/1", InstanceID: "i1", Types: []string{"pr.merged"}, Since: at}
+		sub := core.Subscription{ID: "i1/w/1", InstanceID: "i1", Events: []core.EventFilter{{Type: "pr.merged"}}, Since: at}
 		require.NoError(t, s.Add(ctx, sub))
 		require.NoError(t, s.Add(ctx, sub))
 		got, err := s.Matching(ctx, core.Event{Type: "pr.merged"})

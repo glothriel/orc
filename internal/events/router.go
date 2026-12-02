@@ -43,7 +43,8 @@ func NewRouter(d RouterDeps) *EventRouter {
 }
 
 // Route sends the event to every accepting subscription, then starts
-// every triggered definition with no active instance for the subject.
+// every triggered definition with no active instance for the subject
+// (not for a directed event).
 func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 	subs, err := r.d.Subscriptions.Matching(ctx, ev)
 	if err != nil {
@@ -61,12 +62,30 @@ func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 			return fmt.Errorf("send to %s: %w", sub.InstanceID, err)
 		}
 	}
+	if ev.Instance != "" {
+		return nil // a directed event starts nothing
+	}
 	for _, def := range r.d.Triggers.Triggered(ev.Type) {
 		if err := r.trigger(ctx, def, ev); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Accepting reports whether some waiting instance would receive the event
+// now (an accepting subscription), without delivering it.
+func (r *EventRouter) Accepting(ctx context.Context, ev core.Event) (bool, error) {
+	subs, err := r.d.Subscriptions.Matching(ctx, ev)
+	if err != nil {
+		return false, fmt.Errorf("subscriptions: %w", err)
+	}
+	for _, sub := range subs {
+		if Accepts(sub, ev) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // TriggeredID is the deterministic ID of an instance started by an event:

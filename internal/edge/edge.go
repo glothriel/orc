@@ -6,6 +6,7 @@ package edge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -56,7 +57,13 @@ type Edge struct {
 	running map[string]context.CancelFunc
 	active  atomic.Int32
 	wg      sync.WaitGroup
+	// pending feedback requests by request ID
+	feedback map[string]chan core.FeedbackReply
+	nextReq  atomic.Int64
 }
+
+// FeedbackTimeout bounds the wait for the CP's answer to a feedback.
+const FeedbackTimeout = 30 * time.Second
 
 // New returns an edge.
 func New(cfg Config, d Deps) *Edge {
@@ -66,7 +73,8 @@ func New(cfg Config, d Deps) *Edge {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Edge{cfg: cfg, d: d, sem: make(chan struct{}, cfg.MaxJobs), running: map[string]context.CancelFunc{}}
+	return &Edge{cfg: cfg, d: d, sem: make(chan struct{}, cfg.MaxJobs), running: map[string]context.CancelFunc{},
+		feedback: map[string]chan core.FeedbackReply{}}
 }
 
 // Run connects and serves until ctx is done, reconnecting with
@@ -121,6 +129,53 @@ func (e *Edge) serve(ctx context.Context) (connected bool, err error) {
 		if msg.Cancel != "" {
 			e.cancel(msg.Cancel)
 		}
+		if msg.FeedbackReply != nil {
+			e.answer(*msg.FeedbackReply)
+		}
+	}
+}
+
+// SendFeedback asks the CP to send text to the workflow of the chat job
+// jobID and waits for its answer: the message for the agent, or an error
+// when nothing was sent.
+func (e *Edge) SendFeedback(ctx context.Context, jobID, text string) (string, error) {
+	id := fmt.Sprintf("%s/feedback/%d", e.cfg.ID, e.nextReq.Add(1))
+	ch := make(chan core.FeedbackReply, 1)
+	e.mu.Lock()
+	e.feedback[id] = ch
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.feedback, id)
+		e.mu.Unlock()
+	}()
+	if err := e.d.Client.Send(ctx, core.EdgeMessage{Feedback: &core.Feedback{RequestID: id, JobID: jobID, Text: text}}); err != nil {
+		return "", fmt.Errorf("send feedback: %w", err)
+	}
+	select {
+	case r := <-ch:
+		if r.Error != "" {
+			return "", errors.New(r.Error)
+		}
+		return r.Message, nil
+	case <-ctx.Done():
+		return "", fmt.Errorf("send feedback: %w", ctx.Err())
+	case <-e.d.Clock.After(FeedbackTimeout):
+		return "", fmt.Errorf("send feedback: no answer from the control plane within %s", FeedbackTimeout)
+	}
+}
+
+func (e *Edge) answer(r core.FeedbackReply) {
+	e.mu.Lock()
+	ch, ok := e.feedback[r.RequestID]
+	e.mu.Unlock()
+	if !ok {
+		e.d.Logger.Debug("feedback reply without a request", "request", r.RequestID)
+		return
+	}
+	select {
+	case ch <- r:
+	default: // a duplicate answer
 	}
 }
 

@@ -57,6 +57,9 @@ func TestContracts(t *testing.T) {
 	t.Run("cursors", func(t *testing.T) {
 		contracttest.RunCursorStore(t, func(t *testing.T) core.CursorStore { return open(t).Cursors() })
 	})
+	t.Run("chats", func(t *testing.T) {
+		contracttest.RunChatStore(t, func(t *testing.T) core.ChatStore { return open(t).Chats() })
+	})
 }
 
 func TestReopenKeepsDataAndMigrationsOnce(t *testing.T) {

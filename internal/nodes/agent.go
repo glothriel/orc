@@ -46,6 +46,7 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 		{name: "result", kind: kindMap},
 		{name: "session", kind: kindString},
 		{name: "runner", kind: kindString},
+		{name: "commit", kind: kindString},
 	})
 	_, hasRole := spec.Attrs["role"]
 	_, hasPrompt := spec.Attrs["prompt"]
@@ -160,7 +161,14 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 	if runner == "" {
 		runner = DefaultRunner
 	}
-	raw := map[string]any{"runner": runner, "verdicts": verdicts, "commit_message": fmt.Sprintf("%s#%d", x.Node, x.Visit)}
+	raw := map[string]any{"runner": runner, "verdicts": verdicts}
+	// commit (templated) is the message of the commit of the turn's changes
+	var params map[string]any
+	if c, ok := spec.Attrs["commit"]; ok {
+		params = map[string]any{"commit_message": c}
+	} else {
+		raw["commit_message"] = fmt.Sprintf("%s#%d", x.Node, x.Visit)
+	}
 	if s, ok := spec.Attrs["session"].(string); ok {
 		sessionID, edge, err := continuation(x, s)
 		if err != nil {
@@ -180,7 +188,7 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 	}
 	raw["prompt_parts"] = parts
-	req, err := jobRequest(ctx, x, spec, "agent", nil, raw)
+	req, err := jobRequest(ctx, x, spec, "agent", params, raw)
 	if err != nil {
 		return core.Outcome{}, err
 	}

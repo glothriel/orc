@@ -59,20 +59,26 @@ func TestParallelSameRepo(t *testing.T) {
 	}
 
 	var conflicted string
+	var conflict core.NodeRun
 	for _, child := range []string{a, b} {
-		for _, r := range f.runs(child, "sync") {
+		for _, r := range f.runs(child, "rebase") {
 			if r.Port == "conflict" {
-				conflicted = child
+				conflicted, conflict = child, r
 			}
 		}
 	}
-	require.NotEmpty(t, conflicted, "no pre-merge sync met the conflict")
-	require.Equal(t, []any{"CONFLICT.txt"}, f.lastRun(conflicted, "sync").Output["conflicts"])
+	require.NotEmpty(t, conflicted, "no pre-merge rebase met the conflict")
+	require.Equal(t, []any{"CONFLICT.txt"}, conflict.Output["conflicts"])
+	require.Equal(t, "rebased", f.lastRun(conflicted, "rebase").Port, "the rebase continued after the resolution")
 	require.Equal(t, f.lastRun(conflicted, "implement").Output["session_id"], f.lastRun(conflicted, "resolve").Output["session_id"])
 	bare := f.bare(parallelRepo)
 	require.Equal(t, "a\nb", gitRun(t, bare, "show", "feature:CONFLICT.txt"))
 	require.Equal(t, "a\nb", gitRun(t, bare, "show", "feature:c.txt"), "c started from both merges")
 	require.Equal(t, "init", gitRun(t, bare, "log", "-1", "--format=%s", "main"), "main is untouched")
+	// linear: one commit per change on top of the feature branch, no merges
+	require.Empty(t, gitRun(t, bare, "rev-list", "--merges", "main..feature"))
+	subjects := strings.Fields(strings.ReplaceAll(gitRun(t, bare, "log", "--format=%s", "main..feature"), "change ", "change-"))
+	require.ElementsMatch(t, []string{"change-a", "change-b", "change-c", "feature"}, subjects)
 	for _, ch := range []string{"a", "b", "c"} {
 		pr, ok := f.gh.PR(parallelRepo, f.prByHead("change/"+ch))
 		require.True(t, ok)
@@ -156,8 +162,8 @@ func commitBranch(t *testing.T, bare, branch string, files map[string]string) {
 }
 
 // gitMerger merges a pull request in its bare remote like GitHub: a
-// squash commit (or a merge commit for method merge) on the base branch;
-// conflicts are an error.
+// squash commit, a merge commit (method merge) or the head's commits
+// replayed onto the base (method rebase); conflicts are an error.
 func gitMerger(remotes string) ghfake.Merger {
 	return func(pr ghfake.PR, method string) error {
 		bare := filepath.Join(remotes, pr.Repo+".git")
@@ -171,19 +177,45 @@ func gitMerger(remotes string) ghfake.Merger {
 		if err != nil {
 			return fmt.Errorf("base %s: %w", pr.Base, err)
 		}
-		tree, err := git("merge-tree", "--write-tree", "refs/heads/"+pr.Base, "refs/heads/"+pr.Head)
-		if err != nil {
-			return errors.New("merge conflict")
+		head := "refs/heads/" + pr.Head
+		tip := base
+		if method == "rebase" {
+			// replay the head's own commits onto the base, one by one
+			mb, err := git("merge-base", base, head)
+			if err != nil {
+				return fmt.Errorf("merge-base: %w", err)
+			}
+			list, err := git("rev-list", "--reverse", mb+".."+head)
+			if err != nil {
+				return fmt.Errorf("rev-list: %w", err)
+			}
+			for _, c := range strings.Fields(list) {
+				tree, err := git("merge-tree", "--write-tree", "--merge-base", c+"^", tip, c)
+				if err != nil {
+					return errors.New("merge conflict")
+				}
+				msg, err := git("log", "-1", "--format=%B", c)
+				if err != nil {
+					return fmt.Errorf("message: %w", err)
+				}
+				if tip, err = git("commit-tree", strings.Split(tree, "\n")[0], "-p", tip, "-m", msg); err != nil {
+					return fmt.Errorf("commit: %w", err)
+				}
+			}
+		} else {
+			tree, err := git("merge-tree", "--write-tree", "refs/heads/"+pr.Base, head)
+			if err != nil {
+				return errors.New("merge conflict")
+			}
+			args := []string{"commit-tree", strings.Split(tree, "\n")[0], "-p", base, "-m", pr.Title}
+			if method == "merge" {
+				args = append(args, "-p", head)
+			}
+			if tip, err = git(args...); err != nil {
+				return fmt.Errorf("commit: %w", err)
+			}
 		}
-		args := []string{"commit-tree", strings.Split(tree, "\n")[0], "-p", base, "-m", pr.Title}
-		if method == "merge" {
-			args = append(args, "-p", "refs/heads/"+pr.Head)
-		}
-		commit, err := git(args...)
-		if err != nil {
-			return fmt.Errorf("commit: %w", err)
-		}
-		if _, err := git("update-ref", "refs/heads/"+pr.Base, commit, base); err != nil {
+		if _, err := git("update-ref", "refs/heads/"+pr.Base, tip, base); err != nil {
 			return fmt.Errorf("update %s: %w", pr.Base, err)
 		}
 		return nil

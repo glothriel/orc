@@ -1,0 +1,225 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	ghfake "orc/internal/integrations/github/fake"
+)
+
+// parkedDefinition works in a worktree on an edge, then waits for the
+// merge of a pull request.
+const parkedDefinition = `version: 1
+name: parked
+input: { type: object, required: [n] }
+workspace: { repo: org/api, branch: "parked/{{input.n}}", from: main }
+nodes:
+  touch:
+    type: check
+    cmd: "true"
+    on: { pass: human, fail: bad, failed: bad }
+  human:
+    type: wait
+    event:
+      - { type: pr.merged, match: { pr: "org/api#{{input.n}}" } }
+    on: { pr.merged: done }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+// fanoutDefinition runs slow children in parallel, each with a long check
+// running on the edge.
+const fanoutDefinition = `version: 1
+name: fanout
+nodes:
+  fan:
+    type: map
+    items: "{{[{id: 'a'}, {id: 'b'}]}}"
+    key: "{{item.id}}"
+    run: slow
+    with: { key: "{{item.id}}" }
+    on: { done: done, failed: bad, invalid: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+const slowDefinition = `version: 1
+name: slow
+input: { type: object, required: [key] }
+workspace: { repo: org/api, branch: "slow/{{input.key}}", from: main }
+nodes:
+  work:
+    type: check
+    cmd: "sleep 120"
+    timeout: 5m
+    on: { pass: done, fail: bad, failed: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+// dir is the directory of the fixture's configs (orc.yaml, edge.yaml,
+// edge-root).
+func (f *eventsFixture) dir() string { return filepath.Dir(filepath.Dir(f.orcDB)) }
+
+// restart stops the CP and the edge and starts them again on the same data.
+func (f *eventsFixture) restart(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	f.sys.close()
+	cpCfg, err := loadCPConfig(filepath.Join(f.dir(), "orc.yaml"))
+	require.NoError(t, err)
+	edgeCfg, err := loadEdgeConfig(filepath.Join(f.dir(), "edge.yaml"))
+	require.NoError(t, err)
+	s, err := newSystem(ctx, cpCfg, edgeCfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	t.Cleanup(s.close)
+	require.NoError(t, s.launch(ctx))
+	f.sys = s
+}
+
+func (f *eventsFixture) orc(args ...string) (int, string, string) {
+	var out, errOut bytes.Buffer
+	code := run(append([]string{"orc"}, args...), &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func (f *eventsFixture) instance(t *testing.T, id string) core.Instance {
+	t.Helper()
+	inst, err := f.sys.db.Instances().Get(context.Background(), id)
+	require.NoError(t, err)
+	return inst
+}
+
+func (f *eventsFixture) nodeRun(t *testing.T, id, node string) core.NodeRun {
+	t.Helper()
+	runs, err := f.sys.db.NodeRuns().List(context.Background(), id)
+	require.NoError(t, err)
+	for _, r := range runs {
+		if r.NodeID == node {
+			return r
+		}
+	}
+	t.Fatalf("no run of %s in %s", node, id)
+	return core.NodeRun{}
+}
+
+func worktreeDir(f *eventsFixture, id string) string {
+	return filepath.Join(f.dir(), "edge-root", "worktrees", strings.ReplaceAll(id, "/", "__"))
+}
+
+// TestTerminateWaiting: an instance waiting for a merge is terminated
+// with orc terminate: it ends terminated, its wait no longer subscribes,
+// its worktree is released, the merge does not wake it, and it stays
+// terminated after a restart. A second terminate is a conflict.
+func TestTerminateWaiting(t *testing.T) {
+	ctx := context.Background()
+	f := newEventsFixture(t, true)
+	n := f.gh.AddPR("org/api", "feature/x", "main", "work")
+	prHook := fmt.Sprintf(`{"action":"opened","repository":{"full_name":"org/api"},"pull_request":{"number":%d}}`, n)
+	f.githubHook("pull_request", prHook) // first read: baseline
+
+	code, out, errOut := f.orc("start", "--url", f.base, "--subject", "manual", "--input", fmt.Sprintf("n=%d", n), "parked")
+	require.Equal(t, 0, code, errOut)
+	id := strings.TrimSpace(strings.TrimPrefix(out, "started "))
+	sub := fmt.Sprintf("%s/human/1", id)
+	require.Eventually(t, func() bool {
+		return len(sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE id = '`+sub+`'`)) == 1
+	}, 30*time.Second, 50*time.Millisecond, "the wait subscribed")
+	require.DirExists(t, worktreeDir(f, id))
+
+	code, out, errOut = f.orc("terminate", "--url", f.base, id)
+	require.Equal(t, 0, code, errOut)
+	require.Equal(t, "terminated "+id+"\n", out)
+	require.Equal(t, core.InstanceTerminated, f.instance(t, id).Status)
+	require.Equal(t, core.NodeRunTerminated, f.nodeRun(t, id, "human").Status)
+	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE instance_id = '`+id+`'`))
+	require.Eventually(t, func() bool { _, err := os.Stat(worktreeDir(f, id)); return os.IsNotExist(err) },
+		30*time.Second, 50*time.Millisecond, "workspace.release reached the edge")
+
+	code, _, errOut = f.orc("terminate", "--url", f.base, id)
+	require.Equal(t, 1, code)
+	require.Contains(t, errOut, "409 Conflict")
+	code, _, errOut = f.orc("terminate", "--url", f.base, "parked/nope")
+	require.Equal(t, 1, code)
+	require.Contains(t, errOut, "404 Not Found")
+
+	// the event the wait was waiting for wakes nothing
+	f.gh.MergePR("org/api", n, ghfake.User{Login: "carol"})
+	f.githubHook("pull_request", prHook)
+	require.Len(t, sqliteQuery(t, f.orcDB, `SELECT dedupe_key FROM inbox WHERE dedupe_key LIKE '%pr.merged%'`), 1)
+	st, err := f.sys.db.Instances().State(ctx, id)
+	require.NoError(t, err)
+	require.Empty(t, st.Consumed)
+
+	f.restart(t)
+	wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	require.Error(t, f.sys.host.Wait(wctx, id), "the workflow is cancelled, not recovered")
+	require.Equal(t, core.InstanceTerminated, f.instance(t, id).Status)
+	runs, err := f.sys.db.NodeRuns().List(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, runs, 2, "nothing ran after the restart")
+	st, err = f.sys.db.Instances().State(ctx, id)
+	require.NoError(t, err)
+	require.Empty(t, st.Consumed)
+}
+
+// TestTerminateMapParent: a parent whose map children run long checks on
+// the edge is terminated through the API: the children are terminated
+// too, their jobs are finished and stopped on the edge, their worktrees
+// are released and the parent's map items record their ends (failed).
+func TestTerminateMapParent(t *testing.T) {
+	ctx := context.Background()
+	f := newEventsFixture(t, true)
+	code, out, errOut := f.orc("start", "--url", f.base, "fanout")
+	require.Equal(t, 0, code, errOut)
+	id := strings.TrimSpace(strings.TrimPrefix(out, "started "))
+	children := []string{id + "/fan/a", id + "/fan/b"}
+	require.Eventually(t, func() bool {
+		return len(sqliteQuery(t, f.orcDB, `SELECT id FROM jobs WHERE finished = 0`)) == 2
+	}, 30*time.Second, 50*time.Millisecond, "both children run their check")
+
+	start := time.Now()
+	code, out, errOut = f.orc("terminate", "--url", f.base, id)
+	require.Equal(t, 0, code, errOut)
+	require.Equal(t, "terminated "+id+"\n", out)
+	require.Equal(t, core.InstanceTerminated, f.instance(t, id).Status)
+	require.Equal(t, core.NodeRunTerminated, f.nodeRun(t, id, "fan").Status)
+	for _, c := range children {
+		require.Equal(t, core.InstanceTerminated, f.instance(t, c).Status, c)
+		require.Equal(t, core.NodeRunTerminated, f.nodeRun(t, c, "work").Status, c)
+		job, err := f.sys.db.Jobs().Get(ctx, c+"/work/1")
+		require.NoError(t, err)
+		require.NotNil(t, job.Result, "the job is finished")
+		require.Equal(t, core.JobError, job.Result.Status)
+	}
+	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT id FROM jobs WHERE finished = 0`))
+	exp, err := f.sys.db.Maps().Get(ctx, id, "fan")
+	require.NoError(t, err)
+	for _, it := range exp.Items {
+		require.Equal(t, core.MapItemFailed, it.Status, "the item of the terminated child %s", it.Key)
+	}
+	for _, c := range children {
+		cached := filepath.Join(f.dir(), "edge-root", "results", strings.ReplaceAll(c+"/work/1", "/", "__")+".json")
+		require.Eventually(t, func() bool { _, err := os.Stat(cached); return err == nil },
+			30*time.Second, 50*time.Millisecond, "the edge stopped the check of %s", c)
+		require.Eventually(t, func() bool { _, err := os.Stat(worktreeDir(f, c)); return os.IsNotExist(err) },
+			30*time.Second, 50*time.Millisecond, "workspace.release of %s", c)
+	}
+	require.Less(t, time.Since(start), 60*time.Second, "the checks (sleep 120) did not run to their end")
+	wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	require.Error(t, f.sys.host.Wait(wctx, children[0]), "cancelled")
+}

@@ -24,6 +24,11 @@ const WorkflowName = "orc.RunInstance"
 // natural timeout.
 const foreverTimeout = 24 * time.Hour
 
+// noWaitTimeout is the DBOS Recv timeout of a Recv that does not wait
+// (negative timeout): DBOS takes a pending message without waiting, so it
+// only bounds the wait when there is none.
+const noWaitTimeout = time.Millisecond
+
 // Config configures the DBOS host.
 type Config struct {
 	// DatabaseURL is e.g. "sqlite:/data/dbos.db".
@@ -46,7 +51,20 @@ const DefaultPollInterval = time.Second
 type Host struct {
 	ctx dbos.Context
 	fn  dbos.Workflow[core.RunInput, string]
+	mu  sync.Mutex
+	// running are the executions of this process, by instance, so Cancel
+	// can interrupt one.
+	running map[string]*execution
 }
+
+// execution is a running workflow function of this process.
+type execution struct {
+	stop context.CancelCauseFunc
+	done chan struct{}
+}
+
+// errCancelled is the cause of an execution interrupted by Cancel.
+var errCancelled = errors.New("workflow cancelled")
 
 // New creates the DBOS context and registers wf. Call Launch before Start.
 func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
@@ -60,7 +78,11 @@ func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	dctx, err := dbos.NewContext(ctx, dbos.Config{
+	// DBOS lives until Close (dbos.Shutdown), not until ctx ends: a workflow
+	// context cancelled for any other reason (here the process's signal
+	// context on Ctrl-C) makes DBOS durably cancel every running workflow,
+	// which recovery never resumes.
+	dctx, err := dbos.NewContext(context.WithoutCancel(ctx), dbos.Config{
 		AppName:            "orc",
 		DatabaseURL:        cfg.DatabaseURL,
 		ApplicationVersion: cfg.ApplicationVersion,
@@ -72,8 +94,12 @@ func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dbos context: %w", err)
 	}
-	h := &Host{ctx: dctx}
+	h := &Host{ctx: dctx, running: map[string]*execution{}}
 	h.fn = func(wctx dbos.Context, in core.RunInput) (string, error) {
+		// a context of our own: DBOS's cancellation only stops a workflow
+		// at its next step, a parked Recv would not notice it
+		wctx, stop := dbos.WithCancelCause(wctx)
+		defer h.track(in.InstanceID, stop)()
 		d := &durable{h: h, ctx: wctx}
 		if err := wf(wctx, d, in); err != nil {
 			return "", err
@@ -102,6 +128,57 @@ func (h *Host) Send(_ context.Context, instanceID, topic string, msg any) error 
 		return fmt.Errorf("send %s/%s: %w", instanceID, topic, unknownWorkflow(err))
 	}
 	return nil
+}
+
+// track registers a running execution; the returned function ends it.
+func (h *Host) track(id string, stop context.CancelCauseFunc) func() {
+	ex := &execution{stop: stop, done: make(chan struct{})}
+	h.mu.Lock()
+	h.running[id] = ex
+	h.mu.Unlock()
+	return func() {
+		h.mu.Lock()
+		if h.running[id] == ex {
+			delete(h.running, id)
+		}
+		h.mu.Unlock()
+		stop(nil)
+		close(ex.done)
+	}
+}
+
+// Cancel stops an instance for good: DBOS marks its workflow CANCELLED,
+// so it is never recovered, and the execution of this process, if any, is
+// interrupted; Cancel returns once it stopped.
+func (h *Host) Cancel(ctx context.Context, instanceID string) error {
+	if err := dbos.CancelWorkflow(h.ctx, instanceID); err != nil {
+		return fmt.Errorf("cancel %s: %w", instanceID, unknownWorkflow(err))
+	}
+	handle, err := dbos.RetrieveWorkflow[string](h.ctx, instanceID)
+	if err != nil {
+		return fmt.Errorf("cancel %s: %w", instanceID, unknownWorkflow(err))
+	}
+	st, err := handle.GetStatus()
+	if err != nil {
+		return fmt.Errorf("cancel %s: %w", instanceID, err)
+	}
+	if st.Status != dbos.WorkflowStatusCancelled {
+		// a terminal status is kept by CancelWorkflow
+		return fmt.Errorf("cancel %s: %w (%s)", instanceID, core.ErrInstanceEnded, st.Status)
+	}
+	h.mu.Lock()
+	ex := h.running[instanceID]
+	h.mu.Unlock()
+	if ex == nil {
+		return nil
+	}
+	ex.stop(errCancelled)
+	select {
+	case <-ex.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("cancel %s: %w", instanceID, ctx.Err())
+	}
 }
 
 // unknownWorkflow marks a DBOS NonExistentWorkflow error with
@@ -235,9 +312,12 @@ func (d *durable) Recv(_ context.Context, topic string, timeout time.Duration, o
 	if d.isDiverged() {
 		return false, fmt.Errorf("recv %s: %w", topic, core.ErrNondeterminism)
 	}
-	forever := timeout <= 0
-	if forever {
+	forever := timeout == 0
+	switch {
+	case forever:
 		timeout = foreverTimeout
+	case timeout < 0:
+		timeout = noWaitTimeout
 	}
 	for {
 		msg, err := dbos.Recv[json.RawMessage](d.ctx, topic, timeout)

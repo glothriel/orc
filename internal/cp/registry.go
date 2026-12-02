@@ -28,6 +28,16 @@ type RegistryDeps struct {
 	Server  core.EdgeServer
 	Clock   core.Clock
 	Logger  *slog.Logger
+	// Chats receives the results of chat turns (jobs chat/...) and the
+	// feedback of chat agents; nil: both are dropped.
+	Chats ChatHandler
+}
+
+// ChatHandler is the chat side of the registry (ChatService).
+type ChatHandler interface {
+	Result(ctx context.Context, jobID string, res core.JobResult) error
+	Feedback(ctx context.Context, fb core.Feedback) core.FeedbackReply
+	EdgeDisconnected(ctx context.Context, edgeID string)
 }
 
 type edgeState struct {
@@ -97,8 +107,28 @@ func (r *Registry) Message(ctx context.Context, edgeID string, msg core.EdgeMess
 			return fmt.Errorf("job event: %w", err)
 		}
 	}
+	if fb := msg.Feedback; fb != nil {
+		reply := core.FeedbackReply{RequestID: fb.RequestID, Error: "this control plane has no chats"}
+		if h := r.chats(); h != nil {
+			reply = h.Feedback(ctx, *fb)
+		}
+		if err := r.d.Server.SendTo(ctx, edgeID, core.CPMessage{FeedbackReply: &reply}); err != nil {
+			r.d.Logger.Warn("feedback reply", "edge", edgeID, "error", err)
+		}
+	}
 	if res := msg.Result; res != nil {
 		res.Result.Edge = edgeID
+		if _, _, ok := core.ChatOfJob(res.JobID); ok {
+			// chat turns are not workflow jobs: no job store, no instance
+			h := r.chats()
+			if h == nil {
+				return nil
+			}
+			if err := h.Result(ctx, res.JobID, res.Result); err != nil {
+				return fmt.Errorf("chat result: %w", err)
+			}
+			return nil
+		}
 		if _, err := r.d.Jobs.SetResult(ctx, res.JobID, res.Result); err != nil {
 			if errors.Is(err, core.ErrNotFound) {
 				// fire-and-forget jobs (workspace.release) are not stored
@@ -107,18 +137,8 @@ func (r *Registry) Message(ctx context.Context, edgeID string, msg core.EdgeMess
 			}
 			return fmt.Errorf("job result: %w", err)
 		}
-		job, err := r.d.Jobs.Get(ctx, res.JobID)
-		if err != nil {
-			return fmt.Errorf("job result: %w", err)
-		}
-		// the first stored result is the one delivered, also on duplicates
-		if err := r.d.Results.Send(ctx, job.InstanceID, JobTopic(job.ID), *job.Result); err != nil {
-			if errors.Is(err, core.ErrNotFound) {
-				// the instance does not exist (any more): drop, do not retry
-				r.d.Logger.Warn("job result for an unknown instance dropped", "instance", job.InstanceID, "job", job.ID)
-				return nil
-			}
-			return fmt.Errorf("deliver job result: %w", err)
+		if err := r.deliver(ctx, res.JobID); err != nil {
+			return err
 		}
 	}
 	if msg.Accepted != "" {
@@ -140,15 +160,42 @@ func (r *Registry) touch(edgeID string, hb *core.Heartbeat) {
 	}
 }
 
-// Disconnected marks the edge as disconnected.
-func (r *Registry) Disconnected(_ context.Context, edgeID string) {
+// Disconnected marks the edge as disconnected; its running chat turns
+// fail.
+func (r *Registry) Disconnected(ctx context.Context, edgeID string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if st, ok := r.edges[edgeID]; ok {
 		st.connected, st.info.Connected = false, false
 		st.disconnectedAt = r.d.Clock.Now()
 	}
+	chats := r.d.Chats
+	r.mu.Unlock()
 	r.d.Logger.Info("edge disconnected", "edge", edgeID)
+	if chats != nil {
+		chats.EdgeDisconnected(ctx, edgeID)
+	}
+}
+
+// SetChats sets the chat handler (the chat service needs the registry, so
+// it is set after both exist).
+func (r *Registry) SetChats(h ChatHandler) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.d.Chats = h
+}
+
+func (r *Registry) chats() ChatHandler {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.d.Chats
+}
+
+// IsConnected reports whether an edge is connected now.
+func (r *Registry) IsConnected(edgeID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.edges[edgeID]
+	return ok && st.connected
 }
 
 // Edges returns the known edges ordered by ID.
@@ -232,3 +279,21 @@ func affinityKeys(ws core.WorkspaceRef, edge string) []string {
 
 // JobTopic is the topic on which an instance receives the result of a job.
 func JobTopic(jobID string) string { return "job:" + jobID }
+
+// deliver sends the stored result of a job to its instance: the first
+// stored result is the one delivered, also on duplicates.
+func (r *Registry) deliver(ctx context.Context, jobID string) error {
+	job, err := r.d.Jobs.Get(ctx, jobID)
+	if err != nil {
+		return fmt.Errorf("job result: %w", err)
+	}
+	if err := r.d.Results.Send(ctx, job.InstanceID, JobTopic(job.ID), *job.Result); err != nil {
+		if errors.Is(err, core.ErrNotFound) {
+			// the instance does not exist (any more): drop, do not retry
+			r.d.Logger.Warn("job result for an unknown instance dropped", "instance", job.InstanceID, "job", job.ID)
+			return nil
+		}
+		return fmt.Errorf("deliver job result: %w", err)
+	}
+	return nil
+}

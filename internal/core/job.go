@@ -6,8 +6,10 @@ import (
 	"time"
 )
 
-// JobID is the ID of the job of a node visit: "<instance>/<node>/<visit>".
-func JobID(instanceID, node string, visit int) string {
+// VisitID identifies a node visit: "<instance>/<node>/<visit>". It is the
+// ID of the visit's job, of its event subscription and the marker of the
+// comments it writes.
+func VisitID(instanceID, node string, visit int) string {
 	return fmt.Sprintf("%s/%s/%d", instanceID, node, visit)
 }
 
@@ -110,7 +112,7 @@ type ResultContract struct {
 // ReservedResultFields are the agent node output fields set by orc; a
 // result schema must not declare them.
 func ReservedResultFields() []string {
-	return []string{"summary", "verdict", "session_id", "prompt", "edge", "error"}
+	return []string{"summary", "verdict", "session_id", "chat_session_id", "prompt", "edge", "error"}
 }
 
 // ReservedFieldsIn returns the top-level properties of a JSON schema that
@@ -143,9 +145,13 @@ type MCPServer struct {
 
 // AgentSpec describes an agent session to open.
 type AgentSpec struct {
-	Runner    string
-	Cwd       string
+	Runner string
+	Cwd    string
+	// SessionID loads an existing session; ForkFrom opens a new session
+	// forked from that one (its history, nothing of it changes). At most
+	// one of them is set.
 	SessionID string
+	ForkFrom  string
 	MCP       []MCPServer
 }
 

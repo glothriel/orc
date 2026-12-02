@@ -70,13 +70,19 @@ func TestEdgeJobNodes(t *testing.T) {
 			core.JobResult{Status: core.JobOK, Port: "merged"}, "merged"},
 		{"sync default port", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "git.sync-base", `{}`,
 			core.JobResult{Status: core.JobOK}, "up-to-date"},
-		{"sync from a branch", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": "feature/{{input.issue}}"}), "git.sync-base",
-			`{"from":"feature/ABC-1"}`, core.JobResult{Status: core.JobOK, Port: "conflict"}, "conflict"},
-		{"push default message", nodes.NewGitPush(), spec("git.push", nil), "git.push", `{"message":"n#2"}`,
+		{"sync conflict", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "git.sync-base",
+			`{}`, core.JobResult{Status: core.JobOK, Port: "conflict"}, "conflict"},
+		{"push default message", nodes.NewGitPush(), spec("git.push", nil), "git.push", `{"message":"n#2","force":false}`,
 			core.JobResult{Status: core.JobOK, Output: map[string]any{"sha": "abc"}}, "done"},
-		{"push failed", nodes.NewGitPush(), spec("git.push", map[string]any{"message": "for {{input.issue}}"}), "git.push", `{"message":"for ABC-1"}`,
+		{"push force", nodes.NewGitPush(), spec("git.push", map[string]any{"force": true}), "git.push", `{"message":"n#2","force":true}`,
+			core.JobResult{Status: core.JobOK}, "done"},
+		{"rebase conflict", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": "feature/{{input.issue}}", "message": "{{input.issue}}: task"}), "git.rebase",
+			`{"onto":"feature/ABC-1","message":"ABC-1: task"}`, core.JobResult{Status: core.JobOK, Port: "conflict", Output: map[string]any{"conflicts": []any{"a.go"}}}, "conflict"},
+		{"rebase default port", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": "f", "message": "m"}), "git.rebase",
+			`{"onto":"f","message":"m"}`, core.JobResult{Status: core.JobOK}, "rebased"},
+		{"push failed", nodes.NewGitPush(), spec("git.push", map[string]any{"message": "for {{input.issue}}"}), "git.push", `{"message":"for ABC-1","force":false}`,
 			core.JobResult{Status: core.JobFailed}, "failed"},
-		{"status unknown", nodes.NewGitPush(), spec("git.push", nil), "git.push", `{"message":"n#2"}`,
+		{"status unknown", nodes.NewGitPush(), spec("git.push", nil), "git.push", `{"message":"n#2","force":false}`,
 			core.JobResult{Status: "weird"}, "failed"},
 	}
 	for _, tt := range tests {
@@ -205,12 +211,13 @@ func TestAgentExecute(t *testing.T) {
 			require.NoError(t, json.Unmarshal(req.Params, &params))
 			return core.JobResult{Status: core.JobFailed, Error: "no submit_result"}, nil
 		})
-	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}})
+	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}, "commit": "{{input.issue}}: work"})
 	out, err = nodes.NewAgent(fixedContract{}).Execute(ctx, execCtx(t, jobs), s)
 	require.NoError(t, err)
 	require.Equal(t, "failed", out.Port)
 	require.Equal(t, "claude", params["runner"])
 	require.Equal(t, "Do ABC-1", params["prompt_parts"].(map[string]any)["node"])
+	require.Equal(t, "ABC-1: work", params["commit_message"], "commit is the rendered commit message")
 
 	errorCases := []struct {
 		name     string

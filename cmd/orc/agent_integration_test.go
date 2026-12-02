@@ -40,8 +40,14 @@ func TestMain(m *testing.M) {
 
 func bin(name string) string { return filepath.Join(os.Getenv("ORC_TEST_BIN"), name) }
 
+type fakeFork struct {
+	From    string `json:"from"`
+	Prompts int    `json:"prompts"`
+}
+
 type agentState struct {
-	Sessions []string `json:"sessions"`
+	Sessions []string            `json:"sessions"`
+	Forks    map[string]fakeFork `json:"forks"`
 	Prompts  []struct {
 		Session string `json:"session"`
 		Text    string `json:"text"`
@@ -168,9 +174,11 @@ func TestAgentSessionLoad(t *testing.T) {
 	code, out, errOut := f.run(t, "--start", "work", "--exit")
 	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
 	st := readState(t, sc)
-	require.Len(t, st.Sessions, 1, "the second job loads the first session")
 	require.Len(t, st.Prompts, 2)
-	require.Equal(t, st.Prompts[0].Session, st.Prompts[1].Session)
+	require.Equal(t, st.Prompts[0].Session, st.Prompts[1].Session, "the second job loads the first session")
+	// every run leaves a snapshot fork of the session as of that run
+	require.Equal(t, []string{"fake-1", "fake-2", "fake-3"}, st.Sessions)
+	require.Equal(t, map[string]fakeFork{"fake-2": {From: "fake-1", Prompts: 1}, "fake-3": {From: "fake-1", Prompts: 2}}, st.Forks)
 }
 
 // TestAgentWithoutLoadSession: an agent without loadSession fails the

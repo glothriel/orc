@@ -1,0 +1,3 @@
+rule4-interrupted.yaml:3: defaults.on.interrupted: node "nowhere" does not exist
+rule4-interrupted.yaml:8: node "first": on.interrupted: node "missing" does not exist
+rule4-interrupted.yaml:9: node "done": on.interrupted: type end has no port "interrupted"

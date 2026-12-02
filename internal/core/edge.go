@@ -11,6 +11,7 @@ type EdgeMessage struct {
 	Event     *JobEvent
 	Result    *JobMessageResult
 	Heartbeat *Heartbeat
+	Feedback  *Feedback
 }
 
 // JobMessageResult is a job result reported by an edge.
@@ -26,8 +27,9 @@ type Heartbeat struct {
 
 // CPMessage is a message from the CP to an edge.
 type CPMessage struct {
-	Job    *Job
-	Cancel string
+	Job           *Job
+	Cancel        string
+	FeedbackReply *FeedbackReply
 }
 
 // EdgeHandler receives edge connections on the CP side.
@@ -78,6 +80,10 @@ type Workspaces interface {
 type AgentSession interface {
 	ID() string
 	Prompt(ctx context.Context, text string, sink ProgressSink) error
+	// Snapshot forks the session as it is now (no prompt) and returns the
+	// fork's ID: a frozen copy later chats fork from. "" without error when
+	// the agent cannot fork sessions.
+	Snapshot(ctx context.Context) (string, error)
 	Close() error
 }
 

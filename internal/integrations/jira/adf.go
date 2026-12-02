@@ -1,10 +1,64 @@
 package jira
 
-import "strings"
+import (
+	"net/url"
+	"strings"
+)
+
+// markerURL prefixes the link that carries orc's marker in a comment
+// body; .invalid is a reserved top-level domain that never resolves.
+const markerURL = "https://orc.invalid/"
+
+// withMarker appends to an ADF document a last paragraph holding only the
+// text "orc" linked to markerURL + the (escaped) marker.
+func withMarker(doc map[string]any, marker string) map[string]any {
+	link := map[string]any{"type": "link", "attrs": map[string]any{"href": markerURL + url.PathEscape(marker)}}
+	text := map[string]any{"type": "text", "text": "orc", "marks": []any{link}}
+	content, _ := doc["content"].([]any)
+	doc["content"] = append(content, map[string]any{"type": "paragraph", "content": []any{text}})
+	return doc
+}
+
+// markerOf returns the orc marker carried by an ADF value (a link to
+// markerURL anywhere in it), "" when there is none.
+func markerOf(n any) string {
+	switch v := n.(type) {
+	case []any:
+		for _, c := range v {
+			if m := markerOf(c); m != "" {
+				return m
+			}
+		}
+	case map[string]any:
+		if m := linkMarker(v); m != "" {
+			return m
+		}
+		return markerOf(v["content"])
+	}
+	return ""
+}
+
+// linkMarker returns the marker of a text node linked to markerURL.
+func linkMarker(node map[string]any) string {
+	marks, _ := node["marks"].([]any)
+	for _, mk := range marks {
+		m, _ := mk.(map[string]any)
+		attrs, _ := m["attrs"].(map[string]any)
+		href, _ := attrs["href"].(string)
+		if m["type"] != "link" || !strings.HasPrefix(href, markerURL) {
+			continue
+		}
+		if marker, err := url.PathUnescape(strings.TrimPrefix(href, markerURL)); err == nil {
+			return marker
+		}
+	}
+	return ""
+}
 
 // TextOf extracts the plain text of an Atlassian Document Format value:
 // text nodes are concatenated, hard breaks become newlines and block
-// nodes are separated by newlines. A plain string is returned as is.
+// nodes are separated by newlines; orc's marker link is left out. A plain
+// string is returned as is.
 func TextOf(doc any) string {
 	var b strings.Builder
 	walk(doc, &b)
@@ -22,8 +76,10 @@ func walk(n any, b *strings.Builder) {
 	case map[string]any:
 		switch v["type"] {
 		case "text":
-			s, _ := v["text"].(string)
-			b.WriteString(s)
+			if linkMarker(v) == "" {
+				s, _ := v["text"].(string)
+				b.WriteString(s)
+			}
 			return
 		case "hardBreak":
 			b.WriteString("\n")

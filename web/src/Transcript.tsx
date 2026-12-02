@@ -24,6 +24,7 @@ type Entry =
   | { kind: 'permission'; tool: string; option: string }
   | { kind: 'check'; output: string; exitCode: unknown }
   | { kind: 'note'; text: string }
+  | { kind: 'user'; text: string }
   | { kind: 'other'; event: JobEvent }
 
 // entries folds job events into transcript entries: consecutive message
@@ -66,6 +67,12 @@ function entries(events: JobEvent[]): Entry[] {
       case 'reminder':
         out.push({ kind: 'note', text: 'reminder sent: ' + str(d.text) })
         break
+      case 'user_message':
+        out.push({ kind: 'user', text: str(d.text) })
+        break
+      case 'snapshot_error':
+        out.push({ kind: 'note', text: 'no chat snapshot: ' + str(d.error) })
+        break
       default:
         out.push({ kind: 'other', event: ev })
     }
@@ -73,7 +80,7 @@ function entries(events: JobEvent[]): Entry[] {
   return out
 }
 
-export function Transcript({ jobId, title }: { jobId: string; title: string }) {
+export function Transcript({ jobId, title, bare }: { jobId: string; title: string; bare?: boolean }) {
   const [events, setEvents] = useState<JobEvent[]>([])
   const [live, setLive] = useState(false)
 
@@ -95,10 +102,14 @@ export function Transcript({ jobId, title }: { jobId: string; title: string }) {
   const list = entries(events)
   return (
     <div className="transcript">
-      <h3>{title}</h3>
-      <div className="muted small">
-        job {jobId} · {events.length} events {live ? '· live' : ''}
-      </div>
+      {!bare && (
+        <>
+          <h3>{title}</h3>
+          <div className="muted small">
+            job {jobId} · {events.length} events {live ? '· live' : ''}
+          </div>
+        </>
+      )}
       {list.map((e, i) => {
         switch (e.kind) {
           case 'message':
@@ -127,6 +138,12 @@ export function Transcript({ jobId, title }: { jobId: string; title: string }) {
               <div key={i} className="t-check">
                 <span className="t-tag">check</span> exit code {String(e.exitCode)}
                 <pre>{e.output}</pre>
+              </div>
+            )
+          case 'user':
+            return (
+              <div key={i} className="t-user">
+                {e.text}
               </div>
             )
           case 'note':

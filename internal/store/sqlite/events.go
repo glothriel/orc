@@ -112,7 +112,7 @@ func (s *Subscriptions) Add(ctx context.Context, sub core.Subscription) error {
 			sub.ID, sub.InstanceID, data); err != nil {
 			return err
 		}
-		for _, typ := range sub.Types {
+		for _, typ := range sub.Types() {
 			if err := txExec(ctx, tx,
 				`INSERT INTO subscription_types (subscription_id, type) VALUES (?, ?) ON CONFLICT DO NOTHING`, sub.ID, typ); err != nil {
 				return err

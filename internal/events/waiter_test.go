@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 )
 
 type waitFixture struct {
+	waiter  *events.Waiter
 	clock   *sysmem.Clock
 	subs    *storemem.Subscriptions
 	inbox   *storemem.Inbox
@@ -28,15 +30,25 @@ type waitFixture struct {
 func newWaitFixture(t *testing.T) *waitFixture {
 	t.Helper()
 	f := &waitFixture{clock: sysmem.NewClock(t0), subs: storemem.NewSubscriptions(), inbox: storemem.NewInbox(), results: make(chan core.WaitResult, 10)}
-	w := events.NewWaiter(f.subs, f.inbox)
+	w := events.NewWaiter(f.subs, f.inbox, sender(func(ctx context.Context, id, topic string, msg any) error {
+		return f.host.Send(ctx, id, topic, msg)
+	}))
+	f.waiter = w
 	f.host = durablemem.NewHost(f.clock, func(ctx context.Context, d core.Durable, in core.RunInput) error {
 		req := core.WaitRequest{SubscriptionID: in.InstanceID + "/w/1", InstanceID: in.InstanceID, Prefix: "w#1",
-			Types: []string{"pr.comment_added"}, Since: t0}
+			Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0}
 		if m, ok := in.Input["match"].(map[string]any); ok {
-			req.Match = m
+			req.Events[0].Match = m
 		}
 		if tm, ok := in.Input["timeout"].(float64); ok {
 			req.Timeout = time.Duration(tm) * time.Minute
+		}
+		if p, ok := in.Input["pending"]; ok {
+			b, _ := json.Marshal(p)
+			_ = json.Unmarshal(b, &req.Pending)
+		}
+		if x, ok := in.Input["exclude"].([]string); ok {
+			req.Exclude = x
 		}
 		res, err := w.Wait(ctx, d, req)
 		if err != nil {
@@ -90,6 +102,71 @@ func TestWaitReceivesRoutedEvent(t *testing.T) {
 	require.False(t, res.TimedOut)
 }
 
+type sender func(ctx context.Context, id, topic string, msg any) error
+
+func (f sender) Send(ctx context.Context, id, topic string, msg any) error {
+	return f(ctx, id, topic, msg)
+}
+
+// TestWaitCancel: a cancelled subscription receives no routed event and
+// the wait blocked on it returns, interrupted; an event its subscription
+// accepted meanwhile is a leftover.
+func TestWaitCancel(t *testing.T) {
+	ctx := context.Background()
+	f := newWaitFixture(t)
+	f.start(t, "i1", nil)
+	require.NoError(t, f.host.WaitIdle(ctx))
+	_, err := f.inbox.Add(ctx, comment("meanwhile", t0.Add(time.Minute), false))
+	require.NoError(t, err)
+	require.NoError(t, f.waiter.Cancel(ctx, "i1", "i1/w/1"))
+	subs, err := f.subs.Matching(ctx, comment("", t0, false))
+	require.NoError(t, err)
+	require.Empty(t, subs)
+	require.NoError(t, f.router.Route(ctx, comment("late", t0.Add(2*time.Minute), false)))
+	res := <-f.results
+	require.True(t, res.Interrupted)
+	require.False(t, res.TimedOut)
+	require.Empty(t, res.Event.Type)
+	require.Len(t, res.Leftover, 1, "accepted by the subscription, not taken")
+	require.Equal(t, "meanwhile", res.Leftover[0].DedupeKey)
+	require.Equal(t, 0, f.host.Pending("i1", events.TopicPrefix+"i1/w/1"), "late is not delivered")
+}
+
+// TestWaitInterrupted: a Recv refused with core.ErrInterrupted ends the
+// wait interrupted and unsubscribed.
+func TestWaitInterrupted(t *testing.T) {
+	ctx := context.Background()
+	subs, inbox := storemem.NewSubscriptions(), storemem.NewInbox()
+	w := events.NewWaiter(subs, inbox, sender(func(context.Context, string, string, any) error { return nil }))
+	res, err := w.Wait(ctx, interruptedDurable{}, core.WaitRequest{SubscriptionID: "i1/w/1", InstanceID: "i1", Prefix: "w#1",
+		Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0})
+	require.NoError(t, err)
+	require.True(t, res.Interrupted)
+	matching, err := subs.Matching(ctx, comment("", t0, false))
+	require.NoError(t, err)
+	require.Empty(t, matching, "unsubscribed")
+}
+
+// interruptedDurable runs steps and refuses every Recv: the instance was
+// interrupted.
+type interruptedDurable struct{ core.Durable }
+
+func (interruptedDurable) Step(ctx context.Context, _ string, fn core.StepFunc, out any) error {
+	v, err := fn(ctx)
+	if err != nil || out == nil {
+		return err
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}
+
+func (interruptedDurable) Recv(context.Context, string, time.Duration, any) (bool, error) {
+	return false, core.ErrInterrupted
+}
+
 func TestWaitTimeout(t *testing.T) {
 	ctx := context.Background()
 	f := newWaitFixture(t)
@@ -110,4 +187,87 @@ func TestWaitReplayAfterCrash(t *testing.T) {
 	require.NoError(t, f.host.WaitIdle(ctx))
 	require.NoError(t, f.router.Route(ctx, comment("after", t0.Add(time.Minute), false)))
 	require.Equal(t, "after", (<-f.results).Event.DedupeKey)
+}
+
+// TestWaitLeftover: two events the subscription accepts are in the inbox
+// (a poll batch); the wait takes the first and reports the second as a
+// leftover; an event the subscription rejects is no leftover.
+func TestWaitLeftover(t *testing.T) {
+	ctx := context.Background()
+	f := newWaitFixture(t)
+	for _, e := range []core.Event{
+		comment("old", t0.Add(-time.Minute), false),
+		comment("first", t0.Add(time.Second), false),
+		comment("bot", t0.Add(2*time.Second), true),
+		comment("second", t0.Add(3*time.Second), false),
+	} {
+		_, err := f.inbox.Add(ctx, e)
+		require.NoError(t, err)
+	}
+	f.start(t, "i1", map[string]any{"match": map[string]any{"author": "humans"}})
+	res := <-f.results
+	require.Equal(t, "first", res.Event.DedupeKey)
+	require.Len(t, res.Leftover, 1)
+	require.Equal(t, "second", res.Leftover[0].DedupeKey)
+}
+
+// TestWaitRoutedLeftover: the routed event is taken, an event that came
+// into the inbox meanwhile (delivered to the same topic) is a leftover.
+func TestWaitRoutedLeftover(t *testing.T) {
+	ctx := context.Background()
+	f := newWaitFixture(t)
+	f.start(t, "i1", nil)
+	require.NoError(t, f.host.WaitIdle(ctx))
+	a, b := comment("a", t0.Add(time.Minute), false), comment("b", t0.Add(time.Minute+time.Second), false)
+	for _, e := range []core.Event{a, b} {
+		_, err := f.inbox.Add(ctx, e)
+		require.NoError(t, err)
+	}
+	require.NoError(t, f.router.Route(ctx, a))
+	require.NoError(t, f.router.Route(ctx, b))
+	res := <-f.results
+	require.Equal(t, "a", res.Event.DedupeKey)
+	require.Equal(t, []string{"b"}, keys(res.Leftover))
+}
+
+// TestWaitTimeoutNoLeftover: a timed-out wait takes nothing; with nothing
+// accepted it has no leftover.
+func TestWaitTimeoutNoLeftover(t *testing.T) {
+	ctx := context.Background()
+	f := newWaitFixture(t)
+	_, err := f.inbox.Add(ctx, core.Event{Type: "pr.merged", DedupeKey: "m", At: t0.Add(time.Second)})
+	require.NoError(t, err)
+	f.start(t, "i1", map[string]any{"timeout": 5.0})
+	require.NoError(t, f.host.WaitIdle(ctx))
+	f.clock.Advance(5 * time.Minute)
+	res := <-f.results
+	require.True(t, res.TimedOut)
+	require.Empty(t, res.Leftover)
+}
+
+// TestWaitTakesPending: a pending event the wait accepts is taken at once,
+// whatever its age, without subscribing; rejected and consumed pending
+// events are skipped.
+func TestWaitTakesPending(t *testing.T) {
+	ctx := context.Background()
+	f := newWaitFixture(t)
+	pending := []core.Event{
+		{Type: "pr.merged", DedupeKey: "other-type", At: t0.Add(-3 * time.Hour)},
+		comment("consumed", t0.Add(-2*time.Hour), false),
+		comment("pending", t0.Add(-time.Hour), false),
+		comment("later", t0.Add(-time.Minute), false),
+	}
+	f.start(t, "i1", map[string]any{"pending": pending, "exclude": []string{"consumed"}})
+	res := <-f.results
+	require.Equal(t, "pending", res.Event.DedupeKey, "the earliest accepted pending event, older than Since")
+	require.Empty(t, f.host.Journal("i1"), "no subscription")
+	require.NoError(t, f.host.WaitIdle(ctx))
+}
+
+func keys(evs []core.Event) []string {
+	out := []string{}
+	for _, e := range evs {
+		out = append(out, e.DedupeKey)
+	}
+	return out
 }

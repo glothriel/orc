@@ -54,6 +54,10 @@ func toPBResponse(m core.CPMessage) (*pb.ConnectResponse, error) {
 		return &pb.ConnectResponse{Msg: &pb.ConnectResponse_Job{Job: toPBJob(*m.Job)}}, nil
 	case m.Cancel != "":
 		return &pb.ConnectResponse{Msg: &pb.ConnectResponse_Cancel{Cancel: &pb.Cancel{JobId: m.Cancel}}}, nil
+	case m.FeedbackReply != nil:
+		f := m.FeedbackReply
+		return &pb.ConnectResponse{Msg: &pb.ConnectResponse_FeedbackReply{FeedbackReply: &pb.FeedbackReply{
+			RequestId: f.RequestID, Message: f.Message, Error: f.Error}}}, nil
 	}
 	return nil, fmt.Errorf("empty CP message")
 }
@@ -66,6 +70,9 @@ func fromPBResponse(r *pb.ConnectResponse) core.CPMessage {
 	}
 	if c := r.GetCancel(); c != nil {
 		m.Cancel = c.GetJobId()
+	}
+	if f := r.GetFeedbackReply(); f != nil {
+		m.FeedbackReply = &core.FeedbackReply{RequestID: f.GetRequestId(), Message: f.GetMessage(), Error: f.GetError()}
 	}
 	return m
 }
@@ -92,6 +99,9 @@ func toPBRequest(m core.EdgeMessage) (*pb.ConnectRequest, error) {
 			JobId: m.Result.JobID, Status: string(r.Status), Port: r.Port, Output: out, Error: r.Error}}}, nil
 	case m.Heartbeat != nil:
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Heartbeat{Heartbeat: &pb.Heartbeat{ActiveJobs: int32(m.Heartbeat.ActiveJobs)}}}, nil //nolint:gosec // job counts are small
+	case m.Feedback != nil:
+		f := m.Feedback
+		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Feedback{Feedback: &pb.Feedback{RequestId: f.RequestID, JobId: f.JobID, Text: f.Text}}}, nil
 	}
 	return nil, fmt.Errorf("empty edge message")
 }
@@ -119,6 +129,9 @@ func fromPBRequest(r *pb.ConnectRequest) (core.EdgeMessage, error) {
 			Status: core.JobStatus(res.GetStatus()), Port: res.GetPort(), Output: out, Error: res.GetError()}}
 	case r.GetHeartbeat() != nil:
 		m.Heartbeat = &core.Heartbeat{ActiveJobs: int(r.GetHeartbeat().GetActiveJobs())}
+	case r.GetFeedback() != nil:
+		f := r.GetFeedback()
+		m.Feedback = &core.Feedback{RequestID: f.GetRequestId(), JobID: f.GetJobId(), Text: f.GetText()}
 	}
 	return m, nil
 }

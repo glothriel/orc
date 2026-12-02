@@ -18,6 +18,12 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrAlreadyExists means an entity with the same identity is already registered.
 	ErrAlreadyExists = errors.New("already exists")
+	// ErrInstanceEnded means the instance already ended (terminate,
+	// interrupt).
+	ErrInstanceEnded = errors.New("instance already ended")
+	// ErrInterrupted means the instance was interrupted while a node was
+	// about to wait (Recv): the wait is cut short.
+	ErrInterrupted = errors.New("instance interrupted")
 	// ErrNotImplemented marks functionality scheduled for a later milestone.
 	ErrNotImplemented = errors.New("not implemented")
 	// ErrInvalidDefinition means a definition failed static validation.

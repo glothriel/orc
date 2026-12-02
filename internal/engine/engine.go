@@ -38,6 +38,10 @@ type Deps struct {
 	Logger    *slog.Logger
 	// MaxSteps overrides DefaultMaxSteps when > 0.
 	MaxSteps int
+	// Reader reads instances (Terminate, Interrupt).
+	Reader core.InstanceReader
+	// Maps settles the map items of a terminated instance (Terminate).
+	Maps core.MapStore
 }
 
 // Engine interprets definitions.
@@ -142,10 +146,18 @@ func (r *run) loop(ctx context.Context) error {
 			return r.abort(ctx, err)
 		}
 		if out.Final != nil {
-			return r.finish(ctx, out.Final.Status, "")
+			status := out.Final.Status
+			if r.st.Interrupted {
+				status = core.InstanceInterrupted
+			}
+			return r.finish(ctx, status, "")
 		}
 		next, ok := spec.On[out.Port]
-		if !ok {
+		switch {
+		case !ok && out.Port == core.PortInterrupted:
+			// no interrupted route: the instance simply ends
+			return r.finish(ctx, core.InstanceInterrupted, "")
+		case !ok:
 			return r.finish(ctx, core.InstanceFailed, fmt.Sprintf("node %q: port %q: %v", spec.ID, out.Port, core.ErrPortNotConnected))
 		}
 		r.st.Node = next
@@ -174,12 +186,26 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 	}
 	r.st.LastStartedAt = nr.StartedAt
 
+	interrupted := r.st.Interrupted
 	out, exhausted, err := r.execute(ctx, spec, visit, prefix, nr.StartedAt, since)
 	if err != nil {
 		return core.Outcome{}, err
 	}
 	if out.Port == "" && out.Final == nil {
 		out = failed(fmt.Errorf("node %q returned no port", spec.ID))
+	}
+	if out.Final == nil {
+		// the node finished its work: an interrupt that came meanwhile is
+		// taken now
+		if _, err := r.interrupted(ctx); err != nil {
+			return core.Outcome{}, err
+		}
+	}
+	// the visit in progress when the instance took an interrupt leaves
+	// through interrupted, whatever its own port
+	cut := !interrupted && r.st.Interrupted && out.Final == nil
+	if cut {
+		out.Port = core.PortInterrupted
 	}
 	r.st.Outputs[spec.ID] = out.Output
 	r.st.Ports[spec.ID] = out.Port
@@ -193,6 +219,7 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 			r.st.Consumed = append(r.st.Consumed, ev.DedupeKey)
 		}
 	}
+	r.st.Pending = pending(r.st.Pending, out.Leftover, r.st.Consumed)
 	r.recordFailure(spec.ID, visit, out, exhausted)
 	if len(spec.Set) > 0 {
 		var set map[string]any
@@ -208,6 +235,9 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 		}
 		if err != nil {
 			out = failed(err)
+			if cut {
+				out.Port = core.PortInterrupted
+			}
 			r.st.Outputs[spec.ID] = out.Output
 			r.st.Ports[spec.ID] = out.Port
 			r.recordFailure(spec.ID, visit, out, nil)
@@ -264,8 +294,9 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, visit int, prefix
 	}
 	x := core.ExecContext{
 		Instance: r.in, Definition: r.def, Node: spec.ID, Visit: visit, Prefix: prefix,
-		StartedAt: started, EventsSince: since, Consumed: slices.Clone(r.st.Consumed), Env: r.env(),
-		Durable: r.d, Jobs: r.e.d.Jobs, Events: r.e.d.Events, Eval: r.e.d.Eval,
+		StartedAt: started, EventsSince: since, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
+		Durable: interruptible{Durable: r.d, r: r}, Jobs: r.e.d.Jobs, Events: r.e.d.Events, Eval: r.e.d.Eval,
+		Interrupted: r.interrupted,
 	}
 	out, err := typ.Execute(ctx, x, spec)
 	if err := r.check(ctx, err); err != nil {
@@ -274,12 +305,55 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, visit int, prefix
 	if err != nil {
 		return failed(err), nil, nil
 	}
-	if out.Final == nil && out.Port != "" && !slices.Contains(typ.Ports(spec), out.Port) {
+	if out.Final == nil && out.Port != "" && out.Port != core.PortInterrupted && !slices.Contains(typ.Ports(spec), out.Port) {
 		// e.g. an edge reporting a verdict the node does not declare: a
 		// node failure (on failed), not a dead instance
 		return failed(fmt.Errorf("node %q: %w %q (declared: %s)", spec.ID, core.ErrUndeclaredPort, out.Port, strings.Join(typ.Ports(spec), ", "))), nil, nil
 	}
 	return out, nil, nil
+}
+
+// interrupted reports whether the instance took an interrupt; until it
+// did, it takes a pending one (a Recv that does not wait, journaled like
+// any Recv). Once taken, later interrupts stay on the topic, unread: the
+// interrupted route runs to its end.
+func (r *run) interrupted(ctx context.Context) (bool, error) {
+	if r.st.Interrupted {
+		return true, nil
+	}
+	var msg core.Interrupt
+	ok, err := r.d.Recv(ctx, core.TopicInterrupt, -1, &msg)
+	if err != nil {
+		return false, fmt.Errorf("take interrupt: %w", err)
+	}
+	if ok {
+		r.e.d.Logger.Info("instance interrupted", "instance", r.in.InstanceID, "node", r.st.Node)
+		r.st.Interrupted = true
+	}
+	return ok, nil
+}
+
+// interruptible is the Durable of node types: a Recv takes a pending
+// interrupt first and then does not wait (core.ErrInterrupted). An
+// interrupt that comes while it waits reaches it through Engine.Interrupt,
+// which cuts the wait short (the visit's job or subscription is
+// cancelled, the instance's children are interrupted).
+type interruptible struct {
+	core.Durable
+	r *run
+}
+
+func (d interruptible) Recv(ctx context.Context, topic string, timeout time.Duration, out any) (bool, error) {
+	if !d.r.st.Interrupted {
+		taken, err := d.r.interrupted(ctx)
+		if err != nil {
+			return false, err
+		}
+		if taken {
+			return false, fmt.Errorf("recv %s: %w", topic, core.ErrInterrupted)
+		}
+	}
+	return d.Durable.Recv(ctx, topic, timeout, out)
 }
 
 // isFailure reports whether an outcome leaves through a failure port.
@@ -354,13 +428,12 @@ func (r *run) finish(ctx context.Context, status core.InstanceStatus, errMsg str
 			return nil, fmt.Errorf("create instance: %w", err)
 		}
 		end := core.InstanceEnd{Status: out.Status, Output: out.Output, Error: out.Error, At: r.e.d.Clock.Now()}
-		if err := r.e.d.Instances.Finish(ctx, r.in.InstanceID, end); err != nil {
-			return nil, fmt.Errorf("finish instance: %w", err)
-		}
+		var st *core.InstanceState
 		if r.st.InstanceID != "" {
-			if err := r.e.d.Instances.SaveState(ctx, r.st); err != nil {
-				return nil, fmt.Errorf("save state: %w", err)
-			}
+			st = &r.st
+		}
+		if err := r.e.end(ctx, r.in.InstanceID, end, st); err != nil {
+			return nil, err
 		}
 		return out, nil
 	}, &res)
@@ -382,6 +455,244 @@ func (r *run) finish(ctx context.Context, status core.InstanceStatus, errMsg str
 		r.e.d.Logger.Error("notify parent failed", "instance", r.in.InstanceID, "error", err)
 	}
 	return nil
+}
+
+// end records the end of an instance (the instance writer releases what
+// it held on edges) and its last state, if any, without pending events:
+// nothing waits for them any more. Every instance ends through it, in the
+// workflow (finish) or from the outside (Terminate).
+func (e *Engine) end(ctx context.Context, id string, end core.InstanceEnd, st *core.InstanceState) error {
+	if err := e.d.Instances.Finish(ctx, id, end); err != nil {
+		return fmt.Errorf("finish instance: %w", err)
+	}
+	if st == nil {
+		return nil
+	}
+	st.Pending = nil
+	if err := e.d.Instances.SaveState(ctx, *st); err != nil {
+		return fmt.Errorf("save state: %w", err)
+	}
+	return nil
+}
+
+// Terminate stops a running instance from the outside, for good: its
+// workflow is cancelled (w), so it neither continues nor resumes after a
+// restart. Then the running children of its map nodes are terminated,
+// their items settled (settleMaps), the visits in progress are closed
+// (closeVisits), the instance ends with
+// status terminated (end: its workspaces are released) and its parent, if
+// any, is notified like at any end. A terminated child is a failed item
+// for its parent's map. ErrInstanceEnded when the instance already ended;
+// calling it again while a termination is in progress completes it.
+func (e *Engine) Terminate(ctx context.Context, w core.Workflows, id string) error {
+	inst, err := e.d.Reader.Get(ctx, id)
+	if err != nil {
+		return fmt.Errorf("terminate %s: %w", id, err)
+	}
+	if inst.Status != core.InstanceRunning {
+		return fmt.Errorf("terminate %s: %w (%s)", id, core.ErrInstanceEnded, inst.Status)
+	}
+	// first, so that a parent never reacts to the end of its children
+	if err := w.Cancel(ctx, id); err != nil {
+		return fmt.Errorf("terminate %s: %w", id, err)
+	}
+	e.d.Logger.Info("instance terminated", "instance", id)
+	children, err := e.d.Reader.List(ctx, core.InstanceFilter{ParentID: id, Status: core.InstanceRunning})
+	if err != nil {
+		return fmt.Errorf("terminate %s: children: %w", id, err)
+	}
+	for _, c := range children {
+		if err := e.Terminate(ctx, w, c.ID); err != nil && !errors.Is(err, core.ErrInstanceEnded) {
+			return err
+		}
+	}
+	if err := e.settleMaps(ctx, id); err != nil {
+		return fmt.Errorf("terminate %s: %w", id, err)
+	}
+	if err := e.closeVisits(ctx, id); err != nil {
+		return fmt.Errorf("terminate %s: %w", id, err)
+	}
+	// the workflow may have recorded its own end right before it was
+	// cancelled: that end stays, the parent is notified of it (again)
+	if inst, err = e.d.Reader.Get(ctx, id); err != nil {
+		return fmt.Errorf("terminate %s: %w", id, err)
+	}
+	if inst.Status == core.InstanceRunning {
+		var st *core.InstanceState
+		switch s, err := e.d.Reader.State(ctx, id); {
+		case err == nil:
+			st = &s
+		case !errors.Is(err, core.ErrNotFound):
+			return fmt.Errorf("terminate %s: %w", id, err)
+		}
+		end := core.InstanceEnd{Status: core.InstanceTerminated, At: e.d.Clock.Now()}
+		if err := e.end(ctx, id, end, st); err != nil {
+			return fmt.Errorf("terminate %s: %w", id, err)
+		}
+		inst.Status, inst.Output, inst.Error = end.Status, end.Output, end.Error
+	}
+	if inst.ParentID == "" {
+		return nil
+	}
+	msg := core.ChildResult{InstanceID: id, Key: inst.Key, Status: inst.Status, Output: inst.Output, Error: inst.Error}
+	if err := w.Send(ctx, inst.ParentID, core.TopicChild, msg); err != nil && !errors.Is(err, core.ErrNotFound) {
+		return fmt.Errorf("terminate %s: notify parent: %w", id, err)
+	}
+	return nil
+}
+
+// settleMaps records, in the map expansions of a terminated instance,
+// the end of the children its cancelled workflow no longer receives: a
+// running item whose child ended takes the child's output and the item
+// status of its end (core.MapItemStatusOf), as if the map had received it.
+func (e *Engine) settleMaps(ctx context.Context, id string) error {
+	exps, err := e.d.Maps.List(ctx, id)
+	if err != nil {
+		return fmt.Errorf("maps: %w", err)
+	}
+	for _, exp := range exps {
+		changed := false
+		for i := range exp.Items {
+			it := &exp.Items[i]
+			if it.Status != core.MapItemRunning || it.ChildID == "" {
+				continue
+			}
+			child, err := e.d.Reader.Get(ctx, it.ChildID)
+			if errors.Is(err, core.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("map %s item %s: %w", exp.NodeID, it.Key, err)
+			}
+			if child.Status == core.InstanceRunning {
+				continue
+			}
+			it.Status, it.Output = core.MapItemStatusOf(child.Status), child.Output
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		if err := e.d.Maps.Upsert(ctx, exp); err != nil {
+			return fmt.Errorf("map %s: %w", exp.NodeID, err)
+		}
+	}
+	return nil
+}
+
+// closeVisits ends the node visits a terminated instance had in progress:
+// each is cut short (cutVisit) and its run is marked terminated.
+func (e *Engine) closeVisits(ctx context.Context, id string) error {
+	runs, err := e.runningVisits(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, nr := range runs {
+		if err := e.cutVisit(ctx, nr); err != nil {
+			return err
+		}
+		nr.Status, nr.FinishedAt = core.NodeRunTerminated, e.d.Clock.Now()
+		if err := e.d.NodeRuns.Upsert(ctx, nr); err != nil {
+			return fmt.Errorf("node %s: %w", core.VisitID(id, nr.NodeID, nr.Visit), err)
+		}
+	}
+	return nil
+}
+
+// runningVisits returns the node runs of an instance in progress.
+func (e *Engine) runningVisits(ctx context.Context, id string) ([]core.NodeRun, error) {
+	runs, err := e.d.NodeRuns.List(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("node runs: %w", err)
+	}
+	var out []core.NodeRun
+	for _, nr := range runs {
+		if nr.Status == core.NodeRunRunning {
+			out = append(out, nr)
+		}
+	}
+	return out, nil
+}
+
+// cutVisit cuts a node visit short: its job and its subscription (both
+// identified by core.VisitID) are cancelled, so no edge runs the job any
+// more and no event is delivered to the wait; a workflow waiting for
+// either gets the cancellation.
+func (e *Engine) cutVisit(ctx context.Context, nr core.NodeRun) error {
+	visit := core.VisitID(nr.InstanceID, nr.NodeID, nr.Visit)
+	if err := e.d.Jobs.Cancel(ctx, visit); err != nil {
+		return fmt.Errorf("node %s: %w", visit, err)
+	}
+	if err := e.d.Events.Cancel(ctx, nr.InstanceID, visit); err != nil {
+		return fmt.Errorf("node %s: %w", visit, err)
+	}
+	return nil
+}
+
+// Interrupt asks a running instance to stop gracefully: an interrupt is
+// sent to its workflow (core.TopicInterrupt, durable), which takes it
+// when the node in progress finishes or waits; that node leaves through
+// the port interrupted, routed like any port (on, then defaults.on), and
+// the instance ends with status interrupted wherever that route ends
+// (at once without one). A node waiting is cut short: its job or
+// subscription is cancelled (cutVisit) and the running children of the
+// instance are interrupted, each ending through its own route, so a map
+// waits for them. ErrInstanceEnded when the instance already ended. Once
+// the instance took an interrupt, another does nothing; until then it
+// is delivered and cut short again (harmless: one is taken), which
+// completes an interrupt that was cut short itself.
+func (e *Engine) Interrupt(ctx context.Context, w core.Workflows, id string) error {
+	inst, err := e.d.Reader.Get(ctx, id)
+	if err != nil {
+		return fmt.Errorf("interrupt %s: %w", id, err)
+	}
+	if inst.Status != core.InstanceRunning {
+		return fmt.Errorf("interrupt %s: %w (%s)", id, core.ErrInstanceEnded, inst.Status)
+	}
+	if taken, err := e.taken(ctx, id); err != nil || taken {
+		return err
+	}
+	if err := w.Send(ctx, id, core.TopicInterrupt, core.Interrupt{At: e.d.Clock.Now()}); err != nil {
+		return fmt.Errorf("interrupt %s: %w", id, err)
+	}
+	e.d.Logger.Info("instance interrupt sent", "instance", id)
+	// what is in progress now started before the send: either it waits
+	// and is cut short below, or it takes the interrupt itself
+	runs, err := e.runningVisits(ctx, id)
+	if err != nil {
+		return fmt.Errorf("interrupt %s: %w", id, err)
+	}
+	children, err := e.d.Reader.List(ctx, core.InstanceFilter{ParentID: id, Status: core.InstanceRunning})
+	if err != nil {
+		return fmt.Errorf("interrupt %s: children: %w", id, err)
+	}
+	// taken meanwhile: what runs now is the interrupted route, not to be cut
+	if taken, err := e.taken(ctx, id); err != nil || taken {
+		return err
+	}
+	for _, nr := range runs {
+		if err := e.cutVisit(ctx, nr); err != nil {
+			return fmt.Errorf("interrupt %s: %w", id, err)
+		}
+	}
+	for _, c := range children {
+		if err := e.Interrupt(ctx, w, c.ID); err != nil && !errors.Is(err, core.ErrInstanceEnded) {
+			return err
+		}
+	}
+	return nil
+}
+
+// taken reports whether an instance took an interrupt (its state).
+func (e *Engine) taken(ctx context.Context, id string) (bool, error) {
+	st, err := e.d.Reader.State(ctx, id)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("interrupt %s: %w", id, err)
+	}
+	return st.Interrupted, nil
 }
 
 // env returns the evaluation environment of the current state.
@@ -424,5 +735,22 @@ func copyMap(m map[string]any) map[string]any {
 	for k, v := range m {
 		out[k] = v
 	}
+	return out
+}
+
+// pending merges the leftovers of a wait into the instance's pending
+// events: one per dedupe key, none already consumed, ordered by At (then
+// arrival).
+func pending(cur, leftover []core.Event, consumed []string) []core.Event {
+	var out []core.Event
+	seen := map[string]bool{}
+	for _, ev := range append(slices.Clone(cur), leftover...) {
+		if seen[ev.DedupeKey] || slices.Contains(consumed, ev.DedupeKey) {
+			continue
+		}
+		seen[ev.DedupeKey] = true
+		out = append(out, ev)
+	}
+	slices.SortStableFunc(out, func(a, b core.Event) int { return a.At.Compare(b.At) })
 	return out
 }

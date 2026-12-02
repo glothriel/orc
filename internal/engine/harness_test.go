@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +33,9 @@ type harness struct {
 	host  *durablemem.Host
 	types *core.Registry[core.NodeType]
 	eng   *engine.Engine
+	// cancelled records the IDs given to JobRunner.Cancel and
+	// EventWaiter.Cancel.
+	cancelled *cancelled
 }
 
 type option func(*engine.Deps)
@@ -38,14 +43,15 @@ type option func(*engine.Deps)
 func newHarness(t *testing.T, opts ...option) *harness {
 	t.Helper()
 	h := &harness{
-		t:     t,
-		ctx:   context.Background(),
-		clock: sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
-		defs:  storemem.NewDefinitions(),
-		inst:  storemem.NewInstances(),
-		runs:  storemem.NewNodeRuns(),
-		maps:  storemem.NewMaps(),
-		types: core.NewRegistry[core.NodeType](),
+		t:         t,
+		ctx:       context.Background(),
+		clock:     sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+		defs:      storemem.NewDefinitions(),
+		inst:      storemem.NewInstances(),
+		runs:      storemem.NewNodeRuns(),
+		maps:      storemem.NewMaps(),
+		types:     core.NewRegistry[core.NodeType](),
+		cancelled: &cancelled{},
 	}
 	for name, typ := range map[string]core.NodeType{
 		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
@@ -54,8 +60,8 @@ func newHarness(t *testing.T, opts ...option) *harness {
 		require.NoError(t, h.types.Register(name, typ))
 	}
 	deps := engine.Deps{
-		Types: h.types, Defs: h.defs, Instances: h.inst, NodeRuns: h.runs,
-		Eval: expr.New(0), Events: waiter{}, Clock: h.clock,
+		Types: h.types, Defs: h.defs, Instances: h.inst, Reader: h.inst, NodeRuns: h.runs, Maps: h.maps,
+		Eval: expr.New(0), Jobs: jobs{h.cancelled}, Events: waiter{h.cancelled}, Clock: h.clock,
 	}
 	for _, o := range opts {
 		o(&deps)
@@ -136,10 +142,45 @@ func (h *harness) childMessages(parent string) []core.ChildResult {
 	return out
 }
 
+// cancelled records cancelled jobs and subscriptions.
+type cancelled struct {
+	mu          sync.Mutex
+	jobs, waits []string
+}
+
+func (c *cancelled) add(list *[]string, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	*list = append(*list, id)
+}
+
+func (c *cancelled) get() (jobs, waits []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.jobs), slices.Clone(c.waits)
+}
+
+// jobs is a core.JobRunner without edges: it only records Cancel.
+type jobs struct{ c *cancelled }
+
+func (jobs) Run(context.Context, core.Durable, core.JobRequest) (core.JobResult, error) {
+	return core.JobResult{}, core.ErrNotImplemented
+}
+
+func (j jobs) Cancel(_ context.Context, id string) error {
+	j.c.add(&j.c.jobs, id)
+	return nil
+}
+
 // waiter is a minimal durable core.EventWaiter: subscribe step, Recv on
 // "event:<subscription>", unsubscribe step. Tests deliver events with
 // harness.event; a message sent before the subscription is delivered too.
-type waiter struct{}
+type waiter struct{ c *cancelled }
+
+func (w waiter) Cancel(_ context.Context, _, id string) error {
+	w.c.add(&w.c.waits, id)
+	return nil
+}
 
 func (waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest) (core.WaitResult, error) {
 	noop := func(context.Context) (any, error) { return nil, nil }

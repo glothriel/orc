@@ -15,12 +15,13 @@ import (
 	"orc/internal/core"
 )
 
-// Comment is an issue comment.
+// Comment is an issue comment: Body is the ADF document as written
+// (served as is), Text its plain text without orc's marker link.
 type Comment struct {
 	ID        string
 	AccountID string
+	Body      any
 	Text      string
-	Marker    string
 }
 
 // Issue is the state of an issue; Description is plain text (served as
@@ -114,12 +115,12 @@ func (j *Jira) SetStatus(key, status string) {
 func (j *Jira) AddComment(key, accountID, text string) string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.addCommentLocked(j.issues[key], accountID, text, "").ID
+	return j.addCommentLocked(j.issues[key], accountID, doc(text)).ID
 }
 
-func (j *Jira) addCommentLocked(is *Issue, accountID, text, marker string) Comment {
+func (j *Jira) addCommentLocked(is *Issue, accountID string, body any) Comment {
 	j.nextID++
-	c := Comment{ID: fmt.Sprint(j.nextID), AccountID: accountID, Text: text, Marker: marker}
+	c := Comment{ID: fmt.Sprint(j.nextID), AccountID: accountID, Body: body, Text: textOf(body)}
 	is.Comments = append(is.Comments, c)
 	j.touch(is)
 	return c
@@ -170,14 +171,14 @@ func (j *Jira) Upsert(_ context.Context, spec core.CommentSpec) (core.Comment, e
 	if !ok {
 		return core.Comment{}, fmt.Errorf("issue %s: %w", spec.Target, core.ErrNotFound)
 	}
-	text := strings.TrimSpace(spec.Body)
+	body := withMarker(doc(strings.TrimSpace(spec.Body)), spec.Marker)
 	for i, c := range is.Comments {
-		if c.Marker == spec.Marker {
-			is.Comments[i].Text = text
+		if markerOf(c.Body) == spec.Marker {
+			is.Comments[i].Body, is.Comments[i].Text = body, textOf(body)
 			return j.comment(spec.Target, c.ID), nil
 		}
 	}
-	c := j.addCommentLocked(is, j.bot, text, spec.Marker)
+	c := j.addCommentLocked(is, j.bot, body)
 	return j.comment(spec.Target, c.ID), nil
 }
 

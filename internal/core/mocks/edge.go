@@ -411,6 +411,21 @@ func (mr *MockAgentSessionMockRecorder) Prompt(ctx, text, sink any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Prompt", reflect.TypeOf((*MockAgentSession)(nil).Prompt), ctx, text, sink)
 }
 
+// Snapshot mocks base method.
+func (m *MockAgentSession) Snapshot(ctx context.Context) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Snapshot", ctx)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Snapshot indicates an expected call of Snapshot.
+func (mr *MockAgentSessionMockRecorder) Snapshot(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Snapshot", reflect.TypeOf((*MockAgentSession)(nil).Snapshot), ctx)
+}
+
 // MockAgentRunner is a mock of AgentRunner interface.
 type MockAgentRunner struct {
 	ctrl     *gomock.Controller

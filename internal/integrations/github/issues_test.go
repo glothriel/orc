@@ -138,3 +138,29 @@ func TestFakeMerger(t *testing.T) {
 	p, _ = e.gh.PR("org/api", m)
 	require.True(t, p.Merged)
 }
+
+// TestOrcCommentIsBot: orc posting with a person's token (no bot_login):
+// its own comments carry the marker tag and count as a bot, the person's
+// comments by the same account stay human; on issues and pull requests.
+func TestOrcCommentIsBot(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t) // the client authenticates as "my-bot", unknown to the differ
+	d := github.NewDiffer("")
+	is := e.gh.AddIssue("org/api", "Greeting", "Say hello.")
+	pr := e.gh.AddPR("org/api", "a", "main", "pr")
+	for kind, n := range map[string]int{github.KindIssue: is, github.KindPR: pr} {
+		ref := core.EntityRef{Source: "github", Kind: kind, ID: "org/api#" + itoa(n)}
+		first, err := e.source().Fetch(ctx, ref)
+		require.NoError(t, err)
+		_, err = github.NewComments(e.c).Upsert(ctx, core.CommentSpec{Target: ref.ID, Marker: "i1/ask/1", Body: "questions"})
+		require.NoError(t, err)
+		e.gh.AddComment("org/api", n, fake.User{Login: "my-bot"}, "answer")
+		second, err := e.source().Fetch(ctx, ref)
+		require.NoError(t, err)
+		evs, err := d.Diff(&first, second)
+		require.NoError(t, err)
+		require.Len(t, evs, 2, ref.Kind)
+		require.Equal(t, core.Actor{Login: "my-bot", Bot: true}, evs[0].Actor, "%s: the marker tag marks orc's comment", ref.Kind)
+		require.Equal(t, core.Actor{Login: "my-bot"}, evs[1].Actor, "%s: the same account without the tag is human", ref.Kind)
+	}
+}

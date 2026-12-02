@@ -143,6 +143,11 @@ func TestMessagesBothWays(t *testing.T) {
 	m, err = c.Recv(ctx)
 	require.NoError(t, err)
 	require.Equal(t, core.CPMessage{Cancel: job.ID}, m)
+	reply := core.FeedbackReply{RequestID: "r1", Message: "sent", Error: "nope"}
+	require.NoError(t, srv.SendTo(ctx, "e1", core.CPMessage{FeedbackReply: &reply}))
+	m, err = c.Recv(ctx)
+	require.NoError(t, err)
+	require.Equal(t, core.CPMessage{FeedbackReply: &reply}, m)
 
 	at := time.Unix(7, 0).UTC()
 	sent := []core.EdgeMessage{
@@ -151,6 +156,7 @@ func TestMessagesBothWays(t *testing.T) {
 		{Result: &core.JobMessageResult{JobID: job.ID, Result: core.JobResult{Status: core.JobOK, Port: "pass", Output: map[string]any{"exit_code": 0.0}}}},
 		{Result: &core.JobMessageResult{JobID: job.ID, Result: core.JobResult{Status: core.JobError, Error: "boom"}}},
 		{Heartbeat: &core.Heartbeat{ActiveJobs: 2}},
+		{Feedback: &core.Feedback{RequestID: "r1", JobID: "chat/c/1", Text: "add X"}},
 	}
 	for _, msg := range sent {
 		require.NoError(t, c.Send(ctx, msg))

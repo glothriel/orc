@@ -69,11 +69,16 @@ func RunInstanceStore(t *testing.T, newStore func(t *testing.T) InstanceStore) {
 		st := core.InstanceState{InstanceID: "i1", Node: "a", Steps: 2, Vars: map[string]any{"x": 1.0}}
 		require.NoError(t, s.SaveState(ctx, st))
 		st.Steps = 3
+		st.Pending = []core.Event{{Type: "pr.merged", DedupeKey: "k", At: at, Instance: "i1", Data: map[string]any{"pr": "org/api#1"}}}
 		require.NoError(t, s.SaveState(ctx, st))
 		got, err := s.State(ctx, "i1")
 		require.NoError(t, err)
 		require.Equal(t, 3, got.Steps)
 		require.InDelta(t, 1.0, got.Vars["x"], 0)
+		require.Len(t, got.Pending, 1)
+		require.Equal(t, "k", got.Pending[0].DedupeKey)
+		require.True(t, got.Pending[0].At.Equal(at))
+		require.Equal(t, "i1", got.Pending[0].Instance)
 	})
 	t.Run("finish list active", func(t *testing.T) {
 		s := newStore(t)

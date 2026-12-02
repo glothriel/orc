@@ -19,6 +19,17 @@ type InstanceStarter interface {
 	Start(ctx context.Context, req core.StartRequest) (string, error)
 }
 
+// InstanceStopper stops running instances (engine.Terminate and
+// engine.Interrupt on the workflow host in the composition root):
+// core.ErrNotFound for an unknown instance, core.ErrInstanceEnded for an
+// ended one.
+type InstanceStopper interface {
+	// Terminate stops an instance for good, at once.
+	Terminate(ctx context.Context, id string) error
+	// Interrupt asks an instance to stop through its interrupted route.
+	Interrupt(ctx context.Context, id string) error
+}
+
 // DefinitionGetter reads a definition by hash.
 type DefinitionGetter interface {
 	Get(ctx context.Context, hash string) (core.Definition, error)
@@ -54,6 +65,7 @@ type APIConfig struct {
 // outside /api (nil: 404).
 type APIDeps struct {
 	Starter     InstanceStarter
+	Stopper     InstanceStopper
 	Instances   core.InstanceReader
 	Definitions DefinitionGetter
 	NodeRuns    NodeRunLister
@@ -61,9 +73,11 @@ type APIDeps struct {
 	JobEvents   JobEventReader
 	Edges       EdgeLister
 	Broadcaster Broadcaster
-	Clock       core.Clock
-	Front       http.Handler
-	Logger      *slog.Logger
+	// Chats serves the side chats; nil: no chat endpoints.
+	Chats  *ChatService
+	Clock  core.Clock
+	Front  http.Handler
+	Logger *slog.Logger
 }
 
 // API is the HTTP API of the control plane (HTTP Basic on every path it
@@ -84,9 +98,22 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	a.mux.HandleFunc("GET /api/instances", a.listInstances)
 	a.mux.HandleFunc("GET /api/instances/{id}", a.getInstance)
 	a.mux.HandleFunc("GET /api/instances/{id}/stream", a.streamInstance)
+	if d.Stopper != nil {
+		a.mux.HandleFunc("POST /api/instances/{id}/terminate", a.stopInstance("terminate", d.Stopper.Terminate))
+		a.mux.HandleFunc("POST /api/instances/{id}/interrupt", a.stopInstance("interrupt", d.Stopper.Interrupt))
+	}
 	a.mux.HandleFunc("GET /api/jobs/{id}/events", a.jobEvents)
 	a.mux.HandleFunc("GET /api/jobs/{id}/stream", a.streamJob)
 	a.mux.HandleFunc("GET /api/edges", a.listEdges)
+	if d.Chats != nil {
+		a.mux.HandleFunc("POST /api/instances/{id}/chats", a.openChat)
+		a.mux.HandleFunc("GET /api/instances/{id}/chats", a.listChats)
+		a.mux.HandleFunc("GET /api/chats", a.listChats)
+		a.mux.HandleFunc("GET /api/chats/stream", a.streamChats)
+		a.mux.HandleFunc("GET /api/chats/{chat}", a.getChat)
+		a.mux.HandleFunc("GET /api/chats/{chat}/stream", a.streamChat)
+		a.mux.HandleFunc("POST /api/chats/{chat}/messages", a.sendChat)
+	}
 	// every other path: the front, except unknown /api/ paths (a pattern
 	// "/api/" would hide the 405 of known paths)
 	a.mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +170,34 @@ func (a *API) startInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, StartResponse{ID: id})
+}
+
+// stopInstance handles terminate (the instance ends terminated at once)
+// and interrupt (the instance takes the interrupt and goes on through its
+// interrupted route; repeated, it does nothing): it returns the instance,
+// 404 for an unknown one and 409 when it already ended.
+func (a *API) stopInstance(what string, stop func(ctx context.Context, id string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, id := r.Context(), r.PathValue("id")
+		err := stop(ctx, id)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+			writeError(w, http.StatusNotFound, "instance not found")
+			return
+		case errors.Is(err, core.ErrInstanceEnded):
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		case err != nil:
+			a.internal(w, what+" instance", err)
+			return
+		}
+		inst, err := a.d.Instances.Get(ctx, id)
+		if err != nil {
+			a.internal(w, "get instance", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, instanceView(inst))
+	}
 }
 
 // listInstances lists instances (only roots unless parent is given),

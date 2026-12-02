@@ -18,6 +18,10 @@
   --failed-bg: #fde8e8;
   --blocked: #7a5c99;
   --blocked-bg: #f1eaf8;
+  --interrupted: #c4561a;
+  --interrupted-bg: #fdebe0;
+  --terminated: #9b2c6b;
+  --terminated-bg: #fae6f0;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.4;
@@ -43,6 +47,10 @@
     --failed-bg: #3a1c1c;
     --blocked: #b597d6;
     --blocked-bg: #2b2236;
+    --interrupted: #ff9a5c;
+    --interrupted-bg: #3a2416;
+    --terminated: #f07ab8;
+    --terminated-bg: #3a1a2c;
   }
 }
 
@@ -210,6 +218,16 @@ button {
   color: var(--blocked);
 }
 
+.status-interrupted {
+  background: var(--interrupted-bg);
+  color: var(--interrupted);
+}
+
+.status-terminated {
+  background: var(--terminated-bg);
+  color: var(--terminated);
+}
+
 /* instance view */
 .instance {
   flex: 1;
@@ -230,6 +248,21 @@ button {
 .live {
   margin-left: auto;
   font-size: 12px;
+}
+
+.instance-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.instance-actions button:disabled {
+  opacity: 0.5;
+}
+
+button.danger {
+  color: var(--failed);
+  border-color: var(--failed);
 }
 
 .live.on {
@@ -381,6 +414,16 @@ button {
   --cbg: var(--blocked-bg);
 }
 
+.st-interrupted {
+  --c: var(--interrupted);
+  --cbg: var(--interrupted-bg);
+}
+
+.st-terminated {
+  --c: var(--terminated);
+  --cbg: var(--terminated-bg);
+}
+
 .gnode-title {
   display: flex;
   gap: 6px;
@@ -450,4 +493,64 @@ button {
 .t-check .t-tag {
   background: var(--running-bg);
   color: var(--running);
+}
+
+/* side chats */
+.t-user {
+  white-space: pre-wrap;
+  background: var(--running-bg);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-left: 15%;
+}
+
+.chat {
+  max-width: 960px;
+}
+
+.chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.chat-head .badge.on {
+  background: var(--done-bg);
+  color: var(--done);
+}
+
+.chat-head .badge.off {
+  background: var(--none-bg);
+  color: var(--muted);
+}
+
+.chat-turn {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+
+.chat-input {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 8px;
+}
+
+.chat-input textarea {
+  flex: 1;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.instance-chats {
+  padding: 4px 16px;
+}
+
+.instance-chats summary {
+  cursor: pointer;
 }

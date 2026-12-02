@@ -285,21 +285,22 @@ func TestWaitPorts(t *testing.T) {
 		wantPort string
 	}{
 		{
-			name:     "single type",
-			wait:     n("w", "wait", on("event", "after"), map[string]any{"event": "pr.merged", "match": map[string]any{"pr": "{{input.pr}}"}}),
+			name: "one type with a match",
+			wait: n("w", "wait", on("pr.merged", "after"),
+				map[string]any{"event": []any{map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "{{input.pr}}"}}}}),
 			deliver:  &ev,
-			wantPort: "event",
+			wantPort: "pr.merged",
 		},
 		{
 			name: "list of types",
 			wait: n("w", "wait", on("pr.closed", "after", "pr.merged", "after"),
-				map[string]any{"event": []any{"pr.closed", "pr.merged"}}),
+				map[string]any{"event": []any{map[string]any{"type": "pr.closed"}, map[string]any{"type": "pr.merged"}}}),
 			deliver:  &ev,
 			wantPort: "pr.merged",
 		},
 		{
 			name:     "timeout",
-			wait:     n("w", "wait", on("event", "after", "timeout", "after"), map[string]any{"event": "pr.merged", "timeout": "14d"}),
+			wait:     n("w", "wait", on("pr.merged", "after", "timeout", "after"), map[string]any{"event": []any{map[string]any{"type": "pr.merged"}}, "timeout": "14d"}),
 			advance:  14 * 24 * time.Hour,
 			wantPort: "timeout",
 		},
@@ -337,7 +338,7 @@ func TestWaitFailedWhenWaiterFails(t *testing.T) {
 	w := mocks.NewMockEventWaiter(ctrl)
 	w.EXPECT().Wait(gomock.Any(), gomock.Any(), gomock.Any()).Return(core.WaitResult{}, errors.New("store down"))
 	h := newHarness(t, func(d *engine.Deps) { d.Events = w })
-	wait := n("w", "wait", on("event", "done"), map[string]any{"event": "x"})
+	wait := n("w", "wait", on("x", "done"), map[string]any{"event": []any{map[string]any{"type": "x"}}})
 	h.put(def("d", wait, end("done")))
 	inst := h.run("i", "d", nil)
 	require.Equal(t, core.InstanceFailed, inst.Status)
@@ -374,12 +375,12 @@ func TestParentLearnsEveryEnding(t *testing.T) {
 // parent is notified.
 func TestNondeterminism(t *testing.T) {
 	h := newHarness(t)
-	h.put(def("d", n("w", "wait", on("event", "done"), map[string]any{"event": "go"}), end("done")))
+	h.put(def("d", n("w", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}), end("done")))
 	require.NoError(t, h.host.Start(h.ctx, core.RunInput{InstanceID: "c", DefinitionHash: "hash-d", ParentID: "p", Key: "k"}))
 	h.idle()
 	h.host.Crash()
 	// a different graph under the same hash
-	h.put(def("d", n("other", "wait", on("event", "done"), map[string]any{"event": "go"}), end("done")))
+	h.put(def("d", n("other", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}), end("done")))
 	require.NoError(t, h.host.Launch(h.ctx))
 	inst := h.wait("c")
 	require.Equal(t, core.InstanceFailed, inst.Status)
@@ -431,7 +432,7 @@ func crashDefinitions() []core.Definition {
 			Set:   map[string]any{"prepared": true}},
 		core.NodeSpec{ID: "count", Type: "script", Budget: "loop", On: on("again", "count", "exhausted", "w", "failed", "bad"),
 			Attrs: map[string]any{"code": `return { port: "again" }`}},
-		n("w", "wait", on("event", "fan"), map[string]any{"event": "go"}),
+		n("w", "wait", on("go", "fan"), map[string]any{"event": []any{map[string]any{"type": "go"}}}),
 		n("fan", "map", on("done", "done", "failed", "bad", "invalid", "bad"), map[string]any{
 			"items": "{{vars.tasks}}", "key": "{{item.id}}", "needs": "{{item.deps}}", "group": "g",
 			"concurrency": map[string]any{"total": 2.0, "per_group": 2.0},

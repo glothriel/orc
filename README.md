@@ -5,8 +5,10 @@ runs workflows defined in YAML: a control plane (CP) interprets them durably
 (DBOS on SQLite, so a restart resumes every instance where it stopped) and
 sends steps to edges. Edges run git worktrees, checks and agents (Claude over
 ACP). orc reacts to GitHub and Jira events (webhooks plus pollers) and shows
-instances in a read-only web UI with the graph, expanded `map` nodes and live
-agent transcripts.
+instances in a web UI with the graph, expanded `map` nodes and live agent
+transcripts. From any agent run you can open a side chat with that agent
+(a fork of its session, invisible to the workflow) and let it send agreed
+feedback back to the workflow.
 
 How it works (components, execution, edges, events, DSL): [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -89,6 +91,8 @@ orc cp    --config orc.yaml                    # control plane, edges over gRPC
 orc edge  --config edge.yaml                    # an edge
 orc validate [--config orc.yaml] <file|dir>    # static validation of definitions
 orc start <definition> --subject S --input k=v  # start an instance through the API
+orc terminate <instance-id>                     # stop a running instance for good through the API
+orc interrupt <instance-id>                     # stop it gracefully: its interrupted route runs
 ```
 
 `orc dev` and `orc cp` also take `--start <definition> [--input k=v] [--exit]`

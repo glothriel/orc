@@ -50,10 +50,17 @@ type revComment struct {
 	Body string `json:"body"`
 }
 
+// comment is an issue or pull request comment; Orc is set when its body
+// carries an orc marker (written by orc, whatever the account).
 type comment struct {
 	ID     int64  `json:"id"`
 	Body   string `json:"body"`
 	Author actor  `json:"author"`
+	Orc    bool   `json:"orc,omitempty"`
+}
+
+func toComment(c issueComment) comment {
+	return comment{ID: c.ID, Body: c.Body, Author: toActor(&c.User), Orc: hasMarkerTag(c.Body)}
 }
 
 func toActor(u *user) actor {
@@ -285,7 +292,7 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 		st.Reviews = append(st.Reviews, rev{ID: r.ID, State: r.State, Body: r.Body, Author: toActor(&r.User), Comments: cs})
 	}
 	for _, c := range ics {
-		st.Comments = append(st.Comments, comment{ID: c.ID, Body: c.Body, Author: toActor(&c.User)})
+		st.Comments = append(st.Comments, toComment(c))
 	}
 	data, err := toMap(st)
 	if err != nil {
@@ -320,7 +327,7 @@ func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string
 		st.Labels = append(st.Labels, l.Name)
 	}
 	for _, c := range ics {
-		st.Comments = append(st.Comments, comment{ID: c.ID, Body: c.Body, Author: toActor(&c.User)})
+		st.Comments = append(st.Comments, toComment(c))
 	}
 	data, err := toMap(st)
 	if err != nil {

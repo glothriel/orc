@@ -82,7 +82,7 @@ func effect(ctx context.Context, x core.ExecContext, spec core.NodeSpec, name st
 
 // marker identifies the comment of one node visit.
 func marker(x core.ExecContext) string {
-	return fmt.Sprintf("%s/%s/%d", x.Instance.InstanceID, x.Node, x.Visit)
+	return core.VisitID(x.Instance.InstanceID, x.Node, x.Visit)
 }
 
 // banner prefixes a comment body with the role it is written as.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -194,4 +195,43 @@ func TestCrashNow(t *testing.T) {
 	require.NoError(t, h2.Close(ctx))
 	require.NoError(t, h.Close(ctx))
 	require.Error(t, h.Send(ctx, "w", "x", func() {}))
+}
+
+// TestCancel: a cancelled workflow ends (Done) and is not resumed after a
+// crash, also when it was cancelled while the process was down; a
+// workflow that returned cannot be cancelled.
+func TestCancel(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	runs := map[string]int{}
+	h := memory.NewHost(newClock(), func(ctx context.Context, d core.Durable, in core.RunInput) error {
+		mu.Lock()
+		runs[in.InstanceID]++
+		mu.Unlock()
+		if in.InstanceID == "quick" {
+			return nil
+		}
+		_, err := d.Recv(ctx, "x", 0, nil)
+		return err
+	})
+	for _, id := range []string{"w", "down", "quick"} {
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: id}))
+	}
+	wait(t, h, "quick")
+	require.ErrorIs(t, h.Cancel(ctx, "quick"), core.ErrInstanceEnded)
+	require.NoError(t, h.WaitIdle(ctx))
+	require.NoError(t, h.Cancel(ctx, "w"))
+	wait(t, h, "w")
+	require.Error(t, h.Result("w"))
+
+	h.Crash()
+	require.NoError(t, h.Cancel(ctx, "down"), "cancelled while no execution runs")
+	wait(t, h, "down")
+	require.NoError(t, h.Launch(ctx))
+	require.NoError(t, h.Send(ctx, "w", "x", 1))
+	require.NoError(t, h.WaitIdle(ctx))
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, map[string]int{"w": 1, "down": 1, "quick": 1}, runs, "nothing resumed")
+	require.NoError(t, h.Close(ctx))
 }

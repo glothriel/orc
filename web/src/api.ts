@@ -26,6 +26,8 @@ export type State = {
   outputs: Record<string, Record<string, unknown>> | null
   ports: Record<string, string> | null
   event: unknown
+  // the instance took an interrupt: its interrupted route runs
+  interrupted?: boolean
 }
 
 export type NodeRun = {
@@ -86,6 +88,38 @@ export type EdgeInfo = {
   last_seen: string
 }
 
+// Side chats (internal/cp/dto.go ChatView, ChatDetail).
+export type ChatView = {
+  id: string
+  instance_id: string
+  node: string
+  visit: number
+  edge: string
+  created_by: string
+  created_at: string
+  updated_at: string
+  turns: number
+  status: string
+  title: string
+}
+
+export type ChatTurn = {
+  job_id: string
+  text: string
+  status: string
+  reply?: string
+  error?: string
+  at: string
+  finished_at?: string
+}
+
+export type ChatDetail = ChatView & {
+  repos: string[]
+  items: ChatTurn[]
+  edge_connected: boolean
+  accepts_feedback: boolean
+}
+
 export const enc = encodeURIComponent
 
 export async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -101,6 +135,17 @@ export async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T>
     throw new Error(msg)
   }
   return (await res.json()) as T
+}
+
+export async function postJSON<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string }
+  if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`)
+  return data
 }
 
 export function formatTime(t?: string): string {

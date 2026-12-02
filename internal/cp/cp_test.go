@@ -46,6 +46,9 @@ func newFixture(t *testing.T) *fixture {
 		var req core.JobRequest
 		b, _ := json.Marshal(in.Input["req"])
 		_ = json.Unmarshal(b, &req)
+		if in.Input["interrupted"] == true {
+			d = interrupted{d}
+		}
 		res, err := f.disp.Run(ctx, d, req)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -210,6 +213,78 @@ func TestReconnectResendsUnfinished(t *testing.T) {
 	require.Equal(t, first.ID, again.ID)
 	require.NoError(t, result(e, again.ID, core.JobResult{Status: core.JobOK}))
 	require.Equal(t, core.JobOK, (<-f.results).Status)
+}
+
+// TestCancelJob: a cancelled job gets an error result, its edge is asked
+// to stop it, it is not sent again on reconnect and the edge's late
+// result is ignored; unknown and finished jobs are left alone.
+func TestCancelJob(t *testing.T) {
+	f := newFixture(t)
+	e := f.edge(t, "e", "org/api")
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	job := recvJob(t, e)
+	require.NoError(t, f.host.Cancel(f.ctx, "i"))
+
+	require.NoError(t, f.disp.Cancel(f.ctx, job.ID))
+	msg, err := e.Recv(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, job.ID, msg.Cancel)
+	stored, err := f.jobs.Get(f.ctx, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, core.JobError, stored.Result.Status)
+	require.NoError(t, f.disp.Cancel(f.ctx, job.ID), "a finished job is left alone")
+	require.NoError(t, f.disp.Cancel(f.ctx, "unknown/x/1"))
+
+	require.NoError(t, result(e, job.ID, core.JobResult{Status: core.JobOK}))
+	stored, err = f.jobs.Get(f.ctx, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, core.JobError, stored.Result.Status, "the late result is ignored")
+	unfinished, err := f.jobs.Unfinished(f.ctx, "e")
+	require.NoError(t, err)
+	require.Empty(t, unfinished, "not sent again")
+}
+
+// TestCancelJobDeliversResult: the cancellation of a job is delivered to
+// the instance waiting for it (an interrupt cuts the job short).
+func TestCancelJobDeliversResult(t *testing.T) {
+	f := newFixture(t)
+	e := f.edge(t, "e", "org/api")
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	job := recvJob(t, e)
+	require.NoError(t, f.disp.Cancel(f.ctx, job.ID))
+	res := <-f.results
+	require.Equal(t, core.JobError, res.Status)
+	require.Equal(t, "cancelled", res.Error)
+	msg, err := e.Recv(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, job.ID, msg.Cancel)
+}
+
+// interrupted is the Durable of an interrupted instance: Recv refuses to
+// wait (core.ErrInterrupted).
+type interrupted struct{ core.Durable }
+
+func (interrupted) Recv(context.Context, string, time.Duration, any) (bool, error) {
+	return false, core.ErrInterrupted
+}
+
+// TestRunInterrupted: an instance interrupted when it would wait for the
+// result cancels its job (the edge is asked to stop it) and gets an error.
+func TestRunInterrupted(t *testing.T) {
+	f := newFixture(t)
+	e := f.edge(t, "e", "org/api")
+	req := core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}}
+	require.NoError(t, f.host.Start(f.ctx, core.RunInput{InstanceID: "i", Input: map[string]any{"req": req, "interrupted": true}}))
+	job := recvJob(t, e)
+	res := <-f.results
+	require.Equal(t, core.JobError, res.Status)
+	require.Contains(t, res.Error, core.ErrInterrupted.Error())
+	msg, err := e.Recv(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, job.ID, msg.Cancel)
+	stored, err := f.jobs.Get(f.ctx, job.ID)
+	require.NoError(t, err)
+	require.Equal(t, core.JobError, stored.Result.Status)
 }
 
 func TestLostEdge(t *testing.T) {

@@ -4,7 +4,10 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"orc/internal/core"
@@ -57,9 +60,34 @@ func dirty(ctx context.Context, exec core.Exec, dir string) (bool, error) {
 	return code == 0, nil
 }
 
+// rebaseInProgress reports whether a rebase stopped in dir (on a
+// conflict) and waits to be continued by git.rebase.
+func rebaseInProgress(ctx context.Context, exec core.Exec, dir string) (bool, error) {
+	for _, name := range []string{"rebase-merge", "rebase-apply"} {
+		p, err := mustGit(ctx, exec, dir, "rev-parse", "--git-path", name)
+		if err != nil {
+			return false, err
+		}
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(dir, p)
+		}
+		if _, err := os.Stat(p); err == nil {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // CommitAndPush commits every change (if any) with message and pushes the
-// current branch. It returns the HEAD sha.
-func CommitAndPush(ctx context.Context, exec core.Exec, dir, message string) (string, error) {
+// current branch (with force, --force-with-lease: the branch was
+// rewritten by git.rebase). It returns the HEAD sha. A rebase in progress
+// is an error: git.rebase finishes it.
+func CommitAndPush(ctx context.Context, exec core.Exec, dir, message string, force bool) (string, error) {
+	if r, err := rebaseInProgress(ctx, exec, dir); err != nil {
+		return "", err
+	} else if r {
+		return "", errors.New("a rebase is in progress: git.rebase continues it")
+	}
 	d, err := dirty(ctx, exec, dir)
 	if err != nil {
 		return "", err
@@ -77,7 +105,11 @@ func CommitAndPush(ctx context.Context, exec core.Exec, dir, message string) (st
 	if err != nil {
 		return "", err
 	}
-	if _, err := mustGit(ctx, exec, dir, "push", "-u", "origin", branch); err != nil {
+	args := []string{"push", "-u", "origin", branch}
+	if force {
+		args = []string{"push", "--force-with-lease", "-u", "origin", branch}
+	}
+	if _, err := mustGit(ctx, exec, dir, args...); err != nil {
 		return "", err
 	}
 	return mustGit(ctx, exec, dir, "rev-parse", "HEAD")

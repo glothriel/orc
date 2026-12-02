@@ -192,26 +192,106 @@ func TestSyncBase(t *testing.T) {
 	require.Equal(t, "resolved", gitRun(t, bare, "show", "bot/y:a.txt"))
 }
 
-// TestSyncBaseFrom merges another branch of the remote (from) instead of
-// the manifest base.
-func TestSyncBaseFrom(t *testing.T) {
+// TestRebase: the branch's own commits become one commit with the
+// message on top of onto; a conflict stops the rebase (the agent handler
+// and git.push leave it alone) and the next run continues it; a push of
+// the rewritten branch needs force, with lease.
+func TestRebase(t *testing.T) {
 	f := newFixture(t)
 	bare := filepath.Join(f.remotes, "org/api.git")
 	gitRun(t, bare, "branch", "feature/x", "main")
-	commitTo(t, bare, "feature/x", map[string]string{"f.txt": "feature\n"})
-	commitTo(t, bare, "main", map[string]string{"m.txt": "main\n"})
-	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/z", From: "main"}}})
-	defer release()
-	sync := handlers.NewSyncBase(f.exec)
-	res, err := sync.Handle(f.ctx, jobWith(`{"from":"feature/x"}`), ws, f.sink)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/r", From: "feature/x"}}}
+	rebase := handlers.NewRebase(f.exec)
+	push := handlers.NewPush(f.exec)
+	job := jobWith(`{"onto":"feature/x","message":"R1: the task"}`)
+	own := func(dir string) string { return gitRun(t, dir, "rev-list", "--count", "origin/feature/x..HEAD") }
+
+	ws, release := f.acquire(t, ref)
+	writeFiles(t, ws.Path, map[string]string{"a.txt": "branch\n"})
+	_, err := push.Handle(f.ctx, jobWith(`{"message":"one"}`), ws, f.sink)
 	require.NoError(t, err)
-	require.Equal(t, "merged", res.Port)
-	require.FileExists(t, filepath.Join(ws.Path, "f.txt"))
-	res, err = sync.Handle(f.ctx, jobWith(`{"from":"feature/x"}`), ws, f.sink)
+	writeFiles(t, ws.Path, map[string]string{"b.txt": "two\n", "ok.txt": "uncommitted\n"})
+	_, err = push.Handle(f.ctx, jobWith(`{"message":"two"}`), ws, f.sink)
+	require.NoError(t, err)
+	writeFiles(t, ws.Path, map[string]string{"c.txt": "uncommitted\n"})
+
+	// squash: two commits and an uncommitted change become one commit
+	res, err := rebase.Handle(f.ctx, job, ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "rebased", res.Port)
+	require.Equal(t, "1", own(ws.Path))
+	require.Equal(t, "R1: the task", gitRun(t, ws.Path, "log", "-1", "--format=%B"))
+	require.FileExists(t, filepath.Join(ws.Path, "c.txt"))
+	res, err = rebase.Handle(f.ctx, job, ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "up-to-date", res.Port)
-	_, err = sync.Handle(f.ctx, jobWith(`{"from":1}`), ws, f.sink)
-	require.Error(t, err, "bad params")
+	_, err = push.Handle(f.ctx, jobWith(`{"message":"x"}`), ws, f.sink)
+	require.Error(t, err, "the rewritten branch needs force")
+	res, err = push.Handle(f.ctx, jobWith(`{"force":true}`), ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, res.Output["sha"], gitRun(t, bare, "rev-parse", "bot/r"))
+	release()
+
+	// onto moved, no conflict: rebased on top of it
+	commitTo(t, bare, "feature/x", map[string]string{"x.txt": "feature\n"})
+	ws, release = f.acquire(t, ref)
+	res, err = rebase.Handle(f.ctx, job, ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "rebased", res.Port)
+	require.Equal(t, gitRun(t, ws.Path, "rev-parse", "origin/feature/x"), gitRun(t, ws.Path, "rev-parse", "HEAD^"))
+	require.FileExists(t, filepath.Join(ws.Path, "x.txt"))
+	_, err = push.Handle(f.ctx, jobWith(`{"force":true}`), ws, f.sink)
+	require.NoError(t, err)
+	release()
+
+	// conflict: left in progress, then resolved and continued
+	commitTo(t, bare, "feature/x", map[string]string{"a.txt": "feature change\n"})
+	ws, release = f.acquire(t, ref)
+	defer release()
+	res, err = rebase.Handle(f.ctx, job, ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "conflict", res.Port)
+	require.Equal(t, []any{"a.txt"}, res.Output["conflicts"])
+	md, err := os.ReadFile(filepath.Join(ws.Path, handlers.ConflictsFile))
+	require.NoError(t, err)
+	require.Contains(t, string(md), "- a.txt")
+	_, err = push.Handle(f.ctx, jobWith(`{"force":true}`), ws, f.sink)
+	require.ErrorContains(t, err, "rebase is in progress")
+	writeFiles(t, ws.Path, map[string]string{"a.txt": "resolved\n"})
+	res, err = rebase.Handle(f.ctx, job, ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "rebased", res.Port)
+	require.Equal(t, "1", own(ws.Path))
+	require.Equal(t, "R1: the task", gitRun(t, ws.Path, "log", "-1", "--format=%B"))
+	require.Equal(t, "resolved", gitRun(t, ws.Path, "show", "HEAD:a.txt"))
+
+	// force with lease: the remote branch moved since the fetch
+	commitTo(t, bare, "bot/r", map[string]string{"z.txt": "someone else\n"})
+	_, err = push.Handle(f.ctx, jobWith(`{"force":true}`), ws, f.sink)
+	require.ErrorContains(t, err, "stale info")
+
+	_, err = rebase.Handle(f.ctx, jobWith(`{"onto":"feature/x"}`), ws, f.sink)
+	require.ErrorContains(t, err, "onto and message are required")
+	_, err = rebase.Handle(f.ctx, jobWith(`{"onto":"nope","message":"m"}`), ws, f.sink)
+	require.Error(t, err)
+}
+
+// TestRebaseNoOwnWork: a branch without own commits follows onto.
+func TestRebaseNoOwnWork(t *testing.T) {
+	f := newFixture(t)
+	bare := filepath.Join(f.remotes, "org/api.git")
+	gitRun(t, bare, "branch", "feature/x", "main")
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/e", From: "feature/x"}}}
+	_, release := f.acquire(t, ref)
+	release()
+	commitTo(t, bare, "feature/x", map[string]string{"x.txt": "feature\n"})
+	ws, release := f.acquire(t, ref)
+	defer release()
+	res, err := handlers.NewRebase(f.exec).Handle(f.ctx, jobWith(`{"onto":"feature/x","message":"m"}`), ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "up-to-date", res.Port)
+	require.Equal(t, gitRun(t, ws.Path, "rev-parse", "origin/feature/x"), res.Output["sha"])
+	require.FileExists(t, filepath.Join(ws.Path, "x.txt"))
 }
 
 func TestCheckTimeout(t *testing.T) {
@@ -309,5 +389,57 @@ func TestWorkspaceErrors(t *testing.T) {
 	_, err = handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`{"run":"lint"}`), one, f.sink)
 	require.ErrorContains(t, err, "unknown run")
 	_, err = handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`[`), core.WorkspaceDir{}, f.sink)
+	require.Error(t, err)
+}
+
+// TestChatSnapshot: a chat's read-only checkout of the chatted branches
+// (or the base), outside the instance's locks, kept across turns, removed
+// by the release and recreated from the remote afterwards; a branch that
+// is gone falls back to the base with a note.
+func TestChatSnapshot(t *testing.T) {
+	f := newFixture(t)
+	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c"}}})
+	writeFiles(t, ws.Path, map[string]string{"plan.md": "the plan\n"})
+	_, err := handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"plan"}`), ws, f.sink)
+	require.NoError(t, err)
+	// the instance's worktree stays locked by a running job: the chat does not wait for it
+
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}
+	chat, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
+	require.NoError(t, err)
+	require.Empty(t, notes)
+	require.FileExists(t, filepath.Join(chat.Path, "org__api", "plan.md"))
+	require.FileExists(t, filepath.Join(chat.Path, "org__web", "web.txt"))
+	require.NotEqual(t, ws.Path, chat.Repos[0].Path)
+	require.True(t, chat.Repos[0].ReadOnly)
+	release()
+
+	// kept across turns: a later push does not change the snapshot
+	writeFiles(t, ws.Path, map[string]string{"later.md": "later\n"})
+	ws2, release2 := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c"}}})
+	_, err = handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"later"}`), ws2, f.sink)
+	require.NoError(t, err)
+	release2()
+	again, _, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
+	require.NoError(t, err)
+	require.Equal(t, chat, again)
+	require.NoFileExists(t, filepath.Join(again.Path, "org__api", "later.md"))
+
+	// release removes it; afterwards it is recreated from the remote
+	require.NoError(t, f.ws.Release(f.ctx, "inst/1"))
+	require.NoDirExists(t, chat.Path)
+	one, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", core.WorkspaceRef{Repos: ref.Repos[:1]})
+	require.NoError(t, err)
+	require.Empty(t, notes)
+	require.FileExists(t, filepath.Join(one.Path, "later.md"), "one repository is the working directory itself")
+
+	gone, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/2", "c2", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/gone", ReadOnly: true}}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"org/api: branch bot/gone no longer exists, the snapshot shows main"}, notes)
+	require.NoFileExists(t, filepath.Join(gone.Path, "plan.md"))
+
+	_, _, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c3", core.WorkspaceRef{})
+	require.Error(t, err)
+	_, _, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c4", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing"}}})
 	require.Error(t, err)
 }

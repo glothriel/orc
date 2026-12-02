@@ -51,3 +51,7 @@ func TestSubscriptionsContract(t *testing.T) {
 func TestCursorsContract(t *testing.T) {
 	contracttest.RunCursorStore(t, func(*testing.T) core.CursorStore { return memory.NewCursors() })
 }
+
+func TestChatStore(t *testing.T) {
+	contracttest.RunChatStore(t, func(*testing.T) core.ChatStore { return memory.NewChats() })
+}

@@ -89,7 +89,7 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	}
 	for _, cm := range c.Comments {
 		if !known[cm.ID] {
-			out = append(out, newEvent(EventCommentAdded, fmt.Sprint(cm.ID), cm.Author, map[string]any{"comment_id": cm.ID, "body": cm.Body}))
+			out = append(out, newEvent(EventCommentAdded, fmt.Sprint(cm.ID), cm.author(), map[string]any{"comment_id": cm.ID, "body": cm.Body}))
 		}
 	}
 	switch {
@@ -103,6 +103,14 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 
 func (d *Differ) actor(a actor) core.Actor {
 	return core.Actor{Login: a.Login, Bot: a.Bot || isBot(a.Login, d.botLogin)}
+}
+
+// author is the comment's author; a comment written by orc counts as a
+// bot even when orc posts with a person's account.
+func (c comment) author() actor {
+	a := c.Author
+	a.Bot = a.Bot || c.Orc
+	return a
 }
 
 // newLabels returns the labels of cur missing in prev.
@@ -157,7 +165,7 @@ func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 	}
 	for _, cm := range c.Comments {
 		if !known[cm.ID] {
-			out = append(out, newEvent(EventIssueCommentAdded, fmt.Sprint(cm.ID), cm.Author, map[string]any{"comment_id": cm.ID, "body": cm.Body}))
+			out = append(out, newEvent(EventIssueCommentAdded, fmt.Sprint(cm.ID), cm.author(), map[string]any{"comment_id": cm.ID, "body": cm.Body}))
 		}
 	}
 	return out, nil

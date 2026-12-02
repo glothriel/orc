@@ -34,6 +34,7 @@ type system struct {
 	// hub carries live projection changes to SSE; registry lists edges.
 	hub      *cp.Hub
 	registry *cp.Registry
+	chats    *cp.ChatService
 	clock    core.Clock
 	events   *eventsRuntime
 	cpCfg    cpConfig
@@ -41,6 +42,9 @@ type system struct {
 	runCtx   context.Context //nolint:containedctx // lifetime of the background goroutines
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
+
+	// stopper terminates and interrupts instances (engine on host).
+	stopper cp.InstanceStopper
 }
 
 func newEmptySystem(ctx context.Context) *system {
@@ -105,7 +109,8 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server core.EdgeServer
 	if err != nil {
 		return nil, err
 	}
-	types, err := newNodeTypes(deps{maps: pub.Maps(db.Maps()), defs: db.Definitions(), contract: newContract(), github: ints.github, jira: ints.jira})
+	maps := pub.Maps(db.Maps())
+	types, err := newNodeTypes(deps{maps: maps, defs: db.Definitions(), contract: newContract(), github: ints.github, jira: ints.jira})
 	if err != nil {
 		return nil, err
 	}
@@ -113,8 +118,8 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server core.EdgeServer
 	if err != nil {
 		return nil, err
 	}
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: instances, NodeRuns: pub.NodeRuns(db.NodeRuns()),
-		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox()), Clock: clock, Logger: logger})
+	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: instances, Reader: db.Instances(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
+		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
 		return nil, err
@@ -124,7 +129,14 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server core.EdgeServer
 		return nil, err
 	}
 	s.host = host
+	s.stopper = stopper{eng: eng, host: host}
 	s.events = newEventsRuntime(db, host, ints, defs, eval, clock, logger)
+	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
+		Server: server, Events: s.events, Broadcaster: hub, Clock: clock, IDs: sys.NewIDGen(), Logger: logger})
+	registry.SetChats(s.chats)
+	if err := s.chats.FailRunning(ctx, "", "the control plane restarted during the answer; send the message again"); err != nil {
+		return nil, err
+	}
 	s.background(func(ctx context.Context) error { return server.Serve(ctx, registry) })
 	ok = true
 	return s, nil
@@ -152,15 +164,25 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err := collector.Listen(ctx); err != nil {
 		return err
 	}
-	jobHandlers, runners, err := newJobHandlers(exec, ws, collector, edgeCfg, logger)
+	feedback := &feedbackForwarder{}
+	jobHandlers, runners, err := newJobHandlers(exec, ws, collector, feedback, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
 	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Runners: runners, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: clock, Logger: logger})
+	feedback.edge = e
 	s.background(collector.Serve)
 	s.background(e.Run)
 	return nil
+}
+
+// feedbackForwarder hands chat feedback to the edge, which is created
+// after its job handlers.
+type feedbackForwarder struct{ edge *edge.Edge }
+
+func (f *feedbackForwarder) SendFeedback(ctx context.Context, jobID, text string) (string, error) {
+	return f.edge.SendFeedback(ctx, jobID, text)
 }
 
 func (s *system) close() {
@@ -211,12 +233,13 @@ func newCollector(cfg edgeConfig, logger *slog.Logger) (*result.Collector, error
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agent runners.
-func newJobHandlers(exec core.Exec, ws core.Workspaces, collector core.ResultCollector, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(exec core.Exec, ws *workspace.Git, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	runnerCfgs := map[string]acp.RunnerConfig{}
 	for name, r := range cfg.Runners {
 		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
-	agentHandler := handlers.NewAgent(acp.NewRunner(runnerCfgs, logger), collector, exec, result.Reminder)
+	runner := acp.NewRunner(runnerCfgs, logger)
+	agentHandler := handlers.NewAgent(runner, collector, exec, result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
@@ -224,9 +247,11 @@ func newJobHandlers(exec core.Exec, ws core.Workspaces, collector core.ResultCol
 	}{
 		{"check", handlers.NewCheck(exec)},
 		{"git.sync-base", handlers.NewSyncBase(exec)},
+		{"git.rebase", handlers.NewRebase(exec)},
 		{"git.push", handlers.NewPush(exec)},
 		{"workspace.release", handlers.NewRelease(ws)},
 		{"agent", agentHandler},
+		{cp.ChatJobKind, handlers.NewChat(runner, collector, ws, feedback)},
 	} {
 		if err := reg.Register(h.kind, h.h); err != nil {
 			return nil, nil, err
@@ -238,6 +263,20 @@ func newJobHandlers(exec core.Exec, ws core.Workspaces, collector core.ResultCol
 	}
 	sort.Strings(runners)
 	return reg, runners, nil
+}
+
+// stopper is the cp.InstanceStopper: the engine on the workflow host.
+type stopper struct {
+	eng  *engine.Engine
+	host core.Workflows
+}
+
+func (s stopper) Terminate(ctx context.Context, id string) error {
+	return s.eng.Terminate(ctx, s.host, id)
+}
+
+func (s stopper) Interrupt(ctx context.Context, id string) error {
+	return s.eng.Interrupt(ctx, s.host, id)
 }
 
 type messageSenderFunc func(ctx context.Context, id, topic string, msg any) error

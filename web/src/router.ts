@@ -1,15 +1,20 @@
-// A minimal history-API router: the app has three routes, no library.
+// A minimal history-API router: a handful of routes, no library.
 import { useEffect, useState } from 'react'
 
 export type Route =
   | { page: 'instances' }
   | { page: 'instance'; id: string }
   | { page: 'edges' }
+  | { page: 'chats' }
+  | { page: 'chat'; id: string }
   | { page: 'notfound' }
 
 export function parseRoute(pathname: string): Route {
   if (pathname === '/' || pathname === '') return { page: 'instances' }
   if (pathname === '/edges') return { page: 'edges' }
+  if (pathname === '/chats') return { page: 'chats' }
+  const c = /^\/chats\/([^/]+)$/.exec(pathname)
+  if (c) return { page: 'chat', id: decodeURIComponent(c[1]) }
   const m = /^\/instances\/(.+)$/.exec(pathname)
   if (m) return { page: 'instance', id: decodeURIComponent(m[1]) }
   return { page: 'notfound' }
@@ -17,6 +22,10 @@ export function parseRoute(pathname: string): Route {
 
 export function instancePath(id: string): string {
   return '/instances/' + encodeURIComponent(id)
+}
+
+export function chatPath(id: string): string {
+  return '/chats/' + encodeURIComponent(id)
 }
 
 export function navigate(path: string) {

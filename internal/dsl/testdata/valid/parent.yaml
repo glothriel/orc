@@ -1,5 +1,6 @@
 # Minimal valid parent: an agent with a prompt file and a result schema,
-# a script using lib/, a map over the plan's tasks, a Jira comment and a wait.
+# a script using lib/, a map over the plan's tasks, a Jira comment and a wait;
+# an interrupt is handled by cleanup (defaults), except in merged.
 version: 1
 name: parent
 trigger:
@@ -9,7 +10,7 @@ input:
   type: object
   required: [subject]
 vars: { tasks: [] }
-defaults: { on: { failed: bad } }
+defaults: { on: { failed: bad, interrupted: cleanup } }
 nodes:
   plan:
     type: agent
@@ -34,9 +35,14 @@ nodes:
     on: { done: merged }
   merged:
     type: wait
-    event: pr.merged
-    match: { author: humans }
+    event:
+      - { type: pr.merged, match: { author: humans } }
+      - { type: pr.closed }
     timeout: 14d
-    on: { event: done, timeout: bad }
+    on: { pr.merged: done, pr.closed: bad, timeout: bad, interrupted: done }
+  cleanup:
+    type: jira.comment
+    body: "Interrupted at {{failure}}"
+    on: { done: done }
   done: { type: end }
   bad: { type: end, status: failed }

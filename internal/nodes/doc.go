@@ -8,5 +8,4 @@ const (
 	PortFailed  = "failed"
 	PortInvalid = "invalid"
 	PortTimeout = "timeout"
-	PortEvent   = "event"
 )

@@ -18,8 +18,8 @@ const (
 // Matches reports whether an event satisfies every key of match:
 // author: humans means a non-bot actor (any other author value is
 // compared with the actor login), subject is compared with the event
-// subject and every other key with event.data[key]; a list in match
-// accepts any of its elements.
+// subject and every other key with event.data[key] (a missing key does
+// not match); a list in match accepts any of its elements.
 func Matches(match map[string]any, ev core.Event) bool {
 	for k, want := range match {
 		var got any
@@ -44,11 +44,16 @@ func Matches(match map[string]any, ev core.Event) bool {
 	return true
 }
 
-// Accepts reports whether a subscription receives an event: its type,
-// At not before Since, not excluded (already consumed) and match.
+// Accepts reports whether a subscription receives an event: the
+// subscription has a filter of its type that matches, At is not before
+// Since, it is not excluded (already consumed), and a directed event
+// (Event.Instance) is for the subscription's instance.
 func Accepts(sub core.Subscription, ev core.Event) bool {
-	return slices.Contains(sub.Types, ev.Type) && !ev.At.Before(sub.Since) &&
-		!slices.Contains(sub.Exclude, ev.DedupeKey) && Matches(sub.Match, ev)
+	if ev.Instance != "" && ev.Instance != sub.InstanceID {
+		return false
+	}
+	f, ok := sub.Filter(ev.Type)
+	return ok && !ev.At.Before(sub.Since) && !slices.Contains(sub.Exclude, ev.DedupeKey) && Matches(f.Match, ev)
 }
 
 func matchValue(want, got any) bool {

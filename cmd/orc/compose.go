@@ -40,6 +40,7 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 		{"agent", nodes.NewAgent(d.contract)},
 		{"check", nodes.NewCheck()},
 		{"git.sync-base", nodes.NewGitSyncBase()},
+		{"git.rebase", nodes.NewGitRebase()},
 		{"git.push", nodes.NewGitPush()},
 	} {
 		if err := reg.Register(r.name, r.typ); err != nil {

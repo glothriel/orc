@@ -1,0 +1,20 @@
+version: 1
+name: rule3-wait-forms
+nodes:
+  single:
+    type: wait
+    event: pr.merged
+    on: { pr.merged: shared }
+  shared:
+    type: wait
+    event: [pr.merged, pr.closed]
+    match: { pr: "org/api#1" }
+    on: { pr.merged: entries }
+  entries:
+    type: wait
+    event:
+      - pr.merged
+      - { type: pr.closed, match: "x", colour: blue }
+      - { type: pr.closed }
+    on: { pr.closed: done }
+  done: { type: end }

@@ -6,10 +6,13 @@
 // For each prompt the first rule whose regular expression matches the
 // prompt text (and that has uses left) runs its actions: message,
 // write_file, run, permission, submit (submit_result through the MCP
-// server handed to the session), hang, exit. A rule without submit ends
-// the turn without a result. Rule use counts and sessions are kept in a
-// state file next to the scenario, so they survive agent restarts and
-// session/load works across processes.
+// server handed to the session), send (send_to_workflow of a chat),
+// history (says every earlier prompt the session remembers), hang, exit.
+// A rule without submit ends the turn without a result. Rule use counts,
+// sessions and forks are kept in a state file next to the scenario, so
+// they survive agent restarts and session/load and session/fork work
+// across processes. load_session also advertises session/fork: a fork
+// remembers the prompts of its source up to the fork.
 package main
 
 import (
@@ -52,6 +55,8 @@ type Action struct {
 	Run        string     `json:"run,omitempty"`
 	Permission string     `json:"permission,omitempty"`
 	Submit     any        `json:"submit,omitempty"`
+	Send       string     `json:"send,omitempty"`
+	History    bool       `json:"history,omitempty"`
 	Hang       bool       `json:"hang,omitempty"`
 	Exit       *int       `json:"exit,omitempty"`
 }
@@ -73,9 +78,34 @@ type WriteFile struct {
 
 // State persists across agent processes.
 type State struct {
-	Counts   map[int]int `json:"counts"`
-	Sessions []string    `json:"sessions"`
-	Prompts  []Prompt    `json:"prompts"`
+	Counts   map[int]int     `json:"counts"`
+	Sessions []string        `json:"sessions"`
+	Prompts  []Prompt        `json:"prompts"`
+	Forks    map[string]Fork `json:"forks,omitempty"`
+}
+
+// Fork records where a forked session comes from: its source and how many
+// prompts of the source's history it took.
+type Fork struct {
+	From    string `json:"from"`
+	Prompts int    `json:"prompts"`
+}
+
+// history returns the prompts session sid remembers: those of its fork
+// ancestry up to each fork, then its own.
+func (st *State) history(sid string) []string {
+	var own []string
+	for _, p := range st.Prompts {
+		if p.Session == sid {
+			own = append(own, p.Text)
+		}
+	}
+	f, ok := st.Forks[sid]
+	if !ok {
+		return own
+	}
+	parent := st.history(f.From)
+	return append(parent[:min(f.Prompts, len(parent))], own...)
 }
 
 // Prompt is a recorded prompt (tests read them).
@@ -126,8 +156,9 @@ type agent struct {
 }
 
 var (
-	_ acp.Agent       = (*agent)(nil)
-	_ acp.AgentLoader = (*agent)(nil)
+	_ acp.Agent                    = (*agent)(nil)
+	_ acp.AgentLoader              = (*agent)(nil)
+	_ acp.AgentUnstableForkSession = (*agent)(nil)
 )
 
 // withState runs fn on the state file under an exclusive file lock.
@@ -163,9 +194,50 @@ func (a *agent) withState(fn func(*State)) error {
 func (a *agent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
 	return acp.InitializeResponse{
 		ProtocolVersion:   acp.ProtocolVersionNumber,
-		AgentCapabilities: acp.AgentCapabilities{LoadSession: a.sc.LoadSession},
+		AgentCapabilities: a.capabilities(),
 		AuthMethods:       []acp.AuthMethod{},
 	}, nil
+}
+
+func (a *agent) capabilities() acp.AgentCapabilities {
+	c := acp.AgentCapabilities{LoadSession: a.sc.LoadSession}
+	if a.sc.LoadSession {
+		c.SessionCapabilities.Fork = &acp.SessionForkCapabilities{}
+	}
+	return c
+}
+
+// UnstableForkSession copies a known session under a new id; the fork
+// remembers the source's prompts so far.
+func (a *agent) UnstableForkSession(_ context.Context, p acp.UnstableForkSessionRequest) (acp.UnstableForkSessionResponse, error) {
+	if !a.sc.LoadSession {
+		return acp.UnstableForkSessionResponse{}, acp.NewMethodNotFound(acp.AgentMethodSessionFork)
+	}
+	var id string
+	known := false
+	if err := a.withState(func(st *State) {
+		for _, s := range st.Sessions {
+			known = known || s == string(p.SessionId)
+		}
+		if !known {
+			return
+		}
+		id = fmt.Sprintf("fake-%d", len(st.Sessions)+1)
+		st.Sessions = append(st.Sessions, id)
+		if st.Forks == nil {
+			st.Forks = map[string]Fork{}
+		}
+		st.Forks[id] = Fork{From: string(p.SessionId), Prompts: len(st.history(string(p.SessionId)))}
+	}); err != nil {
+		return acp.UnstableForkSessionResponse{}, err
+	}
+	if !known {
+		return acp.UnstableForkSessionResponse{}, acp.NewInvalidParams(map[string]any{"error": "unknown session " + string(p.SessionId)})
+	}
+	a.mu.Lock()
+	a.sessions[id] = &session{cwd: p.Cwd, servers: p.McpServers}
+	a.mu.Unlock()
+	return acp.UnstableForkSessionResponse{SessionId: acp.SessionId(id)}, nil
 }
 
 func (a *agent) NewSession(_ context.Context, p acp.NewSessionRequest) (acp.NewSessionResponse, error) {
@@ -274,7 +346,19 @@ func (a *agent) act(ctx context.Context, sid string, s *session, act Action) err
 		}
 		return nil
 	case act.Submit != nil:
-		return a.submit(ctx, sid, s, act.Submit)
+		return a.callTool(ctx, sid, s, "submit_result", act.Submit)
+	case act.Send != "":
+		return a.callTool(ctx, sid, s, "send_to_workflow", map[string]any{"text": act.Send})
+	case act.History:
+		var hist []string
+		if err := a.withState(func(st *State) { hist = st.history(sid) }); err != nil {
+			return err
+		}
+		// the current prompt is the last one: earlier ones are the history
+		if len(hist) > 0 {
+			hist = hist[:len(hist)-1]
+		}
+		return a.say(ctx, sid, "history: "+strings.Join(hist, " | "))
 	case act.Hang:
 		<-ctx.Done()
 		return fmt.Errorf("hang: %w", ctx.Err())
@@ -284,16 +368,16 @@ func (a *agent) act(ctx context.Context, sid string, s *session, act Action) err
 	return nil
 }
 
-// submit calls submit_result through the "orc" MCP server of the session
-// and reports the tool's answer as an agent message.
-func (a *agent) submit(ctx context.Context, sid string, s *session, args any) error {
-	cs, err := a.mcpSession(ctx, s)
+// callTool calls a tool of the "orc" MCP server of the session and reports
+// the tool's answer as an agent message.
+func (a *agent) callTool(ctx context.Context, sid string, s *session, name string, args any) error {
+	cs, err := a.mcpSession(ctx, s, name)
 	if err != nil {
-		return a.say(ctx, sid, "no submit_result tool: "+err.Error())
+		return a.say(ctx, sid, "no "+name+" tool: "+err.Error())
 	}
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "submit_result", Arguments: args})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
-		return fmt.Errorf("submit_result: %w", err)
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	text := ""
 	for _, c := range res.Content {
@@ -301,7 +385,7 @@ func (a *agent) submit(ctx context.Context, sid string, s *session, args any) er
 			text += t.Text
 		}
 	}
-	return a.say(ctx, sid, fmt.Sprintf("submit_result: %s (error: %v)", text, res.IsError))
+	return a.say(ctx, sid, fmt.Sprintf("%s: %s (error: %v)", name, text, res.IsError))
 }
 
 // tool reports a tool call and its completion.
@@ -335,12 +419,29 @@ func (a *agent) say(ctx context.Context, sid, text string) error {
 	return nil
 }
 
-var errNoTool = errors.New("the orc MCP server does not offer submit_result")
+var errNoTool = errors.New("the orc MCP server does not offer the tool")
 
-func (a *agent) mcpSession(ctx context.Context, s *session) (*mcp.ClientSession, error) {
-	if s.mcp != nil {
-		return s.mcp, nil
+func (a *agent) mcpSession(ctx context.Context, s *session, tool string) (*mcp.ClientSession, error) {
+	if s.mcp == nil {
+		cs, err := a.connectMCP(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		s.mcp = cs
 	}
+	tools, err := s.mcp.ListTools(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list tools: %w", err)
+	}
+	for _, t := range tools.Tools {
+		if t.Name == tool {
+			return s.mcp, nil
+		}
+	}
+	return nil, errNoTool
+}
+
+func (a *agent) connectMCP(ctx context.Context, s *session) (*mcp.ClientSession, error) {
 	for _, srv := range s.servers {
 		if srv.Stdio == nil || srv.Stdio.Name != "orc" {
 			continue
@@ -356,18 +457,7 @@ func (a *agent) mcpSession(ctx context.Context, s *session) (*mcp.ClientSession,
 		if err != nil {
 			return nil, fmt.Errorf("connect mcp: %w", err)
 		}
-		tools, err := cs.ListTools(ctx, nil)
-		if err != nil {
-			return nil, fmt.Errorf("list tools: %w", err)
-		}
-		for _, t := range tools.Tools {
-			if t.Name == "submit_result" {
-				s.mcp = cs
-				return cs, nil
-			}
-		}
-		_ = cs.Close()
-		return nil, errNoTool
+		return cs, nil
 	}
 	return nil, errNoTool
 }

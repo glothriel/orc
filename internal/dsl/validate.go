@@ -369,17 +369,30 @@ func (v *validator) checkNode(def *core.Definition, n core.NodeSpec) core.NodeSp
 	}
 	isPort := map[string]bool{}
 	merged := map[string]string{}
+	route := func(port string) (string, bool) {
+		if t, ok := own[port]; ok {
+			return t, true
+		}
+		t, ok := def.Defaults.On[port]
+		return t, ok
+	}
 	for _, port := range ports {
 		if isPort[port] {
 			continue
 		}
 		isPort[port] = true
-		if t, ok := own[port]; ok {
-			merged[port] = t
-		} else if t, ok := def.Defaults.On[port]; ok {
+		if t, ok := route(port); ok {
 			merged[port] = t
 		} else {
 			v.add(n.Line, "node %q: port %q is not connected", n.ID, port)
+		}
+	}
+	// every node leaving through a port has interrupted (not an end):
+	// optional, unconnected it ends the instance
+	if len(ports) > 0 && !isPort[core.PortInterrupted] {
+		isPort[core.PortInterrupted] = true
+		if t, ok := route(core.PortInterrupted); ok {
+			merged[core.PortInterrupted] = t
 		}
 	}
 	for _, port := range sortedKeys(own) {
@@ -455,8 +468,8 @@ func (v *validator) walk(line int, where string, val any) {
 		}
 		v.refs(line, where, info.NodeRefs)
 	case []any:
-		for _, x := range t {
-			v.walk(line, where, x)
+		for i, x := range t {
+			v.walk(line, fmt.Sprintf("%s[%d]", where, i), x)
 		}
 	case map[string]any:
 		for _, k := range sortedKeys(t) {
@@ -500,7 +513,8 @@ func (v *validator) checkGraph(def *core.Definition) {
 }
 
 // unguardedCycles returns the strongly connected components (with at
-// least one edge) of the graph without budget and wait nodes.
+// least one edge) of the graph without budget and wait nodes, and without
+// interrupted edges: an instance takes one at most once.
 func (v *validator) unguardedCycles(def *core.Definition) [][]string {
 	guard := func(id string) bool {
 		n := v.nodes[id]
@@ -519,7 +533,7 @@ func (v *validator) unguardedCycles(def *core.Definition) [][]string {
 		onStack[id] = true
 		for _, port := range sortedKeys(v.nodes[id].On) {
 			next := v.nodes[id].On[port]
-			if guard(next) {
+			if guard(next) || port == core.PortInterrupted {
 				continue
 			}
 			if _, ok := index[next]; !ok {
@@ -560,8 +574,8 @@ func (v *validator) unguardedCycles(def *core.Definition) [][]string {
 }
 
 func selfLoop(n core.NodeSpec) bool {
-	for _, t := range n.On {
-		if t == n.ID {
+	for port, t := range n.On {
+		if t == n.ID && port != core.PortInterrupted {
 			return true
 		}
 	}

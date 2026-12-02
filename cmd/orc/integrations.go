@@ -174,6 +174,7 @@ func (i *integrations) add(name string, src core.Source, d core.Differ, interval
 // eventsRuntime is the event pipeline of a control plane.
 type eventsRuntime struct {
 	reconcile *events.Reconcile
+	router    *events.EventRouter
 	queue     *events.Queue
 	pollers   []*events.Poller
 	webhooks  *events.Webhooks
@@ -187,7 +188,7 @@ func newEventsRuntime(db *sqlite.DB, host events.Host, ints *integrations, defs 
 	rec := events.NewReconcile(events.ReconcileDeps{Sources: ints.sources, Differs: ints.differs, Snapshots: db.Snapshots(),
 		Inbox: db.Inbox(), Router: router, Logger: logger})
 	queue := events.NewQueue(rec, events.DefaultWorkers, logger)
-	rt := &eventsRuntime{reconcile: rec, queue: queue, webhooks: events.NewWebhooks(ints.sources, queue, logger), starter: starter}
+	rt := &eventsRuntime{reconcile: rec, router: router, queue: queue, webhooks: events.NewWebhooks(ints.sources, queue, logger), starter: starter}
 	for _, name := range ints.sources.Names() {
 		src, _ := ints.sources.Get(name)
 		rt.pollers = append(rt.pollers, events.NewPoller(name, ints.polls[name],
@@ -215,9 +216,9 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Instances: s.db.Instances(), Definitions: s.db.Definitions(),
+	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Instances: s.db.Instances(), Definitions: s.db.Definitions(),
 		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Edges: s.registry,
-		Broadcaster: s.hub, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
+		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
 		cp.APIConfig{Username: cfg.Auth.Username, Password: password})
 	// the API serves /api/ and the front (every other path), both behind HTTP Basic
 	mux.Handle("/", api)
@@ -242,4 +243,14 @@ func (s *system) listenHTTP(addr string, h http.Handler) (string, error) {
 		return nil
 	})
 	return lis.Addr().String(), nil
+}
+
+// Accepting and Publish make the events runtime the cp.FeedbackEvents of
+// the chats.
+func (rt *eventsRuntime) Accepting(ctx context.Context, ev core.Event) (bool, error) {
+	return rt.router.Accepting(ctx, ev)
+}
+
+func (rt *eventsRuntime) Publish(ctx context.Context, ev core.Event) error {
+	return rt.reconcile.Publish(ctx, ev)
 }

@@ -47,9 +47,9 @@ nodes:
     on: { done: answer, failed: bad }
   answer:
     type: wait
-    event: jira.comment_added
-    match: { author: humans, issue: "{{input.event.data.issue}}" }
-    on: { event: pr }
+    event:
+      - { type: jira.comment_added, match: { author: humans, issue: "{{input.event.data.issue}}" } }
+    on: { jira.comment_added: pr }
   pr:
     type: github.pr
     title: "[{{input.event.data.issue}}] {{nodes.answer.data.body}}"
@@ -62,9 +62,9 @@ nodes:
     on: { done: merged, failed: bad }
   merged:
     type: wait
-    event: pr.merged
-    match: { pr: "org/api#{{nodes.pr.pr}}" }
-    on: { event: done }
+    event:
+      - { type: pr.merged, match: { pr: "org/api#{{nodes.pr.pr}}" } }
+    on: { pr.merged: done }
   done: { type: end }
   bad: { type: end, status: failed }
 `
@@ -80,6 +80,26 @@ nodes:
   done: { type: end }
 `
 
+// finalDefinition waits on a final pull request like wormhole's
+// wait-human: a review is triaged (here always ignored) and the wait runs
+// again; the merge ends the instance.
+const finalDefinition = `version: 1
+name: final
+nodes:
+  human:
+    type: wait
+    event:
+      - { type: pr.review_submitted, match: { pr: "org/api#1", author: humans } }
+      - { type: pr.merged, match: { pr: "org/api#1", author: humans } }
+    on: { pr.review_submitted: triage, pr.merged: done }
+  triage:
+    type: script
+    code: "return { port: 'ignore' }"
+    on: { ignore: human, failed: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
 type eventsFixture struct {
 	t     *testing.T
 	gh    *ghfake.GitHub
@@ -89,7 +109,11 @@ type eventsFixture struct {
 	orcDB string
 }
 
-func newEventsFixture(t *testing.T) *eventsFixture {
+// newEventsFixture runs orc against fake GitHub and Jira; with
+// botAccounts the configuration names orc's accounts (bot_login,
+// bot_account_id), without it orc works with what look like personal
+// tokens and tells its own comments only by their marker.
+func newEventsFixture(t *testing.T, botAccounts bool) *eventsFixture {
 	t.Helper()
 	clock := sys.NewClock()
 	f := &eventsFixture{t: t, gh: ghfake.New(clock, "my-bot", "gh-tok"), jira: jirafake.New(clock, "bot-id", "me@x", "jt")}
@@ -106,14 +130,20 @@ func newEventsFixture(t *testing.T) *eventsFixture {
 	require.NoError(t, lis.Close())
 	f.base = "http://" + addr
 
-	dev := newDevFixture(t, map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "projects.yaml": "ABC: [org/api]\n"}, "")
+	dev := newDevFixture(t, map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "final.yaml": finalDefinition, "projects.yaml": "ABC: [org/api]\n",
+		"parked.yaml": parkedDefinition, "fanout.yaml": fanoutDefinition, "slow.yaml": slowDefinition,
+		"interruptible.yaml": interruptibleDefinition}, "")
+	ghBot, jiraBot := "", ""
+	if botAccounts {
+		ghBot, jiraBot = "bot_login: my-bot, ", "bot_account_id: bot-id, "
+	}
 	cfg := fmt.Sprintf(`data_dir: data
 definitions_dir: defs
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
-github: { api_url: %q, token_env: GH_TOKEN, bot_login: my-bot, webhook_secret_env: GH_SECRET, repos: [org/api] }
-jira: { base_url: %q, email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, bot_account_id: bot-id, webhook_token_env: JIRA_HOOK, jql: "project = ABC" }
-`, addr, f.gh.Server().URL, f.jira.Server().URL)
+github: { api_url: %q, token_env: GH_TOKEN, %swebhook_secret_env: GH_SECRET, repos: [org/api] }
+jira: { base_url: %q, email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, %swebhook_token_env: JIRA_HOOK, jql: "project = ABC" }
+`, addr, f.gh.Server().URL, ghBot, f.jira.Server().URL, jiraBot)
 	require.NoError(t, os.WriteFile(dev.orcYAML, []byte(cfg), 0o600))
 	cpCfg, err := loadCPConfig(dev.orcYAML)
 	require.NoError(t, err)
@@ -166,12 +196,18 @@ func (f *eventsFixture) instances(def string) []core.Instance {
 
 // TestEventsEndToEnd on fakes: a Jira label triggers
 // an instance (webhook and the startup poll give one event), the instance
-// comments on Jira, waits for a human answer (the bot's own comment does
-// not match), opens a pull request, comments on it and waits for the
-// merge; a second label while it runs does not start another instance.
+// comments on Jira, waits for a human answer (orc's own comment does not
+// match, whether orc has a bot account or a person's token), opens a pull
+// request, comments on it and waits for the merge; a second label while
+// it runs does not start another instance.
 func TestEventsEndToEnd(t *testing.T) {
+	t.Run("bot accounts", func(t *testing.T) { testEventsEndToEnd(t, true) })
+	t.Run("personal tokens", func(t *testing.T) { testEventsEndToEnd(t, false) })
+}
+
+func testEventsEndToEnd(t *testing.T, botAccounts bool) {
 	ctx := context.Background()
-	f := newEventsFixture(t)
+	f := newEventsFixture(t, botAccounts)
 
 	require.Equal(t, http.StatusUnauthorized, f.post("/hooks/jira/wrong", `{"issue":{"key":"ABC-1"}}`, nil))
 	require.Equal(t, http.StatusUnauthorized, f.post("/hooks/github", `{}`, map[string]string{"X-Hub-Signature-256": "sha256=00"}))
@@ -194,7 +230,7 @@ func TestEventsEndToEnd(t *testing.T) {
 	is, _ := f.jira.Issue("ABC-1")
 	require.Equal(t, "> **orc** · planner\n\nRepos: org/api", is.Comments[0].Text)
 	require.Equal(t, "bot-id", is.Comments[0].AccountID)
-	f.jiraHook("ABC-1") // the bot's own comment: a bot event the wait does not accept
+	f.jiraHook("ABC-1") // orc's own comment: a bot event the wait does not accept
 
 	// a new agent label while the instance runs: no second instance
 	f.jira.RemoveLabel("ABC-1", "agent")
@@ -232,7 +268,7 @@ func TestEventsEndToEnd(t *testing.T) {
 }
 
 func TestStartThroughAPI(t *testing.T) {
-	f := newEventsFixture(t)
+	f := newEventsFixture(t, true)
 	resp, err := http.Get(f.base + "/healthz")
 	require.NoError(t, err)
 	_ = resp.Body.Close()
@@ -259,4 +295,41 @@ func TestStartThroughAPI(t *testing.T) {
 	errOut.Reset()
 	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "hello"}, &out, &errOut))
 	require.Contains(t, errOut.String(), "401 Unauthorized")
+}
+
+// TestApproveAndMergeTogether: the human approves and merges the final
+// pull request before orc reads it again, so one read gives both events
+// (one webhook, or one poll); the wait takes the approval, the script
+// ignores it and the wait runs again: it must take the merge, which was
+// delivered to its first visit and is older than the second.
+func TestApproveAndMergeTogether(t *testing.T) {
+	ctx := context.Background()
+	f := newEventsFixture(t, true)
+	n := f.gh.AddPR("org/api", "feature/x", "main", "final")
+	prHook := fmt.Sprintf(`{"action":"opened","repository":{"full_name":"org/api"},"pull_request":{"number":%d}}`, n)
+	f.githubHook("pull_request", prHook) // first read: baseline
+
+	var out, errOut bytes.Buffer
+	require.Equal(t, 0, run([]string{"orc", "start", "--url", f.base, "--subject", "github:org/api#1", "final"}, &out, &errOut), errOut.String())
+	id := strings.TrimSpace(strings.TrimPrefix(out.String(), "started "))
+	require.Eventually(t, func() bool {
+		return len(sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE id = '`+id+`/human/1'`)) == 1
+	}, 30*time.Second, 50*time.Millisecond, "the wait subscribed")
+
+	f.gh.AddReview("org/api", n, ghfake.User{Login: "carol"}, "APPROVED", "")
+	f.gh.MergePR("org/api", n, ghfake.User{Login: "carol"})
+	f.githubHook("pull_request", prHook) // one read, two events
+
+	wctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	require.NoError(t, f.sys.host.Wait(wctx, id))
+	inst, err := f.sys.db.Instances().Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	st, err := f.sys.db.Instances().State(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, st.Consumed, 2)
+	require.Contains(t, st.Consumed[1], "pr.merged")
+	require.Equal(t, 2, st.Visits["human"])
+	require.Empty(t, st.Pending)
 }

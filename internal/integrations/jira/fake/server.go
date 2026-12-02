@@ -3,6 +3,7 @@ package fake
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -100,12 +101,54 @@ func doc(text string) map[string]any {
 	return map[string]any{"type": "doc", "version": 1, "content": paras}
 }
 
+// markerURL, withMarker and markerOf: orc's marker in a comment body, a
+// last paragraph linking "orc" to markerURL + marker (same as the real
+// client).
+const markerURL = "https://orc.invalid/"
+
+func withMarker(d map[string]any, marker string) map[string]any {
+	link := map[string]any{"type": "link", "attrs": map[string]any{"href": markerURL + url.PathEscape(marker)}}
+	text := map[string]any{"type": "text", "text": "orc", "marks": []any{link}}
+	content, _ := d["content"].([]any)
+	d["content"] = append(content, map[string]any{"type": "paragraph", "content": []any{text}})
+	return d
+}
+
+func markerOf(n any) string {
+	switch v := n.(type) {
+	case []any:
+		for _, c := range v {
+			if m := markerOf(c); m != "" {
+				return m
+			}
+		}
+	case map[string]any:
+		marks, _ := v["marks"].([]any)
+		for _, mk := range marks {
+			m, _ := mk.(map[string]any)
+			attrs, _ := m["attrs"].(map[string]any)
+			href, _ := attrs["href"].(string)
+			if after, ok := strings.CutPrefix(href, markerURL); ok && m["type"] == "link" {
+				if marker, err := url.PathUnescape(after); err == nil {
+					return marker
+				}
+			}
+		}
+		return markerOf(v["content"])
+	}
+	return ""
+}
+
+// textOf is the plain text of an ADF value; nodes carrying orc's marker
+// are left out.
 func textOf(n any) string {
 	switch v := n.(type) {
 	case []any:
 		var parts []string
 		for _, c := range v {
-			parts = append(parts, textOf(c))
+			if markerOf(c) == "" {
+				parts = append(parts, textOf(c))
+			}
 		}
 		sep := ""
 		if len(v) > 0 {
@@ -127,24 +170,16 @@ func textOf(n any) string {
 	return ""
 }
 
-func commentJSON(c Comment, props bool) map[string]any {
-	out := map[string]any{"id": c.ID, "author": map[string]any{"accountId": c.AccountID, "displayName": c.AccountID}, "body": doc(c.Text)}
-	if props {
-		p := []any{}
-		if c.Marker != "" {
-			p = append(p, map[string]any{"key": "orc", "value": map[string]any{"marker": c.Marker}})
-		}
-		out["properties"] = p
-	}
-	return out
+func commentJSON(c Comment) map[string]any {
+	return map[string]any{"id": c.ID, "author": map[string]any{"accountId": c.AccountID, "displayName": c.AccountID}, "body": c.Body}
 }
 
 // commentPage returns comments[start:start+max] in the Jira page format;
 // the issue field embeds at most 2 comments to exercise paging.
-func commentPage(is *Issue, start, max int, props bool) map[string]any {
+func commentPage(is *Issue, start, max int) map[string]any {
 	list := []any{}
 	for _, c := range is.Comments[min(start, len(is.Comments)):min(start+max, len(is.Comments))] {
-		list = append(list, commentJSON(c, props))
+		list = append(list, commentJSON(c))
 	}
 	return map[string]any{"startAt": start, "maxResults": max, "total": len(is.Comments), "comments": list}
 }
@@ -160,7 +195,7 @@ func (j *Jira) getIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"key": is.Key, "fields": map[string]any{
 		"summary": is.Summary, "description": description,
-		"labels": is.Labels, "status": map[string]any{"name": is.Status}, "comment": commentPage(is, 0, 2, false)}})
+		"labels": is.Labels, "status": map[string]any{"name": is.Status}, "comment": commentPage(is, 0, 2)}})
 }
 
 func (j *Jira) listComments(w http.ResponseWriter, r *http.Request) {
@@ -173,15 +208,11 @@ func (j *Jira) listComments(w http.ResponseWriter, r *http.Request) {
 	if err != nil || per <= 0 {
 		per = 50
 	}
-	writeJSON(w, http.StatusOK, commentPage(is, start, per, strings.Contains(r.URL.Query().Get("expand"), "properties")))
+	writeJSON(w, http.StatusOK, commentPage(is, start, per))
 }
 
 type commentBody struct {
-	Body       any `json:"body"`
-	Properties []struct {
-		Key   string         `json:"key"`
-		Value map[string]any `json:"value"`
-	} `json:"properties"`
+	Body any `json:"body"`
 }
 
 func (j *Jira) createComment(w http.ResponseWriter, r *http.Request) {
@@ -194,14 +225,8 @@ func (j *Jira) createComment(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	marker := ""
-	for _, p := range b.Properties {
-		if p.Key == "orc" {
-			marker, _ = p.Value["marker"].(string)
-		}
-	}
-	c := j.addCommentLocked(is, j.bot, textOf(b.Body), marker)
-	writeJSON(w, http.StatusCreated, commentJSON(c, false))
+	c := j.addCommentLocked(is, j.bot, b.Body)
+	writeJSON(w, http.StatusCreated, commentJSON(c))
 }
 
 func (j *Jira) updateComment(w http.ResponseWriter, r *http.Request) {
@@ -213,8 +238,8 @@ func (j *Jira) updateComment(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&b)
 	for i, c := range is.Comments {
 		if c.ID == r.PathValue("id") {
-			is.Comments[i].Text = textOf(b.Body)
-			writeJSON(w, http.StatusOK, commentJSON(is.Comments[i], false))
+			is.Comments[i].Body, is.Comments[i].Text = b.Body, textOf(b.Body)
+			writeJSON(w, http.StatusOK, commentJSON(is.Comments[i]))
 			return
 		}
 	}

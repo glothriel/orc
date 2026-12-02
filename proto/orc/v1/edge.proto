@@ -21,6 +21,7 @@ message ConnectRequest {
     JobEvent event = 3;
     JobResult result = 4;
     Heartbeat heartbeat = 5;
+    Feedback feedback = 6;
   }
 }
 
@@ -29,6 +30,7 @@ message ConnectResponse {
   oneof msg {
     Job job = 1;
     Cancel cancel = 2;
+    FeedbackReply feedback_reply = 3;
   }
 }
 
@@ -64,6 +66,21 @@ message JobResult {
 
 message Heartbeat {
   int32 active_jobs = 1;
+}
+
+// Feedback asks the CP to send a chat agent's text to the chat's workflow
+// (the send_to_workflow tool of an agent.chat job).
+message Feedback {
+  string request_id = 1;
+  string job_id = 2;
+  string text = 3;
+}
+
+// FeedbackReply answers a Feedback; error is set when nothing was sent.
+message FeedbackReply {
+  string request_id = 1;
+  string message = 2;
+  string error = 3;
 }
 
 // Workspace is the set of repositories a job runs in.

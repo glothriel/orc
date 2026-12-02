@@ -55,6 +55,9 @@ func (s *Dispatcher) Run(ctx context.Context, d core.Durable, req core.JobReques
 	for check := 1; ; check++ {
 		var res core.JobResult
 		ok, err := d.Recv(ctx, JobTopic(req.ID), resultTimeout, &res)
+		if errors.Is(err, core.ErrInterrupted) {
+			return s.interrupted(ctx, d, req.ID)
+		}
 		if err != nil {
 			return core.JobResult{}, fmt.Errorf("job %s: %w", req.ID, err)
 		}
@@ -71,6 +74,52 @@ func (s *Dispatcher) Run(ctx context.Context, d core.Durable, req core.JobReques
 			return core.JobResult{Status: core.JobError, Error: fmt.Sprintf("job %s: edge disconnected for more than %s: %v", req.ID, lostAfter, core.ErrAffinityLost)}, nil
 		}
 	}
+}
+
+// interrupted cancels a job whose instance was interrupted before it
+// waited for the result (core.ErrInterrupted), in a durable step, and
+// returns the cancellation as its result.
+func (s *Dispatcher) interrupted(ctx context.Context, d core.Durable, jobID string) (core.JobResult, error) {
+	if err := d.Step(ctx, "job:"+jobID+"/cancel", func(ctx context.Context) (any, error) {
+		return nil, s.Cancel(ctx, jobID)
+	}, nil); err != nil {
+		return core.JobResult{}, fmt.Errorf("job %s: %w", jobID, err)
+	}
+	return core.JobResult{Status: core.JobError, Error: fmt.Sprintf("job %s: %v", jobID, core.ErrInterrupted)}, nil
+}
+
+// Cancel finishes an unfinished job with an error result: the job store
+// keeps the first result, so the job is not sent again (Unfinished) and a
+// result the edge reports later is ignored. The result is delivered to
+// the instance, so a Run waiting for it returns. The edge is asked to
+// stop the job (CPMessage.Cancel); an edge that is not connected misses
+// that and its late result is ignored.
+func (s *Dispatcher) Cancel(ctx context.Context, jobID string) error {
+	job, err := s.d.Jobs.Get(ctx, jobID)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("cancel job %s: %w", jobID, err)
+	}
+	stored, err := s.d.Jobs.SetResult(ctx, jobID, core.JobResult{Status: core.JobError, Error: "cancelled", Edge: job.Edge})
+	if err != nil {
+		return fmt.Errorf("cancel job %s: %w", jobID, err)
+	}
+	if !stored {
+		return nil
+	}
+	if err := s.d.Registry.deliver(ctx, jobID); err != nil {
+		return fmt.Errorf("cancel job %s: %w", jobID, err)
+	}
+	if job.Edge == "" {
+		return nil
+	}
+	err = s.d.Server.SendTo(ctx, job.Edge, core.CPMessage{Cancel: jobID})
+	if err != nil && !errors.Is(err, core.ErrNotConnected) {
+		return fmt.Errorf("cancel job %s on %s: %w", jobID, job.Edge, err)
+	}
+	return nil
 }
 
 func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Job, error) {

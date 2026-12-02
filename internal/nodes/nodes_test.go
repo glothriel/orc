@@ -63,15 +63,30 @@ func TestValidate(t *testing.T) {
 		{"end ok", nodes.NewEnd(), spec("end", map[string]any{"status": "failed"}), nil},
 		{"end bad status", nodes.NewEnd(), spec("end", map[string]any{"status": 1.0}), []string{`node "n": attribute "status" must be a string`}},
 		{"script missing code", nodes.NewScript(), spec("script", map[string]any{}), []string{`node "n": missing required attribute "code"`}},
-		{"wait ok", nodes.NewWait(), spec("wait", map[string]any{"event": []any{"a", "b"}, "timeout": "30m", "match": map[string]any{}}), nil},
-		{"wait empty list", nodes.NewWait(), spec("wait", map[string]any{"event": []any{}}), []string{`node "n": event list is empty`}},
-		{"wait timeout port name", nodes.NewWait(), spec("wait", map[string]any{"event": "timeout"}), []string{`node "n": event types must be unique, non-empty and not "timeout"`}},
-		{"wait bad types", nodes.NewWait(), spec("wait", map[string]any{"event": 1.0, "timeout": 5.0, "match": "x"}), []string{
-			`node "n": attribute "event" must be a string or a list of strings`,
-			`node "n": attribute "match" must be a mapping`,
-			`node "n": attribute "timeout" must be a duration (e.g. 30m, 14d)`,
+		{"wait ok", nodes.NewWait(), spec("wait", map[string]any{"timeout": "30m", "event": []any{
+			map[string]any{"type": "a", "match": map[string]any{"pr": "x"}}, map[string]any{"type": "b"}}}), nil},
+		{"wait empty list", nodes.NewWait(), spec("wait", map[string]any{"event": []any{}}), []string{
+			`node "n": event must be a non-empty list: event: [{type: <event type>, match: {...}}, ...]`}},
+		{"wait single string", nodes.NewWait(), spec("wait", map[string]any{"event": "a"}), []string{
+			`node "n": event must be a non-empty list: event: [{type: <event type>, match: {...}}, ...]`}},
+		{"wait top-level match", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a"}}, "match": map[string]any{}}), []string{
+			`node "n": wait has no match: give each event its own, event: [{type: <event type>, match: {...}}, ...]`}},
+		{"wait bad entries", nodes.NewWait(), spec("wait", map[string]any{"event": []any{
+			"a",
+			map[string]any{"type": "timeout"},
+			map[string]any{"type": "b", "x": 1.0},
+			map[string]any{"type": "b"},
+			map[string]any{"match": map[string]any{}},
+			map[string]any{"type": "c", "match": "x"},
+		}}), []string{
+			`node "n": event[0] must be a mapping {type, match}: event: [{type: <event type>, match: {...}}, ...]`,
+			`node "n": event[1]: type must not be "timeout"`,
+			`node "n": event[2]: unknown key "x" (type, match)`,
+			`node "n": event[3]: type b appears twice`,
+			`node "n": event[4]: type is required`,
+			`node "n": event[5]: match must be a mapping`,
 		}},
-		{"wait bad day duration", nodes.NewWait(), spec("wait", map[string]any{"event": "x", "timeout": "xd"}), []string{`node "n": attribute "timeout" must be a duration (e.g. 30m, 14d)`}},
+		{"wait bad duration", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a"}}, "timeout": "xd"}), []string{`node "n": attribute "timeout" must be a duration (e.g. 30m, 14d)`}},
 		{"map ok", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "concurrency": map[string]any{"total": 2.0, "per_group": 1.0}}), nil},
 		{"map bad", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "nope", "concurrency": map[string]any{"total": 0.5, "max": 1.0}}), []string{
 			`node "n": run: definition "nope" does not exist`,
@@ -111,8 +126,12 @@ func TestValidate(t *testing.T) {
 		{"declared unknown attr", nodes.NewGitPush(), spec("git.push", map[string]any{"msg": "x"}), []string{`node "n": unknown attribute "msg" for type git.push`}},
 		{"declared required", nodes.NewJiraComment(nil), spec("jira.comment", map[string]any{}), []string{`node "n": missing required attribute "body"`}},
 		{"declared list attr", nodes.NewGitHubPR(nil, nil, nil), spec("github.pr", map[string]any{"labels": []any{"a"}}), nil},
-		{"sync-base from", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": "feature/x"}), nil},
-		{"sync-base from type", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": 1}), []string{`node "n": attribute "from" must be a string`}},
+		{"rebase ok", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": "feature/x", "message": "m"}), nil},
+		{"rebase missing", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": 1}), []string{`node "n": missing required attribute "message"`, `node "n": attribute "onto" must be a string`}},
+		{"push force", nodes.NewGitPush(), spec("git.push", map[string]any{"force": true}), nil},
+		{"push force type", nodes.NewGitPush(), spec("git.push", map[string]any{"force": "yes"}), []string{`node "n": attribute "force" must be true or false`}},
+		{"agent commit", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "p", "commit": 1}), []string{`node "n": attribute "commit" must be a string`}},
+		{"sync-base no from", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": "x"}), []string{`node "n": unknown attribute "from" for type git.sync-base`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,7 +143,7 @@ func TestValidate(t *testing.T) {
 func TestWorkspaceOnlyOnEdgeTypes(t *testing.T) {
 	ws := map[string]any{"repo": "org/api"}
 	for _, typ := range []core.NodeType{nodes.NewEnd(), nodes.NewWait(), nodes.NewJiraComment(nil), nodes.NewReposCatalog(nil, nil), nodes.NewGitHubComment(nil), nodes.NewGitHubMerge(nil, nil, nil)} {
-		s := spec("x", map[string]any{"event": "e", "body": "b", "target": "t", "pr": "1"})
+		s := spec("x", map[string]any{"event": []any{map[string]any{"type": "e"}}, "body": "b", "target": "t", "pr": "1"})
 		s.Workspace = ws
 		require.Contains(t, messages(typ.Validate(s, vc(t))), `node "n": type x does not accept workspace`)
 	}
@@ -150,14 +169,15 @@ func TestPorts(t *testing.T) {
 	}{
 		{"end", nodes.NewEnd(), spec("end", nil), nil},
 		{"script", nodes.NewScript(), core.NodeSpec{On: map[string]string{"b": "x", "a": "y", "failed": "z"}}, []string{"failed", "a", "b"}},
-		{"wait single", nodes.NewWait(), spec("wait", map[string]any{"event": "e"}), []string{"event"}},
-		{"wait list timeout", nodes.NewWait(), spec("wait", map[string]any{"event": []any{"a", "b"}, "timeout": "1h"}), []string{"a", "b", "timeout"}},
+		{"wait one", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "e"}}}), []string{"e"}},
+		{"wait list timeout", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a"}, map[string]any{"type": "b"}}, "timeout": "1h"}), []string{"a", "b", "timeout"}},
 		{"map", nodes.NewMap(nil, nil), spec("map", nil), []string{"done", "failed", "invalid"}},
 		{"agent verdicts", nodes.NewAgent(nil), spec("agent", map[string]any{"verdicts": []any{"approve", "changes"}}), []string{"approve", "changes", "failed"}},
 		{"agent done", nodes.NewAgent(nil), spec("agent", nil), []string{"done", "failed"}},
 		{"check", nodes.NewCheck(), spec("check", nil), []string{"pass", "fail", "failed"}},
 		{"git.sync-base", nodes.NewGitSyncBase(), spec("x", nil), []string{"up-to-date", "merged", "conflict", "failed"}},
 		{"git.push", nodes.NewGitPush(), spec("x", nil), []string{"done", "failed"}},
+		{"git.rebase", nodes.NewGitRebase(), spec("x", nil), []string{"up-to-date", "rebased", "conflict", "failed"}},
 		{"github.pr", nodes.NewGitHubPR(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
 		{"github.comment", nodes.NewGitHubComment(nil), spec("x", nil), []string{"done", "failed"}},
 		{"github.merge", nodes.NewGitHubMerge(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
@@ -192,26 +212,32 @@ func TestWaitExecute(t *testing.T) {
 	d := mocks.NewMockDurable(ctrl)
 	passThrough(d)
 	ev := mocks.NewMockEvaluator(ctrl)
-	ev.EXPECT().Render(gomock.Any(), gomock.Any(), map[string]any{"pr": "{{input.pr}}"}).Return(map[string]any{"pr": "org/a#1"}, nil)
+	events := []any{
+		map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "{{input.pr}}"}},
+		map[string]any{"type": "pr.closed"},
+	}
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), events).Return([]any{
+		map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "org/a#1"}},
+		map[string]any{"type": "pr.closed"},
+	}, nil)
 	waiter := mocks.NewMockEventWaiter(ctrl)
 	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	since := started.Add(-time.Minute)
 	waiter.EXPECT().Wait(gomock.Any(), d, core.WaitRequest{
-		SubscriptionID: "i/w/2", InstanceID: "i", Prefix: "w#2", Types: []string{"pr.merged", "pr.closed"},
-		Match: map[string]any{"pr": "org/a#1"}, Since: since, Exclude: []string{"k1"}, Timeout: 48 * time.Hour,
+		SubscriptionID: "i/w/2", InstanceID: "i", Prefix: "w#2",
+		Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/a#1"}}, {Type: "pr.closed"}},
+		Since:  since, Exclude: []string{"k1"}, Timeout: 48 * time.Hour,
 	}).Return(core.WaitResult{Event: core.Event{Type: "pr.closed", Data: map[string]any{"pr": "org/a#1"}}}, nil)
 	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Node: "w", Visit: 2, Prefix: "w#2", StartedAt: started,
 		EventsSince: since, Consumed: []string{"k1"}, Durable: d, Eval: ev, Events: waiter}
-	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{
-		"event": []any{"pr.merged", "pr.closed"}, "match": map[string]any{"pr": "{{input.pr}}"}, "timeout": "2d",
-	}))
+	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": events, "timeout": "2d"}))
 	require.NoError(t, err)
 	require.Equal(t, "pr.closed", out.Port)
 	require.Equal(t, "pr.closed", out.Event.Type)
 	require.Equal(t, map[string]any{"pr": "org/a#1"}, out.Output["data"])
 
 	ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("bad template"))
-	_, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": "e", "match": map[string]any{"x": "{{"}}))
+	_, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": []any{map[string]any{"type": "e", "match": map[string]any{"x": "{{"}}}}))
 	require.ErrorContains(t, err, "bad template")
 }
 
@@ -278,7 +304,8 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Definition{Hash: "h"}, nil).AnyTimes()
 	s := spec("map", map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task"})
 	s.ID = "m"
-	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}}}
+	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
+		Interrupted: func(context.Context) (bool, error) { return false, nil }}
 
 	maps.EXPECT().Get(gomock.Any(), "i", "m").Return(core.MapExpansion{}, errors.New("db down"))
 	_, err := nodes.NewMap(maps, defs).Execute(context.Background(), x, s)

@@ -41,6 +41,12 @@ type StateView struct {
 	Ports   map[string]string         `json:"ports"`
 	Event   *core.Event               `json:"event"`
 	Failure *core.Failure             `json:"failure"`
+	// PendingEvents counts events a wait received but did not take, kept
+	// for the next waits (InstanceState.Pending).
+	PendingEvents int `json:"pending_events"`
+	// Interrupted: the instance took an interrupt and follows its
+	// interrupted route.
+	Interrupted bool `json:"interrupted"`
 }
 
 // NodeRunView is one visit of a node.
@@ -137,16 +143,17 @@ func instanceView(i core.Instance) InstanceView {
 
 func stateView(s core.InstanceState) StateView {
 	return StateView{Node: s.Node, Steps: s.Steps, Visits: s.Visits, Budgets: s.Budgets, Vars: s.Vars,
-		Outputs: s.Outputs, Ports: s.Ports, Event: s.Event, Failure: s.Failure}
+		Outputs: s.Outputs, Ports: s.Ports, Event: s.Event, Failure: s.Failure, PendingEvents: len(s.Pending),
+		Interrupted: s.Interrupted}
 }
 
-// nodeRunView sets JobID to the ID a job of this visit has (core.JobID);
+// nodeRunView sets JobID to the ID a job of this visit has (core.VisitID);
 // for nodes that run no job it simply has no events.
 func nodeRunView(r core.NodeRun) NodeRunView {
 	v := NodeRunView{Node: r.NodeID, Visit: r.Visit, Status: string(r.Status), Port: r.Port, Output: r.Output,
 		JobID: r.JobID, Edge: r.Edge, Error: r.Error, StartedAt: r.StartedAt}
 	if v.JobID == "" {
-		v.JobID = core.JobID(r.InstanceID, r.NodeID, r.Visit)
+		v.JobID = core.VisitID(r.InstanceID, r.NodeID, r.Visit)
 	}
 	if !r.FinishedAt.IsZero() {
 		t := r.FinishedAt
@@ -209,4 +216,77 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// ChatView is a chat in lists and SSE: without the turns' texts.
+type ChatView struct {
+	ID         string    `json:"id"`
+	InstanceID string    `json:"instance_id"`
+	Node       string    `json:"node"`
+	Visit      int       `json:"visit"`
+	Edge       string    `json:"edge"`
+	CreatedBy  string    `json:"created_by"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	Turns      int       `json:"turns"`
+	// Status is idle, answering or failed (the last turn).
+	Status string `json:"status"`
+	// Title is the first message, cut.
+	Title string `json:"title"`
+}
+
+// ChatTurnView is one turn of a chat.
+type ChatTurnView struct {
+	JobID      string     `json:"job_id"`
+	Text       string     `json:"text"`
+	Status     string     `json:"status"`
+	Reply      string     `json:"reply,omitempty"`
+	Error      string     `json:"error,omitempty"`
+	At         time.Time  `json:"at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// ChatDetail is GET /api/chats/{id}.
+type ChatDetail struct {
+	ChatView
+	Repos []string       `json:"repos"`
+	Items []ChatTurnView `json:"items"`
+	// EdgeConnected: new messages can be sent.
+	EdgeConnected bool `json:"edge_connected"`
+	// AcceptsFeedback: a step of the workflow waits for chat feedback now.
+	AcceptsFeedback bool `json:"accepts_feedback"`
+}
+
+func chatSummary(c core.Chat) ChatView {
+	v := ChatView{ID: c.ID, InstanceID: c.InstanceID, Node: c.Node, Visit: c.Visit, Edge: c.Edge, CreatedBy: c.CreatedBy,
+		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Turns: len(c.Turns), Status: "idle"}
+	if n := len(c.Turns); n > 0 {
+		switch last := c.Turns[n-1]; {
+		case last.Status == "":
+			v.Status = "answering"
+		case last.Status != core.JobOK:
+			v.Status = "failed"
+		}
+		v.Title = c.Turns[0].Text
+		if r := []rune(v.Title); len(r) > 80 {
+			v.Title = string(r[:80]) + "…"
+		}
+	}
+	return v
+}
+
+func chatDetail(c core.Chat, connected, accepts bool) ChatDetail {
+	d := ChatDetail{ChatView: chatSummary(c), Repos: c.Workspace.RepoNames(), Items: []ChatTurnView{}, EdgeConnected: connected, AcceptsFeedback: accepts}
+	for _, t := range c.Turns {
+		tv := ChatTurnView{JobID: t.JobID, Text: t.Text, Status: string(t.Status), Reply: t.Reply, Error: t.Error, At: t.At}
+		if tv.Status == "" {
+			tv.Status = "running"
+		}
+		if !t.FinishedAt.IsZero() {
+			f := t.FinishedAt
+			tv.FinishedAt = &f
+		}
+		d.Items = append(d.Items, tv)
+	}
+	return d
 }

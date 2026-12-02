@@ -90,7 +90,7 @@ trigger: { on: jira.label_added, match: { label: agent, author: humans } }
 input: { type: object, required: [task] }      # JSON schema (or $ref)
 vars: { round: 1 }           # instance variables, changed by `set`
 budgets: { fix: { max: 2 } } # retry counters, taken by nodes with `budget`
-defaults: { on: { failed: bad, exhausted: bad } }
+defaults: { on: { failed: bad, exhausted: bad, interrupted: bad } }
 workspace: { repo: "{{input.task.repo}}", branch: "bot/{{input.task.id}}" }
 output: { pr: "{{nodes.pr.pr}}" }
 nodes:
@@ -102,27 +102,29 @@ nodes:
 ```
 
 Every node leaves through a **port** (`done`, `pass`/`fail`, a verdict, an
-event type, `failed`, `exhausted`, ...), and `on` maps ports to the next
-node. Common node keys: `type`, `on`, `set` (templated `vars` updates),
+event type, `failed`, `exhausted`, `interrupted`, ...), and `on` maps ports
+to the next node. Common node keys: `type`, `on`, `set` (templated `vars` updates),
 `budget`, `workspace`.
 
 | Type | What it does | Runs on |
 | --- | --- | --- |
-| `agent` | an agent turn (`role`, `prompt`, `verdicts`, `result` schema, `session: continue(X)`) | edge |
+| `agent` | an agent turn (`role`, `prompt`, `verdicts`, `result` schema, `session: continue(X)`, `commit`: the message of the turn's commit) | edge |
 | `check` | `run: validate\|setup` from the manifest, or `cmd` | edge |
-| `git.sync-base` | merge the base (or `from`) into the branch: `up-to-date`, `merged`, `conflict` | edge |
-| `git.push` | commit and push the worktree | edge |
+| `git.sync-base` | merge the manifest base into the branch (a merge commit keeps the base in its history): `up-to-date`, `merged`, `conflict` | edge |
+| `git.rebase` | the branch's own work as one commit (`message`) on top of `onto`: `up-to-date`, `rebased`, `conflict`; run it again after a conflict is resolved to continue | edge |
+| `git.push` | commit and push the worktree (`force: true`: with lease, after `git.rebase`) | edge |
 | `github.pr`, `github.comment`, `github.merge` | pull requests and idempotent comments | CP |
 | `jira.comment` | idempotent Jira comment | CP |
 | `repos.catalog` | repositories of a Jira project with their manifests | CP |
 | `script` | JS returning `{port, vars}` | CP |
-| `wait` | wait for an external event (`event`, `match`, `timeout`) | CP |
+| `wait` | wait for one of several events (`event: [{type, match}]`, `timeout`); the port is the event's type | CP |
 | `map` | run a child definition per item (`key`, `needs`, `group`, `concurrency`) | CP |
 | `end` | end the instance (`status: failed` to fail it) | CP |
 
 `orc validate` checks a definition statically: keys and types, unique ids,
-known node types, ports, reachability, cycles (every cycle must pass a
-`wait` or a budgeted node), references to `nodes.X`, compiling every
+known node types, ports (`interrupted` is optional on every node but
+`end`), reachability, cycles (every cycle must pass a `wait` or a budgeted
+node; `interrupted` edges do not count, an instance takes one once), references to `nodes.X`, compiling every
 template and script, and that referenced files exist. Problems are printed
 as `file:line: message`.
 
@@ -166,9 +168,10 @@ workspace:
   definition's set; other keys (`mode`) are merged.
 - The agent works in the worktree itself (one repository) or in a directory
   holding every repository as `<org>__<repo>`. After a turn with a valid
-  result, every writable repository with changes is committed and pushed;
-  the rules files of the repositories on branches go into the prompt.
-- `check`, `git.push` and `git.sync-base` work on one repository: the only
+  result, every writable repository with changes is committed and pushed
+  (except one with a rebase stopped on a conflict: `git.rebase` continues
+  it); the rules files of the repositories on branches go into the prompt.
+- `check`, `git.push`, `git.sync-base` and `git.rebase` work on one repository: the only
   writable one (or the only one). With several writable repositories, give
   the node its own `workspace` with one.
 - A worktree on a branch is shared by every node of the instance in that
@@ -211,6 +214,8 @@ sequenceDiagram
   node does not map. A `failed` or `exhausted` port (or a port a node marks
   as failed) records `failure`; a later success of the same node clears it.
   A node type error that is not a port ends the instance `failed`.
+  `interrupted` (below) is routed the same way but is not required: with
+  no route the instance ends.
 - **Budgets** (`budgets: {fix: {max: 2, reset_on: [next-task]}}`) count
   visits of the nodes that take them; the node leaves through `exhausted`
   when its budget is used up. Visiting a node listed in `reset_on` sets the
@@ -221,7 +226,71 @@ sequenceDiagram
   Entering it again keeps finished items and only runs new or failed ones.
 - **`wait`** subscribes to events and accepts those observed since the
   previous node started, so a human who reacts quickly is not missed; events
-  an instance already consumed are never delivered to it twice.
+  an instance already consumed are never delivered to it twice. Each event
+  type has its own `match`, and the node leaves through the port named
+  after the type it took (or `timeout`):
+
+  ```yaml
+  wait-plan-review:
+    type: wait
+    event:
+      - { type: pr.review_submitted, match: { pr: "{{vars.plan_pr}}", author: humans } }
+      - { type: pr.merged, match: { pr: "{{vars.plan_pr}}" } }
+      - { type: chat.feedback }
+    timeout: 14d
+    on: { pr.review_submitted: verdict, pr.merged: build, chat.feedback: replan, timeout: remind }
+  ```
+
+  A wait takes one event. Others its subscription accepted meanwhile
+  (several in one webhook or poll, or queued while orc was down; also one
+  that came while a timed-out wait was ending) are not dropped: the wait
+  reports them when it unsubscribes (journaled) and the instance keeps
+  them as **pending events**. The next waits take the earliest pending
+  event they accept before subscribing, however old it is; the others stay
+  pending until a wait takes them or the instance ends (the API state shows
+  `pending_events`). Only events delivered to a wait of the instance become
+  pending: an event no wait accepted (a `resume` label added while the
+  instance waited for something else) is never replayed later. Example: a
+  final pull request approved and merged in one poll; the wait takes the
+  approval, a script ignores it, the wait runs again and takes the pending
+  merge.
+
+  `match` compares `author` (`humans` = not a bot, else the login),
+  `subject` and `data.<key>`; a key the event does not have does not
+  match; a list accepts any of its values. Its values are templates.
+- **Terminate** (`orc terminate <id>`, `POST /api/instances/{id}/terminate`)
+  stops a running instance for good, from the outside: its durable
+  workflow is cancelled (DBOS `CancelWorkflow`, plus interrupting the
+  execution in this process), so it neither continues nor resumes after a
+  restart. Then the running children of its `map` nodes are terminated
+  and their items record the children's ends (the cancelled workflow no
+  longer receives them; a terminated child is a failed item), every visit in progress is closed (its job gets an error result, so it
+  is not sent again and a late result is ignored, and the edge is told to
+  stop it; its wait subscription is removed; the node run ends
+  `terminated`), and the instance ends with status `terminated` through
+  the same path as any end: workspaces released on the edges, the parent
+  notified (a terminated child is a failed item of its map). An ended
+  instance answers 409; repeating a terminate that was cut short
+  completes it.
+- **Interrupt** (`orc interrupt <id>`, `POST /api/instances/{id}/interrupt`,
+  same codes) stops a running instance gracefully. The API sends a
+  durable message to its workflow (topic `interrupt`, it survives a
+  restart). The engine takes it after every node visit and before a node
+  waits (every `Recv` of a node type first takes a pending interrupt and
+  then does not wait: `ErrInterrupted`); the visit in progress then leaves
+  through the port `interrupted`. Nodes that do not wait (`script`,
+  `jira.comment`, `github.*`, ...) finish their work first. A node already
+  waiting is cut short by the API: its job is cancelled like on terminate
+  (`agent`, `check`, `git.*`: the cancellation is delivered as the job's
+  result), its subscription is cancelled (`wait`: the cancellation is
+  sent on its topic; pending events are kept), and the running children
+  are interrupted, each through its own route, while the `map` starts no
+  more items and waits for them all. The interrupted route is an ordinary
+  workflow (any node, no timeout; terminate still works); whatever end it
+  reaches, the instance ends `interrupted`, a failed item for its parent's
+  map. Once taken (`state.interrupted`), another interrupt does nothing
+  (200); before that it is sent and cut short again, which is harmless.
+  An instance that ends by itself before taking it keeps its status.
 
 ## 4. Control plane and edges
 
@@ -291,10 +360,18 @@ diffs it with its last snapshot. Events therefore look the same whether they
 come from a webhook or a poller, and nothing is lost when a webhook is
 dropped. Events: `pr.label_added`, `pr.review_submitted`, `pr.comment_added`,
 `pr.merged`, `pr.closed`, `issue.label_added`, `issue.comment_added`,
-`jira.label_added`, `jira.comment_added`, ... Each has a dedupe key (comment
-or review id, label and snapshot time) and an actor; `author: humans` in
-`match` means "not a bot". Labels have no actor (snapshots do not say who
-added them), so any label counts as human. Labels act only when added.
+`jira.label_added`, `jira.comment_added`, ... Each has a dedupe key
+(comment or review id, label and snapshot time) and an actor; `author:
+humans` in `match` means "not a bot". The actor is a bot when the account
+is (`bot_login`, `bot_account_id`, GitHub type Bot) and on every comment
+carrying orc's marker (below), so orc's own comments never wake a wait for
+humans even when orc posts with a person's token. Labels have no actor
+(snapshots do not say who added them), so any label counts as human.
+Labels act only when added.
+
+Events raised inside orc for one instance are **directed**: `Event.Instance`
+names the instance, only its waits can receive the event, and it starts no
+instance through a trigger. `chat.feedback` (section 7) is one.
 
 `github.repos` in `orc.yaml` takes repositories or `org/*`: the poller
 searches each organization once (`org:X`), webhooks (one organization
@@ -304,21 +381,98 @@ organization's installation for `org/*`). Nothing in the configuration has
 to list the repositories a plan will touch.
 
 GitHub authenticates with a token or a GitHub App (JWT, installation tokens
-cached until shortly before expiry). Comments written by orc carry a hidden
-marker (`<instance>/<node>/<visit>`) so a replayed step updates its comment
-instead of posting a new one.
+cached until shortly before expiry). Comments written by orc carry a marker
+(`<instance>/<node>/<visit>`, `core.VisitID`, also the ID of the visit's
+job and subscription) in the body, so a replayed step updates its
+comment instead of posting a new one: a hidden `<!-- orc:... -->` tag on
+GitHub, a last paragraph "orc" linking to `https://orc.invalid/<marker>`
+on Jira (left out of the comment text). The sources record it in the
+snapshot to tell orc's comments from the person's whose account orc may
+use.
 
 ## 6. API and UI
 
 `/api/` (HTTP Basic) lists instances, their state, node runs, maps and job
-transcripts, and starts instances (input validated against the definition's
-schema). Server-sent events push changes: `instance:<id>` for the graph and
-`job:<id>` for agent transcripts (resumable with `Last-Event-ID`). The UI
+transcripts, starts instances (input validated against the definition's
+schema), terminates and interrupts them. Server-sent events push changes: `instance:<id>` for the graph and
+`job:<id>` for agent transcripts (resumable with `Last-Event-ID`).
+
+| Endpoint | What |
+| --- | --- |
+| `POST /api/instances` | start an instance `{definition, input, subject}` |
+| `GET /api/instances[?status=&definition=&parent=]`, `GET /api/instances/{id}` | instances, one with state, node runs, maps, definition |
+| `POST /api/instances/{id}/terminate` | stop a running instance for good (section 3); the instance, 409 when it already ended |
+| `POST /api/instances/{id}/interrupt` | stop a running instance through its `interrupted` route (section 3); the instance, 409 when it already ended |
+| `GET /api/instances/{id}/stream` | SSE: `node_run`, `state`, `map`, `instance`, `chat` |
+| `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
+| `GET /api/edges` | edges, connected or not |
+| `POST /api/instances/{id}/chats` `{node, visit}` | open a side chat on an agent run |
+| `GET /api/instances/{id}/chats`, `GET /api/chats` | chats of an instance, all chats (newest change first) |
+| `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback` |
+| `POST /api/chats/{id}/messages` `{text}` | next message: `{job_id}` of the turn (409 while answering or with the edge offline) |
+| `GET /api/chats/stream`, `GET /api/chats/{id}/stream` | SSE `chat` on every chat change |
+
+The UI
 (React, React Flow, ELK layout) is built by Vite into `cmd/orc/dist` and
 embedded only with the `embedfront` build tag (`make build`), so plain Go
 builds and tests never need Node.
 
-## 7. Decisions worth knowing
+## 7. Side chats
+
+A side chat is a one-off conversation with the agent of one node run ("why
+did you plan it like this?"), next to the workflow, not a node of it.
+
+```mermaid
+sequenceDiagram
+  participant U as Human (UI)
+  participant C as CP (chats)
+  participant E as edge
+  participant A as agent (fork)
+  participant W as waiting instance
+  Note over E: after every agent run: session/fork, id = chat_session_id
+  U->>C: open chat on plan#2, then a message
+  C->>E: agent.chat job (not durable)
+  E->>E: read-only snapshot of the run's branches
+  E->>A: first turn: fork chat_session_id, prompt
+  A-->>U: answer (job events, transcript)
+  U->>A: "OK, send it"
+  A->>E: send_to_workflow(text)
+  E->>C: Feedback
+  C->>W: chat.feedback (inbox, router), if a wait takes it
+  C-->>A: sent / refused
+```
+
+- **Snapshot per run.** Right after every agent turn the edge forks the
+  session (`session/fork`, an unstable ACP method; no prompt) and the node
+  output carries the copy as `chat_session_id`. A chat forks that copy, so
+  it sees exactly the run it was opened on, even after the workflow
+  continued the session, and the workflow never sees the chat. Agents
+  without `sessionCapabilities.fork` leave no `chat_session_id`: no chat.
+- **Turns** are `agent.chat` jobs (`chat/<chat>/<n>`) sent straight to the
+  edge of the run (the agent's transcripts live there): not durable, not in
+  the job store; a disconnected edge fails the message at once (409), and a
+  turn running when its edge disconnects or the CP restarts ends as an
+  error (send it again). The
+  first turn forks, later turns load the chat's own session. The edge emits
+  the user's message as the first job event, so the job transcript shows
+  both sides. Chats and their turns are stored in `chats` (SQLite).
+- **Files.** The chat works in `<instance>/chats/<chat>/`: a detached
+  checkout of every repository of the run at its branch (the base when the
+  branch is gone, which the agent is told), made once per chat, taking no
+  lock of the instance's worktrees, never committed. The release of the
+  instance removes it; a later message recreates it from the remote.
+- **Feedback.** The chat agent has one MCP tool, `send_to_workflow(text)`;
+  its description makes the agent agree on the exact text with the human
+  and get an explicit OK before calling it (there is no button). The CP
+  turns it into a directed event `chat.feedback` for the chat's instance
+  (`data`: `text`, `chat_id`, `node`, `visit`; actor: the human who opened
+  the chat; dedupe key per chat turn) and routes it like any event. A
+  workflow takes it by listing it in a `wait`
+  (`- { type: chat.feedback }`, with its own `match` if any). When no wait
+  of the instance takes it, the tool returns an error and nothing is
+  stored; the chat shows `accepts_feedback` either way.
+
+## 8. Decisions worth knowing
 
 - **DBOS fork.** DBOS on SQLite has no LISTEN/NOTIFY and upstream wakes
   `Recv` from a 1 s poller. `go.mod` replaces it with

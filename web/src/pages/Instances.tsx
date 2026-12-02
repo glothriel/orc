@@ -3,7 +3,7 @@ import { type Instance, enc, formatTime, getJSON } from '../api'
 import { Link, Status } from '../components'
 import { instancePath } from '../router'
 
-const statuses = ['', 'running', 'success', 'failed']
+const statuses = ['', 'running', 'success', 'failed', 'terminated', 'interrupted']
 
 export function InstancesPage() {
   const [status, setStatus] = useState('')

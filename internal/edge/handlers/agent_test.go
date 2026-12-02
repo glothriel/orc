@@ -52,11 +52,12 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().Prompt(gomock.Any(), "REMIND", m.sink).Return(nil)
 		m.results.EXPECT().Take("i/n/1").Return(core.AgentResult{Verdict: "approve", Summary: "ok", Fields: map[string]any{"n": 1.0, "session_id": "forged", "prompt": "forged"}}, true)
 		m.session.EXPECT().ID().Return("s-1")
+		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
 		res, err := handlers.NewAgent(m.runner, m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
-			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
+			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
 	})
 	t.Run("no result", func(t *testing.T) {
 		m := newAgentMocks(t)
@@ -66,11 +67,13 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(2)
 		m.results.EXPECT().Take(gomock.Any()).Return(core.AgentResult{}, false).Times(2)
 		m.session.EXPECT().ID().Return("s-1")
+		m.session.EXPECT().Snapshot(gomock.Any()).Return("", errors.New("fork failed"))
 		m.session.EXPECT().Close().Return(nil)
 		res, err := handlers.NewAgent(m.runner, m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no submit_result")
+		require.NotContains(t, res.Output, "chat_session_id", "a failed snapshot does not fail the job")
 	})
 	t.Run("open fails", func(t *testing.T) {
 		m := newAgentMocks(t)

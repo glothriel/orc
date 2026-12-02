@@ -1,8 +1,9 @@
 // Side panel of a node: its visits, output, error, agent prompt and the
 // live transcript of the selected visit's job.
 import { useState } from 'react'
-import { type DefNode, type InstanceDetail, formatTime } from './api'
+import { type ChatView, type DefNode, type InstanceDetail, enc, formatTime, postJSON } from './api'
 import { JSONView, Status } from './components'
+import { chatPath, navigate } from './router'
 import { Transcript } from './Transcript'
 
 export function NodePanel({ detail, node, onClose }: { detail: InstanceDetail; node: DefNode; onClose: () => void }) {
@@ -12,6 +13,14 @@ export function NodePanel({ detail, node, onClose }: { detail: InstanceDetail; n
   const output = run?.output
   const prompt = node.type === 'agent' && typeof output?.prompt === 'string' ? output.prompt : ''
   const shown = output && prompt ? Object.fromEntries(Object.entries(output).filter(([k]) => k !== 'prompt')) : output
+  const canChat = typeof output?.chat_session_id === 'string' && output.chat_session_id !== ''
+  const [chatError, setChatError] = useState('')
+  const openChat = () => {
+    if (!run) return
+    postJSON<ChatView>(`/api/instances/${enc(detail.instance.id)}/chats`, { node: node.id, visit: run.visit })
+      .then((c) => navigate(chatPath(c.id)))
+      .catch((e: Error) => setChatError(e.message))
+  }
 
   return (
     <aside className="panel">
@@ -49,6 +58,14 @@ export function NodePanel({ detail, node, onClose }: { detail: InstanceDetail; n
                 {run.finished_at ? ` · finished ${formatTime(run.finished_at)}` : ''}
               </p>
               {run.error && <p className="error">{run.error}</p>}
+              {canChat && (
+                <p>
+                  <button onClick={openChat} title="a side chat with this agent, as of this run; the workflow does not see it">
+                    Chat with this agent
+                  </button>
+                  {chatError && <span className="error small"> {chatError}</span>}
+                </p>
+              )}
               <h3>Output</h3>
               <JSONView value={shown} />
               {prompt && (

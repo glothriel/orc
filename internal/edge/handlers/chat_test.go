@@ -1,0 +1,149 @@
+package handlers_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"orc/internal/core"
+	"orc/internal/core/mocks"
+	"orc/internal/edge/handlers"
+)
+
+type chatTools struct {
+	send   func(context.Context, string) (string, error)
+	forgot string
+	err    error
+}
+
+func (c *chatTools) ExpectChat(_ context.Context, _ string, send func(context.Context, string) (string, error)) (core.MCPServer, error) {
+	c.send = send
+	return core.MCPServer{Name: "orc"}, c.err
+}
+
+func (c *chatTools) Forget(jobID string) { c.forgot = jobID }
+
+type chatSnaps struct {
+	ws    core.WorkspaceDir
+	notes []string
+	err   error
+	got   core.WorkspaceRef
+}
+
+func (c *chatSnaps) ChatSnapshot(_ context.Context, _, _ string, ref core.WorkspaceRef) (core.WorkspaceDir, []string, error) {
+	c.got = ref
+	return c.ws, c.notes, c.err
+}
+
+type feedback struct {
+	mu   sync.Mutex
+	sent []string
+}
+
+func (f *feedback) SendFeedback(_ context.Context, jobID, text string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, jobID+": "+text)
+	return "sent", nil
+}
+
+// recordingSink records events.
+type recordingSink struct {
+	mu    sync.Mutex
+	kinds []string
+}
+
+func (r *recordingSink) Emit(_ context.Context, kind string, _ any) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.kinds = append(r.kinds, kind)
+	return nil
+}
+
+func chatJob(p handlers.ChatParams) core.Job {
+	b, _ := json.Marshal(p)
+	return core.Job{ID: "chat/c/1", Kind: "agent.chat", Params: b}
+}
+
+func TestChatHandler(t *testing.T) {
+	ctx := context.Background()
+	repos := []core.RepoRef{{Repo: "org/specs", Branch: "spec/1", ReadOnly: true}, {Repo: "org/api", ReadOnly: true}}
+	ws := core.WorkspaceDir{Path: "/chats/c", Repos: []core.RepoDir{
+		{Repo: "org/specs", Branch: "spec/1", Path: "/chats/c/org__specs", ReadOnly: true},
+		{Repo: "org/api", Path: "/chats/c/org__api", ReadOnly: true, Manifest: core.RepoManifest{Base: "main"}}}}
+
+	t.Run("first turn forks the snapshot", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
+		tools, snaps, fb, sink := &chatTools{}, &chatSnaps{ws: ws, notes: []string{"org/x: branch gone"}}, &feedback{}, &recordingSink{}
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Cwd: "/chats/c", ForkFrom: "snap-1", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
+		session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, text string, s core.ProgressSink) error {
+			require.Contains(t, text, "side chat")
+			require.Contains(t, text, "read-only snapshot")
+			require.Contains(t, text, "org/specs (spec/1) org/api (main)")
+			require.Contains(t, text, "Note: org/x: branch gone.")
+			require.Contains(t, text, core.SendToWorkflowTool)
+			require.Contains(t, text, "Why Postgres?")
+			msg, err := tools.send(ctx, "use SQLite")
+			require.NoError(t, err)
+			require.Equal(t, "sent", msg)
+			require.NoError(t, s.Emit(ctx, "agent_message", map[string]any{"content": map[string]any{"text": "Because "}}))
+			return s.Emit(ctx, "agent_message", map[string]any{"content": map[string]any{"text": "of writers."}})
+		})
+		session.EXPECT().ID().Return("chat-session")
+		session.EXPECT().Close().Return(nil)
+		res, err := handlers.NewChat(runner, tools, snaps, fb).Handle(ctx, chatJob(handlers.ChatParams{
+			ChatID: "c", InstanceID: "i", Runner: "claude", ForkFrom: "snap-1", Text: "Why Postgres?", Repos: repos}), core.WorkspaceDir{}, sink)
+		require.NoError(t, err)
+		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"session_id": "chat-session", "reply": "Because of writers."}}, res)
+		require.Equal(t, core.WorkspaceRef{Repos: repos}, snaps.got)
+		require.Equal(t, []string{"user_message", "agent_message", "agent_message"}, sink.kinds)
+		require.Equal(t, []string{"chat/c/1: use SQLite"}, fb.sent)
+		require.Equal(t, "chat/c/1", tools.forgot)
+	})
+
+	t.Run("later turn loads the chat session", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Cwd: "/chats/c", SessionID: "chat-session", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
+		session.EXPECT().Prompt(gomock.Any(), "(org/x: branch gone)\n\nAnd now?", gomock.Any()).Return(nil)
+		session.EXPECT().ID().Return("chat-session")
+		session.EXPECT().Close().Return(nil)
+		res, err := handlers.NewChat(runner, &chatTools{}, &chatSnaps{ws: ws, notes: []string{"org/x: branch gone"}}, &feedback{}).Handle(ctx, chatJob(handlers.ChatParams{
+			ChatID: "c", Runner: "claude", ForkFrom: "snap-1", SessionID: "chat-session", Text: "And now?", Repos: repos}), core.WorkspaceDir{}, &recordingSink{})
+		require.NoError(t, err)
+		require.Equal(t, core.JobOK, res.Status)
+	})
+
+	t.Run("failures", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
+		h := func(tools *chatTools, snaps *chatSnaps) *handlers.Chat {
+			return handlers.NewChat(runner, tools, snaps, &feedback{})
+		}
+		job := chatJob(handlers.ChatParams{ChatID: "c", Runner: "claude", ForkFrom: "snap-1", Text: "hi", Repos: repos})
+
+		_, err := h(&chatTools{}, &chatSnaps{ws: ws}).Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, core.WorkspaceDir{}, &recordingSink{})
+		require.Error(t, err)
+		res, err := h(&chatTools{}, &chatSnaps{err: errors.New("no clone")}).Handle(ctx, job, core.WorkspaceDir{}, &recordingSink{})
+		require.NoError(t, err)
+		require.Equal(t, core.JobFailed, res.Status)
+		require.Contains(t, res.Error, "no clone")
+		_, err = h(&chatTools{err: errors.New("socket")}, &chatSnaps{ws: ws}).Handle(ctx, job, core.WorkspaceDir{}, &recordingSink{})
+		require.ErrorContains(t, err, "socket")
+		runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(nil, core.ErrAffinityLost)
+		res, err = h(&chatTools{}, &chatSnaps{ws: ws}).Handle(ctx, job, core.WorkspaceDir{}, &recordingSink{})
+		require.NoError(t, err)
+		require.Contains(t, res.Error, "affinity lost")
+		runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(session, nil)
+		session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("agent died"))
+		session.EXPECT().Close().Return(nil)
+		_, err = h(&chatTools{}, &chatSnaps{ws: ws}).Handle(ctx, job, core.WorkspaceDir{}, &recordingSink{})
+		require.ErrorContains(t, err, "agent died")
+	})
+}

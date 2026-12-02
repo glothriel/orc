@@ -1,0 +1,288 @@
+package cp_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/store/memory"
+	sysmemory "orc/internal/sys/memory"
+	"orc/internal/transport/inproc"
+)
+
+// fakeFeedback records published chat events; accepting says whether a
+// wait would take them.
+type fakeFeedback struct {
+	mu        sync.Mutex
+	accepting bool
+	err       error
+	published []core.Event
+}
+
+func (f *fakeFeedback) Accepting(context.Context, core.Event) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.accepting, f.err
+}
+
+func (f *fakeFeedback) Publish(_ context.Context, ev core.Event) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.published = append(f.published, ev)
+	return nil
+}
+
+type chatFixture struct {
+	ctx      context.Context //nolint:containedctx // test lifetime
+	hub      *cp.Hub
+	edges    *inproc.Hub
+	registry *cp.Registry
+	chats    *cp.ChatService
+	runs     *memory.NodeRuns
+	jobs     *memory.Jobs
+	fb       *fakeFeedback
+	api      *cp.API
+}
+
+type seqIDs struct{ n int }
+
+func (s *seqIDs) NewID() string { s.n++; return "c" + string(rune('0'+s.n)) }
+
+func newChatFixture(t *testing.T) *chatFixture {
+	t.Helper()
+	clock := sysmemory.NewClock(t0)
+	f := &chatFixture{ctx: context.Background(), hub: cp.NewHub(), edges: inproc.NewHub(), runs: memory.NewNodeRuns(), jobs: memory.NewJobs(), fb: &fakeFeedback{}}
+	f.registry = cp.NewRegistry(cp.RegistryDeps{Jobs: f.jobs, Events: memory.NewJobEvents(), Server: f.edges, Clock: clock})
+	f.chats = cp.NewChatService(cp.ChatDeps{Chats: memory.NewChats(), NodeRuns: f.runs, Jobs: f.jobs, Registry: f.registry,
+		Server: f.edges, Events: f.fb, Broadcaster: f.hub, Clock: clock, IDs: &seqIDs{}})
+	f.registry.SetChats(f.chats)
+	f.api = cp.NewAPI(cp.APIDeps{Instances: memory.NewInstances(), Broadcaster: f.hub, Chats: f.chats, Clock: clock},
+		cp.APIConfig{Username: "admin", Password: "pw"})
+	ctx, cancel := context.WithCancel(f.ctx)
+	done := make(chan struct{})
+	go func() { _ = f.edges.Serve(ctx, f.registry); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, JobID: "i/plan/1",
+		Output: map[string]any{"session_id": "s1", "chat_session_id": "snap1"}}))
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "wait", Visit: 1, Status: core.NodeRunRunning}))
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "lost", Visit: 1, Status: core.NodeRunDone,
+		Output: map[string]any{"chat_session_id": "snap2"}}))
+	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/1", InstanceID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"runner":"claude"}`),
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/1", From: "main"}, {Repo: "org/web", ReadOnly: true}}}}))
+	_, err := f.jobs.SetResult(f.ctx, "i/plan/1", core.JobResult{Status: core.JobOK, Edge: "laptop"})
+	require.NoError(t, err)
+	return f
+}
+
+func (f *chatFixture) do(t *testing.T, method, path, body string, out any) int {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	req.SetBasicAuth("admin", "pw")
+	rr := httptest.NewRecorder()
+	f.api.ServeHTTP(rr, req)
+	if out != nil && rr.Code < 300 {
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), out), rr.Body.String())
+	}
+	return rr.Code
+}
+
+func (f *chatFixture) edge(t *testing.T) *inproc.Client {
+	t.Helper()
+	c := f.edges.Client()
+	require.NoError(t, c.Connect(f.ctx, core.EdgeInfo{ID: "laptop", Repos: []string{"org/*"}}))
+	require.Eventually(t, func() bool { return f.registry.IsConnected("laptop") }, 5*time.Second, 10*time.Millisecond)
+	return c
+}
+
+func recvCP(t *testing.T, c *inproc.Client) core.CPMessage {
+	t.Helper()
+	msg, err := c.Recv(context.Background())
+	require.NoError(t, err)
+	return msg
+}
+
+func TestChatAPI(t *testing.T) {
+	f := newChatFixture(t)
+	all, cancel := f.hub.Subscribe(cp.ChatsTopic)
+	defer cancel()
+
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`{}`, http.StatusBadRequest},
+		{`{"node":"nope","visit":1}`, http.StatusNotFound},
+		{`{"node":"wait","visit":1}`, http.StatusBadRequest},
+		{`{"node":"lost","visit":1}`, http.StatusNotFound},
+	} {
+		require.Equal(t, tc.code, f.do(t, http.MethodPost, "/api/instances/i/chats", tc.body, nil), tc.body)
+	}
+
+	var d cp.ChatDetail
+	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/instances/i/chats", `{"node":"plan","visit":1}`, &d))
+	require.Equal(t, "c1", d.ID)
+	require.Equal(t, "admin", d.CreatedBy)
+	require.Equal(t, "idle", d.Status)
+	require.Equal(t, []string{"org/api", "org/web"}, d.Repos)
+	require.False(t, d.EdgeConnected)
+	require.False(t, d.AcceptsFeedback)
+	require.Equal(t, cp.EventChat, (<-all).Event)
+	stored, err := f.chats.Get(f.ctx, "c1")
+	require.NoError(t, err)
+	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/1", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}, stored.Workspace.Repos,
+		"every repository read-only, no from")
+	require.Equal(t, "claude", stored.Runner)
+
+	require.Equal(t, http.StatusConflict, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"hi"}`, nil), "the edge is offline")
+	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":" "}`, nil))
+	require.Equal(t, http.StatusNotFound, f.do(t, http.MethodPost, "/api/chats/nope/messages", `{"text":"hi"}`, nil))
+	require.Equal(t, http.StatusNotFound, f.do(t, http.MethodGet, "/api/chats/nope", "", nil))
+
+	e := f.edge(t)
+	var sent cp.SendChatResponse
+	require.Equal(t, http.StatusAccepted, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"Why?"}`, &sent))
+	require.Equal(t, "chat/c1/1", sent.JobID)
+	job := recvCP(t, e).Job
+	require.NotNil(t, job)
+	require.Equal(t, cp.ChatJobKind, job.Kind)
+	require.Empty(t, job.Workspace.Repos, "the edge takes no instance locks for a chat")
+	var p map[string]any
+	require.NoError(t, json.Unmarshal(job.Params, &p))
+	require.Equal(t, "snap1", p["fork_from"])
+	require.Empty(t, p["session_id"])
+	require.Equal(t, "Why?", p["text"])
+	require.Equal(t, http.StatusConflict, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"again"}`, nil), "still answering")
+
+	// feedback: refused while nothing waits, sent when a wait accepts
+	feedback := func(jobID string) core.FeedbackReply {
+		require.NoError(t, e.Send(f.ctx, core.EdgeMessage{Feedback: &core.Feedback{RequestID: "r", JobID: jobID, Text: "use X"}}))
+		for {
+			if m := recvCP(t, e); m.FeedbackReply != nil {
+				return *m.FeedbackReply
+			}
+		}
+	}
+	require.Contains(t, feedback("chat/c1/1").Error, "does not accept feedback")
+	f.fb.accepting = true
+	r := feedback("chat/c1/1")
+	require.Empty(t, r.Error)
+	require.Contains(t, r.Message, "Sent to the workflow")
+	require.Len(t, f.fb.published, 1)
+	ev := f.fb.published[0]
+	require.Equal(t, core.ChatFeedbackEvent, ev.Type)
+	require.Equal(t, "admin", ev.Actor.Login)
+	require.Equal(t, "chat:c1:1", ev.DedupeKey)
+	require.Equal(t, "i", ev.Instance, "directed to the chat's instance")
+	require.Equal(t, map[string]any{"chat_id": "c1", "node": "plan", "visit": 1, "text": "use X"}, ev.Data)
+	require.Contains(t, feedback("i/plan/1").Error, "not a chat job")
+	require.Contains(t, feedback("chat/zz/1").Error, "unknown chat")
+	require.Contains(t, feedback("chat/c1/7").Error, "turn is over")
+	f.fb.err = errors.New("db down")
+	require.Contains(t, feedback("chat/c1/1").Error, "db down")
+	f.fb.err = nil
+
+	// the result finishes the turn; the next one loads the chat's session
+	require.NoError(t, e.Send(f.ctx, core.EdgeMessage{Result: &core.JobMessageResult{JobID: "chat/c1/1",
+		Result: core.JobResult{Status: core.JobOK, Output: map[string]any{"session_id": "chat-s", "reply": "Because."}}}}))
+	require.Eventually(t, func() bool {
+		c, err := f.chats.Get(f.ctx, "c1")
+		require.NoError(t, err)
+		return !c.Running()
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/c1", "", &d))
+	require.True(t, d.EdgeConnected)
+	require.True(t, d.AcceptsFeedback)
+	require.Len(t, d.Items, 1)
+	require.Equal(t, "ok", d.Items[0].Status)
+	require.Equal(t, "Because.", d.Items[0].Reply)
+	require.Equal(t, "Why?", d.Title)
+	require.Contains(t, feedback("chat/c1/1").Error, "turn is over")
+
+	require.Equal(t, http.StatusAccepted, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"And?"}`, &sent))
+	job = recvCP(t, e).Job
+	require.NoError(t, json.Unmarshal(job.Params, &p))
+	require.Equal(t, "chat-s", p["session_id"])
+	// a late or duplicate result of an earlier turn is dropped
+	require.NoError(t, f.chats.Result(f.ctx, "chat/c1/1", core.JobResult{Status: core.JobFailed}))
+	require.NoError(t, f.chats.Result(f.ctx, "chat/c1/2", core.JobResult{Status: core.JobError, Error: "agent died"}))
+	require.Error(t, f.chats.Result(f.ctx, "i/plan/1", core.JobResult{}))
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/c1", "", &d))
+	require.Equal(t, "failed", d.Status)
+	require.Equal(t, "ok", d.Items[0].Status, "the first turn kept its result")
+
+	// a turn running when its edge disconnects fails; the chat takes new messages
+	require.Equal(t, http.StatusAccepted, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"Third?"}`, &sent))
+	recvCP(t, e)
+	require.NoError(t, e.Close())
+	require.Eventually(t, func() bool {
+		c, err := f.chats.Get(f.ctx, "c1")
+		require.NoError(t, err)
+		return !c.Running() && c.Turns[2].Status == core.JobError
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, f.chats.FailRunning(f.ctx, "", "restart"), "nothing left running")
+
+	var list []cp.ChatView
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats", "", &list))
+	require.Len(t, list, 1)
+	require.Equal(t, 3, list[0].Turns)
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/instances/i/chats", "", &list))
+	require.Len(t, list, 1)
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/instances/other/chats", "", &list))
+	require.Empty(t, list)
+}
+
+// TestRegistryWithoutChats: a chat result is dropped and feedback is
+// answered with an error when no chat service is set.
+func TestRegistryWithoutChats(t *testing.T) {
+	edges := inproc.NewHub()
+	reg := cp.NewRegistry(cp.RegistryDeps{Jobs: memory.NewJobs(), Events: memory.NewJobEvents(), Server: edges, Clock: sysmemory.NewClock(t0)})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = edges.Serve(ctx, reg); close(done) }()
+	defer func() { cancel(); <-done }()
+	e := edges.Client()
+	require.NoError(t, e.Connect(ctx, core.EdgeInfo{ID: "laptop"}))
+	require.NoError(t, e.Send(ctx, core.EdgeMessage{Result: &core.JobMessageResult{JobID: "chat/c/1", Result: core.JobResult{Status: core.JobOK}}}))
+	require.NoError(t, e.Send(ctx, core.EdgeMessage{Feedback: &core.Feedback{RequestID: "r", JobID: "chat/c/1"}}))
+	m := recvCP(t, e)
+	require.NotNil(t, m.FeedbackReply)
+	require.Contains(t, m.FeedbackReply.Error, "no chats")
+}
+
+// TestChatStreams: the chats topic and a chat's topic stream changes.
+func TestChatStreams(t *testing.T) {
+	f := newChatFixture(t)
+	srv := httptest.NewServer(f.api)
+	defer srv.Close()
+	for _, path := range []string{"/api/chats/stream", "/api/chats/c1/stream"} {
+		ctx, cancel := context.WithCancel(context.Background())
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, nil)
+		require.NoError(t, err)
+		req.SetBasicAuth("admin", "pw")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			f.hub.Publish(cp.ChatsTopic, cp.Message{Event: cp.EventChat, Data: map[string]any{"id": "c1"}})
+			f.hub.Publish(cp.ChatTopic("c1"), cp.Message{Event: cp.EventChat, Data: map[string]any{"id": "c1"}})
+		}()
+		buf := make([]byte, 256)
+		n, err := resp.Body.Read(buf)
+		require.NoError(t, err)
+		require.Contains(t, string(buf[:n]), "event: chat")
+		cancel()
+		_ = resp.Body.Close()
+	}
+}

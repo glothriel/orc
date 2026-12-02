@@ -21,6 +21,13 @@ const (
 	InstanceRunning InstanceStatus = "running"
 	InstanceSuccess InstanceStatus = "success"
 	InstanceFailed  InstanceStatus = "failed"
+	// InstanceTerminated: stopped from the outside (terminate), not by
+	// the workflow.
+	InstanceTerminated InstanceStatus = "terminated"
+	// InstanceInterrupted: interrupted from the outside (interrupt); the
+	// workflow ended it through its interrupted route, or at once
+	// without one.
+	InstanceInterrupted InstanceStatus = "interrupted"
 )
 
 // Instance is one run of a definition.
@@ -73,9 +80,18 @@ type InstanceState struct {
 	// the dedupe keys of the events consumed by wait visits, in order.
 	LastStartedAt time.Time
 	Consumed      []string
+	// Pending are events a wait of the instance received but did not take
+	// (WaitResult.Leftover), ordered by At; the next waits are offered
+	// them first. A consumed event leaves the list; the instance's end
+	// clears it.
+	Pending []Event
 	// Failure is the last visit that left through a failure port; nil
 	// when none or once that node left a later visit through another port.
 	Failure *Failure
+	// Interrupted: the instance took an interrupt (TopicInterrupt); the
+	// node visit in progress left through PortInterrupted and every end
+	// is InstanceInterrupted.
+	Interrupted bool `json:",omitempty"`
 }
 
 // Failure describes the last failed node visit of an instance. Its JSON
@@ -106,6 +122,9 @@ const (
 	NodeRunWaiting NodeRunStatus = "waiting"
 	NodeRunDone    NodeRunStatus = "done"
 	NodeRunFailed  NodeRunStatus = "failed"
+	// NodeRunTerminated: the visit was in progress when its instance was
+	// terminated.
+	NodeRunTerminated NodeRunStatus = "terminated"
 )
 
 // NodeRun is one visit of a node (projection).
@@ -134,6 +153,16 @@ const (
 	MapItemFailed  MapItemStatus = "failed"
 	MapItemBlocked MapItemStatus = "blocked"
 )
+
+// MapItemStatusOf is the status of a map item whose child instance ended
+// with status s: done on success, failed on any other end (failed,
+// terminated, interrupted).
+func MapItemStatusOf(s InstanceStatus) MapItemStatus {
+	if s == InstanceSuccess {
+		return MapItemDone
+	}
+	return MapItemFailed
+}
 
 // MapExpansion is the frozen expansion of a map node.
 type MapExpansion struct {

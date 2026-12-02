@@ -15,14 +15,14 @@ type kind int
 const (
 	kindString kind = iota
 	kindStringList
-	kindStringOrList
 	kindMap
 	kindAny
 	kindDuration
+	kindBool
 )
 
 func (k kind) String() string {
-	return [...]string{"a string", "a list of strings", "a string or a list of strings", "a mapping", "any value", "a duration (e.g. 30m, 14d)"}[k]
+	return [...]string{"a string", "a list of strings", "a mapping", "any value", "a duration (e.g. 30m, 14d)", "true or false"}[k]
 }
 
 // attr describes one type-specific attribute.
@@ -77,11 +77,11 @@ func hasKind(v any, k kind) bool {
 	case kindStringList:
 		_, ok := stringList(v)
 		return ok
-	case kindStringOrList:
-		_, ok := stringOrList(v)
-		return ok
 	case kindMap:
 		_, ok := v.(map[string]any)
+		return ok
+	case kindBool:
+		_, ok := v.(bool)
 		return ok
 	case kindDuration:
 		s, ok := v.(string)

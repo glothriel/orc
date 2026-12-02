@@ -33,10 +33,13 @@ type actor struct {
 	Name  string `json:"name"`
 }
 
+// comment is an issue comment; Orc is set when its body carries orc's
+// marker (written by orc, whatever the account).
 type comment struct {
 	ID     string `json:"id"`
 	Author actor  `json:"author"`
 	Body   string `json:"body"`
+	Orc    bool   `json:"orc,omitempty"`
 }
 
 // Source is the Jira core.Source of issues selected by the configured JQL.
@@ -117,7 +120,7 @@ func (s *Source) Webhook(_ context.Context, headers map[string][]string, body []
 }
 
 // Fetch reads summary, description (ADF as plain text), labels, status
-// and comments of an issue.
+// and comments of an issue; a comment carrying orc's marker is orc's.
 func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnapshot, error) {
 	taken := s.clock.Now()
 	var is struct {
@@ -137,7 +140,7 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 	}
 	comments := is.Fields.Comment.Comments
 	if len(comments) < is.Fields.Comment.Total {
-		all, err := s.c.comments(ctx, ref.ID, "")
+		all, err := s.c.comments(ctx, ref.ID)
 		if err != nil {
 			return core.EntitySnapshot{}, err
 		}
@@ -148,7 +151,8 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 		st.Labels = []string{}
 	}
 	for _, c := range comments {
-		st.Comments = append(st.Comments, comment{ID: c.ID, Author: actor{Login: c.Author.AccountID, Name: c.Author.DisplayName}, Body: TextOf(c.Body)})
+		st.Comments = append(st.Comments, comment{ID: c.ID, Author: actor{Login: c.Author.AccountID, Name: c.Author.DisplayName},
+			Body: TextOf(c.Body), Orc: markerOf(c.Body) != ""})
 	}
 	data, err := convert[map[string]any](st)
 	if err != nil {

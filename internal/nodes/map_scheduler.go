@@ -2,6 +2,7 @@ package nodes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -20,6 +21,9 @@ type scheduler struct {
 	running  int
 	groups   map[string]int
 	idx      map[string]int
+	// interrupted: the instance took an interrupt; no item starts any
+	// more, the running children (interrupted too) are waited for.
+	interrupted bool
 }
 
 func (s *scheduler) limits() {
@@ -56,9 +60,8 @@ func (s *scheduler) run(ctx context.Context) error {
 		s.running--
 		s.groups[it.Group]--
 		it.Output = res.Output
-		it.Status = core.MapItemDone
-		if res.Status != core.InstanceSuccess {
-			it.Status = core.MapItemFailed
+		it.Status = core.MapItemStatusOf(res.Status)
+		if it.Status == core.MapItemFailed {
 			s.block(it.Key)
 		}
 		if err := s.project(ctx, "result:"+it.Key); err != nil {
@@ -68,8 +71,9 @@ func (s *scheduler) run(ctx context.Context) error {
 }
 
 // startReady starts pending items whose needs are done, in list order,
-// within the concurrency limits.
+// within the concurrency limits, unless the instance was interrupted.
 func (s *scheduler) startReady(ctx context.Context) error {
+	checked := false
 	for i := range s.exp.Items {
 		it := s.exp.Items[i]
 		if it.Status != core.MapItemPending || !s.needsDone(it) {
@@ -80,6 +84,17 @@ func (s *scheduler) startReady(ctx context.Context) error {
 		}
 		if it.Group != "" && s.perGroup > 0 && s.groups[it.Group] >= s.perGroup {
 			continue
+		}
+		if !checked && !s.interrupted {
+			checked = true
+			ok, err := s.x.Interrupted(ctx)
+			if err != nil {
+				return fmt.Errorf("item %s: %w", it.Key, err)
+			}
+			s.interrupted = ok
+		}
+		if s.interrupted {
+			return nil
 		}
 		if err := s.start(ctx, i); err != nil {
 			return err
@@ -136,11 +151,17 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 	return s.project(ctx, "running:"+it.Key)
 }
 
-// recvChild waits for the result of a running child of this map.
+// recvChild waits for the result of a running child of this map. An
+// interrupt of the instance does not cut it short: the children are
+// interrupted too and each ends through its own route.
 func (s *scheduler) recvChild(ctx context.Context) (core.ChildResult, int, error) {
 	for {
 		var res core.ChildResult
 		ok, err := s.x.Durable.Recv(ctx, core.TopicChild, childRecvTimeout, &res)
+		if errors.Is(err, core.ErrInterrupted) {
+			s.interrupted = true
+			continue
+		}
 		if err != nil {
 			return res, 0, fmt.Errorf("recv child: %w", err)
 		}

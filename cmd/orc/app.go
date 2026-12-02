@@ -37,6 +37,8 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 				Action: validateAction,
 			},
 			startCommand(),
+			stopCommand("terminate", "stop a running instance for good"),
+			stopCommand("interrupt", "stop a running instance gracefully, through its interrupted route"),
 			{
 				Name:  "mcp-result",
 				Usage: "stdio MCP server with the submit_result tool (used by edges)",

@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -159,7 +158,7 @@ func (s *Subscriptions) Matching(_ context.Context, ev core.Event) ([]core.Subsc
 	defer s.mu.Unlock()
 	var out []core.Subscription
 	for _, sub := range s.subs {
-		if !slices.Contains(sub.Types, ev.Type) {
+		if _, ok := sub.Filter(ev.Type); !ok {
 			continue
 		}
 		c, err := clone(sub)

@@ -81,6 +81,13 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		res, ok = a.results.Take(job.ID)
 	}
 	own := map[string]any{"session_id": session.ID(), "prompt": prompt}
+	// a frozen copy of the session as of this run, for side chats; a failed
+	// fork does not fail the job
+	if snap, err := session.Snapshot(ctx); err != nil {
+		_ = sink.Emit(ctx, "snapshot_error", map[string]any{"error": err.Error()})
+	} else if snap != "" {
+		own["chat_session_id"] = snap
+	}
 	output := maps.Clone(own)
 	if !ok {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: fmt.Sprintf("%v: %s", core.ErrNoResult, NoResultHint), Output: output}, nil
@@ -89,12 +96,21 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		if r.ReadOnly {
 			continue
 		}
+		// a rebase stopped on a conflict: the agent resolved files, the
+		// workflow's git.rebase continues it (a commit here would not)
+		rebasing, err := rebaseInProgress(ctx, a.exec, r.Path)
+		if err != nil {
+			return core.JobResult{}, err
+		}
+		if rebasing {
+			continue
+		}
 		d, err := dirty(ctx, a.exec, r.Path)
 		if err != nil {
 			return core.JobResult{}, err
 		}
 		if d {
-			if _, err := CommitAndPush(ctx, a.exec, r.Path, p.CommitMessage); err != nil {
+			if _, err := CommitAndPush(ctx, a.exec, r.Path, p.CommitMessage, false); err != nil {
 				return core.JobResult{}, fmt.Errorf("%s: %w", r.Repo, err)
 			}
 		}

@@ -1,9 +1,26 @@
 package core
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // TopicChild is the topic on which a child reports its end to its parent.
 const TopicChild = "child"
+
+// TopicInterrupt is the topic on which an instance receives an interrupt
+// (Interrupt).
+const TopicInterrupt = "interrupt"
+
+// PortInterrupted is the port taken by the node visit in progress when
+// its instance takes an interrupt. Every node has it; it is routed like
+// any port (on, then defaults.on) and, unconnected, ends the instance.
+const PortInterrupted = "interrupted"
+
+// Interrupt is the message of TopicInterrupt.
+type Interrupt struct {
+	At time.Time
+}
 
 // ExecContext is everything a node type needs to execute one visit.
 // Every side effect goes through Durable, Jobs or Events.
@@ -23,13 +40,23 @@ type ExecContext struct {
 	// Consumed lists the dedupe keys of the events the instance already
 	// consumed; a wait does not accept them again.
 	Consumed []string
+	// Pending are the instance's events received by earlier waits and not
+	// taken (InstanceState.Pending).
+	Pending []Event
 	// Env carries the JS library and the expression scope
 	// (input, vars, nodes, event, failure).
-	Env     EvalEnv
+	Env EvalEnv
+	// Durable is the instance's workflow. Its Recv takes a pending
+	// interrupt instead of waiting and returns ErrInterrupted, once per
+	// instance: a node waiting for something cuts the wait short.
 	Durable Durable
 	Jobs    JobRunner
 	Events  EventWaiter
 	Eval    Evaluator
+	// Interrupted reports whether the instance took an interrupt, taking
+	// a pending one (durably), for nodes that decide something without
+	// waiting (map: start no more items).
+	Interrupted func(ctx context.Context) (bool, error)
 }
 
 // Outcome is the result of executing a node.
@@ -39,6 +66,9 @@ type Outcome struct {
 	Vars   map[string]any
 	// Event is set by nodes that consumed a domain event (wait).
 	Event *Event
+	// Leftover are events a wait received but did not take; the engine
+	// keeps them as pending events of the instance.
+	Leftover []Event
 	// Final ends the instance with the given status (end).
 	Final *Final
 	// Failed marks Port as a failure port of the node type (besides

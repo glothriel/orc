@@ -13,8 +13,7 @@ import (
 // ConflictsFile lists conflicted files for the agent resolving them.
 const ConflictsFile = ".orc/conflicts.md"
 
-// SyncBase merges origin/<from> (default: the manifest base) into the
-// current branch.
+// SyncBase merges origin/<manifest base> into the current branch.
 type SyncBase struct {
 	exec core.Exec
 }
@@ -22,25 +21,14 @@ type SyncBase struct {
 // NewSyncBase returns the git.sync-base handler.
 func NewSyncBase(exec core.Exec) *SyncBase { return &SyncBase{exec: exec} }
 
-type syncParams struct {
-	From string `json:"from"`
-}
-
 // Handle merges the base: up-to-date, merged (committed) or conflict (left
 // in the tree with .orc/conflicts.md).
-func (s *SyncBase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
-	p, err := params[syncParams](job)
-	if err != nil {
-		return core.JobResult{}, err
-	}
+func (s *SyncBase) Handle(ctx context.Context, _ core.Job, ws core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
 	repo, err := ws.Target()
 	if err != nil {
 		return core.JobResult{}, err
 	}
 	base := "origin/" + repo.Manifest.Base
-	if p.From != "" {
-		base = "origin/" + p.From
-	}
 	_, code, err := git(ctx, s.exec, repo.Path, "merge-base", "--is-ancestor", base, "HEAD")
 	if err != nil {
 		return core.JobResult{}, err

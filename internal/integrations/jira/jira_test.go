@@ -212,6 +212,18 @@ func TestADF(t *testing.T) {
 	require.Equal(t, "Title\na\nb\nitem", jira.TextOf(doc))
 	require.Equal(t, "plain", jira.TextOf("plain"))
 	require.Equal(t, "x\ny\nz", jira.TextOf(jira.Doc("x\ny\n\n\n\nz")))
+	link := func(href string) map[string]any {
+		return map[string]any{"type": "text", "text": "site", "marks": []any{map[string]any{"type": "link", "attrs": map[string]any{"href": href}}}}
+	}
+	require.Equal(t, "see site", jira.TextOf(map[string]any{"type": "paragraph", "content": []any{
+		map[string]any{"type": "text", "text": "see "}, link("https://example.com")}}), "other links keep their text")
+	require.Equal(t, "see", jira.TextOf(map[string]any{"type": "paragraph", "content": []any{
+		map[string]any{"type": "text", "text": "see"}, link("https://orc.invalid/m")}}), "orc's marker link is left out")
+}
+
+func lastBlock(doc any) any {
+	content := doc.(map[string]any)["content"].([]any)
+	return content[len(content)-1]
 }
 
 // with returns a copy of m with the key/value pairs added.
@@ -224,4 +236,40 @@ func with(m map[string]any, kv ...any) map[string]any {
 		out[kv[i].(string)] = kv[i+1]
 	}
 	return out
+}
+
+// TestOrcCommentIsBot: orc posting with a person's account (no
+// bot_account_id): its own comments carry the marker link in the body and
+// count as a bot, the person's comments by the same account stay human.
+func TestOrcCommentIsBot(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t) // the client authenticates as "bot-id", unknown to the differ
+	d := jira.NewDiffer("")
+	ref := core.EntityRef{Source: "jira", Kind: "issue", ID: "ABC-1"}
+	e.fj.AddIssue("ABC-1", "To Do")
+	first, err := e.source().Fetch(ctx, ref)
+	require.NoError(t, err)
+	// an old snapshot without the orc flag still decodes
+	delete(first.Data, "comments")
+
+	marker := "flow/jira:ABC-1/0a1b2c3d/ask/1"
+	_, err = jira.NewComments(e.c).Upsert(ctx, core.CommentSpec{Target: "ABC-1", Marker: marker, Body: "questions"})
+	require.NoError(t, err)
+	is, _ := e.fj.Issue("ABC-1")
+	require.Equal(t, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": "orc",
+		"marks": []any{map[string]any{"type": "link", "attrs": map[string]any{"href": "https://orc.invalid/flow%2Fjira:ABC-1%2F0a1b2c3d%2Fask%2F1"}}}}}},
+		lastBlock(is.Comments[0].Body), "the marker: a last paragraph linking \"orc\" to orc.invalid")
+	e.fj.AddComment("ABC-1", "bot-id", "answer")
+	for range 3 { // more than the comments embedded in the issue: paging
+		e.fj.AddComment("ABC-1", "bob", "noise")
+	}
+	second, err := e.source().Fetch(ctx, ref)
+	require.NoError(t, err)
+	evs, err := d.Diff(&first, second)
+	require.NoError(t, err)
+	require.Equal(t, []string{"jira.comment_added", "jira.comment_added", "jira.comment_added", "jira.comment_added", "jira.comment_added"}, types(evs))
+	require.Equal(t, core.Actor{Login: "bot-id", Bot: true}, evs[0].Actor, "the marker marks orc's comment")
+	require.Equal(t, "questions", evs[0].Data["body"], "the marker is not part of the text")
+	require.Equal(t, core.Actor{Login: "bot-id"}, evs[1].Actor, "the same account without the marker is human")
+	require.Equal(t, core.Actor{Login: "bob"}, evs[4].Actor)
 }

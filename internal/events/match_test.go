@@ -42,13 +42,30 @@ func TestMatches(t *testing.T) {
 }
 
 func TestAccepts(t *testing.T) {
-	sub := core.Subscription{ID: "i/w/1", Types: []string{"a", "b"}, Since: t0, Match: map[string]any{"author": "humans"}}
-	e := core.Event{Type: "b", At: t0}
+	sub := core.Subscription{ID: "i/w/1", InstanceID: "i", Since: t0, Events: []core.EventFilter{
+		{Type: "a", Match: map[string]any{"author": "humans"}},
+		{Type: "b", Match: map[string]any{"pr": "org/api#1"}},
+		{Type: "c"},
+	}}
+	e := core.Event{Type: "a", At: t0}
 	require.True(t, events.Accepts(sub, e))
 	e.At = t0.Add(-time.Second)
 	require.False(t, events.Accepts(sub, e), "events before Since do not match")
-	e.At, e.Type = t0, "c"
-	require.False(t, events.Accepts(sub, e))
+	e.At, e.Type = t0, "x"
+	require.False(t, events.Accepts(sub, e), "no filter of the type")
 	e.Type, e.Actor.Bot = "a", true
-	require.False(t, events.Accepts(sub, e))
+	require.False(t, events.Accepts(sub, e), "the filter of a")
+
+	// each type has its own match: b needs pr, c needs nothing
+	require.False(t, events.Accepts(sub, core.Event{Type: "b", At: t0, Data: map[string]any{}}), "a missing key does not match")
+	require.True(t, events.Accepts(sub, core.Event{Type: "b", At: t0, Data: map[string]any{"pr": "org/api#1"}}))
+	require.True(t, events.Accepts(sub, core.Event{Type: "c", At: t0}))
+
+	excl := sub
+	excl.Exclude = []string{"k"}
+	require.False(t, events.Accepts(excl, core.Event{Type: "c", At: t0, DedupeKey: "k"}), "already consumed")
+
+	// a directed event reaches only its instance, whatever its type
+	require.True(t, events.Accepts(sub, core.Event{Type: "c", At: t0, Instance: "i"}))
+	require.False(t, events.Accepts(sub, core.Event{Type: "c", At: t0, Instance: "other"}))
 }

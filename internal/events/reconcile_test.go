@@ -192,3 +192,19 @@ func TestPollerRunAndCursor(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// TestPublish: an event raised inside orc goes to the inbox and is routed
+// once; a duplicate is neither stored nor routed again.
+func TestPublish(t *testing.T) {
+	ctx := context.Background()
+	p := newPipeline(t, "alice")
+	e := core.Event{Type: core.ChatFeedbackEvent, DedupeKey: "chat:c:1", At: t0, Instance: "i"}
+	require.NoError(t, p.rec.Publish(ctx, e))
+	require.NoError(t, p.rec.Publish(ctx, e))
+	require.Equal(t, []string{"chat:c:1"}, p.router.keys())
+	un, err := p.inbox.Unrouted(ctx)
+	require.NoError(t, err)
+	require.Empty(t, un, "marked routed")
+	p.router.err = errors.New("down")
+	require.Error(t, p.rec.Publish(ctx, core.Event{Type: core.ChatFeedbackEvent, DedupeKey: "chat:c:2", At: t0}))
+}

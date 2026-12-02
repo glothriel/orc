@@ -3,6 +3,7 @@ package result_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"path/filepath"
 	"testing"
@@ -159,5 +160,62 @@ func TestSocketProtocolErrors(t *testing.T) {
 		var resp map[string]any
 		require.NoError(t, dec.Decode(&resp))
 		require.NotEmpty(t, resp["error"])
+	}
+}
+
+// TestSendToWorkflowThroughMCP: a chat job offers send_to_workflow only;
+// its calls reach the send function, whose answer or error the agent reads.
+func TestSendToWorkflowThroughMCP(t *testing.T) {
+	ctx := context.Background()
+	c, sock := collector(t)
+	var sent []string
+	srv, err := c.ExpectChat(ctx, "chat/c/1", func(_ context.Context, text string) (string, error) {
+		if text == "refuse" {
+			return "", errors.New("the workflow does not accept feedback right now")
+		}
+		sent = append(sent, text)
+		return "sent to the workflow", nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"mcp-result", "--job", "chat/c/1", "--socket", sock}, srv.Args)
+
+	cs, _ := mcpClient(t, sock, "chat/c/1")
+	tools, err := cs.ListTools(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, tools.Tools, 1)
+	require.Equal(t, result.SendToolName, tools.Tools[0].Name)
+	require.Contains(t, tools.Tools[0].Description, "explicitly confirmed", "the agent must get the user's OK first")
+
+	call := func(args map[string]any) (string, bool) {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: result.SendToolName, Arguments: args})
+		require.NoError(t, err)
+		return res.Content[0].(*mcp.TextContent).Text, res.IsError
+	}
+	text, isErr := call(map[string]any{"text": "add X to the plan"})
+	require.False(t, isErr, text)
+	require.Equal(t, "sent to the workflow", text)
+	text, isErr = call(map[string]any{"text": "refuse"})
+	require.True(t, isErr)
+	require.Contains(t, text, "does not accept feedback")
+	require.Equal(t, []string{"add X to the plan"}, sent)
+
+	// the chat job takes no submit_result; a result job takes no send
+	conn, err := net.Dial("unix", sock)
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	_, err = c.Expect(ctx, "job/2", core.ResultContract{})
+	require.NoError(t, err)
+	dec := json.NewDecoder(conn)
+	for _, line := range []string{
+		`{"op":"submit","job":"chat/c/1","args":{"summary":"x"}}`,
+		`{"op":"send","job":"job/2","args":{"text":"x"}}`,
+		`{"op":"send","job":"chat/c/1","args":{"text":"  "}}`,
+		`{"op":"send","job":"nope","args":{"text":"x"}}`,
+	} {
+		_, err := conn.Write([]byte(line + "\n"))
+		require.NoError(t, err)
+		var resp map[string]any
+		require.NoError(t, dec.Decode(&resp))
+		require.NotEmpty(t, resp["error"], line)
 	}
 }

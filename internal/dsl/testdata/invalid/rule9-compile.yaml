@@ -9,9 +9,9 @@ nodes:
     on: { ok: second }
   second:
     type: wait
-    event: pr.merged
-    match: { pr: "{{ vars.pr + }}" }
-    on: { event: third }
+    event:
+      - { type: pr.merged, match: { pr: "{{ vars.pr + }}" } }
+    on: { pr.merged: third }
   third:
     type: jira.comment
     body: "Hello {{ unclosed"

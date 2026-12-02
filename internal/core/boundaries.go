@@ -48,7 +48,9 @@ type Durable interface {
 	// Step runs fn once and records its result; on replay it returns the
 	// recorded result. The result is JSON-decoded into out (may be nil).
 	Step(ctx context.Context, name string, fn StepFunc, out any) error
-	// Recv waits for a message on topic. ok is false on timeout.
+	// Recv waits for a message on topic. ok is false on timeout; a zero
+	// timeout waits forever, a negative one does not wait (ok is false
+	// when no message is pending).
 	Recv(ctx context.Context, topic string, timeout time.Duration, out any) (ok bool, err error)
 	// Send delivers msg to another instance on topic.
 	Send(ctx context.Context, instanceID, topic string, msg any) error
@@ -56,12 +58,23 @@ type Durable interface {
 	StartChild(ctx context.Context, in RunInput) error
 }
 
-// WorkflowHost operates workflows from the outside.
-type WorkflowHost interface {
+// Workflows operates instances' workflows from the outside.
+type Workflows interface {
 	// Start starts an instance; idempotent by InstanceID.
 	Start(ctx context.Context, in RunInput) error
 	// Send delivers a message to an instance.
 	Send(ctx context.Context, instanceID, topic string, msg any) error
+	// Cancel stops an instance's workflow for good: an execution in
+	// progress is interrupted (Cancel returns once it stopped) and the
+	// workflow never runs again, not even after a restart. Cancelling a
+	// cancelled workflow does nothing. ErrNotFound for an unknown
+	// instance, ErrInstanceEnded when its workflow already returned.
+	Cancel(ctx context.Context, instanceID string) error
+}
+
+// WorkflowHost runs workflows: their operations and the host's lifecycle.
+type WorkflowHost interface {
+	Workflows
 	// Launch resumes interrupted instances after a restart.
 	Launch(ctx context.Context) error
 	// Close stops the host.
@@ -90,12 +103,22 @@ type ExprAnalyzer interface {
 // durable dispatch and waiting for the result.
 type JobRunner interface {
 	Run(ctx context.Context, d Durable, req JobRequest) (JobResult, error)
+	// Cancel finishes an unfinished job from the outside (its instance is
+	// terminated or interrupted) with an error result, delivered to the
+	// instance like any result (a Run waiting for it returns): it is not
+	// sent to an edge again, a later result is ignored and its edge is
+	// asked to stop it. Unknown and finished jobs are left alone.
+	Cancel(ctx context.Context, jobID string) error
 }
 
 // EventWaiter subscribes to domain events, receives one and unsubscribes,
 // including events that arrived before the subscription.
 type EventWaiter interface {
 	Wait(ctx context.Context, d Durable, req WaitRequest) (WaitResult, error)
+	// Cancel removes a subscription of an instance from the outside (the
+	// instance is terminated or interrupted), so no event is delivered to
+	// it any more, and a Wait blocked on it returns Interrupted.
+	Cancel(ctx context.Context, instanceID, subscriptionID string) error
 }
 
 // Clock is the only source of time.

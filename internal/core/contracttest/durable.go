@@ -2,6 +2,7 @@ package contracttest
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -84,6 +85,57 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 		})
 		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
 		require.False(t, <-got)
+	})
+
+	t.Run("recv without waiting", func(t *testing.T) {
+		got := make(chan stepOut, 2)
+		sent := make(chan struct{})
+		h := newHost(t, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+			var msg stepOut
+			ok, err := d.Recv(ctx, "topic", -1, &msg)
+			if err != nil || ok {
+				return fmt.Errorf("first recv: ok %v: %w", ok, err)
+			}
+			got <- msg
+			<-sent
+			if ok, err := d.Recv(ctx, "topic", -1, &msg); err != nil || !ok {
+				return fmt.Errorf("second recv: ok %v: %w", ok, err)
+			}
+			got <- msg
+			return nil
+		})
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.Equal(t, stepOut{}, <-got, "nothing pending: no wait")
+		require.NoError(t, h.Send(ctx, "w1", "topic", stepOut{N: 2}))
+		close(sent)
+		require.Equal(t, stepOut{N: 2}, <-got, "a pending message is taken")
+	})
+
+	t.Run("cancel stops a workflow for good", func(t *testing.T) {
+		parked := make(chan struct{})
+		woke := make(chan struct{}, 1)
+		h := newHost(t, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+			if err := d.Step(ctx, "a", func(context.Context) (any, error) { return nil, nil }, nil); err != nil {
+				return err
+			}
+			close(parked)
+			if _, err := d.Recv(ctx, "topic", 0, nil); err != nil {
+				return err
+			}
+			woke <- struct{}{}
+			return nil
+		})
+		require.ErrorIs(t, h.Cancel(ctx, "unknown"), core.ErrNotFound)
+		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		<-parked
+		require.NoError(t, h.Cancel(ctx, "w1"), "interrupts the parked execution and waits for it")
+		require.NoError(t, h.Cancel(ctx, "w1"), "cancelling again does nothing")
+		require.NoError(t, h.Send(ctx, "w1", "topic", stepOut{N: 1}))
+		select {
+		case <-woke:
+			t.Fatal("a cancelled workflow received a message")
+		case <-time.After(100 * time.Millisecond):
+		}
 	})
 
 	t.Run("child sends to parent", func(t *testing.T) {

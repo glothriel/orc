@@ -16,9 +16,11 @@ func NewPush(exec core.Exec) *Push { return &Push{exec: exec} }
 
 type pushParams struct {
 	Message string `json:"message"`
+	Force   bool   `json:"force"`
 }
 
-// Handle commits (when dirty or merging) and pushes; the result carries sha.
+// Handle commits (when dirty or merging) and pushes (force: with lease);
+// the result carries sha.
 func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
 	prm, err := params[pushParams](job)
 	if err != nil {
@@ -31,7 +33,7 @@ func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _
 	if prm.Message == "" {
 		prm.Message = job.ID
 	}
-	sha, err := CommitAndPush(ctx, p.exec, repo.Path, prm.Message)
+	sha, err := CommitAndPush(ctx, p.exec, repo.Path, prm.Message, prm.Force)
 	if err != nil {
 		return core.JobResult{}, err
 	}

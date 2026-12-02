@@ -14,16 +14,13 @@ type Wait struct{}
 // NewWait returns the wait node type.
 func NewWait() Wait { return Wait{} }
 
-// Ports: event for a single type, one port per type for a list, plus
-// timeout when set.
+// Ports: one per event type of event, plus timeout when set.
 func (Wait) Ports(spec core.NodeSpec) []string {
 	var ports []string
-	switch v := spec.Attrs["event"].(type) {
-	case string:
-		ports = append(ports, PortEvent)
-	default:
-		types, _ := stringList(v)
-		ports = append(ports, types...)
+	for _, e := range eventEntries(spec.Attrs["event"]) {
+		if t, ok := e["type"].(string); ok {
+			ports = append(ports, t)
+		}
 	}
 	if _, ok := spec.Attrs["timeout"]; ok {
 		ports = append(ports, PortTimeout)
@@ -31,40 +28,76 @@ func (Wait) Ports(spec core.NodeSpec) []string {
 	return ports
 }
 
-// Validate checks event, match and timeout.
+// eventEntries returns the mapping entries of a wait's event list.
+func eventEntries(v any) []map[string]any {
+	list, _ := v.([]any)
+	var out []map[string]any
+	for _, e := range list {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// waitForm is the only form of a wait's events, quoted in problems.
+const waitForm = "event: [{type: <event type>, match: {...}}, ...]"
+
+// Validate checks event (a non-empty list of {type, match} with unique
+// types) and timeout.
 func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
+	if _, ok := spec.Attrs["match"]; ok {
+		return []core.Problem{problem(spec, "match", "wait has no match: give each event its own, %s", waitForm)}
+	}
 	probs := checkAttrs(spec, []attr{
-		{name: "event", kind: kindStringOrList, required: true},
-		{name: "match", kind: kindMap},
+		{name: "event", kind: kindAny, required: true},
 		{name: "timeout", kind: kindDuration},
 	})
-	if types, ok := stringOrList(spec.Attrs["event"]); ok {
-		seen := map[string]bool{}
-		for _, t := range types {
-			if t == "" || seen[t] || t == PortTimeout {
-				probs = append(probs, problem(spec, "event", "event types must be unique, non-empty and not %q", PortTimeout))
-				break
-			}
-			seen[t] = true
+	list, ok := spec.Attrs["event"].([]any)
+	if _, has := spec.Attrs["event"]; has && (!ok || len(list) == 0) {
+		return append(probs, problem(spec, "event", "event must be a non-empty list: %s", waitForm))
+	}
+	seen := map[string]bool{}
+	for i, e := range list {
+		m, ok := e.(map[string]any)
+		if !ok {
+			probs = append(probs, problem(spec, "event", "event[%d] must be a mapping {type, match}: %s", i, waitForm))
+			continue
 		}
-		if len(types) == 0 {
-			probs = append(probs, problem(spec, "event", "event list is empty"))
+		for k := range m {
+			if k != "type" && k != "match" {
+				probs = append(probs, problem(spec, "event", "event[%d]: unknown key %q (type, match)", i, k))
+			}
+		}
+		t, _ := m["type"].(string)
+		switch {
+		case t == "":
+			probs = append(probs, problem(spec, "event", "event[%d]: type is required", i))
+		case t == PortTimeout:
+			probs = append(probs, problem(spec, "event", "event[%d]: type must not be %q", i, PortTimeout))
+		case seen[t]:
+			probs = append(probs, problem(spec, "event", "event[%d]: type %s appears twice", i, t))
+		}
+		seen[t] = true
+		if mt, has := m["match"]; has {
+			if _, ok := mt.(map[string]any); !ok {
+				probs = append(probs, problem(spec, "event", "event[%d]: match must be a mapping", i))
+			}
 		}
 	}
 	return append(probs, noWorkspace(spec)...)
 }
 
-// Execute renders match and waits for the event.
+// Execute renders the event filters and waits for an event; the port is
+// its type (interrupted when the wait was cut short).
 func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
-	types, _ := stringOrList(spec.Attrs["event"])
-	_, single := spec.Attrs["event"].(string)
 	req := core.WaitRequest{
-		SubscriptionID: fmt.Sprintf("%s/%s/%d", x.Instance.InstanceID, x.Node, x.Visit),
+		SubscriptionID: core.VisitID(x.Instance.InstanceID, x.Node, x.Visit),
 		InstanceID:     x.Instance.InstanceID,
 		Prefix:         x.Prefix,
-		Types:          types,
 		Since:          x.EventsSince,
 		Exclude:        x.Consumed,
+		Pending:        x.Pending,
 	}
 	if t, ok := spec.Attrs["timeout"].(string); ok {
 		d, err := parseDuration(t)
@@ -73,28 +106,33 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		}
 		req.Timeout = d
 	}
-	if m, ok := spec.Attrs["match"]; ok {
-		if err := x.Durable.Step(ctx, x.Prefix+"/match", func(ctx context.Context) (any, error) {
-			v, err := x.Eval.Render(ctx, x.Env, m)
-			if err != nil {
-				return nil, fmt.Errorf("render match: %w", err)
-			}
-			return v, nil
-		}, &req.Match); err != nil {
-			return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
+	var rendered []struct {
+		Type  string         `json:"type"`
+		Match map[string]any `json:"match"`
+	}
+	if err := x.Durable.Step(ctx, x.Prefix+"/match", func(ctx context.Context) (any, error) {
+		v, err := x.Eval.Render(ctx, x.Env, spec.Attrs["event"])
+		if err != nil {
+			return nil, fmt.Errorf("render event: %w", err)
 		}
+		return v, nil
+	}, &rendered); err != nil {
+		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	for _, e := range rendered {
+		req.Events = append(req.Events, core.EventFilter{Type: e.Type, Match: e.Match})
 	}
 	res, err := x.Events.Wait(ctx, x.Durable, req)
 	if err != nil {
 		return core.Outcome{}, fmt.Errorf("wait: %w", err)
 	}
-	if res.TimedOut {
-		return core.Outcome{Port: PortTimeout, Output: map[string]any{}}, nil
+	switch {
+	case res.Interrupted:
+		return core.Outcome{Port: core.PortInterrupted, Output: map[string]any{}, Leftover: res.Leftover}, nil
+	case res.TimedOut:
+		return core.Outcome{Port: PortTimeout, Output: map[string]any{}, Leftover: res.Leftover}, nil
 	}
 	port := res.Event.Type
-	if single {
-		port = PortEvent
-	}
 	b, err := json.Marshal(res.Event)
 	if err != nil {
 		return core.Outcome{}, fmt.Errorf("encode event: %w", err)
@@ -104,5 +142,5 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		return core.Outcome{}, fmt.Errorf("decode event: %w", err)
 	}
 	ev := res.Event
-	return core.Outcome{Port: port, Output: out, Event: &ev}, nil
+	return core.Outcome{Port: port, Output: out, Event: &ev, Leftover: res.Leftover}, nil
 }

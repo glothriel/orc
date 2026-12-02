@@ -87,6 +87,7 @@ func edgeTests() map[string]func(*testing.T, transport) {
 		"edge restart during job":       testEdgeRestartDuringJob,
 		"cancel and errors":             testCancelAndErrors,
 		"reconnect":                     testReconnect,
+		"feedback round trip":           testFeedback,
 	}
 }
 
@@ -291,4 +292,40 @@ func testReconnect(t *testing.T, tr transport) {
 	e.clock.Advance(time.Second)
 	require.Equal(t, "e1", <-e.cp.connected)
 	require.Equal(t, core.JobOK, e.cp.result(t).Result.Status)
+}
+
+// testFeedback: SendFeedback waits for the CP's answer to its request;
+// an error answer, a duplicate answer and an answer without a request
+// are handled.
+func testFeedback(t *testing.T, tr transport) {
+	e := newEnv(t, tr)
+	ed := edge.New(edge.Config{ID: "e1", Repos: []string{"org/api"}, Root: e.root},
+		edge.Deps{Client: e.tr.newClient(), Handlers: e.handlers, Workspaces: e.ws, Clock: e.clock})
+	ctx, cancel := context.WithCancel(e.ctx)
+	done := make(chan struct{})
+	go func() { _ = ed.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	require.Equal(t, "e1", <-e.cp.connected)
+
+	reply := func(msg, errText string) {
+		m := e.cp.next(t)
+		require.NotNil(t, m.Feedback)
+		require.Equal(t, "chat/c/1", m.Feedback.JobID)
+		require.Equal(t, "add X", m.Feedback.Text)
+		r := core.FeedbackReply{RequestID: m.Feedback.RequestID, Message: msg, Error: errText}
+		require.NoError(t, e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &r}))
+		require.NoError(t, e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &r}), "a duplicate is dropped")
+	}
+	require.NoError(t, e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &core.FeedbackReply{RequestID: "unknown"}}))
+	go reply("sent", "")
+	msg, err := ed.SendFeedback(e.ctx, "chat/c/1", "add X")
+	require.NoError(t, err)
+	require.Equal(t, "sent", msg)
+	go reply("", "no wait accepts feedback")
+	_, err = ed.SendFeedback(e.ctx, "chat/c/1", "add X")
+	require.ErrorContains(t, err, "no wait accepts feedback")
+	cctx, ccancel := context.WithCancel(e.ctx)
+	ccancel()
+	_, err = ed.SendFeedback(cctx, "chat/c/1", "add X")
+	require.Error(t, err)
 }

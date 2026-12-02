@@ -61,9 +61,9 @@ nodes:
   # the bot's own merges do not match
   merged:
     type: wait
-    event: pr.merged
-    match: { repo: "{{vars.catalog.map(r => r.repo)}}", author: humans }
-    on: { event: done }
+    event:
+      - { type: pr.merged, match: { repo: "{{vars.catalog.map(r => r.repo)}}", author: humans } }
+    on: { pr.merged: done }
   report:
     type: jira.comment
     as: orchestrator

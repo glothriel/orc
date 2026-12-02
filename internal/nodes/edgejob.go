@@ -13,7 +13,7 @@ import (
 // step; raw params are added as they are.
 func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind string, params, raw map[string]any) (core.JobRequest, error) {
 	req := core.JobRequest{
-		ID:         core.JobID(x.Instance.InstanceID, x.Node, x.Visit),
+		ID:         core.VisitID(x.Instance.InstanceID, x.Node, x.Visit),
 		InstanceID: x.Instance.InstanceID, Node: x.Node, Visit: x.Visit, Kind: kind,
 	}
 	tmpl := mergeWorkspace(x.Definition.Workspace, spec.Workspace)

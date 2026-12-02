@@ -28,8 +28,8 @@ func TestProblemString(t *testing.T) {
 	require.Equal(t, "a.yaml:3: bad", core.Problem{File: "a.yaml", Line: 3, Message: "bad"}.String())
 }
 
-func TestJobID(t *testing.T) {
-	require.Equal(t, "demo/1/plan/2", core.JobID("demo/1", "plan", 2))
+func TestVisitID(t *testing.T) {
+	require.Equal(t, "demo/1/plan/2", core.VisitID("demo/1", "plan", 2))
 }
 
 func TestRepoPatterns(t *testing.T) {
@@ -56,4 +56,20 @@ func TestRepoPatterns(t *testing.T) {
 	for _, bad := range []string{"", "org", "/api", "org/", "org/a/b", "*/api", "org/a*"} {
 		require.Error(t, core.CheckRepoPattern(bad), bad)
 	}
+}
+
+func TestChatJobIDs(t *testing.T) {
+	id := core.ChatJobID("c1", 3)
+	require.Equal(t, "chat/c1/3", id)
+	chat, n, ok := core.ChatOfJob(id)
+	require.True(t, ok)
+	require.Equal(t, "c1", chat)
+	require.Equal(t, 3, n)
+	for _, bad := range []string{"i/n/1", "chat/", "chat/c1", "chat//1", "chat/c1/x", "chat/c1/0"} {
+		_, _, ok := core.ChatOfJob(bad)
+		require.False(t, ok, bad)
+	}
+	require.False(t, core.Chat{}.Running())
+	require.True(t, core.Chat{Turns: []core.ChatTurn{{}}}.Running())
+	require.False(t, core.Chat{Turns: []core.ChatTurn{{Status: core.JobOK}}}.Running())
 }

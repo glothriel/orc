@@ -74,6 +74,19 @@ func (r *Reconcile) Reconcile(ctx context.Context, ref core.EntityRef) error {
 	return r.route(ctx, added)
 }
 
+// Publish adds an event raised inside orc (not observed on an entity,
+// e.g. feedback from a side chat) to the inbox and routes it when it is new.
+func (r *Reconcile) Publish(ctx context.Context, ev core.Event) error {
+	isNew, err := r.d.Inbox.Add(ctx, ev)
+	if err != nil {
+		return fmt.Errorf("publish %s: %w", ev.DedupeKey, err)
+	}
+	if !isNew {
+		return nil
+	}
+	return r.route(ctx, []core.Event{ev})
+}
+
 // RouteUnrouted routes the events added to the inbox but never marked
 // routed (a crash between Add and Route); called at CP start.
 func (r *Reconcile) RouteUnrouted(ctx context.Context) error {

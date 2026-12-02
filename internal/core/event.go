@@ -18,6 +18,10 @@ type Event struct {
 	Data      map[string]any `json:"data"`
 	DedupeKey string         `json:"dedupe_key"`
 	At        time.Time      `json:"at"`
+	// Instance directs the event to one instance: only its subscriptions
+	// receive it and it starts no instance. Empty: a domain event that
+	// every matching subscription and trigger receives.
+	Instance string `json:"instance,omitempty"`
 }
 
 // EntityRef identifies an external entity (PR, Jira issue).
@@ -39,11 +43,36 @@ type Subscription struct {
 	// ID is "<instance>/<node>/<visit>".
 	ID         string
 	InstanceID string
-	Types      []string
-	Match      map[string]any
+	Events     []EventFilter
 	Since      time.Time
 	// Exclude lists dedupe keys of events the instance already consumed.
 	Exclude []string `json:",omitempty"`
+}
+
+// EventFilter selects the events of one type whose fields satisfy Match
+// (see events.Matches).
+type EventFilter struct {
+	Type  string
+	Match map[string]any `json:",omitempty"`
+}
+
+// Types returns the event types of a subscription, in order.
+func (s Subscription) Types() []string {
+	out := make([]string, len(s.Events))
+	for i, f := range s.Events {
+		out[i] = f.Type
+	}
+	return out
+}
+
+// Filter returns the subscription's filter of an event type.
+func (s Subscription) Filter(typ string) (EventFilter, bool) {
+	for _, f := range s.Events {
+		if f.Type == typ {
+			return f, true
+		}
+	}
+	return EventFilter{}, false
 }
 
 // WaitRequest is what the wait node asks the event waiter for.
@@ -51,8 +80,7 @@ type WaitRequest struct {
 	SubscriptionID string
 	InstanceID     string
 	Prefix         string
-	Types          []string
-	Match          map[string]any
+	Events         []EventFilter
 	// Since is the start of the visit before the wait (see
 	// ExecContext.EventsSince); Exclude are the events the instance
 	// already consumed.
@@ -60,12 +88,23 @@ type WaitRequest struct {
 	Exclude []string
 	// Timeout of zero means wait forever.
 	Timeout time.Duration
+	// Pending are events earlier waits of the instance received but did
+	// not take (see InstanceState.Pending); the wait takes the earliest it
+	// accepts before subscribing, whatever Since says.
+	Pending []Event
 }
 
 // WaitResult is the outcome of waiting for an event.
 type WaitResult struct {
 	Event    Event
 	TimedOut bool
+	// Interrupted: the wait was cut short, by an interrupt of its
+	// instance (ErrInterrupted from Recv) or by EventWaiter.Cancel.
+	Interrupted bool
+	// Leftover are the other events the subscription accepted and did not
+	// take (several arrived together, or one came while the wait was
+	// ending); they become pending events of the instance.
+	Leftover []Event
 }
 
 // PollCursor records how far a source was polled.

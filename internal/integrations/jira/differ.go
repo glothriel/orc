@@ -40,32 +40,32 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	}
 	subject := "jira:" + c.Issue
 	taken := cur.TakenAt.UTC().Format(time.RFC3339Nano)
-	newEvent := func(typ, id string, a actor, extra map[string]any) core.Event {
+	newEvent := func(typ, id string, a core.Actor, extra map[string]any) core.Event {
 		data := map[string]any{"issue": c.Issue, "summary": c.Summary, "description": c.Description}
 		for k, v := range extra {
 			data[k] = v
 		}
 		return core.Event{Type: typ, Subject: subject, Data: data, At: cur.TakenAt,
-			Actor:     core.Actor{Login: a.Login, Bot: d.botAccountID != "" && a.Login == d.botAccountID},
+			Actor:     a,
 			DedupeKey: fmt.Sprintf("%s:%s:%s", subject, typ, id)}
 	}
 	var out []core.Event
 	had, has := set(p.Labels), set(c.Labels)
 	for _, l := range c.Labels {
 		if !had[l] {
-			out = append(out, newEvent(EventLabelAdded, l+"@"+taken, actor{}, map[string]any{"label": l}))
+			out = append(out, newEvent(EventLabelAdded, l+"@"+taken, core.Actor{}, map[string]any{"label": l}))
 		}
 	}
 	for _, l := range p.Labels {
 		if !has[l] {
-			out = append(out, newEvent(EventLabelRemoved, l+"@"+taken, actor{}, map[string]any{"label": l}))
+			out = append(out, newEvent(EventLabelRemoved, l+"@"+taken, core.Actor{}, map[string]any{"label": l}))
 		}
 	}
 	if prev == nil {
 		return out, nil
 	}
 	if p.Status != c.Status {
-		out = append(out, newEvent(EventStatusChanged, c.Status+"@"+taken, actor{}, map[string]any{"from": p.Status, "to": c.Status}))
+		out = append(out, newEvent(EventStatusChanged, c.Status+"@"+taken, core.Actor{}, map[string]any{"from": p.Status, "to": c.Status}))
 	}
 	known := map[string]bool{}
 	for _, cm := range p.Comments {
@@ -73,10 +73,17 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	}
 	for _, cm := range c.Comments {
 		if !known[cm.ID] {
-			out = append(out, newEvent(EventCommentAdded, cm.ID, cm.Author, map[string]any{"comment_id": cm.ID, "body": cm.Body}))
+			out = append(out, newEvent(EventCommentAdded, cm.ID, d.author(cm), map[string]any{"comment_id": cm.ID, "body": cm.Body}))
 		}
 	}
 	return out, nil
+}
+
+// author is the actor of a comment; a comment written by orc counts as a
+// bot even when orc posts with a person's account.
+func (d *Differ) author(cm comment) core.Actor {
+	login := cm.Author.Login
+	return core.Actor{Login: login, Bot: cm.Orc || (d.botAccountID != "" && login == d.botAccountID)}
 }
 
 func set(list []string) map[string]bool {

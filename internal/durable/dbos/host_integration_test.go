@@ -69,6 +69,43 @@ func TestNondeterminism(t *testing.T) {
 	require.NoError(t, second.Wait(ctx, "w"))
 }
 
+// TestGracefulStopKeepsInstances: the context the host was created with
+// ends (Ctrl-C of orc dev) and the host is closed while an instance waits;
+// the instance stays pending, the next host recovers it and it finishes.
+func TestGracefulStopKeepsInstances(t *testing.T) {
+	dir := t.TempDir()
+	waiting := make(chan struct{})
+	wf := func(ctx context.Context, d core.Durable, _ core.RunInput) error {
+		if err := d.Step(ctx, "a", func(context.Context) (any, error) { return 1, nil }, nil); err != nil {
+			return err
+		}
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+		var msg string
+		if _, err := d.Recv(ctx, "go", 0, &msg); err != nil {
+			return err
+		}
+		return d.Step(ctx, "b", func(context.Context) (any, error) { return msg, nil }, nil)
+	}
+	sigCtx, interrupt := context.WithCancel(context.Background())
+	first, err := durabledbos.New(sigCtx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, wf)
+	require.NoError(t, err)
+	require.NoError(t, first.Launch(sigCtx))
+	require.NoError(t, first.Start(sigCtx, core.RunInput{InstanceID: "w"}))
+	<-waiting
+	interrupt() // Ctrl-C: the process context ends before Close
+	require.NoError(t, first.Close(context.Background()))
+
+	second := newHost(t, dir, wf)
+	ctx := context.Background()
+	require.NoError(t, second.Send(ctx, "w", "go", "on"))
+	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	require.NoError(t, second.Wait(waitCtx, "w"), "the instance was recovered, not cancelled")
+}
+
 // TestSendToUnknownWorkflow: DBOS rejects a message to a workflow that does
 // not exist; the error is core.ErrNotFound so callers drop the message.
 func TestSendToUnknownWorkflow(t *testing.T) {
@@ -143,4 +180,54 @@ func TestSendWakesRecv(t *testing.T) {
 	require.Less(t, await("b", func() { require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "sender"})) }), budget)
 	require.NoError(t, h.Wait(ctx, "receiver"))
 	require.NoError(t, h.Wait(ctx, "sender"))
+}
+
+// TestCancel: a cancelled workflow is interrupted at once (also in a Recv
+// without timeout) and a restarted host does not recover it; a workflow
+// that returned cannot be cancelled.
+func TestCancel(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	parked := make(chan struct{}, 1)
+	resumed := make(chan struct{}, 1)
+	wf := func(ctx context.Context, d core.Durable, in core.RunInput) error {
+		if in.InstanceID == "quick" {
+			return nil
+		}
+		if err := d.Step(ctx, "a", func(context.Context) (any, error) { return nil, nil }, nil); err != nil {
+			return err
+		}
+		select {
+		case parked <- struct{}{}:
+		default:
+			resumed <- struct{}{}
+		}
+		_, err := d.Recv(ctx, "go", 0, nil)
+		return err
+	}
+	first, err := durabledbos.New(ctx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, wf)
+	require.NoError(t, err)
+	require.NoError(t, first.Launch(ctx))
+	require.NoError(t, first.Start(ctx, core.RunInput{InstanceID: "quick"}))
+	require.NoError(t, first.Wait(ctx, "quick"))
+	require.ErrorIs(t, first.Cancel(ctx, "quick"), core.ErrInstanceEnded)
+	require.ErrorIs(t, first.Cancel(ctx, "missing"), core.ErrNotFound)
+
+	require.NoError(t, first.Start(ctx, core.RunInput{InstanceID: "w"}))
+	<-parked
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	require.NoError(t, first.Cancel(cctx, "w"))
+	require.NoError(t, first.Cancel(cctx, "w"), "idempotent")
+	require.Error(t, first.Wait(cctx, "w"))
+	require.NoError(t, first.Close(ctx))
+
+	second := newHost(t, dir, wf)
+	require.NoError(t, second.Send(ctx, "w", "go", 1))
+	select {
+	case <-resumed:
+		t.Fatal("a cancelled workflow was recovered")
+	case <-time.After(500 * time.Millisecond):
+	}
+	require.ErrorIs(t, second.Cancel(ctx, "quick"), core.ErrInstanceEnded)
 }

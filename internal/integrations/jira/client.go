@@ -109,16 +109,10 @@ type account struct {
 	DisplayName string `json:"displayName"`
 }
 
-type property struct {
-	Key   string         `json:"key"`
-	Value map[string]any `json:"value"`
-}
-
 type apiComment struct {
-	ID         string     `json:"id"`
-	Author     account    `json:"author"`
-	Body       any        `json:"body"`
-	Properties []property `json:"properties"`
+	ID     string  `json:"id"`
+	Author account `json:"author"`
+	Body   any     `json:"body"`
 }
 
 type commentPage struct {
@@ -129,13 +123,10 @@ type commentPage struct {
 }
 
 // comments lists every comment of an issue.
-func (c *Client) comments(ctx context.Context, key, expand string) ([]apiComment, error) {
+func (c *Client) comments(ctx context.Context, key string) ([]apiComment, error) {
 	var all []apiComment
 	for {
 		path := fmt.Sprintf("/rest/api/3/issue/%s/comment?startAt=%d&maxResults=100", key, len(all))
-		if expand != "" {
-			path += "&expand=" + expand
-		}
 		var page commentPage
 		if err := c.do(ctx, http.MethodGet, path, nil, &page); err != nil {
 			return nil, err

@@ -1,7 +1,7 @@
 # Test fixture: one change on its own branch from "feature", a pull
-# request into it, a sync with the current "feature" right before the
-# merge (a conflict goes back to the agent's session), and a new sync when
-# the merge fails.
+# request into it, a rebase onto the current "feature" right before the
+# merge (a conflict goes back to the agent's session), and a new rebase
+# when the merge fails.
 version: 1
 name: change
 input:
@@ -32,29 +32,34 @@ nodes:
   pr:
     type: github.pr
     title: "change {{input.id}}"
-    on: { done: sync }
-  sync:
-    type: git.sync-base
-    from: feature
-    on: { up-to-date: merge, merged: push-sync, conflict: resolve }
+    on: { done: rebase }
+  # right before the merge: the change as one commit on top of the current
+  # "feature" (a conflict goes back to the agent's session, then the same
+  # node continues the rebase); a failed merge rebases again
+  rebase:
+    type: git.rebase
+    onto: feature
+    message: "change {{input.id}}"
+    on: { up-to-date: push-rebase, rebased: push-rebase, conflict: resolve }
   resolve:
     type: agent
     session: continue(implement)
     budget: merge_fix
-    prompt: "Resolve the conflicts in {{nodes.sync.conflicts.join(', ')}}."
-    on: { done: push-sync }
-  push-sync:
+    prompt: "Resolve the conflicts in {{nodes.rebase.conflicts.join(', ')}}."
+    on: { done: rebase }
+  push-rebase:
     type: git.push
-    message: "Merge feature into change/{{input.id}}"
+    force: true
     on: { done: merge }
   merge:
     type: github.merge
     pr: "{{nodes.pr.repo + '#' + nodes.pr.pr}}"
+    method: rebase
     on: { done: done, failed: resync }
   resync:
     type: script
     budget: merge_sync
-    code: "return { port: 'sync' }"
-    on: { sync: sync }
+    code: "return { port: 'rebase' }"
+    on: { rebase: rebase }
   done: { type: end }
   stop: { type: end, status: failed }

@@ -43,8 +43,9 @@ func NewRunner(runners map[string]RunnerConfig, logger *slog.Logger) *Runner {
 	return &Runner{runners: runners, logger: logger}
 }
 
-// Open starts the agent process, initializes ACP and opens a new session
-// or loads spec.SessionID (which requires the loadSession capability).
+// Open starts the agent process, initializes ACP and opens a new session,
+// loads spec.SessionID (which requires the loadSession capability) or
+// forks spec.ForkFrom (which requires sessionCapabilities.fork).
 func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSession, error) {
 	cfg, ok := r.runners[spec.Runner]
 	if !ok {
@@ -84,12 +85,14 @@ func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSessi
 }
 
 type session struct {
-	cmd    *exec.Cmd
-	stderr *lockedBuffer
-	conn   *acpsdk.ClientSideConnection
-	client *client
-	id     string
-	once   sync.Once
+	cmd     *exec.Cmd
+	stderr  *lockedBuffer
+	conn    *acpsdk.ClientSideConnection
+	client  *client
+	id      string
+	cwd     string
+	canFork bool
+	once    sync.Once
 }
 
 func (s *session) open(ctx context.Context, cwd string, spec core.AgentSpec) error {
@@ -110,6 +113,19 @@ func (s *session) open(ctx context.Context, cwd string, spec core.AgentSpec) err
 			env = append(env, acpsdk.EnvVariable{Name: k, Value: m.Env[k]})
 		}
 		servers = append(servers, acpsdk.McpServer{Stdio: &acpsdk.McpServerStdio{Name: m.Name, Command: m.Command, Args: m.Args, Env: env}})
+	}
+	s.cwd = cwd
+	s.canFork = init.AgentCapabilities.SessionCapabilities.Fork != nil
+	if spec.ForkFrom != "" {
+		if !s.canFork {
+			return fmt.Errorf("agent cannot fork session %s: %w", spec.ForkFrom, core.ErrAffinityLost)
+		}
+		resp, err := s.conn.UnstableForkSession(ctx, acpsdk.UnstableForkSessionRequest{SessionId: acpsdk.SessionId(spec.ForkFrom), Cwd: cwd, McpServers: servers})
+		if err != nil {
+			return fmt.Errorf("acp session/fork %s: %w: %w", spec.ForkFrom, core.ErrAffinityLost, err)
+		}
+		s.id = string(resp.SessionId)
+		return nil
 	}
 	if spec.SessionID != "" {
 		if !init.AgentCapabilities.LoadSession {
@@ -140,6 +156,19 @@ func (s *session) Prompt(ctx context.Context, text string, sink core.ProgressSin
 		return fmt.Errorf("acp session/prompt: %w (stderr: %s)", err, strings.TrimSpace(s.stderr.String()))
 	}
 	return nil
+}
+
+// Snapshot forks the session without a prompt (session/fork, an unstable
+// ACP method); "" when the agent does not offer it.
+func (s *session) Snapshot(ctx context.Context) (string, error) {
+	if !s.canFork {
+		return "", nil
+	}
+	resp, err := s.conn.UnstableForkSession(ctx, acpsdk.UnstableForkSessionRequest{SessionId: acpsdk.SessionId(s.id), Cwd: s.cwd, McpServers: []acpsdk.McpServer{}})
+	if err != nil {
+		return "", fmt.Errorf("acp session/fork %s: %w", s.id, err)
+	}
+	return string(resp.SessionId), nil
 }
 
 // Close stops the agent process and its terminals.

@@ -22,7 +22,7 @@ func quickChild() core.Definition {
 
 // waitingChild waits for a "go" event before ending.
 func waitingChild() core.Definition {
-	return def("child", n("w", "wait", on("event", "done"), map[string]any{"event": "go"}), end("done"))
+	return def("child", n("w", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}), end("done"))
 }
 
 func mapParent(attrs map[string]any, tasks string) core.Definition {

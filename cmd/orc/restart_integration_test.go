@@ -42,7 +42,7 @@ func restartDefinitions() []core.Definition {
 		{ID: "prepare", Type: "script", On: map[string]string{"ok": "signal", "failed": "bad"},
 			Attrs: map[string]any{"code": `return { port: "ok", vars: { tasks: [{ id: "a" }, { id: "b", deps: ["a"] }] } }`}},
 		{ID: "signal", Type: "signal", On: map[string]string{"ok": "w"}, Attrs: map[string]any{}},
-		{ID: "w", Type: "wait", On: map[string]string{"event": "fan"}, Attrs: map[string]any{"event": "go"}},
+		{ID: "w", Type: "wait", On: map[string]string{"go": "fan"}, Attrs: map[string]any{"event": []any{map[string]any{"type": "go"}}}},
 		{ID: "fan", Type: "map", On: map[string]string{"done": "done", "failed": "bad", "invalid": "bad"}, Attrs: map[string]any{
 			"items": "{{vars.tasks}}", "key": "{{item.id}}", "needs": "{{item.deps}}", "run": "child",
 			"with": map[string]any{"key": "{{item.id}}"},
@@ -81,6 +81,8 @@ func (eventWaiter) Wait(ctx context.Context, d core.Durable, req core.WaitReques
 	return core.WaitResult{Event: ev}, d.Step(ctx, req.Prefix+"/unsubscribe", noop, nil)
 }
 
+func (eventWaiter) Cancel(context.Context, string, string) error { return nil }
+
 // TestRestartHelper is the helper process; it does nothing in a normal run.
 func TestRestartHelper(t *testing.T) {
 	mode := os.Getenv(helperEnv)
@@ -111,7 +113,7 @@ func restartHelper(mode, dir string) error {
 			return err
 		}
 	}
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: db.Instances(), NodeRuns: db.NodeRuns(),
+	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: db.Instances(), NodeRuns: db.NodeRuns(), Maps: db.Maps(),
 		Eval: expr.New(0), Events: eventWaiter{}, Clock: clock})
 	host, err := durabledbos.New(ctx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, eng.RunInstance)
 	if err != nil {
