@@ -80,8 +80,9 @@ func TestChatHandler(t *testing.T) {
 	t.Run("first turn forks the snapshot", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
+		sbs := newFakeSandboxes()
 		tools, snaps, fb, sink := &chatTools{}, &chatSnaps{ws: ws, notes: []string{"org/x: branch gone"}}, &feedback{}, &recordingSink{}
-		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Cwd: "/chats/c", ForkFrom: "snap-1", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", ForkFrom: "snap-1", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
 		session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, text string, s core.ProgressSink) error {
 			require.Contains(t, text, "side chat")
 			require.Contains(t, text, "read-only snapshot")
@@ -97,7 +98,7 @@ func TestChatHandler(t *testing.T) {
 		})
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewChat(runner, tools, snaps, fb).Handle(ctx, chatJob(handlers.ChatParams{
+		res, err := handlers.NewChat(runner, sbs, tools, snaps, fb).Handle(ctx, chatJob(handlers.ChatParams{
 			ChatID: "c", InstanceID: "i", Runner: "claude", ForkFrom: "snap-1", Text: "Why Postgres?", Repos: repos}), core.WorkspaceDir{}, sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"session_id": "chat-session", "reply": "Because of writers."}}, res)
@@ -110,11 +111,12 @@ func TestChatHandler(t *testing.T) {
 	t.Run("later turn loads the chat session", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
-		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Cwd: "/chats/c", SessionID: "chat-session", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
+		sbs := newFakeSandboxes()
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", SessionID: "chat-session", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
 		session.EXPECT().Prompt(gomock.Any(), "(org/x: branch gone)\n\nAnd now?", gomock.Any()).Return(nil)
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewChat(runner, &chatTools{}, &chatSnaps{ws: ws, notes: []string{"org/x: branch gone"}}, &feedback{}).Handle(ctx, chatJob(handlers.ChatParams{
+		res, err := handlers.NewChat(runner, sbs, &chatTools{}, &chatSnaps{ws: ws, notes: []string{"org/x: branch gone"}}, &feedback{}).Handle(ctx, chatJob(handlers.ChatParams{
 			ChatID: "c", Runner: "claude", ForkFrom: "snap-1", SessionID: "chat-session", Text: "And now?", Repos: repos}), core.WorkspaceDir{}, &recordingSink{})
 		require.NoError(t, err)
 		require.Equal(t, core.JobOK, res.Status)
@@ -123,8 +125,9 @@ func TestChatHandler(t *testing.T) {
 	t.Run("failures", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
+		sbs := newFakeSandboxes()
 		h := func(tools *chatTools, snaps *chatSnaps) *handlers.Chat {
-			return handlers.NewChat(runner, tools, snaps, &feedback{})
+			return handlers.NewChat(runner, sbs, tools, snaps, &feedback{})
 		}
 		job := chatJob(handlers.ChatParams{ChatID: "c", Runner: "claude", ForkFrom: "snap-1", Text: "hi", Repos: repos})
 

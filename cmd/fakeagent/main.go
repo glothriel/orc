@@ -70,7 +70,8 @@ type Tool struct {
 	Output string `json:"output,omitempty"`
 }
 
-// WriteFile writes a file through the client (path relative to cwd).
+// WriteFile writes a file itself, as agents do with their own tools
+// (path relative to cwd).
 type WriteFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
@@ -321,8 +322,11 @@ func (a *agent) act(ctx context.Context, sid string, s *session, act Action) err
 	case act.Tool != nil:
 		return a.tool(ctx, sid, *act.Tool)
 	case act.WriteFile != nil:
-		_, err := a.conn.WriteTextFile(ctx, acp.WriteTextFileRequest{SessionId: acp.SessionId(sid), Path: filepath.Join(s.cwd, act.WriteFile.Path), Content: act.WriteFile.Content})
-		if err != nil {
+		p := filepath.Join(s.cwd, act.WriteFile.Path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return fmt.Errorf("write_file: %w", err)
+		}
+		if err := os.WriteFile(p, []byte(act.WriteFile.Content), 0o644); err != nil { //nolint:gosec // workspace files
 			return fmt.Errorf("write_file: %w", err)
 		}
 		return nil

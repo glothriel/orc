@@ -267,7 +267,7 @@ func (f *demoFixture) stopCP() {
 
 func (f *demoFixture) startEdge() {
 	f.t.Helper()
-	s, err := newEdgeProcess(f.ctx, f.edgeCfg, f.hub.Client(), f.logger)
+	s, err := newEdgeProcess(f.ctx, f.edgeCfg, f.hub.Client(), f.hub.Egress(f.edgeCfg.ID), f.logger)
 	require.NoError(f.t, err)
 	f.mu.Lock()
 	f.edge = s

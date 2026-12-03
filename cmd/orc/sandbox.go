@@ -109,27 +109,23 @@ func sandboxRunAction(c *cli.Context) error {
 	return nil
 }
 
-// runInSandbox runs a command in a new sandbox with the services'
-// environment (added to the command's own) and destroys the sandbox.
+// runInSandbox runs a command in a new sandbox of driver (decorated with
+// the egress services) and destroys the sandbox.
 func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, services []string, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return 0, fmt.Errorf("sandbox id: %w", err)
 	}
 	id := "run-" + hex.EncodeToString(b)
-	s, err := edge.StartSandbox(ctx, driver, tunnel, core.SandboxSpec{ID: id, Services: services}, logger)
+	sb, err := edge.EgressDriver{Driver: driver, Tunnel: tunnel, Services: services, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = s.Close(context.WithoutCancel(ctx)) }()
+	defer func() { _ = sb.Destroy(context.WithoutCancel(ctx)) }()
 	logger.Info("sandbox started", "id", id, "services", services)
-	env := map[string]string{}
-	for k, v := range s.Env {
-		env[k] = v
+	code, err := sb.Exec(ctx, cmd)
+	if err != nil {
+		return 0, fmt.Errorf("sandbox run: %w", err)
 	}
-	for k, v := range cmd.Env {
-		env[k] = v
-	}
-	cmd.Env = env
-	return s.Sandbox.Exec(ctx, cmd)
+	return code, nil
 }

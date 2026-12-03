@@ -18,16 +18,18 @@ const NoResultHint = "the agent ended its turn twice without a valid submit_resu
 
 // Agent runs one agent turn (plus one reminder) and collects its result.
 type Agent struct {
-	runner   core.AgentRunner
-	results  core.ResultCollector
-	exec     core.Exec
-	reminder string
+	runner    core.AgentRunner
+	sandboxes core.SandboxDriver
+	results   core.ResultCollector
+	exec      core.Exec
+	reminder  string
 }
 
-// NewAgent returns the agent handler; reminder is sent when the first
-// turn ends without a valid result.
-func NewAgent(runner core.AgentRunner, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
-	return &Agent{runner: runner, results: results, exec: exec, reminder: reminder}
+// NewAgent returns the agent handler: the agent runs in a sandbox of
+// sandboxes, one per job; reminder is sent when the first turn ends
+// without a valid result.
+func NewAgent(runner core.AgentRunner, sandboxes core.SandboxDriver, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
+	return &Agent{runner: runner, sandboxes: sandboxes, results: results, exec: exec, reminder: reminder}
 }
 
 type agentParams struct {
@@ -64,7 +66,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	}
 	prompt := strings.Join(parts, "\n\n")
 
-	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Cwd: ws.Path, SessionID: p.SessionID, MCP: []core.MCPServer{mcp}})
+	session, err := openAgent(ctx, a.sandboxes, a.runner, job.ID, core.AgentSpec{Runner: p.Runner, Cwd: ws.Path, SessionID: p.SessionID, MCP: []core.MCPServer{mcp}})
 	if err != nil {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}

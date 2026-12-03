@@ -3,12 +3,17 @@ package host_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
@@ -59,4 +64,53 @@ func TestHostSandbox(t *testing.T) {
 	require.True(t, os.IsNotExist(err))
 	_, err = net.Dial("tcp", addr) //nolint:noctx // test
 	require.Error(t, err)
+}
+
+func TestHostExecDoesNotWaitForStdin(t *testing.T) {
+	ctx := context.Background()
+	sb, err := host.Driver{Root: t.TempDir()}.Create(ctx, core.SandboxSpec{ID: "sb1"})
+	require.NoError(t, err)
+	defer func() { _ = sb.Destroy(ctx) }()
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close() }()
+	done := make(chan int)
+	go func() {
+		code, err := sb.Exec(ctx, core.SandboxExec{Args: []string{"bash", "-c", "read l; exit 5"}, Stdin: pr})
+		assert.NoError(t, err)
+		done <- code
+	}()
+	_, err = pw.Write([]byte("one line\n"))
+	require.NoError(t, err)
+	select {
+	case code := <-done:
+		require.Equal(t, 5, code)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Exec waits for stdin to end")
+	}
+}
+
+func TestHostExecCancelKillsChildren(t *testing.T) {
+	sb, err := host.Driver{Root: t.TempDir()}.Create(context.Background(), core.SandboxSpec{ID: "sb1"})
+	require.NoError(t, err)
+	defer func() { _ = sb.Destroy(context.Background()) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	go func() {
+		for {
+			if b, err := os.ReadFile(pidFile); err == nil && len(b) > 0 {
+				cancel()
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	start := time.Now()
+	_, err = sb.Exec(ctx, core.SandboxExec{Args: []string{"bash", "-c", "sleep 300 & echo $! > " + pidFile + "; wait"}})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Less(t, time.Since(start), 10*time.Second)
+	b, err := os.ReadFile(pidFile)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return syscall.Kill(pid, 0) != nil }, 5*time.Second, 20*time.Millisecond, "the child is killed")
 }

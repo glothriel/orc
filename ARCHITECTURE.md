@@ -360,7 +360,10 @@ sequenceDiagram
 - **Which repositories.** `edge.yaml` `repos` lists what an edge serves:
   repositories or `org/*` for a whole organization.
 - **Agents.** The edge starts the runner (for example `claude-agent-acp`)
-  per session with file and terminal access limited to the worktree. The
+  per session in a sandbox of its own (§8), one per job, through
+  `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
+  offers the agent no client file system or terminal: the agent works
+  with its own tools inside the sandbox, which is the boundary. The
   agent's only way to finish is the `submit_result` tool, served by
   `orc mcp-result`; its schema is `summary`, `verdict` (when the node has
   `verdicts`) and the node's `result` schema, with no extra fields. An
@@ -538,7 +541,16 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   runner container; the host reaches it only over vsock, `orc-guest`
   inside forwards the service ports and runs commands). A driver moves
   connections and runs commands; it knows nothing of HTTP or tokens.
-- **Token per sandbox.** `edge.StartSandbox` makes a random token and
+- **Egress is a decorator.** `edge.EgressDriver` wraps any driver: the
+  sandboxes it creates serve the egress services and add their
+  environment to every `Exec`; they are `core.Sandbox` like any other,
+  and nothing reaches into a sandbox but through that interface.
+- **Isolation is the driver's.** `host` has none on purpose; a local
+  driver confining commands to their sandbox's directory (bubblewrap or
+  Landlock) is planned. The workspace of an instance is to live inside
+  its sandbox, with git through `Exec` and egress, so the interface needs
+  no host mounts.
+- **Token per sandbox.** `EgressDriver` makes a random token per sandbox and
   hands it to the sandbox in the environment (`ANTHROPIC_API_KEY`,
   `OPENAI_API_KEY`, basic auth in git's `insteadOf` for
   `https://github.com/`); the gateway answers 401 without it, so local
@@ -551,7 +563,9 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its
   own connection, so `orc sandbox run` needs no edge registration.
-- Not yet: agents (`agent` nodes) in sandboxes, snapshots of a ready VM,
+- Not yet: the workspace inside the sandbox (agents run in a sandbox, but
+  with `host` only, since the worktree is still on the host),
+  `submit_result` through a sandbox service, snapshots of a ready VM,
   egress allowlists for the VM's own network (it has NAT for `docker
   pull`), branch rules for pushes.
 

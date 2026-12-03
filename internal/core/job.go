@@ -146,7 +146,10 @@ type MCPServer struct {
 // AgentSpec describes an agent session to open.
 type AgentSpec struct {
 	Runner string
-	Cwd    string
+	// Sandbox is where the agent runs: its process, its tools and its
+	// files. Cwd is a directory inside it.
+	Sandbox Sandbox
+	Cwd     string
 	// SessionID loads an existing session; ForkFrom opens a new session
 	// forked from that one (its history, nothing of it changes). At most
 	// one of them is set.

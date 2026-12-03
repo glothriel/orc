@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
+	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,47 +21,54 @@ import (
 	"orc/internal/core"
 )
 
-// SandboxSession is a sandbox with its egress gateway: every service of
-// the spec is served inside the sandbox and goes through the tunnel to
-// the CP, but only with the session's token, a fresh random secret
-// handed to the sandbox in Env. Processes on the host that do not know
-// it get 401, so they cannot borrow the CP's credentials.
-type SandboxSession struct {
-	Sandbox core.Sandbox
-	// Env is the environment of commands in the sandbox: per service
-	// ORC_EGRESS_<SERVICE>=<base URL>, plus the variables its clients
-	// read (anthropic, openai, git).
-	Env map[string]string
-
-	token   string
-	servers []*http.Server
-	wg      sync.WaitGroup
+// EgressDriver decorates a sandbox driver with the egress services: each
+// is served inside every sandbox it creates and goes through the tunnel
+// to the CP, but only with the sandbox's token, a fresh random secret
+// in the environment of the sandbox's commands. Processes on the host
+// that do not know it get 401, so they cannot borrow the CP's
+// credentials. Its sandboxes are core.Sandbox like any other: nothing
+// reaches them but through that interface.
+type EgressDriver struct {
+	Driver core.SandboxDriver
+	Tunnel core.EgressTunnel
+	// Services are the egress services (served in every sandbox, besides
+	// the services of the spec, which the caller serves).
+	Services []string
+	Logger   *slog.Logger
 }
+
+var _ core.SandboxDriver = EgressDriver{}
 
 // shutdownTimeout bounds the graceful stop of the gateway servers.
 const shutdownTimeout = 5 * time.Second
 
-// StartSandbox creates a sandbox and serves its services through tunnel.
-func StartSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, spec core.SandboxSpec, logger *slog.Logger) (*SandboxSession, error) {
+// Create creates the sandbox and serves its egress services.
+func (d EgressDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+	logger := d.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
+	}
+	for _, svc := range spec.Services {
+		if slices.Contains(d.Services, svc) {
+			return nil, fmt.Errorf("sandbox %s: service %s is an egress service", spec.ID, svc)
+		}
 	}
 	token, err := newToken()
 	if err != nil {
 		return nil, err
 	}
-	sb, err := driver.Create(ctx, spec)
+	inner, err := d.Driver.Create(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(d.Services), spec.Services...)})
 	if err != nil {
 		return nil, fmt.Errorf("sandbox %s: %w", spec.ID, err)
 	}
-	s := &SandboxSession{Sandbox: sb, Env: map[string]string{}, token: token}
-	for _, svc := range spec.Services {
-		lis, addr, err := sb.Listen(svc)
+	s := &egressSandbox{inner: inner, egress: d.Services, env: map[string]string{}}
+	for _, svc := range d.Services {
+		lis, addr, err := inner.Listen(svc)
 		if err != nil {
-			_ = s.Close(ctx)
+			_ = s.Destroy(ctx)
 			return nil, fmt.Errorf("sandbox %s: service %s: %w", spec.ID, svc, err)
 		}
-		srv := &http.Server{Handler: &gateway{service: svc, token: token, tunnel: tunnel, logger: logger.With("sandbox", spec.ID, "service", svc)}, ReadHeaderTimeout: 30 * time.Second}
+		srv := &http.Server{Handler: &gateway{service: svc, token: token, tunnel: d.Tunnel, logger: logger.With("sandbox", spec.ID, "service", svc)}, ReadHeaderTimeout: 30 * time.Second}
 		s.servers = append(s.servers, srv)
 		s.wg.Add(1)
 		go func() {
@@ -67,20 +77,57 @@ func StartSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.Eg
 				logger.Warn("sandbox gateway", "sandbox", spec.ID, "service", svc, "error", err)
 			}
 		}()
-		serviceEnv(s.Env, svc, "http://"+addr, token)
+		serviceEnv(s.env, svc, "http://"+addr, token)
 	}
 	return s, nil
 }
 
-// Close stops the gateway and destroys the sandbox.
-func (s *SandboxSession) Close(ctx context.Context) error {
+// egressSandbox is a sandbox with its egress gateway.
+type egressSandbox struct {
+	inner  core.Sandbox
+	egress []string
+	// env is added to every command: per service
+	// ORC_EGRESS_<SERVICE>=<base URL>, plus the variables its clients read
+	// (anthropic, openai, git).
+	env     map[string]string
+	servers []*http.Server
+	wg      sync.WaitGroup
+}
+
+// Listen serves a service of the spec; the egress services are the
+// gateway's.
+func (s *egressSandbox) Listen(service string) (net.Listener, string, error) {
+	if slices.Contains(s.egress, service) {
+		return nil, "", fmt.Errorf("service %s is served by the egress gateway", service)
+	}
+	lis, addr, err := s.inner.Listen(service)
+	if err != nil {
+		return nil, "", fmt.Errorf("listen %s: %w", service, err)
+	}
+	return lis, addr, nil
+}
+
+// Exec runs the command with the egress environment under its own.
+func (s *egressSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
+	env := maps.Clone(s.env)
+	maps.Copy(env, spec.Env)
+	spec.Env = env
+	code, err := s.inner.Exec(ctx, spec)
+	if err != nil {
+		return 0, fmt.Errorf("sandbox exec: %w", err)
+	}
+	return code, nil
+}
+
+// Destroy stops the gateway and destroys the sandbox.
+func (s *egressSandbox) Destroy(ctx context.Context) error {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	for _, srv := range s.servers {
 		_ = srv.Shutdown(sctx)
 	}
 	s.wg.Wait()
-	if err := s.Sandbox.Destroy(ctx); err != nil {
+	if err := s.inner.Destroy(ctx); err != nil {
 		return fmt.Errorf("sandbox destroy: %w", err)
 	}
 	return nil

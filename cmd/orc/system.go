@@ -66,7 +66,7 @@ func newSystem(ctx context.Context, cpCfg cpConfig, edgeCfg edgeConfig, logger *
 	if err != nil {
 		return nil, err
 	}
-	if err := s.addEdge(ctx, edgeCfg, hub.Client(), logger); err != nil {
+	if err := s.addEdge(ctx, edgeCfg, hub.Client(), hub.Egress(edgeCfg.ID), logger); err != nil {
 		s.close()
 		return nil, err
 	}
@@ -154,18 +154,19 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 }
 
 // newEdgeProcess wires a standalone edge (orc edge).
-func newEdgeProcess(ctx context.Context, edgeCfg edgeConfig, client core.CPClient, logger *slog.Logger) (*system, error) {
+func newEdgeProcess(ctx context.Context, edgeCfg edgeConfig, client core.CPClient, egress core.EgressTunnel, logger *slog.Logger) (*system, error) {
 	s := newEmptySystem(ctx)
-	if err := s.addEdge(ctx, edgeCfg, client, logger); err != nil {
+	if err := s.addEdge(ctx, edgeCfg, client, egress, logger); err != nil {
 		s.close()
 		return nil, err
 	}
 	return s, nil
 }
 
-// addEdge wires an edge (workspaces, job handlers, result collector) that
-// talks to the CP through client, and runs it in the background.
-func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CPClient, logger *slog.Logger) error {
+// addEdge wires an edge (workspaces, job handlers, result collector,
+// sandboxes) that talks to the CP through client, its sandboxes reaching
+// the CP's egress through egress, and runs it in the background.
+func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CPClient, egress core.EgressTunnel, logger *slog.Logger) error {
 	clock, exec := sys.NewClock(), sys.NewExec()
 	ws := workspace.New(exec, edgeCfg.Root, edgeCfg.GitURL, dsl.ParseManifest)
 	collector, err := newCollector(edgeCfg, logger)
@@ -175,8 +176,13 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err := collector.Listen(ctx); err != nil {
 		return err
 	}
+	driver, err := sandboxDriver(edgeCfg)
+	if err != nil {
+		return err
+	}
+	sandboxes := edge.EgressDriver{Driver: driver, Tunnel: egress, Services: edgeCfg.Sandbox.Services, Logger: logger}
 	feedback := &feedbackForwarder{}
-	jobHandlers, runners, err := newJobHandlers(exec, ws, collector, feedback, edgeCfg, logger)
+	jobHandlers, runners, err := newJobHandlers(exec, ws, sandboxes, collector, feedback, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
@@ -244,13 +250,13 @@ func newCollector(cfg edgeConfig, logger *slog.Logger) (*result.Collector, error
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agent runners.
-func newJobHandlers(exec core.Exec, ws *workspace.Git, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(exec core.Exec, ws *workspace.Git, sandboxes core.SandboxDriver, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	runnerCfgs := map[string]acp.RunnerConfig{}
 	for name, r := range cfg.Runners {
 		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
 	runner := acp.NewRunner(runnerCfgs, logger)
-	agentHandler := handlers.NewAgent(runner, collector, exec, result.Reminder)
+	agentHandler := handlers.NewAgent(runner, sandboxes, collector, exec, result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
@@ -262,7 +268,7 @@ func newJobHandlers(exec core.Exec, ws *workspace.Git, collector *result.Collect
 		{"git.push", handlers.NewPush(exec)},
 		{"workspace.release", handlers.NewRelease(ws)},
 		{"agent", agentHandler},
-		{cp.ChatJobKind, handlers.NewChat(runner, collector, ws, feedback)},
+		{cp.ChatJobKind, handlers.NewChat(runner, sandboxes, collector, ws, feedback)},
 	} {
 		if err := reg.Register(h.kind, h.h); err != nil {
 			return nil, nil, err

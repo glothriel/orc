@@ -29,8 +29,11 @@ type Sandbox interface {
 	// made inside the sandbox to the returned address ("127.0.0.1:port"
 	// as seen inside) arrive on the listener.
 	Listen(service string) (net.Listener, string, error)
-	// Exec runs a command inside the sandbox and returns its exit code.
-	// An error means the command could not be run or waited for.
+	// Exec runs a command inside the sandbox and returns its exit code
+	// once the command has exited: it does not wait for Stdin to end (a
+	// read of Stdin may still be pending; the caller closes its reader).
+	// Cancelling ctx kills the command and what it started. An error means
+	// the command could not be run or waited for.
 	Exec(ctx context.Context, spec SandboxExec) (int, error)
 	// Destroy stops the sandbox and removes everything it wrote.
 	Destroy(ctx context.Context) error

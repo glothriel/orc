@@ -4,10 +4,13 @@ package acp
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
+	"os/exec"
+	"sync"
 	"testing"
+	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/stretchr/testify/require"
@@ -20,79 +23,36 @@ import (
 func newClient(t *testing.T) (*client, *mocks.MockProgressSink) {
 	t.Helper()
 	sink := mocks.NewMockProgressSink(gomock.NewController(t))
-	c := &client{cwd: t.TempDir(), logger: slog.New(slog.DiscardHandler), terms: map[string]*terminal{}}
+	c := &client{logger: slog.New(slog.DiscardHandler)}
 	c.setSink(sink)
 	return c, sink
 }
 
-func TestFiles(t *testing.T) {
+// TestNoFilesOrTerminals: the client offers the agent neither; the agent
+// works with its own tools inside its sandbox.
+func TestNoFilesOrTerminals(t *testing.T) {
 	ctx := context.Background()
 	c, _ := newClient(t)
-	_, err := c.WriteTextFile(ctx, acpsdk.WriteTextFileRequest{Path: "sub/a.txt", Content: "1\n2\n3\n4"})
-	require.NoError(t, err)
-	res, err := c.ReadTextFile(ctx, acpsdk.ReadTextFileRequest{Path: filepath.Join(c.cwd, "sub/a.txt")})
-	require.NoError(t, err)
-	require.Equal(t, "1\n2\n3\n4", res.Content)
-	line, limit := int64(2), int64(2)
-	res, err = c.ReadTextFile(ctx, acpsdk.ReadTextFileRequest{Path: "sub/a.txt", Line: &line, Limit: &limit})
-	require.NoError(t, err)
-	require.Equal(t, "2\n3", res.Content)
-
-	_, err = c.WriteTextFile(ctx, acpsdk.WriteTextFileRequest{Path: "../escape.txt", Content: "x"})
-	require.ErrorIs(t, err, errOutsideWorkspace)
-	_, err = c.ReadTextFile(ctx, acpsdk.ReadTextFileRequest{Path: "/etc/passwd"})
-	require.ErrorIs(t, err, errOutsideWorkspace)
-	_, err = c.ReadTextFile(ctx, acpsdk.ReadTextFileRequest{Path: "missing.txt"})
-	require.Error(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(c.cwd, "ro"), nil, 0o400))
-	_, err = c.WriteTextFile(ctx, acpsdk.WriteTextFileRequest{Path: "ro/x", Content: "x"})
-	require.Error(t, err)
-}
-
-func TestTerminal(t *testing.T) {
-	ctx := context.Background()
-	c, sink := newClient(t)
-	sink.EXPECT().Emit(gomock.Any(), "tool_call", gomock.Any()).Return(nil).Times(2)
-	limit := int64(3)
-	sub := "."
-	created, err := c.CreateTerminal(ctx, acpsdk.CreateTerminalRequest{Command: "bash", Args: []string{"-c", "echo hello; exit 4"}, Cwd: &sub,
-		Env: []acpsdk.EnvVariable{{Name: "X", Value: "1"}}, OutputByteLimit: &limit})
-	require.NoError(t, err)
-	exit, err := c.WaitForTerminalExit(ctx, acpsdk.WaitForTerminalExitRequest{TerminalId: created.TerminalId})
-	require.NoError(t, err)
-	require.Equal(t, int64(4), *exit.ExitCode)
-	out, err := c.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{TerminalId: created.TerminalId})
-	require.NoError(t, err)
-	require.Equal(t, "lo\n", out.Output)
-	require.True(t, out.Truncated)
-	require.Equal(t, int64(4), *out.ExitStatus.ExitCode)
-	_, err = c.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{TerminalId: created.TerminalId})
-	require.NoError(t, err)
-	_, err = c.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{TerminalId: created.TerminalId})
-	require.ErrorIs(t, err, core.ErrNotFound)
-	_, err = c.WaitForTerminalExit(ctx, acpsdk.WaitForTerminalExitRequest{TerminalId: "nope"})
-	require.Error(t, err)
-	_, err = c.KillTerminal(ctx, acpsdk.KillTerminalRequest{TerminalId: "nope"})
-	require.Error(t, err)
-	_, err = c.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{TerminalId: "nope"})
-	require.Error(t, err)
-
-	outside := "/"
-	_, err = c.CreateTerminal(ctx, acpsdk.CreateTerminalRequest{Command: "true", Cwd: &outside})
-	require.ErrorIs(t, err, errOutsideWorkspace)
-	_, err = c.CreateTerminal(ctx, acpsdk.CreateTerminalRequest{Command: "/nonexistent"})
-	require.Error(t, err)
-
-	running, err := c.CreateTerminal(ctx, acpsdk.CreateTerminalRequest{Command: "sleep", Args: []string{"30"}})
-	require.NoError(t, err)
-	out, err = c.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{TerminalId: running.TerminalId})
-	require.NoError(t, err)
-	require.Nil(t, out.ExitStatus)
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	_, err = c.WaitForTerminalExit(cctx, acpsdk.WaitForTerminalExitRequest{TerminalId: running.TerminalId})
-	require.Error(t, err)
-	c.closeTerminals()
+	notFound := func(err error) {
+		t.Helper()
+		var re *acpsdk.RequestError
+		require.ErrorAs(t, err, &re)
+		require.Equal(t, -32601, re.Code)
+	}
+	_, err := c.ReadTextFile(ctx, acpsdk.ReadTextFileRequest{Path: "/etc/passwd"})
+	notFound(err)
+	_, err = c.WriteTextFile(ctx, acpsdk.WriteTextFileRequest{Path: "/tmp/x", Content: "x"})
+	notFound(err)
+	_, err = c.CreateTerminal(ctx, acpsdk.CreateTerminalRequest{Command: "true"})
+	notFound(err)
+	_, err = c.TerminalOutput(ctx, acpsdk.TerminalOutputRequest{})
+	notFound(err)
+	_, err = c.WaitForTerminalExit(ctx, acpsdk.WaitForTerminalExitRequest{})
+	notFound(err)
+	_, err = c.KillTerminal(ctx, acpsdk.KillTerminalRequest{})
+	notFound(err)
+	_, err = c.ReleaseTerminal(ctx, acpsdk.ReleaseTerminalRequest{})
+	notFound(err)
 }
 
 func TestUpdatesAndPermissions(t *testing.T) {
@@ -137,13 +97,70 @@ func TestUpdatesAndPermissions(t *testing.T) {
 	require.NoError(t, c.CompleteElicitation(ctx, acpsdk.CompleteElicitationNotification{}))
 }
 
+// recordingSandbox runs commands on the host (as the host driver does)
+// and keeps them.
+type recordingSandbox struct {
+	core.Sandbox
+	mu   sync.Mutex
+	runs []core.SandboxExec
+}
+
+func (r *recordingSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
+	r.mu.Lock()
+	r.runs = append(r.runs, spec)
+	r.mu.Unlock()
+	cmd := exec.CommandContext(ctx, spec.Args[0], spec.Args[1:]...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = spec.Dir, spec.Stdout, spec.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return 0, err
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	go func() { _, _ = io.Copy(stdin, spec.Stdin) }()
+	err = cmd.Wait()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ctx.Err() == nil {
+		return ee.ExitCode(), nil
+	}
+	return 0, err
+}
+
+func newSandbox(*testing.T) *recordingSandbox { return &recordingSandbox{} }
+
 func TestOpenErrors(t *testing.T) {
 	ctx := context.Background()
-	r := NewRunner(map[string]RunnerConfig{"bad": {Command: "/nonexistent"}, "false": {Command: "false"}}, nil)
-	_, err := r.Open(ctx, core.AgentSpec{Runner: "missing", Cwd: t.TempDir()})
+	sb := newSandbox(t)
+	cwd := t.TempDir()
+	r := NewRunner(map[string]RunnerConfig{
+		"bad":   {Command: "/nonexistent"},
+		"false": {Command: "bash", Args: []string{"-c", "echo broken >&2; exit 1"}, Env: map[string]string{"A": "1"}},
+		"mute":  {Command: "sleep", Args: []string{"300"}},
+	}, nil)
+	_, err := r.Open(ctx, core.AgentSpec{Runner: "missing", Sandbox: sb, Cwd: cwd})
 	require.ErrorIs(t, err, core.ErrNotFound)
-	_, err = r.Open(ctx, core.AgentSpec{Runner: "bad", Cwd: t.TempDir()})
+	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Cwd: cwd})
+	require.ErrorContains(t, err, "no sandbox")
+	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Sandbox: sb, Cwd: "rel"})
+	require.ErrorContains(t, err, "not absolute")
+	_, err = r.Open(ctx, core.AgentSpec{Runner: "bad", Sandbox: sb, Cwd: cwd})
 	require.Error(t, err)
-	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Cwd: t.TempDir()})
+
+	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Sandbox: sb, Cwd: cwd})
 	require.ErrorContains(t, err, "acp initialize")
+	require.ErrorContains(t, err, "broken")
+	last := sb.runs[len(sb.runs)-1]
+	require.Equal(t, []string{"bash", "-c", "echo broken >&2; exit 1"}, last.Args)
+	require.Equal(t, cwd, last.Dir)
+	require.Equal(t, map[string]string{"A": "1"}, last.Env)
+
+	// an agent that never answers: Open gives up with ctx, and the
+	// command is killed
+	tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = r.Open(tctx, core.AgentSpec{Runner: "mute", Sandbox: sb, Cwd: cwd})
+	require.Error(t, err)
+	require.Less(t, time.Since(start), 10*time.Second)
 }

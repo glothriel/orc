@@ -32,15 +32,17 @@ type ChatSnapshots interface {
 // the run's snapshot session, later turns load the chat's own session.
 // Nothing is committed; the agent may send feedback to the workflow.
 type Chat struct {
-	runner   core.AgentRunner
-	tools    ChatTools
-	snaps    ChatSnapshots
-	feedback FeedbackSender
+	runner    core.AgentRunner
+	sandboxes core.SandboxDriver
+	tools     ChatTools
+	snaps     ChatSnapshots
+	feedback  FeedbackSender
 }
 
-// NewChat returns the agent.chat handler.
-func NewChat(runner core.AgentRunner, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
-	return &Chat{runner: runner, tools: tools, snaps: snaps, feedback: feedback}
+// NewChat returns the agent.chat handler; the agent runs in a sandbox of
+// sandboxes, one per turn.
+func NewChat(runner core.AgentRunner, sandboxes core.SandboxDriver, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
+	return &Chat{runner: runner, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
 }
 
 // ChatParams are the parameters of an agent.chat job.
@@ -87,7 +89,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if p.SessionID != "" && len(notes) > 0 {
 		prompt = "(" + strings.Join(notes, "; ") + ")\n\n" + p.Text
 	}
-	session, err := c.runner.Open(ctx, spec)
+	session, err := openAgent(ctx, c.sandboxes, c.runner, job.ID, spec)
 	if err != nil {
 		return failed(err)
 	}

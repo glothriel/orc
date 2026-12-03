@@ -1,16 +1,18 @@
 // Package acp implements core.AgentRunner on the Agent Client Protocol
-// (coder/acp-go-sdk): the agent is a stdio subprocess, the edge is the
-// ACP client with file system and terminal access limited to the workspace.
+// (coder/acp-go-sdk): the agent is a command in a sandbox speaking ACP on
+// its stdin and stdout; the edge is the ACP client, which offers it no
+// file system and no terminal (the agent's own tools work inside the
+// sandbox).
 package acp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"path"
 	"sort"
 	"strings"
 	"sync"
@@ -43,49 +45,56 @@ func NewRunner(runners map[string]RunnerConfig, logger *slog.Logger) *Runner {
 	return &Runner{runners: runners, logger: logger}
 }
 
-// Open starts the agent process, initializes ACP and opens a new session,
-// loads spec.SessionID (which requires the loadSession capability) or
-// forks spec.ForkFrom (which requires sessionCapabilities.fork).
+// Open starts the agent in spec.Sandbox, initializes ACP over the
+// command's stdin and stdout and opens a new session, loads
+// spec.SessionID (which requires the loadSession capability) or forks
+// spec.ForkFrom (which requires sessionCapabilities.fork).
 func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSession, error) {
 	cfg, ok := r.runners[spec.Runner]
 	if !ok {
 		return nil, fmt.Errorf("agent runner %q: %w", spec.Runner, core.ErrNotFound)
 	}
-	cwd, err := filepath.Abs(spec.Cwd)
-	if err != nil {
-		return nil, fmt.Errorf("cwd: %w", err)
+	if spec.Sandbox == nil {
+		return nil, errors.New("agent: no sandbox")
 	}
-	cmd := exec.Command(cfg.Command, cfg.Args...) //nolint:gosec // configured agent command
-	cmd.Dir = cwd
-	cmd.Env = os.Environ()
-	for _, k := range sortedKeys(cfg.Env) {
-		cmd.Env = append(cmd.Env, k+"="+cfg.Env[k])
+	if !path.IsAbs(spec.Cwd) {
+		return nil, fmt.Errorf("agent: cwd %q is not absolute", spec.Cwd)
 	}
-	stderr := &lockedBuffer{}
-	cmd.Stderr = stderr
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, fmt.Errorf("agent stdin: %w", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("agent stdout: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start agent %s: %w", cfg.Command, err)
-	}
-	s := &session{cmd: cmd, stderr: stderr, client: &client{cwd: cwd, logger: r.logger, terms: map[string]*terminal{}}}
-	s.conn = acpsdk.NewClientSideConnection(s.client, stdin, stdout)
+	// the agent lives until Close, not until ctx ends
+	procCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stdinR, stdinW := io.Pipe()
+	stdoutR, stdoutW := io.Pipe()
+	s := &session{cancel: cancel, stdin: stdinW, exited: make(chan struct{}), stderr: &lockedBuffer{}, client: &client{logger: r.logger}}
+	go func() {
+		defer close(s.exited)
+		code, err := spec.Sandbox.Exec(procCtx, core.SandboxExec{
+			Args: append([]string{cfg.Command}, cfg.Args...), Env: cfg.Env, Dir: spec.Cwd,
+			Stdin: stdinR, Stdout: stdoutW, Stderr: s.stderr,
+		})
+		if err == nil {
+			err = fmt.Errorf("%w (exit code %d)", errExited, code)
+		}
+		// the connection sees the end of the agent's output, and writes to
+		// it fail
+		_ = stdoutW.Close()
+		_ = stdinR.CloseWithError(err)
+	}()
+	s.conn = acpsdk.NewClientSideConnection(s.client, stdinW, stdoutR)
 	s.conn.SetLogger(r.logger)
-	if err := s.open(ctx, cwd, spec); err != nil {
+	if err := s.open(ctx, spec.Cwd, spec); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
+// errExited is the end of an agent process.
+var errExited = errors.New("the agent exited")
+
 type session struct {
-	cmd     *exec.Cmd
+	cancel  context.CancelFunc
+	stdin   *io.PipeWriter
+	exited  chan struct{}
 	stderr  *lockedBuffer
 	conn    *acpsdk.ClientSideConnection
 	client  *client
@@ -96,13 +105,9 @@ type session struct {
 }
 
 func (s *session) open(ctx context.Context, cwd string, spec core.AgentSpec) error {
-	init, err := s.conn.Initialize(ctx, acpsdk.InitializeRequest{
-		ProtocolVersion: acpsdk.ProtocolVersionNumber,
-		ClientCapabilities: acpsdk.ClientCapabilities{
-			Fs:       acpsdk.FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true},
-			Terminal: true,
-		},
-	})
+	// no client file system or terminal: the agent works with its own
+	// tools inside the sandbox
+	init, err := s.conn.Initialize(ctx, acpsdk.InitializeRequest{ProtocolVersion: acpsdk.ProtocolVersionNumber})
 	if err != nil {
 		return fmt.Errorf("acp initialize: %w (stderr: %s)", err, strings.TrimSpace(s.stderr.String()))
 	}
@@ -171,14 +176,13 @@ func (s *session) Snapshot(ctx context.Context) (string, error) {
 	return string(resp.SessionId), nil
 }
 
-// Close stops the agent process and its terminals.
+// Close stops the agent (its command in the sandbox, killed with what it
+// started) and waits for it.
 func (s *session) Close() error {
 	s.once.Do(func() {
-		s.client.closeTerminals()
-		if s.cmd.Process != nil {
-			_ = s.cmd.Process.Kill()
-		}
-		_ = s.cmd.Wait()
+		_ = s.stdin.Close()
+		s.cancel()
+		<-s.exited
 	})
 	return nil
 }
@@ -192,5 +196,24 @@ func sortedKeys(m map[string]string) []string {
 	return out
 }
 
-// errOutsideWorkspace is returned for file and terminal access outside cwd.
-var errOutsideWorkspace = errors.New("path outside the workspace")
+// lockedBuffer keeps the agent's stderr for error messages.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n, err := l.b.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("agent stderr: %w", err)
+	}
+	return n, nil
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}

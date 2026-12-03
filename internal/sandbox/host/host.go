@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -15,9 +16,15 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"syscall"
+	"time"
 
 	"orc/internal/core"
 )
+
+// outputDelay is how long Exec waits for output after the command exited
+// (a child it left running may hold its stdout).
+const outputDelay = 2 * time.Second
 
 // Driver creates host sandboxes under Root.
 type Driver struct {
@@ -85,13 +92,43 @@ func (s *sandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) 
 	for _, k := range keys {
 		cmd.Env = append(cmd.Env, k+"="+spec.Env[k])
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = spec.Stdin, spec.Stdout, spec.Stderr
-	err := cmd.Run()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && ctx.Err() == nil {
-		return exit.ExitCode(), nil
+	// its own process group, killed whole on cancel (the command's
+	// children too); output still held by a child after the command exits
+	// is cut after outputDelay
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = outputDelay
+	cmd.Stdout, cmd.Stderr = spec.Stdout, spec.Stderr
+	// stdin through a pipe of ours: Wait closes it when the command exits
+	// and does not wait for spec.Stdin to end
+	var stdin io.WriteCloser
+	if spec.Stdin != nil {
+		p, err := cmd.StdinPipe()
+		if err != nil {
+			return 0, fmt.Errorf("host sandbox: %w", err)
+		}
+		stdin = p
 	}
-	if err != nil {
+	if err := cmd.Start(); err != nil {
+		return 0, fmt.Errorf("host sandbox: %w", err)
+	}
+	if stdin != nil {
+		go func() {
+			_, _ = io.Copy(stdin, spec.Stdin)
+			_ = stdin.Close()
+		}()
+	}
+	err := cmd.Wait()
+	if ctx.Err() != nil {
+		return 0, fmt.Errorf("host sandbox: %w", ctx.Err())
+	}
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit):
+		return exit.ExitCode(), nil
+	case errors.Is(err, exec.ErrWaitDelay):
+		return cmd.ProcessState.ExitCode(), nil
+	case err != nil:
 		return 0, fmt.Errorf("host sandbox: %w", err)
 	}
 	return 0, nil

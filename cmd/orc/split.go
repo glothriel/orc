@@ -100,7 +100,9 @@ func edgeAction(c *cli.Context) error {
 	}
 	ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	s, err := newEdgeProcess(ctx, cfg, grpctransport.NewClient(cfg.CP.Addr, token), newLogger(c))
+	egress := grpctransport.NewEgressClient(cfg.CP.Addr, token)
+	defer func() { _ = egress.Close() }()
+	s, err := newEdgeProcess(ctx, cfg, grpctransport.NewClient(cfg.CP.Addr, token), egress, newLogger(c))
 	if err != nil {
 		return err
 	}
