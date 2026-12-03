@@ -39,6 +39,15 @@ message RequestHead {
   repeated Header headers = 5;
   // -1 when unknown.
   int64 content_length = 6;
+  // The access of the sandboxed command the request comes from: its job
+  // and the branches it may push to (none: git read only).
+  string job = 7;
+  repeated PushRef push = 8;
+}
+
+message PushRef {
+  string repo = 1;
+  string branch = 2;
 }
 
 message ResponseHead {

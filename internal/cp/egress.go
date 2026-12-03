@@ -1,6 +1,7 @@
 package cp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"orc/internal/core"
@@ -18,9 +21,10 @@ import (
 
 // Upstream is an outside service edges reach through the CP's egress.
 type Upstream interface {
-	// Prepare checks a request of the edge and points it at the service
-	// with the CP's credentials. An error refuses the request (403).
-	Prepare(ctx context.Context, edgeID string, req *http.Request) error
+	// Prepare checks a request of the edge, made within access, and
+	// points it at the service with the CP's credentials. An error refuses
+	// the request (403).
+	Prepare(ctx context.Context, edgeID string, access core.SandboxAccess, req *http.Request) error
 }
 
 // ErrRefused marks a request an upstream does not allow.
@@ -62,7 +66,7 @@ var hopHeaders = []string{ //nolint:gochecknoglobals // constant list
 
 // Egress sends the request to the service's upstream. Refusals and
 // upstream failures are responses (403, 404, 502) so the caller sees why.
-func (e *Egress) Egress(ctx context.Context, edgeID, service string, req *http.Request) (*http.Response, error) {
+func (e *Egress) Egress(ctx context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	up, ok := e.upstreams[service]
 	if !ok {
 		return textResponse(http.StatusNotFound, fmt.Sprintf("orc egress: no service %q\n", service)), nil
@@ -71,8 +75,8 @@ func (e *Egress) Egress(ctx context.Context, edgeID, service string, req *http.R
 		req.Header.Del(h)
 	}
 	req.RequestURI = ""
-	if err := up.Prepare(ctx, edgeID, req); err != nil {
-		e.logger.Warn("egress refused", "edge", edgeID, "service", service, "method", req.Method, "path", req.URL.Path, "error", err)
+	if err := up.Prepare(ctx, edgeID, access, req); err != nil {
+		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "service", service, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
 	}
 	resp, err := e.client.Do(req.WithContext(ctx))
@@ -80,7 +84,7 @@ func (e *Egress) Egress(ctx context.Context, edgeID, service string, req *http.R
 		e.logger.Warn("egress upstream", "edge", edgeID, "service", service, "error", err)
 		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream failed\n", service)), nil
 	}
-	e.logger.Debug("egress", "edge", edgeID, "service", service, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
+	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "service", service, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
 	return resp, nil
 }
 
@@ -119,7 +123,7 @@ type HTTPUpstream struct {
 }
 
 // Prepare sets the credential.
-func (u HTTPUpstream) Prepare(ctx context.Context, _ string, req *http.Request) error {
+func (u HTTPUpstream) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
 	v, err := u.Credential(ctx)
 	if err != nil {
 		return fmt.Errorf("credential: %w", err)
@@ -137,7 +141,9 @@ func (u HTTPUpstream) Prepare(ctx context.Context, _ string, req *http.Request) 
 var gitPath = regexp.MustCompile(`^/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/(info/refs|git-upload-pack|git-receive-pack)$`)
 
 // GitUpstream is git over smart HTTP (GitHub): only the three endpoints
-// of the allowed repositories, with a token as basic auth.
+// of the allowed repositories, with a token as basic auth. Fetching needs
+// nothing more; a push (receive-pack) only updates branches that both
+// the request's access and PushBranches allow.
 type GitUpstream struct {
 	Base *url.URL
 	// Token is an access token of the host (GitHub: a personal access
@@ -145,10 +151,14 @@ type GitUpstream struct {
 	Token Credential
 	// Repos are the allowed repositories: owner/name or owner/* .
 	Repos []string
+	// PushBranches are the branches any push may update, whatever an
+	// edge asks: a name, or prefix/* for every branch below prefix/. None:
+	// no pushes.
+	PushBranches []string
 }
 
 // Prepare checks the repository and endpoint and sets basic auth.
-func (u GitUpstream) Prepare(ctx context.Context, _ string, req *http.Request) error {
+func (u GitUpstream) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
 	m := gitPath.FindStringSubmatch(req.URL.Path)
 	if m == nil {
 		return fmt.Errorf("%w: %s is not a git smart HTTP path", ErrRefused, req.URL.Path)
@@ -163,9 +173,17 @@ func (u GitUpstream) Prepare(ctx context.Context, _ string, req *http.Request) e
 		if req.Method != http.MethodGet || (svc != "git-upload-pack" && svc != "git-receive-pack") {
 			return fmt.Errorf("%w: %s %s?service=%s", ErrRefused, req.Method, req.URL.Path, svc)
 		}
+		if svc == "git-receive-pack" && !canPush(access, repo) {
+			return fmt.Errorf("%w: push to %s: this access is read only", ErrRefused, repo)
+		}
 	default:
 		if req.Method != http.MethodPost {
 			return fmt.Errorf("%w: %s %s", ErrRefused, req.Method, req.URL.Path)
+		}
+		if endpoint == "git-receive-pack" {
+			if err := u.checkPush(access, repo, req); err != nil {
+				return err
+			}
 		}
 	}
 	token, err := u.Token(ctx)
@@ -188,4 +206,122 @@ func repoAllowed(patterns []string, repo string) bool {
 		}
 	}
 	return false
+}
+
+// canPush: access may push some branch of repo.
+func canPush(access core.SandboxAccess, repo string) bool {
+	for _, p := range access.Push {
+		if strings.EqualFold(p.Repo, repo) {
+			return true
+		}
+	}
+	return false
+}
+
+// maxPushCommands bounds the ref update commands read from a push.
+const maxPushCommands = 1000
+
+// checkPush reads the ref update commands at the start of a receive-pack
+// request (pkt-lines "old new ref", up to a flush) and refuses any ref
+// that is not a branch both access and PushBranches allow. The body is
+// passed on unchanged.
+func (u GitUpstream) checkPush(access core.SandboxAccess, repo string, req *http.Request) error {
+	if !canPush(access, repo) {
+		return fmt.Errorf("%w: push to %s: this access is read only", ErrRefused, repo)
+	}
+	if enc := req.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
+		return fmt.Errorf("%w: push to %s: Content-Encoding %s", ErrRefused, repo, enc)
+	}
+	var head bytes.Buffer
+	body := req.Body
+	refs, err := pushRefs(io.TeeReader(body, &head))
+	if err != nil {
+		return fmt.Errorf("%w: push to %s: %w", ErrRefused, repo, err)
+	}
+	for _, ref := range refs {
+		branch, ok := strings.CutPrefix(ref, "refs/heads/")
+		if !ok {
+			return fmt.Errorf("%w: push to %s: %s is not a branch", ErrRefused, repo, ref)
+		}
+		if !branchAllowed(u.PushBranches, branch) {
+			return fmt.Errorf("%w: push to %s: branch %s is not among the CP's push branches", ErrRefused, repo, branch)
+		}
+		if !slices.ContainsFunc(access.Push, func(p core.PushRef) bool { return strings.EqualFold(p.Repo, repo) && p.Branch == branch }) {
+			return fmt.Errorf("%w: push to %s: branch %s is not this access's", ErrRefused, repo, branch)
+		}
+	}
+	req.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(&head, body), body}
+	return nil
+}
+
+// errBadPush is a receive-pack request that is not a plain list of ref
+// updates.
+var errBadPush = errors.New("malformed push")
+
+// pushRefs reads the ref update commands of a receive-pack request: the
+// refs it updates.
+func pushRefs(r io.Reader) ([]string, error) {
+	var refs []string
+	for range maxPushCommands {
+		var size [4]byte
+		if _, err := io.ReadFull(r, size[:]); err != nil {
+			return nil, fmt.Errorf("%w: %w", errBadPush, err)
+		}
+		n, err := strconv.ParseUint(string(size[:]), 16, 16)
+		if err != nil {
+			return nil, fmt.Errorf("%w: pkt-line length %q", errBadPush, size)
+		}
+		if n == 0 {
+			if len(refs) == 0 {
+				return nil, fmt.Errorf("%w: no ref updates", errBadPush)
+			}
+			return refs, nil
+		}
+		if n <= 4 {
+			return nil, fmt.Errorf("%w: pkt-line length %d", errBadPush, n)
+		}
+		line := make([]byte, n-4)
+		if _, err := io.ReadFull(r, line); err != nil {
+			return nil, fmt.Errorf("%w: %w", errBadPush, err)
+		}
+		cmd, _, _ := strings.Cut(strings.TrimSuffix(string(line), "\n"), "\x00")
+		if strings.HasPrefix(cmd, "shallow ") {
+			continue
+		}
+		f := strings.Fields(cmd)
+		if len(f) != 3 {
+			return nil, fmt.Errorf("%w: %q is not a ref update", errBadPush, cmd)
+		}
+		refs = append(refs, f[2])
+	}
+	return nil, fmt.Errorf("%w: more than %d ref updates", errBadPush, maxPushCommands)
+}
+
+// branchAllowed matches a branch against names and prefix/* entries.
+func branchAllowed(patterns []string, branch string) bool {
+	for _, p := range patterns {
+		if prefix, ok := strings.CutSuffix(p, "*"); ok {
+			if strings.HasSuffix(prefix, "/") && len(branch) > len(prefix) && strings.HasPrefix(branch, prefix) {
+				return true
+			}
+		} else if p == branch {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckPushBranches validates PushBranches entries: a branch name, or
+// prefix/* (never a bare *).
+func CheckPushBranches(patterns []string) error {
+	for _, p := range patterns {
+		prefix, wild := strings.CutSuffix(p, "*")
+		if p == "" || strings.Contains(prefix, "*") || (wild && (prefix == "" || prefix == "/" || !strings.HasSuffix(prefix, "/"))) {
+			return fmt.Errorf("%w: push branch %q: expected a branch name or prefix/*", core.ErrInvalidInput, p)
+		}
+	}
+	return nil
 }

@@ -568,10 +568,19 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   processes cannot use the CP's credentials (with `firecracker` the
   gateway listens only on sockets in a private directory anyway), and a
   job's token never reaches another job's tools.
+- **Access travels with each request.** A grant's access (its job and
+  the branches it may push to) goes with every egress request through
+  the tunnel; the edge vouches for it, sandbox tokens never reach the CP.
 - **Upstreams** (`cp.Upstream`): `http` sets one credential header
   (API key or bearer token); `git` allows only smart HTTP of the allowed
   repositories (`github.repos` by default) with the github section's
-  token (PAT or App installation token) as basic auth.
+  token (PAT or App installation token) as basic auth. Fetching needs
+  nothing more. A push (`git-receive-pack`, and its `info/refs`) needs an
+  access that may push to the repository; the CP reads the ref update
+  commands at the start of the body and refuses the whole push unless
+  every ref is a branch both of the access and of the CP's
+  `push_branches` (names or `prefix/*`; none: no pushes, whatever an edge
+  asks). Agents' and chats' grants are read only.
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its
   own connection, so `orc sandbox run` needs no edge registration.
@@ -579,7 +588,8 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   with `host` only, since the worktree is still on the host), snapshots
   of a ready VM,
   egress allowlists for the VM's own network (it has NAT for `docker
-  pull`), branch rules for pushes.
+  pull`); the edge's own pushes (git.push, git.rebase) still go from the
+  host with its credentials, not through egress.
 
 ## 9. Decisions worth knowing
 

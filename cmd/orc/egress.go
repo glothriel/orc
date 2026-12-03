@@ -24,6 +24,9 @@ type egressConfig struct {
 	Headers map[string]string `yaml:"headers"`
 	// Repos are the repositories git may reach (default: github.repos).
 	Repos []string `yaml:"repos"`
+	// PushBranches are the only branches a push may update (git): names
+	// or prefix/*; none: git is read only. Keep default branches out.
+	PushBranches []string `yaml:"push_branches"`
 }
 
 // defaultGitURL is the git host of kind git without url.
@@ -54,8 +57,8 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 		}
 		switch e.Kind {
 		case "", "http":
-			if e.Header == "" || e.ValueEnv == "" || len(e.Repos) > 0 {
-				return nil, fmt.Errorf("config: %s: kind http needs header and value_env (and no repos)", section)
+			if e.Header == "" || e.ValueEnv == "" || len(e.Repos) > 0 || len(e.PushBranches) > 0 {
+				return nil, fmt.Errorf("config: %s: kind http needs header and value_env (and no repos, push_branches)", section)
 			}
 			v, err := env(section, "value_env", e.ValueEnv)
 			if err != nil {
@@ -80,7 +83,10 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 			if err := checkRepoPatterns(repos); err != nil {
 				return nil, fmt.Errorf("config: %s.repos: %w", section, err)
 			}
-			ups[name] = cp.GitUpstream{Base: base, Token: ints.githubToken, Repos: repos}
+			if err := cp.CheckPushBranches(e.PushBranches); err != nil {
+				return nil, fmt.Errorf("config: %s.push_branches: %w", section, err)
+			}
+			ups[name] = cp.GitUpstream{Base: base, Token: ints.githubToken, Repos: repos, PushBranches: e.PushBranches}
 		default:
 			return nil, fmt.Errorf("config: %s.kind: %q is not http or git", section, e.Kind)
 		}

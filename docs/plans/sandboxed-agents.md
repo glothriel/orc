@@ -55,23 +55,23 @@ Done (A1):
 - Verified with the real `claude-agent-acp` on `host`: submit_result
   arrives through the HTTP MCP server.
 
-Next (A2):
+Done (A2):
 
-- Token scopes: each grant carries a scope. Agent and chat grants:
-  git read only (clone, fetch). The edge's own git commands (`git.push`,
-  `git.rebase` nodes): push only to the instance's branches. The gateway
-  adds the scope to the tunnelled request (the edge is trusted, the
-  sandbox is not; sandbox tokens never reach the CP).
-- The CP enforces: `git-receive-pack` (and its `info/refs`) only with a
-  push scope; it reads the ref update commands at the start of the
-  receive-pack body (pkt-lines `old new refs/heads/X`) and refuses refs
-  outside the scope. Plus a CP-wide rule independent of edges (never the
-  default branch; only configured prefixes such as `bot/*`).
-- Why both: today the agent can push to any branch of an allowed
-  repository (its grant includes the git service and the CP
-  allows receive-pack). A token stolen inside the sandbox (from a
-  short-lived push command's environment) can push only to the
-  instance's own branch.
+- `SandboxAccess.Push` (repository, branch) is the grant's scope; the
+  gateway sends the access with every request through the tunnel
+  (`RequestHead.job`, `push`); the CP enforces it.
+- `GitUpstream`: receive-pack (and its `info/refs`) only with a push
+  scope for the repository; the ref update pkt-lines are read from the
+  body (passed on unchanged) and every ref must be a branch of the scope
+  and of the CP-wide `push_branches` (names or `prefix/*`, no bare `*`;
+  none: no pushes). Gzip bodies and push certificates are refused.
+- Agent and chat grants are read only: an agent can no longer push
+  through egress at all. Tested with real git (`TestSandboxGitThroughCP`).
+- "Never the default branch" is by configuration: keep it out of
+  `push_branches` (the CP does not look the default branch up).
+- Push scopes get their first user in C: the edge's `git.push` and
+  `git.rebase` then run in the sandbox with a grant for the instance's
+  branches; until then the edge pushes from the host.
 
 ### B. Sandbox per instance
 

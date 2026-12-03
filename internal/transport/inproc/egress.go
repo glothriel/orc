@@ -31,14 +31,14 @@ type egressClient struct {
 }
 
 // RoundTrip passes the request to the hub's egress handler as the edge.
-func (c egressClient) RoundTrip(ctx context.Context, service string, req *http.Request) (*http.Response, error) {
+func (c egressClient) RoundTrip(ctx context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	c.hub.mu.Lock()
 	handler := c.hub.egress
 	c.hub.mu.Unlock()
 	if handler == nil {
 		return nil, fmt.Errorf("egress: %w", core.ErrNotConnected)
 	}
-	resp, err := handler.Egress(ctx, c.edgeID, service, req.Clone(ctx))
+	resp, err := handler.Egress(ctx, c.edgeID, service, access, req.Clone(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("egress %s: %w", service, err)
 	}

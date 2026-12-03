@@ -233,7 +233,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, h := range dropHeaders {
 		out.Header.Del(h)
 	}
-	resp, err := g.tunnel.RoundTrip(r.Context(), g.service, out)
+	resp, err := g.tunnel.RoundTrip(r.Context(), g.service, access, out)
 	if err != nil {
 		g.logger.Warn("egress", "path", r.URL.Path, "error", err)
 		http.Error(w, "orc sandbox gateway: the control plane is unreachable", http.StatusBadGateway)

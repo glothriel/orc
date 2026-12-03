@@ -100,7 +100,7 @@ func sandboxRunAction(c *cli.Context) error {
 	defer stop()
 	tunnel := grpctransport.NewEgressClient(cfg.CP.Addr, token)
 	defer func() { _ = tunnel.Close() }()
-	code, err := runInSandbox(ctx, driver, tunnel, cfg.Sandbox.Services, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	code, err := runInSandbox(ctx, driver, tunnel, cfg.Sandbox.Services, core.SandboxAccess{}, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
 	if err != nil {
 		return err
 	}
@@ -111,8 +111,8 @@ func sandboxRunAction(c *cli.Context) error {
 }
 
 // runInSandbox runs a command in a new sandbox of driver (with the egress
-// services, granted to the command) and destroys the sandbox.
-func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, services []string, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+// services, granted to the command with access) and destroys the sandbox.
+func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, services []string, access core.SandboxAccess, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return 0, fmt.Errorf("sandbox id: %w", err)
@@ -123,7 +123,7 @@ func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.Eg
 		return 0, err
 	}
 	defer func() { _ = sb.Destroy(context.WithoutCancel(ctx)) }()
-	grant, err := sb.Grant(core.SandboxAccess{})
+	grant, err := sb.Grant(access)
 	if err != nil {
 		return 0, err
 	}

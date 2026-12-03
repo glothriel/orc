@@ -55,14 +55,17 @@ func (d *loopSandbox) Destroy(context.Context) error {
 	return nil
 }
 
-// recordingTunnel answers with what it got and keeps the request.
+// recordingTunnel answers with what it got and keeps the request and its
+// access.
 type recordingTunnel struct {
-	got chan *http.Request
+	got    chan *http.Request
+	access chan core.SandboxAccess
 }
 
-func (t recordingTunnel) RoundTrip(_ context.Context, service string, req *http.Request) (*http.Response, error) {
+func (t recordingTunnel) RoundTrip(_ context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	b, _ := io.ReadAll(req.Body)
 	t.got <- req
+	t.access <- access
 	rec := httptest.NewRecorder()
 	rec.Header().Set("Content-Type", "text/event-stream")
 	rec.WriteHeader(http.StatusAccepted)
@@ -80,7 +83,7 @@ func (jobService) ServeSandbox(w http.ResponseWriter, r *http.Request, access co
 func TestSandboxGateway(t *testing.T) {
 	ctx := context.Background()
 	drv := &loopSandbox{}
-	tun := recordingTunnel{got: make(chan *http.Request, 10)}
+	tun := recordingTunnel{got: make(chan *http.Request, 10), access: make(chan core.SandboxAccess, 10)}
 	sbs := edge.ServiceDriver{Driver: drv, Tunnel: tun, Egress: []string{"anthropic", "openai", "git"}, Local: map[string]core.SandboxService{"orc": jobService{}}}
 	for _, svc := range []string{"git", "orc"} {
 		_, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb0", Services: []string{svc}})
@@ -102,7 +105,8 @@ func TestSandboxGateway(t *testing.T) {
 	require.Equal(t, 7, code)
 	require.Equal(t, map[string]string{"X": "1"}, drv.env)
 
-	grant, err := sb.Grant(core.SandboxAccess{Job: "job/1"})
+	pushes := []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}}
+	grant, err := sb.Grant(core.SandboxAccess{Job: "job/1", Push: pushes})
 	require.NoError(t, err)
 	other, err := sb.Grant(core.SandboxAccess{Job: "job/2"})
 	require.NoError(t, err)
@@ -150,12 +154,14 @@ func TestSandboxGateway(t *testing.T) {
 	require.Equal(t, "beta=true", r.URL.RawQuery)
 	require.Empty(t, r.Header.Get("X-Api-Key"), "the token stays in the sandbox")
 	require.Equal(t, "2023-06-01", r.Header.Get("Anthropic-Version"))
+	require.Equal(t, core.SandboxAccess{Job: "job/1", Push: pushes}, <-tun.access, "the grant's access goes with the request")
 
 	// bearer (openai)
 	resp, body = do(env["OPENAI_BASE_URL"], "/models", map[string]string{"Authorization": "Bearer " + token})
 	require.Equal(t, http.StatusAccepted, resp.StatusCode)
 	require.Equal(t, "openai:body", body)
 	require.Equal(t, "/v1/models", (<-tun.got).URL.Path)
+	<-tun.access
 
 	// basic auth (git)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env["ORC_SERVICE_GIT"]+"/acme/app.git/info/refs?service=git-upload-pack", nil)
@@ -166,6 +172,7 @@ func TestSandboxGateway(t *testing.T) {
 	_ = gresp.Body.Close()
 	require.Equal(t, http.StatusAccepted, gresp.StatusCode)
 	r = <-tun.got
+	<-tun.access
 	require.Empty(t, r.Header.Get("Authorization"))
 
 	// the edge's own service: the grant's job, never the token

@@ -23,6 +23,8 @@ func TestEgressConfig(t *testing.T) {
 		{"http repos", cpConfig{Egress: map[string]egressConfig{"a": {URL: "https://x", Header: "h", ValueEnv: "ORC_TEST_SET", Repos: []string{"o/r"}}}}, "no repos"},
 		{"git without github", cpConfig{Egress: map[string]egressConfig{"g": {Kind: "git"}}}, "needs the github section"},
 		{"git credentials", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "git", ValueEnv: "ORC_TEST_SET"}}}, "github section"},
+		{"http push branches", cpConfig{Egress: map[string]egressConfig{"a": {URL: "https://x", Header: "h", ValueEnv: "ORC_TEST_SET", PushBranches: []string{"bot/*"}}}}, "push_branches"},
+		{"git push branches", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "git", PushBranches: []string{"*"}}}}, "egress.g.push_branches"},
 		{"git repos", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "git", Repos: []string{"bad"}}}}, "egress.g.repos"},
 		{"kind", cpConfig{Egress: map[string]egressConfig{"a": {Kind: "ftp", URL: "https://x"}}}, `"ftp" is not http or git`},
 	} {
@@ -36,7 +38,7 @@ func TestEgressConfig(t *testing.T) {
 
 	cfg := cpConfig{GitHub: gh, Egress: map[string]egressConfig{
 		"anthropic": {URL: "https://api.anthropic.com", Header: "x-api-key", ValueEnv: "ORC_TEST_SET"},
-		"git":       {Kind: "git"},
+		"git":       {Kind: "git", PushBranches: []string{"bot/*"}},
 	}}
 	ints, err := newIntegrations(cfg, nil)
 	require.NoError(t, err)
@@ -47,6 +49,7 @@ func TestEgressConfig(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "https://github.com", git.Base.String())
 	require.Equal(t, []string{"acme/*"}, git.Repos)
+	require.Equal(t, []string{"bot/*"}, git.PushBranches)
 
 	ups, err = egressUpstreams(cpConfig{}, ints)
 	require.NoError(t, err)

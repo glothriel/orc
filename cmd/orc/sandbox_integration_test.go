@@ -68,7 +68,7 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	gh := fakeGitHub(t, remotes, "gh-token")
 	srv := grpctransport.NewServer("127.0.0.1:0", map[string]string{"e1": "edge-token"}, sys.NewClock(), nil)
 	srv.HandleEgress(cp.NewEgress(map[string]cp.Upstream{
-		"git": cp.GitUpstream{Base: gh, Token: func(context.Context) (string, error) { return "gh-token", nil }, Repos: []string{"acme/app"}},
+		"git": cp.GitUpstream{Base: gh, Token: func(context.Context) (string, error) { return "gh-token", nil }, Repos: []string{"acme/app"}, PushBranches: []string{"orc/*"}},
 	}, nil, nil))
 	addr, err := srv.Listen(ctx)
 	require.NoError(t, err)
@@ -76,9 +76,10 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	tunnel := grpctransport.NewEgressClient(addr, "edge-token")
 	defer func() { _ = tunnel.Close() }()
 
-	run := func(script string) (int, string) {
+	pusher := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}
+	runAs := func(access core.SandboxAccess, script string) (int, string) {
 		var out bytes.Buffer
-		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []string{"git"}, core.SandboxExec{
+		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []string{"git"}, access, core.SandboxExec{
 			Args:   []string{"bash", "-c", script},
 			Env:    map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"},
 			Stdout: &out, Stderr: &out,
@@ -86,6 +87,14 @@ func TestSandboxGitThroughCP(t *testing.T) {
 		require.NoError(t, err)
 		return code, out.String()
 	}
+	run := func(script string) (int, string) { return runAs(pusher, script) }
+	commit := `set -e
+git clone -q https://github.com/acme/app
+cd app
+echo change > f
+git add f
+git -c user.name=t -c user.email=t@t commit -qm change
+`
 
 	// clone and push the real GitHub URL; nothing in the sandbox knows a
 	// GitHub credential
@@ -97,14 +106,35 @@ git config remote.origin.url
 echo change > f
 git add f
 git -c user.name=t -c user.email=t@t commit -qm change
-git push -q origin HEAD:refs/heads/orc-test
+git push -q origin HEAD:refs/heads/orc/test
 env | grep -ci github_token || true`)
 	require.Equal(t, 0, code, out)
 	require.Contains(t, out, "hello from acme\n")
 	require.Contains(t, out, "https://github.com/acme/app\n", "the configured remote stays the real URL (insteadOf applies on use)")
-	pushed, err := exec.Command("git", "-C", bare, "log", "-1", "--format=%s", "orc-test").Output()
+	pushed, err := exec.Command("git", "-C", bare, "log", "-1", "--format=%s", "orc/test").Output()
 	require.NoError(t, err)
 	require.Equal(t, "change\n", string(pushed))
+
+	// pushes only within the grant and the CP's push branches
+	for _, c := range []struct {
+		name   string
+		access core.SandboxAccess
+		ref    string
+		want   string
+	}{
+		{"read-only grant", core.SandboxAccess{Job: "i/n/1"}, "orc/test", "read only"},
+		// git shows no body of a refused POST: the CP's reason is in its log
+		{"other branch", pusher, "orc/other", ""},
+		{"granted, but not a CP push branch", core.SandboxAccess{Push: []core.PushRef{{Repo: "acme/app", Branch: "main"}}}, "main", ""},
+	} {
+		code, out := runAs(c.access, commit+"git push -q origin HEAD:refs/heads/"+c.ref)
+		require.NotEqual(t, 0, code, c.name)
+		require.Contains(t, out, "403", c.name)
+		require.Contains(t, out, c.want, c.name)
+	}
+	refs, err := exec.Command("git", "-C", bare, "for-each-ref", "--format=%(refname) %(subject)").Output()
+	require.NoError(t, err)
+	require.Equal(t, "refs/heads/main init\nrefs/heads/orc/test change\n", string(refs))
 
 	// a repository the CP does not allow
 	code, out = run(`git clone -q https://github.com/acme/secret`)

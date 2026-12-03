@@ -10,19 +10,20 @@ import (
 // (for example "anthropic" or "git") travels from the edge to the CP over
 // the CP-edge transport, and the CP sends it on with its own credentials.
 
-// EgressTunnel is the edge side: it carries one HTTP exchange to the CP.
-// The request's URL holds only the path and query; the CP decides the
-// host. The caller closes the response body. Without a connection to the
-// CP it returns ErrNotConnected.
+// EgressTunnel is the edge side: it carries one HTTP exchange to the CP,
+// with the access of the sandboxed command it comes from (the edge
+// vouches for it). The request's URL holds only the path and query; the
+// CP decides the host. The caller closes the response body. Without a
+// connection to the CP it returns ErrNotConnected.
 type EgressTunnel interface {
-	RoundTrip(ctx context.Context, service string, req *http.Request) (*http.Response, error)
+	RoundTrip(ctx context.Context, service string, access SandboxAccess, req *http.Request) (*http.Response, error)
 }
 
 // EgressHandler is the CP side: it answers one request of an
-// authenticated edge. An error means no response was produced; a refusal
-// is a response (for example 403).
+// authenticated edge, within access. An error means no response was
+// produced; a refusal is a response (for example 403).
 type EgressHandler interface {
-	Egress(ctx context.Context, edgeID, service string, req *http.Request) (*http.Response, error)
+	Egress(ctx context.Context, edgeID, service string, access SandboxAccess, req *http.Request) (*http.Response, error)
 }
 
 // EgressServer is the transport's CP side for egress: it passes requests

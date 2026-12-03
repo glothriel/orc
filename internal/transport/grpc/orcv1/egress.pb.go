@@ -199,6 +199,10 @@ type RequestHead struct {
 	Headers  []*Header              `protobuf:"bytes,5,rep,name=headers,proto3" json:"headers,omitempty"`
 	// -1 when unknown.
 	ContentLength int64 `protobuf:"varint,6,opt,name=content_length,json=contentLength,proto3" json:"content_length,omitempty"`
+	// The access of the sandboxed command the request comes from: its job
+	// and the branches it may push to (none: git read only).
+	Job           string     `protobuf:"bytes,7,opt,name=job,proto3" json:"job,omitempty"`
+	Push          []*PushRef `protobuf:"bytes,8,rep,name=push,proto3" json:"push,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -275,6 +279,72 @@ func (x *RequestHead) GetContentLength() int64 {
 	return 0
 }
 
+func (x *RequestHead) GetJob() string {
+	if x != nil {
+		return x.Job
+	}
+	return ""
+}
+
+func (x *RequestHead) GetPush() []*PushRef {
+	if x != nil {
+		return x.Push
+	}
+	return nil
+}
+
+type PushRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Branch        string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushRef) Reset() {
+	*x = PushRef{}
+	mi := &file_orc_v1_egress_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushRef) ProtoMessage() {}
+
+func (x *PushRef) ProtoReflect() protoreflect.Message {
+	mi := &file_orc_v1_egress_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushRef.ProtoReflect.Descriptor instead.
+func (*PushRef) Descriptor() ([]byte, []int) {
+	return file_orc_v1_egress_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *PushRef) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *PushRef) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
 type ResponseHead struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Status        int32                  `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
@@ -285,7 +355,7 @@ type ResponseHead struct {
 
 func (x *ResponseHead) Reset() {
 	*x = ResponseHead{}
-	mi := &file_orc_v1_egress_proto_msgTypes[3]
+	mi := &file_orc_v1_egress_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -297,7 +367,7 @@ func (x *ResponseHead) String() string {
 func (*ResponseHead) ProtoMessage() {}
 
 func (x *ResponseHead) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_egress_proto_msgTypes[3]
+	mi := &file_orc_v1_egress_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -310,7 +380,7 @@ func (x *ResponseHead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResponseHead.ProtoReflect.Descriptor instead.
 func (*ResponseHead) Descriptor() ([]byte, []int) {
-	return file_orc_v1_egress_proto_rawDescGZIP(), []int{3}
+	return file_orc_v1_egress_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ResponseHead) GetStatus() int32 {
@@ -338,7 +408,7 @@ type Header struct {
 
 func (x *Header) Reset() {
 	*x = Header{}
-	mi := &file_orc_v1_egress_proto_msgTypes[4]
+	mi := &file_orc_v1_egress_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -350,7 +420,7 @@ func (x *Header) String() string {
 func (*Header) ProtoMessage() {}
 
 func (x *Header) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_egress_proto_msgTypes[4]
+	mi := &file_orc_v1_egress_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -363,7 +433,7 @@ func (x *Header) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Header.ProtoReflect.Descriptor instead.
 func (*Header) Descriptor() ([]byte, []int) {
-	return file_orc_v1_egress_proto_rawDescGZIP(), []int{4}
+	return file_orc_v1_egress_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Header) GetName() string {
@@ -392,14 +462,19 @@ const file_orc_v1_egress_proto_rawDesc = "" +
 	"\x0fForwardResponse\x12*\n" +
 	"\x04head\x18\x01 \x01(\v2\x14.orc.v1.ResponseHeadH\x00R\x04head\x12\x14\n" +
 	"\x04body\x18\x02 \x01(\fH\x00R\x04bodyB\x05\n" +
-	"\x03msg\"\xc1\x01\n" +
+	"\x03msg\"\xf8\x01\n" +
 	"\vRequestHead\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12\x1b\n" +
 	"\traw_query\x18\x04 \x01(\tR\brawQuery\x12(\n" +
 	"\aheaders\x18\x05 \x03(\v2\x0e.orc.v1.HeaderR\aheaders\x12%\n" +
-	"\x0econtent_length\x18\x06 \x01(\x03R\rcontentLength\"P\n" +
+	"\x0econtent_length\x18\x06 \x01(\x03R\rcontentLength\x12\x10\n" +
+	"\x03job\x18\a \x01(\tR\x03job\x12#\n" +
+	"\x04push\x18\b \x03(\v2\x0f.orc.v1.PushRefR\x04push\"5\n" +
+	"\aPushRef\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\"P\n" +
 	"\fResponseHead\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12(\n" +
 	"\aheaders\x18\x02 \x03(\v2\x0e.orc.v1.HeaderR\aheaders\"4\n" +
@@ -421,26 +496,28 @@ func file_orc_v1_egress_proto_rawDescGZIP() []byte {
 	return file_orc_v1_egress_proto_rawDescData
 }
 
-var file_orc_v1_egress_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_orc_v1_egress_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_orc_v1_egress_proto_goTypes = []any{
 	(*ForwardRequest)(nil),  // 0: orc.v1.ForwardRequest
 	(*ForwardResponse)(nil), // 1: orc.v1.ForwardResponse
 	(*RequestHead)(nil),     // 2: orc.v1.RequestHead
-	(*ResponseHead)(nil),    // 3: orc.v1.ResponseHead
-	(*Header)(nil),          // 4: orc.v1.Header
+	(*PushRef)(nil),         // 3: orc.v1.PushRef
+	(*ResponseHead)(nil),    // 4: orc.v1.ResponseHead
+	(*Header)(nil),          // 5: orc.v1.Header
 }
 var file_orc_v1_egress_proto_depIdxs = []int32{
 	2, // 0: orc.v1.ForwardRequest.head:type_name -> orc.v1.RequestHead
-	3, // 1: orc.v1.ForwardResponse.head:type_name -> orc.v1.ResponseHead
-	4, // 2: orc.v1.RequestHead.headers:type_name -> orc.v1.Header
-	4, // 3: orc.v1.ResponseHead.headers:type_name -> orc.v1.Header
-	0, // 4: orc.v1.EgressService.Forward:input_type -> orc.v1.ForwardRequest
-	1, // 5: orc.v1.EgressService.Forward:output_type -> orc.v1.ForwardResponse
-	5, // [5:6] is the sub-list for method output_type
-	4, // [4:5] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	4, // 1: orc.v1.ForwardResponse.head:type_name -> orc.v1.ResponseHead
+	5, // 2: orc.v1.RequestHead.headers:type_name -> orc.v1.Header
+	3, // 3: orc.v1.RequestHead.push:type_name -> orc.v1.PushRef
+	5, // 4: orc.v1.ResponseHead.headers:type_name -> orc.v1.Header
+	0, // 5: orc.v1.EgressService.Forward:input_type -> orc.v1.ForwardRequest
+	1, // 6: orc.v1.EgressService.Forward:output_type -> orc.v1.ForwardResponse
+	6, // [6:7] is the sub-list for method output_type
+	5, // [5:6] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_orc_v1_egress_proto_init() }
@@ -462,7 +539,7 @@ func file_orc_v1_egress_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orc_v1_egress_proto_rawDesc), len(file_orc_v1_egress_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -3,6 +3,7 @@ package cp_test
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"orc/internal/core"
 	"orc/internal/cp"
 )
 
@@ -41,11 +43,16 @@ func upstream(t *testing.T) (*url.URL, chan *http.Request) {
 
 func call(t *testing.T, e *cp.Egress, service, method, target, body string, hdr map[string]string) (int, string) {
 	t.Helper()
+	return callAs(t, e, core.SandboxAccess{}, service, method, target, body, hdr)
+}
+
+func callAs(t *testing.T, e *cp.Egress, access core.SandboxAccess, service, method, target, body string, hdr map[string]string) (int, string) {
+	t.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := e.Egress(context.Background(), "e1", service, req)
+	resp, err := e.Egress(context.Background(), "e1", service, access, req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
@@ -113,10 +120,6 @@ func TestEgressGitUpstream(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, "/Tools/Lib.git/git-upload-pack", (<-got).URL.Path)
 
-	code, _ = call(t, e, "git", http.MethodPost, "/acme/app.git/git-receive-pack", "pack", nil)
-	require.Equal(t, http.StatusOK, code)
-	<-got
-
 	for _, c := range []struct{ method, target string }{
 		{http.MethodGet, "/acme/other.git/info/refs?service=git-upload-pack"}, // not allowed
 		{http.MethodGet, "/acme/app.git/info/refs"},                           // dumb HTTP
@@ -129,4 +132,72 @@ func TestEgressGitUpstream(t *testing.T) {
 		require.Contains(t, body, "refused", c.target)
 	}
 	require.Empty(t, got)
+}
+
+// pkt is a pkt-line.
+func pkt(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+
+const (
+	zero = "0000000000000000000000000000000000000000"
+	oid  = "1111111111111111111111111111111111111111"
+)
+
+// TestEgressGitPush: a push needs an access that may push, and updates
+// only branches both the access and the CP's push branches allow.
+func TestEgressGitPush(t *testing.T) {
+	base, got := upstream(t)
+	e := cp.NewEgress(map[string]cp.Upstream{
+		"git": cp.GitUpstream{Base: base, Token: static("gh-token"), Repos: []string{"acme/*"}, PushBranches: []string{"bot/*", "release"}},
+	}, nil, nil)
+	pusher := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}, {Repo: "acme/app", Branch: "main"}}}
+	update := func(ref string) string { return zero + " " + oid + " " + ref }
+	push := pkt(update("refs/heads/bot/1")+"\x00report-status side-band-64k\n") + "0000" + "PACKDATA"
+
+	// read only: fetching works, pushing does not
+	code, body := call(t, e, "git", http.MethodGet, "/acme/app.git/info/refs?service=git-receive-pack", "", nil)
+	require.Equal(t, http.StatusForbidden, code)
+	require.Contains(t, body, "read only")
+	code, _ = call(t, e, "git", http.MethodPost, "/acme/app.git/git-receive-pack", push, nil)
+	require.Equal(t, http.StatusForbidden, code)
+	require.Empty(t, got)
+
+	// the access's branch: the body goes on whole
+	code, _ = callAs(t, e, pusher, "git", http.MethodGet, "/acme/app.git/info/refs?service=git-receive-pack", "", nil)
+	require.Equal(t, http.StatusOK, code)
+	<-got
+	code, body = callAs(t, e, pusher, "git", http.MethodPost, "/acme/app.git/git-receive-pack", push, nil)
+	require.Equal(t, http.StatusOK, code, body)
+	require.Equal(t, "ok:"+push, body)
+	<-got
+	code, _ = callAs(t, e, pusher, "git", http.MethodPost, "/acme/app.git/git-receive-pack",
+		pkt("shallow "+oid)+pkt(update("refs/heads/bot/1")+"\x00caps")+pkt(oid+" "+zero+" refs/heads/bot/1")+"0000", nil)
+	require.Equal(t, http.StatusOK, code, "shallow lines and deletes of the own branch")
+	<-got
+
+	for _, c := range []struct{ name, repo, body, want string }{
+		{"other branch", "acme/app", pkt(update("refs/heads/bot/2")+"\x00caps") + "0000", "not this access's"},
+		{"one bad among good", "acme/app", pkt(update("refs/heads/bot/1")+"\x00caps") + pkt(update("refs/heads/bot/2")) + "0000", "bot/2"},
+		{"default branch, granted but not a CP push branch", "acme/app", pkt(update("refs/heads/main")+"\x00caps") + "0000", "push branches"},
+		{"tag", "acme/app", pkt(update("refs/tags/v1")+"\x00caps") + "0000", "not a branch"},
+		{"other repository", "acme/lib", pkt(update("refs/heads/bot/1")+"\x00caps") + "0000", "read only"},
+		{"no commands", "acme/app", "0000", "no ref updates"},
+		{"garbage", "acme/app", "zzzz", "pkt-line length"},
+		{"truncated", "acme/app", "0040abc", "malformed"},
+		{"push cert", "acme/app", pkt("push-cert\x00caps") + "0000", "not a ref update"},
+	} {
+		code, body := callAs(t, e, pusher, "git", http.MethodPost, "/"+c.repo+".git/git-receive-pack", c.body, nil)
+		require.Equal(t, http.StatusForbidden, code, c.name)
+		require.Contains(t, body, c.want, c.name)
+	}
+	code, body = callAs(t, e, pusher, "git", http.MethodPost, "/acme/app.git/git-receive-pack", push, map[string]string{"Content-Encoding": "gzip"})
+	require.Equal(t, http.StatusForbidden, code)
+	require.Contains(t, body, "Content-Encoding")
+	require.Empty(t, got)
+}
+
+func TestCheckPushBranches(t *testing.T) {
+	require.NoError(t, cp.CheckPushBranches([]string{"bot/*", "orc/x/*", "release"}))
+	for _, bad := range []string{"", "*", "/*", "bot*", "b*t/x", "bot/*/x"} {
+		require.ErrorIs(t, cp.CheckPushBranches([]string{bad}), core.ErrInvalidInput, bad)
+	}
 }

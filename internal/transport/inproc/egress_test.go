@@ -14,10 +14,10 @@ import (
 	"orc/internal/transport/inproc"
 )
 
-type egressFunc func(ctx context.Context, edgeID, service string, req *http.Request) (*http.Response, error)
+type egressFunc func(ctx context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error)
 
-func (f egressFunc) Egress(ctx context.Context, edgeID, service string, req *http.Request) (*http.Response, error) {
-	return f(ctx, edgeID, service, req)
+func (f egressFunc) Egress(ctx context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+	return f(ctx, edgeID, service, access, req)
 }
 
 func TestEgress(t *testing.T) {
@@ -26,17 +26,17 @@ func TestEgress(t *testing.T) {
 	c := hub.Egress("e1")
 	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader("hi"))
 
-	_, err := c.RoundTrip(ctx, "anthropic", req)
+	_, err := c.RoundTrip(ctx, "anthropic", core.SandboxAccess{}, req)
 	require.ErrorIs(t, err, core.ErrNotConnected)
 
-	hub.HandleEgress(egressFunc(func(_ context.Context, edgeID, service string, r *http.Request) (*http.Response, error) {
+	hub.HandleEgress(egressFunc(func(_ context.Context, edgeID, service string, access core.SandboxAccess, r *http.Request) (*http.Response, error) {
 		b, _ := io.ReadAll(r.Body)
 		rec := httptest.NewRecorder()
-		_, _ = rec.WriteString(edgeID + "/" + service + r.URL.Path + ":" + string(b))
+		_, _ = rec.WriteString(edgeID + "/" + access.Job + "/" + service + r.URL.Path + ":" + string(b))
 		return rec.Result(), nil
 	}))
-	resp, err := c.RoundTrip(ctx, "anthropic", req)
+	resp, err := c.RoundTrip(ctx, "anthropic", core.SandboxAccess{Job: "j"}, req)
 	require.NoError(t, err)
 	b, _ := io.ReadAll(resp.Body)
-	require.Equal(t, "e1/anthropic/v1/messages:hi", string(b))
+	require.Equal(t, "e1/j/anthropic/v1/messages:hi", string(b))
 }

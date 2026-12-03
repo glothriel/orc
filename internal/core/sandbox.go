@@ -74,11 +74,21 @@ type ServiceSandbox interface {
 }
 
 // SandboxAccess is what the commands of a grant may do through the
-// sandbox's services.
+// sandbox's services. It travels with their egress requests to the CP,
+// which enforces it.
 type SandboxAccess struct {
 	// Job is the job the commands work for: OrcService serves its tools
-	// (none without a job).
+	// (none without a job); it labels egress requests.
 	Job string
+	// Push are the branches the commands may push to through the git
+	// service; none: git is read only.
+	Push []PushRef
+}
+
+// PushRef is a branch of a repository (owner/name).
+type PushRef struct {
+	Repo   string
+	Branch string
 }
 
 // SandboxGrant is a token and how commands use it.

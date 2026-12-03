@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,7 +32,7 @@ import (
 // headers in response headers, the body as the body.
 type echoEgress struct{ edges chan string }
 
-func (e echoEgress) Egress(_ context.Context, edgeID, service string, req *http.Request) (*http.Response, error) {
+func (e echoEgress) Egress(_ context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	if service == "broken" {
 		return nil, errors.New("no such service")
 	}
@@ -45,6 +46,7 @@ func (e echoEgress) Egress(_ context.Context, edgeID, service string, req *http.
 	rec.Header().Set("X-Method", req.Method)
 	rec.Header().Set("X-Path", req.URL.Path)
 	rec.Header().Set("X-Query", req.URL.RawQuery)
+	rec.Header().Set("X-Access", fmt.Sprint(access))
 	rec.Header()["X-Multi"] = req.Header["X-Multi"]
 	rec.WriteHeader(http.StatusCreated)
 	_, _ = rec.Write(body)
@@ -81,7 +83,8 @@ func TestEgressRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Add("X-Multi", "a")
 	req.Header.Add("X-Multi", "b")
-	resp, err := c.RoundTrip(ctx, "git", req)
+	access := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "org/repo", Branch: "bot/1"}}}
+	resp, err := c.RoundTrip(ctx, "git", access, req)
 	require.NoError(t, err)
 	got, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -94,12 +97,13 @@ func TestEgressRoundTrip(t *testing.T) {
 	require.Equal(t, "/org/repo.git/git-upload-pack", resp.Header.Get("X-Path"))
 	require.Equal(t, "x=1&y=2", resp.Header.Get("X-Query"))
 	require.Equal(t, []string{"a", "b"}, resp.Header["X-Multi"])
+	require.Equal(t, fmt.Sprint(access), resp.Header.Get("X-Access"), "the access reaches the CP")
 	require.True(t, bytes.Equal(big, got), "the body survives both ways")
 
 	// no body
 	req, err = http.NewRequestWithContext(ctx, http.MethodGet, "/info/refs", nil)
 	require.NoError(t, err)
-	resp, err = c.RoundTrip(ctx, "git", req)
+	resp, err = c.RoundTrip(ctx, "git", core.SandboxAccess{}, req)
 	require.NoError(t, err)
 	got, err = io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -111,7 +115,7 @@ func TestEgressHandlerError(t *testing.T) {
 	c, _ := connectedClient(t, "secret-1")
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil)
 	require.NoError(t, err)
-	_, err = c.RoundTrip(context.Background(), "broken", req)
+	_, err = c.RoundTrip(context.Background(), "broken", core.SandboxAccess{}, req)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "no such service"), err.Error())
 }
@@ -121,7 +125,7 @@ func TestEgressNotConnected(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil)
 	require.NoError(t, err)
-	_, err = c.RoundTrip(context.Background(), "git", req)
+	_, err = c.RoundTrip(context.Background(), "git", core.SandboxAccess{}, req)
 	require.ErrorIs(t, err, core.ErrNotConnected)
 }
 

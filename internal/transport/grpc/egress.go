@@ -92,7 +92,11 @@ func (e egressService) Forward(stream grpc.BidiStreamingServer[pb.ForwardRequest
 	}
 	req.Header = fromPBHeaders(head.GetHeaders())
 	req.ContentLength = head.GetContentLength()
-	resp, err := h.Egress(ctx, edgeID, head.GetService(), req)
+	access := core.SandboxAccess{Job: head.GetJob()}
+	for _, p := range head.GetPush() {
+		access.Push = append(access.Push, core.PushRef{Repo: p.GetRepo(), Branch: p.GetBranch()})
+	}
+	resp, err := h.Egress(ctx, edgeID, head.GetService(), access, req)
 	if err != nil {
 		return status.Errorf(codes.Unavailable, "egress %s: %v", head.GetService(), err)
 	}
@@ -150,7 +154,7 @@ func (c *EgressClient) Close() error {
 }
 
 // RoundTrip carries one HTTP exchange to the CP.
-func (c *EgressClient) RoundTrip(ctx context.Context, service string, req *http.Request) (*http.Response, error) {
+func (c *EgressClient) RoundTrip(ctx context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	cc, err := c.conn()
 	if err != nil {
 		return nil, err
@@ -167,7 +171,10 @@ func (c *EgressClient) RoundTrip(ctx context.Context, service string, req *http.
 	} else if length == 0 {
 		length = -1
 	}
-	head := &pb.RequestHead{Service: service, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length}
+	head := &pb.RequestHead{Service: service, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job}
+	for _, p := range access.Push {
+		head.Push = append(head.Push, &pb.PushRef{Repo: p.Repo, Branch: p.Branch})
+	}
 	if err := stream.Send(&pb.ForwardRequest{Msg: &pb.ForwardRequest_Head{Head: head}}); err != nil {
 		cancel()
 		return nil, fmt.Errorf("egress: %w", err)
