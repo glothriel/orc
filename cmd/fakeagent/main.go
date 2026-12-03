@@ -21,6 +21,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -201,7 +202,7 @@ func (a *agent) Initialize(context.Context, acp.InitializeRequest) (acp.Initiali
 }
 
 func (a *agent) capabilities() acp.AgentCapabilities {
-	c := acp.AgentCapabilities{LoadSession: a.sc.LoadSession}
+	c := acp.AgentCapabilities{LoadSession: a.sc.LoadSession, McpCapabilities: acp.McpCapabilities{Http: true}}
 	if a.sc.LoadSession {
 		c.SessionCapabilities.Fork = &acp.SessionForkCapabilities{}
 	}
@@ -447,23 +448,33 @@ func (a *agent) mcpSession(ctx context.Context, s *session, tool string) (*mcp.C
 
 func (a *agent) connectMCP(ctx context.Context, s *session) (*mcp.ClientSession, error) {
 	for _, srv := range s.servers {
-		if srv.Stdio == nil || srv.Stdio.Name != "orc" {
+		if srv.Http == nil || srv.Http.Name != "orc" {
 			continue
 		}
-		cmd := exec.Command(srv.Stdio.Command, srv.Stdio.Args...)
-		cmd.Env = os.Environ()
-		for _, e := range srv.Stdio.Env {
-			cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
+		headers := http.Header{}
+		for _, h := range srv.Http.Headers {
+			headers.Set(h.Name, h.Value)
 		}
-		cmd.Stderr = os.Stderr
 		client := mcp.NewClient(&mcp.Implementation{Name: "fakeagent", Version: "v1"}, nil)
-		cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+		cs, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.Http.Url,
+			HTTPClient: &http.Client{Transport: headerTransport{headers}}}, nil)
 		if err != nil {
 			return nil, fmt.Errorf("connect mcp: %w", err)
 		}
 		return cs, nil
 	}
 	return nil, errNoTool
+}
+
+// headerTransport adds the MCP server's headers to every request.
+type headerTransport struct{ headers http.Header }
+
+func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	for k, v := range t.headers {
+		r.Header[k] = v
+	}
+	return http.DefaultTransport.RoundTrip(r) //nolint:wrapcheck // a transport
 }
 
 func (a *agent) closeAll() {

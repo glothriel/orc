@@ -87,9 +87,6 @@ type edgeConfig struct {
 	Repos   []string                `yaml:"repos"`
 	Runners map[string]runnerConfig `yaml:"runners"`
 	Sandbox sandboxConfig           `yaml:"sandbox"`
-	// MCPCommand is the orc binary started as "orc mcp-result" inside
-	// the agent's sandbox (default: the running executable).
-	MCPCommand string `yaml:"mcp_command"`
 }
 
 func loadYAML(path string, v any) error {
@@ -182,7 +179,6 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 		c.Root = "~/.orc"
 	}
 	c.Root = resolvePath(path, c.Root)
-	c.MCPCommand = resolveCommand(path, c.MCPCommand)
 	if c.Sandbox.Firecracker.Assets == "" {
 		c.Sandbox.Firecracker.Assets = "~/.orc/firecracker"
 	}

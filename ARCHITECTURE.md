@@ -35,7 +35,7 @@ flowchart TB
   subgraph edge[Edge: orc edge]
     WS[workspace<br/>bare clones, worktrees]
     HD[handlers<br/>check, git, agent]
-    AG[agent over ACP<br/>+ orc mcp-result]
+    AG[agent over ACP<br/>in a sandbox]
   end
 
   HU --> GH & JI
@@ -332,7 +332,7 @@ sequenceDiagram
   R->>G: Job
   G->>G: worktree for (instance, repo)
   G->>A: prompt (role + node prompt + rules)
-  A->>G: submit_result via orc mcp-result
+  A->>G: submit_result (MCP, the sandbox's orc service)
   G->>G: commit + push when the result is valid
   G->>R: Progress (transcript), Result
   R->>S: store result (first one wins)
@@ -364,10 +364,11 @@ sequenceDiagram
   `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
   offers the agent no client file system or terminal: the agent works
   with its own tools inside the sandbox, which is the boundary. The
-  agent's only way to finish is the `submit_result` tool, served by
-  `orc mcp-result` inside the sandbox, which reaches the edge's collector
-  through the sandbox's `orc` service (one listener per job, with a
-  random key per job in the MCP server's environment); its schema is `summary`, `verdict` (when the node has
+  agent's only way to finish is the `submit_result` tool of the edge's
+  own MCP server (streamable HTTP), the sandbox's `orc` service: the
+  agent gets it as an ACP `McpServerHttp` with the job's grant token as
+  bearer, which says which job's tools it reaches (runners must support
+  `mcpCapabilities.http`); its schema is `summary`, `verdict` (when the node has
   `verdicts`) and the node's `result` schema, with no extra fields. An
   invalid result is fixed by the agent in the same turn. `session:
   continue(X)` resumes the agent session of node X on the same edge.
@@ -546,21 +547,27 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   runner container; the host reaches it only over vsock, `orc-guest`
   inside forwards the service ports and runs commands). A driver moves
   connections and runs commands; it knows nothing of HTTP or tokens.
-- **Egress is a decorator.** `edge.EgressDriver` wraps any driver: the
-  sandboxes it creates serve the egress services and add their
-  environment to every `Exec`; they are `core.Sandbox` like any other,
-  and nothing reaches into a sandbox but through that interface.
+- **Services are a decorator.** `edge.ServiceDriver`
+  (`core.ServiceSandboxes`) wraps any driver: the sandboxes it creates
+  serve the egress services (tunnelled to the CP) and the edge's own
+  (`orc`: the MCP server of the result collector), one gateway server per
+  service; they are `core.Sandbox` like any other, and nothing reaches
+  into a sandbox but through that interface.
 - **Isolation is the driver's.** `host` has none on purpose; a local
   driver confining commands to their sandbox's directory (bubblewrap or
   Landlock) is planned. The workspace of an instance is to live inside
   its sandbox, with git through `Exec` and egress, so the interface needs
   no host mounts.
-- **Token per sandbox.** `EgressDriver` makes a random token per sandbox and
-  hands it to the sandbox in the environment (`ANTHROPIC_API_KEY`,
-  `OPENAI_API_KEY`, basic auth in git's `insteadOf` for
-  `https://github.com/`); the gateway answers 401 without it, so local
+- **Grants.** A sandbox's services take only the tokens it granted
+  (`Grant(access)`, until `Revoke`): a random token per job's commands,
+  carrying the job it is for. The grant's `Env` holds the services'
+  addresses (`ORC_SERVICE_<NAME>`) and the variables their clients read
+  with the token (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, basic auth in
+  git's `insteadOf` for `https://github.com/`); the caller passes it to
+  the commands it means. The gateway answers 401 otherwise, so local
   processes cannot use the CP's credentials (with `firecracker` the
-  gateway listens only on sockets in a private directory anyway).
+  gateway listens only on sockets in a private directory anyway), and a
+  job's token never reaches another job's tools.
 - **Upstreams** (`cp.Upstream`): `http` sets one credential header
   (API key or bearer token); `git` allows only smart HTTP of the allowed
   repositories (`github.repos` by default) with the github section's

@@ -112,10 +112,10 @@ env | grep -ci github_token || true`)
 	require.Contains(t, out, "403")
 
 	// the gateway without the sandbox's token
-	code, out = run(`curl -s -o /dev/null -w '%{http_code}' "$ORC_EGRESS_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' "$ORC_SERVICE_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
 	require.Equal(t, 0, code)
 	require.Equal(t, "401", out)
-	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$ORC_EGRESS_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$ORC_SERVICE_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
 	require.Equal(t, 0, code)
 	require.Equal(t, "401", out)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"sync"
 	"testing"
 
@@ -22,9 +21,9 @@ type chatTools struct {
 	err    error
 }
 
-func (c *chatTools) ExpectChat(_ context.Context, _ string, send func(context.Context, string) (string, error), _ net.Listener, _ string) (core.MCPServer, error) {
+func (c *chatTools) ExpectChat(_ context.Context, _ string, send func(context.Context, string) (string, error)) error {
 	c.send = send
-	return core.MCPServer{Name: "orc"}, c.err
+	return c.err
 }
 
 func (c *chatTools) Forget(jobID string) { c.forgot = jobID }
@@ -82,7 +81,7 @@ func TestChatHandler(t *testing.T) {
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
 		sbs := newFakeSandboxes()
 		tools, snaps, fb, sink := &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, &recordingSink{}
-		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", ForkFrom: "snap-1", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", Env: fakeGrant().Env, ForkFrom: "snap-1", MCP: []core.MCPServer{fakeMCP()}}).Return(session, nil)
 		session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, text string, s core.ProgressSink) error {
 			require.Contains(t, text, "side chat")
 			require.Contains(t, text, "read-only snapshot")
@@ -111,7 +110,7 @@ func TestChatHandler(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
 		sbs := newFakeSandboxes()
-		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", SessionID: "chat-session", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", Env: fakeGrant().Env, SessionID: "chat-session", MCP: []core.MCPServer{fakeMCP()}}).Return(session, nil)
 		session.EXPECT().Prompt(gomock.Any(), "And now?", gomock.Any()).Return(nil)
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)

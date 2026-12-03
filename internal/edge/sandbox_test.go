@@ -70,38 +70,53 @@ func (t recordingTunnel) RoundTrip(_ context.Context, service string, req *http.
 	return rec.Result(), nil
 }
 
+// jobService answers with the job of the request's grant.
+type jobService struct{}
+
+func (jobService) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.SandboxAccess) {
+	_, _ = io.WriteString(w, access.Job+":"+r.Header.Get("Authorization"))
+}
+
 func TestSandboxGateway(t *testing.T) {
 	ctx := context.Background()
 	drv := &loopSandbox{}
 	tun := recordingTunnel{got: make(chan *http.Request, 10)}
-	egress := edge.EgressDriver{Driver: drv, Tunnel: tun, Services: []string{"anthropic", "openai", "git"}}
-	_, err := egress.Create(ctx, core.SandboxSpec{ID: "sb0", Services: []string{"git"}})
-	require.ErrorContains(t, err, "egress service")
-	sb, err := egress.Create(ctx, core.SandboxSpec{ID: "sb1", Services: []string{"orc"}})
+	sbs := edge.ServiceDriver{Driver: drv, Tunnel: tun, Egress: []string{"anthropic", "openai", "git"}, Local: map[string]core.SandboxService{"orc": jobService{}}}
+	for _, svc := range []string{"git", "orc"} {
+		_, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb0", Services: []string{svc}})
+		require.ErrorContains(t, err, "is the edge's")
+	}
+	sb, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb1", Services: []string{"extra"}})
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxSpec{ID: "sb1", Services: []string{"anthropic", "openai", "git", "orc"}}, drv.spec)
-	_, _, err = sb.Listen("git")
-	require.ErrorContains(t, err, "egress gateway")
-	_, _, err = sb.Listen("orc")
+	require.Equal(t, core.SandboxSpec{ID: "sb1", Services: []string{"anthropic", "openai", "git", "orc", "extra"}}, drv.spec)
+	for _, svc := range []string{"git", "orc"} {
+		_, _, err = sb.Listen(svc)
+		require.ErrorContains(t, err, "edge's gateway")
+	}
+	_, _, err = sb.Listen("extra")
 	require.NoError(t, err)
 
-	// the egress environment is under the command's own
-	code, err := sb.Exec(ctx, core.SandboxExec{Args: []string{"x"}, Env: map[string]string{"OPENAI_API_KEY": "mine", "X": "1"}})
+	// commands get only the environment they are given
+	code, err := sb.Exec(ctx, core.SandboxExec{Args: []string{"x"}, Env: map[string]string{"X": "1"}})
 	require.NoError(t, err)
 	require.Equal(t, 7, code)
-	require.Equal(t, "mine", drv.env["OPENAI_API_KEY"])
-	require.Equal(t, "1", drv.env["X"])
-	_, err = sb.Exec(ctx, core.SandboxExec{Args: []string{"x"}})
-	require.NoError(t, err)
-	env := drv.env
+	require.Equal(t, map[string]string{"X": "1"}, drv.env)
 
-	token := env["ANTHROPIC_API_KEY"]
+	grant, err := sb.Grant(core.SandboxAccess{Job: "job/1"})
+	require.NoError(t, err)
+	other, err := sb.Grant(core.SandboxAccess{Job: "job/2"})
+	require.NoError(t, err)
+	require.NotEqual(t, grant.Token, other.Token)
+	env, token := grant.Env, grant.Token
 	require.Len(t, token, 64)
+	require.Equal(t, token, env["ANTHROPIC_API_KEY"])
 	require.Equal(t, token, env["OPENAI_API_KEY"])
-	require.Equal(t, env["ORC_EGRESS_ANTHROPIC"], env["ANTHROPIC_BASE_URL"])
-	require.Equal(t, env["ORC_EGRESS_OPENAI"]+"/v1", env["OPENAI_BASE_URL"])
+	require.Equal(t, env["ORC_SERVICE_ANTHROPIC"], env["ANTHROPIC_BASE_URL"])
+	require.Equal(t, grant.URLs["anthropic"], env["ANTHROPIC_BASE_URL"])
+	require.Equal(t, env["ORC_SERVICE_OPENAI"]+"/v1", env["OPENAI_BASE_URL"])
+	require.Equal(t, grant.URLs["orc"], env["ORC_SERVICE_ORC"])
 	require.Equal(t, "https://github.com/", env["GIT_CONFIG_VALUE_0"])
-	gitBase := strings.TrimPrefix(env["ORC_EGRESS_GIT"], "http://")
+	gitBase := strings.TrimPrefix(env["ORC_SERVICE_GIT"], "http://")
 	require.Equal(t, "url.http://orc:"+token+"@"+gitBase+"/.insteadOf", env["GIT_CONFIG_KEY_0"])
 
 	do := func(base, path string, hdr map[string]string) (*http.Response, string) {
@@ -143,7 +158,7 @@ func TestSandboxGateway(t *testing.T) {
 	require.Equal(t, "/v1/models", (<-tun.got).URL.Path)
 
 	// basic auth (git)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env["ORC_EGRESS_GIT"]+"/acme/app.git/info/refs?service=git-upload-pack", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env["ORC_SERVICE_GIT"]+"/acme/app.git/info/refs?service=git-upload-pack", nil)
 	require.NoError(t, err)
 	req.SetBasicAuth("orc", token)
 	gresp, err := http.DefaultClient.Do(req)
@@ -152,6 +167,22 @@ func TestSandboxGateway(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, gresp.StatusCode)
 	r = <-tun.got
 	require.Empty(t, r.Header.Get("Authorization"))
+
+	// the edge's own service: the grant's job, never the token
+	_, body = do(grant.URLs["orc"], "/", map[string]string{"Authorization": "Bearer " + token})
+	require.Equal(t, "job/1:", body)
+	_, body = do(other.URLs["orc"], "/", map[string]string{"Authorization": "Bearer " + other.Token})
+	require.Equal(t, "job/2:", body)
+	resp, _ = do(grant.URLs["orc"], "/", nil)
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// a revoked token is refused everywhere
+	sb.Revoke(token)
+	for _, svc := range []string{"anthropic", "orc"} {
+		resp, _ = do(grant.URLs[svc], "/", map[string]string{"Authorization": "Bearer " + token})
+		require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	}
+	require.Empty(t, tun.got)
 
 	require.NoError(t, sb.Destroy(ctx))
 	require.True(t, drv.destroyed)

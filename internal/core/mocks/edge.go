@@ -11,7 +11,6 @@ package mocks
 
 import (
 	context "context"
-	net "net"
 	core "orc/internal/core"
 	reflect "reflect"
 
@@ -491,18 +490,17 @@ func (m *MockResultCollector) EXPECT() *MockResultCollectorMockRecorder {
 }
 
 // Expect mocks base method.
-func (m *MockResultCollector) Expect(ctx context.Context, jobID string, c core.ResultContract, lis net.Listener, addr string) (core.MCPServer, error) {
+func (m *MockResultCollector) Expect(ctx context.Context, jobID string, c core.ResultContract) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Expect", ctx, jobID, c, lis, addr)
-	ret0, _ := ret[0].(core.MCPServer)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret := m.ctrl.Call(m, "Expect", ctx, jobID, c)
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
 // Expect indicates an expected call of Expect.
-func (mr *MockResultCollectorMockRecorder) Expect(ctx, jobID, c, lis, addr any) *gomock.Call {
+func (mr *MockResultCollectorMockRecorder) Expect(ctx, jobID, c any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Expect", reflect.TypeOf((*MockResultCollector)(nil).Expect), ctx, jobID, c, lis, addr)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Expect", reflect.TypeOf((*MockResultCollector)(nil).Expect), ctx, jobID, c)
 }
 
 // Forget mocks base method.

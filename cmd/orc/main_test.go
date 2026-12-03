@@ -31,7 +31,6 @@ func TestRun(t *testing.T) {
 		{"start unreachable", []string{"start", "--url", "http://127.0.0.1:1", "issue"}, 1, nil, []string{"start: Post"}},
 		{"start no args", []string{"start"}, 1, nil, []string{"expected one <definition> argument"}},
 		{"start bad input", []string{"start", "--input", "nokv", "x"}, 1, nil, []string{"expected k=v"}},
-		{"mcp-result without collector", []string{"mcp-result", "--job", "j", "--addr", "127.0.0.1:1"}, 1, nil, []string{"dial 127.0.0.1:1"}},
 		{"help", []string{"--help"}, 0, []string{"validate"}, nil},
 	}
 	for _, tt := range tests {
@@ -155,11 +154,10 @@ func TestEdgeConfigRunnerCommand(t *testing.T) {
 		{"/usr/bin/agent", "/usr/bin/agent"},
 	} {
 		path := filepath.Join(dir, "edge.yaml")
-		require.NoError(t, os.WriteFile(path, []byte("id: e\nmcp_command: "+tc.in+"\nrunners:\n  claude: { command: "+tc.in+" }\n"), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte("id: e\nrunners:\n  claude: { command: "+tc.in+" }\n"), 0o600))
 		c, err := loadEdgeConfig(path)
 		require.NoError(t, err)
 		require.Equal(t, tc.want, c.Runners["claude"].Command)
-		require.Equal(t, tc.want, c.MCPCommand)
 	}
 }
 

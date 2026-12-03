@@ -21,54 +21,60 @@ import (
 	"orc/internal/core"
 )
 
-// EgressDriver decorates a sandbox driver with the egress services: each
-// is served inside every sandbox it creates and goes through the tunnel
-// to the CP, but only with the sandbox's token, a fresh random secret
-// in the environment of the sandbox's commands. Processes on the host
-// that do not know it get 401, so they cannot borrow the CP's
-// credentials. Its sandboxes are core.Sandbox like any other: nothing
-// reaches them but through that interface.
-type EgressDriver struct {
+// ServiceDriver decorates a sandbox driver with the edge's services
+// (core.ServiceSandboxes): the egress services, each tunnelled to the CP,
+// and the edge's own (Local, such as core.OrcService), each served inside
+// every sandbox at its own address. They take only the tokens the
+// sandbox granted and has not revoked: random secrets the edge hands to
+// the commands that need them. Processes on the host that know none get
+// 401, so they cannot borrow the CP's credentials. Its sandboxes are
+// core.Sandbox like any other: nothing reaches them but through that
+// interface.
+type ServiceDriver struct {
 	Driver core.SandboxDriver
 	Tunnel core.EgressTunnel
-	// Services are the egress services (served in every sandbox, besides
-	// the services of the spec, which the caller serves).
-	Services []string
-	Logger   *slog.Logger
+	// Egress are the egress services.
+	Egress []string
+	// Local are the services the edge serves itself, by name.
+	Local  map[string]core.SandboxService
+	Logger *slog.Logger
 }
 
-var _ core.SandboxDriver = EgressDriver{}
+var _ core.ServiceSandboxes = ServiceDriver{}
 
 // shutdownTimeout bounds the graceful stop of the gateway servers.
 const shutdownTimeout = 5 * time.Second
 
-// Create creates the sandbox and serves its egress services.
-func (d EgressDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+// Create creates the sandbox and serves its services.
+func (d ServiceDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
 	logger := d.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
+	services := append(slices.Clone(d.Egress), slices.Sorted(maps.Keys(d.Local))...)
 	for _, svc := range spec.Services {
-		if slices.Contains(d.Services, svc) {
-			return nil, fmt.Errorf("sandbox %s: service %s is an egress service", spec.ID, svc)
+		if slices.Contains(services, svc) {
+			return nil, fmt.Errorf("sandbox %s: service %s is the edge's", spec.ID, svc)
 		}
 	}
-	token, err := newToken()
-	if err != nil {
-		return nil, err
-	}
-	inner, err := d.Driver.Create(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(d.Services), spec.Services...)})
+	inner, err := d.Driver.Create(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(services), spec.Services...)})
 	if err != nil {
 		return nil, fmt.Errorf("sandbox %s: %w", spec.ID, err)
 	}
-	s := &egressSandbox{inner: inner, egress: d.Services, env: map[string]string{}}
-	for _, svc := range d.Services {
+	s := &serviceSandbox{inner: inner, services: services, urls: map[string]string{}, grants: map[string]core.SandboxAccess{}}
+	for _, svc := range services {
 		lis, addr, err := inner.Listen(svc)
 		if err != nil {
 			_ = s.Destroy(ctx)
 			return nil, fmt.Errorf("sandbox %s: service %s: %w", spec.ID, svc, err)
 		}
-		srv := &http.Server{Handler: &gateway{service: svc, token: token, tunnel: d.Tunnel, logger: logger.With("sandbox", spec.ID, "service", svc)}, ReadHeaderTimeout: 30 * time.Second}
+		g := &gateway{service: svc, grants: s.access, logger: logger.With("sandbox", spec.ID, "service", svc)}
+		if local, ok := d.Local[svc]; ok {
+			g.local = local
+		} else {
+			g.tunnel = d.Tunnel
+		}
+		srv := &http.Server{Handler: g, ReadHeaderTimeout: 30 * time.Second}
 		s.servers = append(s.servers, srv)
 		s.wg.Add(1)
 		go func() {
@@ -77,28 +83,62 @@ func (d EgressDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.S
 				logger.Warn("sandbox gateway", "sandbox", spec.ID, "service", svc, "error", err)
 			}
 		}()
-		serviceEnv(s.env, svc, "http://"+addr, token)
+		s.urls[svc] = "http://" + addr
 	}
 	return s, nil
 }
 
-// egressSandbox is a sandbox with its egress gateway.
-type egressSandbox struct {
-	inner  core.Sandbox
-	egress []string
-	// env is added to every command: per service
-	// ORC_EGRESS_<SERVICE>=<base URL>, plus the variables its clients read
-	// (anthropic, openai, git).
-	env     map[string]string
-	servers []*http.Server
-	wg      sync.WaitGroup
+// serviceSandbox is a sandbox with its gateway.
+type serviceSandbox struct {
+	inner    core.Sandbox
+	services []string
+	urls     map[string]string
+	servers  []*http.Server
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	grants   map[string]core.SandboxAccess
 }
 
-// Listen serves a service of the spec; the egress services are the
+// Grant issues a token for access.
+func (s *serviceSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
+	token, err := newToken()
+	if err != nil {
+		return core.SandboxGrant{}, err
+	}
+	s.mu.Lock()
+	s.grants[token] = access
+	s.mu.Unlock()
+	env := map[string]string{}
+	for svc, base := range s.urls {
+		serviceEnv(env, svc, base, token)
+	}
+	return core.SandboxGrant{Token: token, URLs: maps.Clone(s.urls), Env: env}, nil
+}
+
+// Revoke makes the services refuse token.
+func (s *serviceSandbox) Revoke(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.grants, token)
+}
+
+// access returns the access of a granted token.
+func (s *serviceSandbox) access(token string) (core.SandboxAccess, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for t, a := range s.grants {
+		if subtle.ConstantTimeCompare([]byte(t), []byte(token)) == 1 {
+			return a, true
+		}
+	}
+	return core.SandboxAccess{}, false
+}
+
+// Listen serves a service of the spec; the edge's services are the
 // gateway's.
-func (s *egressSandbox) Listen(service string) (net.Listener, string, error) {
-	if slices.Contains(s.egress, service) {
-		return nil, "", fmt.Errorf("service %s is served by the egress gateway", service)
+func (s *serviceSandbox) Listen(service string) (net.Listener, string, error) {
+	if slices.Contains(s.services, service) {
+		return nil, "", fmt.Errorf("service %s is served by the edge's gateway", service)
 	}
 	lis, addr, err := s.inner.Listen(service)
 	if err != nil {
@@ -107,11 +147,8 @@ func (s *egressSandbox) Listen(service string) (net.Listener, string, error) {
 	return lis, addr, nil
 }
 
-// Exec runs the command with the egress environment under its own.
-func (s *egressSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
-	env := maps.Clone(s.env)
-	maps.Copy(env, spec.Env)
-	spec.Env = env
+// Exec runs the command; it reaches the services with a grant's Env.
+func (s *serviceSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
 	code, err := s.inner.Exec(ctx, spec)
 	if err != nil {
 		return 0, fmt.Errorf("sandbox exec: %w", err)
@@ -120,7 +157,7 @@ func (s *egressSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, e
 }
 
 // Destroy stops the gateway and destroys the sandbox.
-func (s *egressSandbox) Destroy(ctx context.Context) error {
+func (s *serviceSandbox) Destroy(ctx context.Context) error {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	for _, srv := range s.servers {
@@ -142,9 +179,9 @@ func newToken() (string, error) {
 }
 
 // serviceEnv adds the variables of one service: the generic
-// ORC_EGRESS_<SERVICE> and those its usual clients read.
+// ORC_SERVICE_<NAME> and those its usual clients read.
 func serviceEnv(env map[string]string, service, base, token string) {
-	env["ORC_EGRESS_"+strings.ToUpper(strings.ReplaceAll(service, "-", "_"))] = base
+	env["ORC_SERVICE_"+strings.ToUpper(strings.ReplaceAll(service, "-", "_"))] = base
 	switch service {
 	case "anthropic":
 		env["ANTHROPIC_BASE_URL"] = base
@@ -161,11 +198,13 @@ func serviceEnv(env map[string]string, service, base, token string) {
 	}
 }
 
-// gateway serves one service of a sandbox.
+// gateway serves one service of a sandbox: through the tunnel, or the
+// edge's own.
 type gateway struct {
 	service string
-	token   string
+	grants  func(token string) (core.SandboxAccess, bool)
 	tunnel  core.EgressTunnel
+	local   core.SandboxService
 	logger  *slog.Logger
 }
 
@@ -177,9 +216,16 @@ var dropHeaders = []string{ //nolint:gochecknoglobals // constant list
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !g.authorized(r) {
+	access, ok := g.authorized(r)
+	if !ok {
 		w.Header().Set("WWW-Authenticate", `Basic realm="orc"`)
 		http.Error(w, "orc sandbox gateway: missing or wrong token", http.StatusUnauthorized)
+		return
+	}
+	if g.local != nil {
+		r.Header.Del("Authorization")
+		r.Header.Del("X-Api-Key")
+		g.local.ServeSandbox(w, r, access)
 		return
 	}
 	out := r.Clone(r.Context())
@@ -219,9 +265,9 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// authorized finds the token as a bearer token, an API key header or
-// either part of basic auth.
-func (g *gateway) authorized(r *http.Request) bool {
+// authorized finds a granted token as a bearer token, an API key header
+// or either part of basic auth.
+func (g *gateway) authorized(r *http.Request) (core.SandboxAccess, bool) {
 	var cands []string
 	if v := r.Header.Get("X-Api-Key"); v != "" {
 		cands = append(cands, v)
@@ -237,9 +283,9 @@ func (g *gateway) authorized(r *http.Request) bool {
 		}
 	}
 	for _, c := range cands {
-		if subtle.ConstantTimeCompare([]byte(c), []byte(g.token)) == 1 {
-			return true
+		if a, ok := g.grants(c); ok {
+			return a, true
 		}
 	}
-	return false
+	return core.SandboxAccess{}, false
 }

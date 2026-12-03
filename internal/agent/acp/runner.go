@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"path"
 	"sort"
 	"strings"
@@ -60,6 +61,12 @@ func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSessi
 	if !path.IsAbs(spec.Cwd) {
 		return nil, fmt.Errorf("agent: cwd %q is not absolute", spec.Cwd)
 	}
+	// the runner's own environment over the sandbox grant's
+	env := maps.Clone(spec.Env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	maps.Copy(env, cfg.Env)
 	// the agent lives until Close, not until ctx ends
 	procCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stdinR, stdinW := io.Pipe()
@@ -68,7 +75,7 @@ func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSessi
 	go func() {
 		defer close(s.exited)
 		code, err := spec.Sandbox.Exec(procCtx, core.SandboxExec{
-			Args: append([]string{cfg.Command}, cfg.Args...), Env: cfg.Env, Dir: spec.Cwd,
+			Args: append([]string{cfg.Command}, cfg.Args...), Env: env, Dir: spec.Cwd,
 			Stdin: stdinR, Stdout: stdoutW, Stderr: s.stderr,
 		})
 		if err == nil {
@@ -87,6 +94,9 @@ func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSessi
 	}
 	return s, nil
 }
+
+// errNoHTTPMCP: the agent cannot reach the edge's MCP server.
+var errNoHTTPMCP = errors.New("the agent does not support MCP servers over HTTP (mcpCapabilities.http), which orc's tools need")
 
 // errExited is the end of an agent process.
 var errExited = errors.New("the agent exited")
@@ -111,13 +121,18 @@ func (s *session) open(ctx context.Context, cwd string, spec core.AgentSpec) err
 	if err != nil {
 		return fmt.Errorf("acp initialize: %w (stderr: %s)", err, strings.TrimSpace(s.stderr.String()))
 	}
+	if len(spec.MCP) > 0 && !init.AgentCapabilities.McpCapabilities.Http {
+		return errNoHTTPMCP
+	}
+	// sent again on load and fork: the agent keeps no MCP servers of
+	// earlier connections
 	servers := make([]acpsdk.McpServer, 0, len(spec.MCP))
 	for _, m := range spec.MCP {
-		env := make([]acpsdk.EnvVariable, 0, len(m.Env))
-		for _, k := range sortedKeys(m.Env) {
-			env = append(env, acpsdk.EnvVariable{Name: k, Value: m.Env[k]})
+		headers := make([]acpsdk.HttpHeader, 0, len(m.Headers))
+		for _, k := range sortedKeys(m.Headers) {
+			headers = append(headers, acpsdk.HttpHeader{Name: k, Value: m.Headers[k]})
 		}
-		servers = append(servers, acpsdk.McpServer{Stdio: &acpsdk.McpServerStdio{Name: m.Name, Command: m.Command, Args: m.Args, Env: env}})
+		servers = append(servers, acpsdk.McpServer{Http: &acpsdk.McpServerHttpInline{Name: m.Name, Url: m.URL, Headers: headers}})
 	}
 	s.cwd = cwd
 	s.canFork = init.AgentCapabilities.SessionCapabilities.Fork != nil

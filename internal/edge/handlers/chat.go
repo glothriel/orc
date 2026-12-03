@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"strings"
 	"sync"
 
@@ -13,8 +12,9 @@ import (
 
 // ChatTools serves send_to_workflow to chat agents (result.Collector).
 type ChatTools interface {
-	// ExpectChat serves the job's tool on lis (see core.ResultCollector).
-	ExpectChat(ctx context.Context, jobID string, send func(ctx context.Context, text string) (string, error), lis net.Listener, addr string) (core.MCPServer, error)
+	// ExpectChat serves the job's tool until Forget (see
+	// core.ResultCollector).
+	ExpectChat(ctx context.Context, jobID string, send func(ctx context.Context, text string) (string, error)) error
 	Forget(jobID string)
 }
 
@@ -35,7 +35,7 @@ type ChatSnapshots interface {
 // Nothing is committed; the agent may send feedback to the workflow.
 type Chat struct {
 	runner    core.AgentRunner
-	sandboxes core.SandboxDriver
+	sandboxes core.ServiceSandboxes
 	tools     ChatTools
 	snaps     ChatSnapshots
 	feedback  FeedbackSender
@@ -43,7 +43,7 @@ type Chat struct {
 
 // NewChat returns the agent.chat handler; the agent runs in a sandbox of
 // sandboxes, one per turn.
-func NewChat(runner core.AgentRunner, sandboxes core.SandboxDriver, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
+func NewChat(runner core.AgentRunner, sandboxes core.ServiceSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
 	return &Chat{runner: runner, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
 }
 
@@ -73,19 +73,18 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	sb, lis, addr, err := jobSandbox(ctx, c.sandboxes, job.ID)
+	sb, grant, err := jobSandbox(ctx, c.sandboxes, job.ID)
 	if err != nil {
 		return failed(err)
 	}
-	defer destroySandbox(ctx, sb)
-	mcp, err := c.tools.ExpectChat(ctx, job.ID, func(ctx context.Context, text string) (string, error) {
+	defer releaseSandbox(ctx, sb, grant)
+	if err := c.tools.ExpectChat(ctx, job.ID, func(ctx context.Context, text string) (string, error) {
 		return c.feedback.SendFeedback(ctx, job.ID, text)
-	}, lis, addr)
-	if err != nil {
+	}); err != nil {
 		return core.JobResult{}, fmt.Errorf("chat tools: %w", err)
 	}
 	defer c.tools.Forget(job.ID)
-	spec := core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, MCP: []core.MCPServer{mcp}}
+	spec := core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: grant.Env, MCP: []core.MCPServer{orcMCP(grant)}}
 	prompt := p.Text
 	if p.SessionID != "" {
 		spec.SessionID = p.SessionID

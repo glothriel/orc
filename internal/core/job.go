@@ -135,12 +135,11 @@ type AgentResult struct {
 	Fields  map[string]any
 }
 
-// MCPServer describes a stdio MCP server handed to an agent.
+// MCPServer describes an MCP server (streamable HTTP) handed to an agent.
 type MCPServer struct {
 	Name    string
-	Command string
-	Args    []string
-	Env     map[string]string
+	URL     string
+	Headers map[string]string
 }
 
 // AgentSpec describes an agent session to open.
@@ -150,6 +149,9 @@ type AgentSpec struct {
 	// files. Cwd is a directory inside it.
 	Sandbox Sandbox
 	Cwd     string
+	// Env is added to the agent's environment (under the runner's own):
+	// the sandbox grant's variables.
+	Env map[string]string
 	// SessionID loads an existing session; ForkFrom opens a new session
 	// forked from that one (its history, nothing of it changes). At most
 	// one of them is set.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 )
 
 // SandboxDriver makes sandboxes: isolated places to run work (an agent
@@ -48,4 +49,51 @@ type SandboxExec struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+}
+
+// OrcService is the edge's own service in every sandbox: an MCP server
+// (streamable HTTP) with the tools of the job a grant is for
+// (submit_result, send_to_workflow).
+const OrcService = "orc"
+
+// ServiceSandboxes creates sandboxes with the edge's services: the egress
+// services (tunnelled to the control plane) and the edge's own
+// (OrcService). Commands reach them only with a grant's token.
+type ServiceSandboxes interface {
+	Create(ctx context.Context, spec SandboxSpec) (ServiceSandbox, error)
+}
+
+// ServiceSandbox is a sandbox whose services take the tokens it grants.
+type ServiceSandbox interface {
+	Sandbox
+	// Grant issues a token for commands that work with access; the
+	// services take it until Revoke. Pass the grant's Env to those
+	// commands' Exec.
+	Grant(access SandboxAccess) (SandboxGrant, error)
+	Revoke(token string)
+}
+
+// SandboxAccess is what the commands of a grant may do through the
+// sandbox's services.
+type SandboxAccess struct {
+	// Job is the job the commands work for: OrcService serves its tools
+	// (none without a job).
+	Job string
+}
+
+// SandboxGrant is a token and how commands use it.
+type SandboxGrant struct {
+	Token string
+	// URLs is the base URL of each service as seen inside the sandbox.
+	URLs map[string]string
+	// Env holds, per service, ORC_SERVICE_<NAME>=<base URL> and the
+	// variables its usual clients read, with the token (anthropic,
+	// openai, git).
+	Env map[string]string
+}
+
+// SandboxService is a service the edge itself serves in its sandboxes;
+// each request comes with the access of the token it carried.
+type SandboxService interface {
+	ServeSandbox(w http.ResponseWriter, r *http.Request, access SandboxAccess)
 }

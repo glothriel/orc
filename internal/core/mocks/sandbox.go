@@ -12,6 +12,7 @@ package mocks
 import (
 	context "context"
 	net "net"
+	http "net/http"
 	core "orc/internal/core"
 	reflect "reflect"
 
@@ -124,4 +125,175 @@ func (m *MockSandbox) Listen(service string) (net.Listener, string, error) {
 func (mr *MockSandboxMockRecorder) Listen(service any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Listen", reflect.TypeOf((*MockSandbox)(nil).Listen), service)
+}
+
+// MockServiceSandboxes is a mock of ServiceSandboxes interface.
+type MockServiceSandboxes struct {
+	ctrl     *gomock.Controller
+	recorder *MockServiceSandboxesMockRecorder
+	isgomock struct{}
+}
+
+// MockServiceSandboxesMockRecorder is the mock recorder for MockServiceSandboxes.
+type MockServiceSandboxesMockRecorder struct {
+	mock *MockServiceSandboxes
+}
+
+// NewMockServiceSandboxes creates a new mock instance.
+func NewMockServiceSandboxes(ctrl *gomock.Controller) *MockServiceSandboxes {
+	mock := &MockServiceSandboxes{ctrl: ctrl}
+	mock.recorder = &MockServiceSandboxesMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockServiceSandboxes) EXPECT() *MockServiceSandboxesMockRecorder {
+	return m.recorder
+}
+
+// Create mocks base method.
+func (m *MockServiceSandboxes) Create(ctx context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Create", ctx, spec)
+	ret0, _ := ret[0].(core.ServiceSandbox)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Create indicates an expected call of Create.
+func (mr *MockServiceSandboxesMockRecorder) Create(ctx, spec any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockServiceSandboxes)(nil).Create), ctx, spec)
+}
+
+// MockServiceSandbox is a mock of ServiceSandbox interface.
+type MockServiceSandbox struct {
+	ctrl     *gomock.Controller
+	recorder *MockServiceSandboxMockRecorder
+	isgomock struct{}
+}
+
+// MockServiceSandboxMockRecorder is the mock recorder for MockServiceSandbox.
+type MockServiceSandboxMockRecorder struct {
+	mock *MockServiceSandbox
+}
+
+// NewMockServiceSandbox creates a new mock instance.
+func NewMockServiceSandbox(ctrl *gomock.Controller) *MockServiceSandbox {
+	mock := &MockServiceSandbox{ctrl: ctrl}
+	mock.recorder = &MockServiceSandboxMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockServiceSandbox) EXPECT() *MockServiceSandboxMockRecorder {
+	return m.recorder
+}
+
+// Destroy mocks base method.
+func (m *MockServiceSandbox) Destroy(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Destroy", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Destroy indicates an expected call of Destroy.
+func (mr *MockServiceSandboxMockRecorder) Destroy(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Destroy", reflect.TypeOf((*MockServiceSandbox)(nil).Destroy), ctx)
+}
+
+// Exec mocks base method.
+func (m *MockServiceSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Exec", ctx, spec)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Exec indicates an expected call of Exec.
+func (mr *MockServiceSandboxMockRecorder) Exec(ctx, spec any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exec", reflect.TypeOf((*MockServiceSandbox)(nil).Exec), ctx, spec)
+}
+
+// Grant mocks base method.
+func (m *MockServiceSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Grant", access)
+	ret0, _ := ret[0].(core.SandboxGrant)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Grant indicates an expected call of Grant.
+func (mr *MockServiceSandboxMockRecorder) Grant(access any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Grant", reflect.TypeOf((*MockServiceSandbox)(nil).Grant), access)
+}
+
+// Listen mocks base method.
+func (m *MockServiceSandbox) Listen(service string) (net.Listener, string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Listen", service)
+	ret0, _ := ret[0].(net.Listener)
+	ret1, _ := ret[1].(string)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Listen indicates an expected call of Listen.
+func (mr *MockServiceSandboxMockRecorder) Listen(service any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Listen", reflect.TypeOf((*MockServiceSandbox)(nil).Listen), service)
+}
+
+// Revoke mocks base method.
+func (m *MockServiceSandbox) Revoke(token string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Revoke", token)
+}
+
+// Revoke indicates an expected call of Revoke.
+func (mr *MockServiceSandboxMockRecorder) Revoke(token any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Revoke", reflect.TypeOf((*MockServiceSandbox)(nil).Revoke), token)
+}
+
+// MockSandboxService is a mock of SandboxService interface.
+type MockSandboxService struct {
+	ctrl     *gomock.Controller
+	recorder *MockSandboxServiceMockRecorder
+	isgomock struct{}
+}
+
+// MockSandboxServiceMockRecorder is the mock recorder for MockSandboxService.
+type MockSandboxServiceMockRecorder struct {
+	mock *MockSandboxService
+}
+
+// NewMockSandboxService creates a new mock instance.
+func NewMockSandboxService(ctrl *gomock.Controller) *MockSandboxService {
+	mock := &MockSandboxService{ctrl: ctrl}
+	mock.recorder = &MockSandboxServiceMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSandboxService) EXPECT() *MockSandboxServiceMockRecorder {
+	return m.recorder
+}
+
+// ServeSandbox mocks base method.
+func (m *MockSandboxService) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.SandboxAccess) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "ServeSandbox", w, r, access)
+}
+
+// ServeSandbox indicates an expected call of ServeSandbox.
+func (mr *MockSandboxServiceMockRecorder) ServeSandbox(w, r, access any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ServeSandbox", reflect.TypeOf((*MockSandboxService)(nil).ServeSandbox), w, r, access)
 }

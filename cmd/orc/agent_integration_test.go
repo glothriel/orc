@@ -14,8 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMain builds the orc and fakeagent binaries used by agent tests
-// (orc mcp-result must be a real orc binary).
+// TestMain builds the fakeagent binary used by agent tests.
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) != "" {
 		os.Exit(m.Run())
@@ -25,7 +24,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	for _, b := range []string{"orc", "fakeagent"} {
+	for _, b := range []string{"fakeagent"} {
 		out, err := exec.Command("go", "build", "-o", filepath.Join(dir, b), "orc/cmd/"+b).CombinedOutput()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "build %s: %v\n%s", b, err, out)
@@ -62,7 +61,7 @@ func agentFixture(t *testing.T, definition string, scenario map[string]any) (dev
 	b, err := json.Marshal(scenario)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(scenarioPath, b, 0o600))
-	extra := fmt.Sprintf("mcp_command: %s\nrunners:\n  claude: { command: %s, args: [--scenario, %s] }\n", bin("orc"), bin("fakeagent"), scenarioPath)
+	extra := fmt.Sprintf("runners:\n  claude: { command: %s, args: [--scenario, %s] }\n", bin("fakeagent"), scenarioPath)
 	return newDevFixture(t, map[string]string{"work.yaml": definition, "schemas/count.json": `{"type":"object","required":["count"],"properties":{"count":{"type":"integer"}}}`}, extra), scenarioPath
 }
 

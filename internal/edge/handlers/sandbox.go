@@ -5,14 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net"
 
 	"orc/internal/core"
 )
-
-// ResultService is the sandbox service through which the agent's MCP
-// server (submit_result, send_to_workflow) reaches the edge's collector.
-const ResultService = "orc"
 
 // sandboxID names the sandbox of a job: job IDs are long and carry
 // characters drivers do not take.
@@ -21,24 +16,29 @@ func sandboxID(jobID string) string {
 	return "job-" + hex.EncodeToString(sum[:8])
 }
 
-// jobSandbox creates the job's sandbox and listens on its result
-// service; the agent reaches the listener at addr. Destroy the sandbox
-// with destroySandbox.
-func jobSandbox(ctx context.Context, sandboxes core.SandboxDriver, jobID string) (core.Sandbox, net.Listener, string, error) {
-	sb, err := sandboxes.Create(ctx, core.SandboxSpec{ID: sandboxID(jobID), Services: []string{ResultService}})
+// jobSandbox creates the job's sandbox and grants the job its services.
+// Release both with releaseSandbox.
+func jobSandbox(ctx context.Context, sandboxes core.ServiceSandboxes, jobID string) (core.ServiceSandbox, core.SandboxGrant, error) {
+	sb, err := sandboxes.Create(ctx, core.SandboxSpec{ID: sandboxID(jobID)})
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("agent sandbox: %w", err)
+		return nil, core.SandboxGrant{}, fmt.Errorf("agent sandbox: %w", err)
 	}
-	lis, addr, err := sb.Listen(ResultService)
+	grant, err := sb.Grant(core.SandboxAccess{Job: jobID})
 	if err != nil {
-		destroySandbox(ctx, sb)
-		return nil, nil, "", fmt.Errorf("agent sandbox: %w", err)
+		_ = sb.Destroy(context.WithoutCancel(ctx))
+		return nil, core.SandboxGrant{}, fmt.Errorf("agent sandbox: %w", err)
 	}
-	return sb, lis, addr, nil
+	return sb, grant, nil
 }
 
-// destroySandbox destroys a job's sandbox, also when the job's context
-// is over.
-func destroySandbox(ctx context.Context, sb core.Sandbox) {
+// releaseSandbox revokes the grant and destroys the job's sandbox, also
+// when the job's context is over.
+func releaseSandbox(ctx context.Context, sb core.ServiceSandbox, grant core.SandboxGrant) {
+	sb.Revoke(grant.Token)
 	_ = sb.Destroy(context.WithoutCancel(ctx))
+}
+
+// orcMCP is the edge's MCP server for the grant's job (core.OrcService).
+func orcMCP(grant core.SandboxGrant) core.MCPServer {
+	return core.MCPServer{Name: "orc", URL: grant.URLs[core.OrcService], Headers: map[string]string{"Authorization": "Bearer " + grant.Token}}
 }

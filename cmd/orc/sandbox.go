@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -109,19 +110,27 @@ func sandboxRunAction(c *cli.Context) error {
 	return nil
 }
 
-// runInSandbox runs a command in a new sandbox of driver (decorated with
-// the egress services) and destroys the sandbox.
+// runInSandbox runs a command in a new sandbox of driver (with the egress
+// services, granted to the command) and destroys the sandbox.
 func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, services []string, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return 0, fmt.Errorf("sandbox id: %w", err)
 	}
 	id := "run-" + hex.EncodeToString(b)
-	sb, err := edge.EgressDriver{Driver: driver, Tunnel: tunnel, Services: services, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
+	sb, err := edge.ServiceDriver{Driver: driver, Tunnel: tunnel, Egress: services, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = sb.Destroy(context.WithoutCancel(ctx)) }()
+	grant, err := sb.Grant(core.SandboxAccess{})
+	if err != nil {
+		return 0, err
+	}
+	defer sb.Revoke(grant.Token)
+	env := maps.Clone(grant.Env)
+	maps.Copy(env, cmd.Env)
+	cmd.Env = env
 	logger.Info("sandbox started", "id", id, "services", services)
 	code, err := sb.Exec(ctx, cmd)
 	if err != nil {

@@ -1,6 +1,7 @@
 // Package result implements the agent decision contract: the contract
-// text appended to prompts (CP), the result collector on the edge and the
-// stdio MCP server with the submit_result tool (orc mcp-result).
+// text appended to prompts (CP) and the result collector on the edge: the
+// MCP server (streamable HTTP) with the submit_result tool, served to the
+// agent's sandbox as the edge's orc service.
 package result
 
 import (

@@ -19,7 +19,7 @@ const NoResultHint = "the agent ended its turn twice without a valid submit_resu
 // Agent runs one agent turn (plus one reminder) and collects its result.
 type Agent struct {
 	runner    core.AgentRunner
-	sandboxes core.SandboxDriver
+	sandboxes core.ServiceSandboxes
 	results   core.ResultCollector
 	exec      core.Exec
 	reminder  string
@@ -28,7 +28,7 @@ type Agent struct {
 // NewAgent returns the agent handler: the agent runs in a sandbox of
 // sandboxes, one per job; reminder is sent when the first turn ends
 // without a valid result.
-func NewAgent(runner core.AgentRunner, sandboxes core.SandboxDriver, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
+func NewAgent(runner core.AgentRunner, sandboxes core.ServiceSandboxes, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
 	return &Agent{runner: runner, sandboxes: sandboxes, results: results, exec: exec, reminder: reminder}
 }
 
@@ -63,17 +63,16 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	sb, lis, addr, err := jobSandbox(ctx, a.sandboxes, job.ID)
+	sb, grant, err := jobSandbox(ctx, a.sandboxes, job.ID)
 	if err != nil {
 		return failed(err)
 	}
-	defer destroySandbox(ctx, sb)
-	mcp, err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema}, lis, addr)
-	if err != nil {
+	defer releaseSandbox(ctx, sb, grant)
+	if err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema}); err != nil {
 		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
 	}
 	defer a.results.Forget(job.ID)
-	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, SessionID: p.SessionID, MCP: []core.MCPServer{mcp}})
+	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: grant.Env, SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
 	if err != nil {
 		return failed(err)
 	}

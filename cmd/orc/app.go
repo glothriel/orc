@@ -9,7 +9,6 @@ import (
 
 	"github.com/urfave/cli/v2"
 
-	"orc/internal/agent/result"
 	"orc/internal/core"
 	"orc/internal/dsl"
 	"orc/internal/expr"
@@ -40,17 +39,6 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 			startCommand(),
 			stopCommand("terminate", "stop a running instance for good"),
 			stopCommand("interrupt", "stop a running instance gracefully, through its interrupted route"),
-			{
-				Name:  "mcp-result",
-				Usage: "stdio MCP server with the submit_result tool (used by edges)",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "job", Required: true},
-					&cli.StringFlag{Name: "addr", Required: true, Usage: "the collector (host:port)"},
-				},
-				Action: func(c *cli.Context) error {
-					return result.ServeMCP(c.Context, os.Stdin, os.Stdout, c.String("job"), c.String("addr"), os.Getenv(result.KeyEnv))
-				},
-			},
 		},
 	}
 }

@@ -21,8 +21,9 @@ green, verified before the next. ARCHITECTURE.md §8 describes what exists.
 1. Egress tunnel (gRPC `EgressService`), CP upstreams (HTTP APIs, git),
    edge gateway with a per-sandbox token, `host` and `firecracker`
    drivers, `orc sandbox run`, examples/sandbox.
-2. Agents start through `Sandbox.Exec` (ACP over its stdio); egress is the
-   `edge.EgressDriver` decorator; per-job sandbox for agent/chat jobs.
+2. Agents start through `Sandbox.Exec` (ACP over its stdio); egress is a
+   driver decorator (now `edge.ServiceDriver`); per-job sandbox for
+   agent/chat jobs.
 3. `submit_result` through the sandbox's `orc` service (interim: per-job
    listener and key, replaced by step A).
 4. Real `claude-agent-acp` on the `host` driver with a subscription token
@@ -31,22 +32,32 @@ green, verified before the next. ARCHITECTURE.md §8 describes what exists.
 
 ## Next
 
-### A. One access mechanism: token per Exec, one services gateway
+### A. One access mechanism: grants, one services gateway
 
-- The decorator (rename `EgressDriver` → services gateway driver) issues
-  a fresh token per `Sandbox.Exec`, revoked when the command ends; the
-  token carries a label (job ID) given in `SandboxExec`.
-- One gateway per sandbox serves every service with that token:
-  egress services tunnelled to the CP, and the local `orc` service (MCP
-  over streamable HTTP, served by the edge).
-- The agent gets the MCP server as ACP `McpServerHttp` with
-  `Authorization: Bearer <token>`; the token says which job it is.
-  Verified in source: claude-agent-acp, codex-acp
-  (`@agentclientprotocol/codex-acp`) and opencode advertise
-  `mcpCapabilities.http` and pass headers; streamable HTTP only; resend
-  `mcpServers` on load/resume; unique server name (Codex skips names in
-  its own config).
-- Token scopes: the edge gives each Exec a scope. Agent and chat Execs:
+Done (A1):
+
+- `edge.ServiceDriver` (`core.ServiceSandboxes`) replaces `EgressDriver`:
+  one gateway per sandbox serves the egress services and the edge's own
+  `orc` service with the same tokens.
+- Tokens are grants: `ServiceSandbox.Grant(access)` returns a token, the
+  services' URLs and the environment for the commands that use it;
+  `Revoke` ends it. Access carries the job. Nothing is added to `Exec`
+  behind the caller's back; the agent handler grants per job and passes
+  the grant's `Env` to the agent. (A grant rather than a token minted
+  inside `Exec`: the edge must know the token to put it in the ACP
+  `McpServerHttp` headers.)
+- `orc` service: the collector's MCP server over streamable HTTP
+  (stateless), tools of the grant's job; the agent gets it as
+  `McpServerHttp` with `Authorization: Bearer <token>`; the runner
+  requires `mcpCapabilities.http`.
+- Removed: `orc mcp-result`, the line protocol, per-job keys and
+  listeners, `mcp_command`. fakeagent uses MCP over HTTP.
+- Verified with the real `claude-agent-acp` on `host`: submit_result
+  arrives through the HTTP MCP server.
+
+Next (A2):
+
+- Token scopes: each grant carries a scope. Agent and chat grants:
   git read only (clone, fetch). The edge's own git commands (`git.push`,
   `git.rebase` nodes): push only to the instance's branches. The gateway
   adds the scope to the tunnelled request (the edge is trusted, the
@@ -57,14 +68,10 @@ green, verified before the next. ARCHITECTURE.md §8 describes what exists.
   outside the scope. Plus a CP-wide rule independent of edges (never the
   default branch; only configured prefixes such as `bot/*`).
 - Why both: today the agent can push to any branch of an allowed
-  repository (the git service is in every Exec's environment and the CP
+  repository (its grant includes the git service and the CP
   allows receive-pack). A token stolen inside the sandbox (from a
   short-lived push command's environment) can push only to the
   instance's own branch.
-- The runner requires `mcpCapabilities.http` (clear error otherwise).
-- Removed: `orc mcp-result`, the collector's line protocol, per-job keys
-  and listeners, the `orc` binary inside sandboxes, `mcp_command`.
-- fakeagent connects to MCP over HTTP.
 
 ### B. Sandbox per instance
 

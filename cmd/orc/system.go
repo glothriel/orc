@@ -168,15 +168,13 @@ func newEdgeProcess(ctx context.Context, edgeCfg edgeConfig, client core.CPClien
 func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CPClient, egress core.EgressTunnel, logger *slog.Logger) error {
 	clock, exec := sys.NewClock(), sys.NewExec()
 	ws := workspace.New(exec, edgeCfg.Root, edgeCfg.GitURL, dsl.ParseManifest)
-	collector, err := newCollector(edgeCfg, logger)
-	if err != nil {
-		return err
-	}
+	collector := result.NewCollector(logger)
 	driver, err := sandboxDriver(edgeCfg)
 	if err != nil {
 		return err
 	}
-	sandboxes := edge.EgressDriver{Driver: driver, Tunnel: egress, Services: edgeCfg.Sandbox.Services, Logger: logger}
+	sandboxes := edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
+		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger}
 	feedback := &feedbackForwarder{}
 	jobHandlers, runners, err := newJobHandlers(exec, ws, sandboxes, collector, feedback, edgeCfg, logger)
 	if err != nil {
@@ -230,22 +228,9 @@ func loadDefinitions(ctx context.Context, dir string, types core.Lookup[core.Nod
 	return defs, nil
 }
 
-// newCollector returns the submit_result collector of the edge.
-func newCollector(cfg edgeConfig, logger *slog.Logger) (*result.Collector, error) {
-	command := cfg.MCPCommand
-	if command == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return nil, fmt.Errorf("orc executable: %w", err)
-		}
-		command = exe
-	}
-	return result.NewCollector(command, logger), nil
-}
-
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agent runners.
-func newJobHandlers(exec core.Exec, ws *workspace.Git, sandboxes core.SandboxDriver, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(exec core.Exec, ws *workspace.Git, sandboxes core.ServiceSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	runnerCfgs := map[string]acp.RunnerConfig{}
 	for name, r := range cfg.Runners {
 		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}

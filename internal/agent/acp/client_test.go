@@ -147,13 +147,13 @@ func TestOpenErrors(t *testing.T) {
 	_, err = r.Open(ctx, core.AgentSpec{Runner: "bad", Sandbox: sb, Cwd: cwd})
 	require.Error(t, err)
 
-	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Sandbox: sb, Cwd: cwd})
+	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Sandbox: sb, Cwd: cwd, Env: map[string]string{"A": "grant", "B": "grant"}})
 	require.ErrorContains(t, err, "acp initialize")
 	require.ErrorContains(t, err, "broken")
 	last := sb.runs[len(sb.runs)-1]
 	require.Equal(t, []string{"bash", "-c", "echo broken >&2; exit 1"}, last.Args)
 	require.Equal(t, cwd, last.Dir)
-	require.Equal(t, map[string]string{"A": "1"}, last.Env)
+	require.Equal(t, map[string]string{"A": "1", "B": "grant"}, last.Env, "the runner's environment over the grant's")
 
 	// an agent that never answers: Open gives up with ctx, and the
 	// command is killed
