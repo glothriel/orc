@@ -8,9 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"sync"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -24,7 +27,7 @@ const egressChunk = 32 << 10
 
 var (
 	_ core.EgressServer = (*Server)(nil)
-	_ core.EgressTunnel = (*Client)(nil)
+	_ core.EgressTunnel = (*EgressClient)(nil)
 )
 
 // HandleEgress sets the handler of EgressService.Forward. Without one the
@@ -102,14 +105,55 @@ func (e egressService) Forward(stream grpc.BidiStreamingServer[pb.ForwardRequest
 	})
 }
 
-// RoundTrip carries one HTTP exchange to the CP over the current
-// connection.
-func (c *Client) RoundTrip(ctx context.Context, service string, req *http.Request) (*http.Response, error) {
+// EgressClient is the edge side of egress: its own connection to the CP,
+// independent of the edge's job stream (a process that only needs egress
+// does not register as an edge).
+type EgressClient struct {
+	addr  string
+	token string
+	mu    sync.Mutex
+	cc    *grpc.ClientConn
+}
+
+// NewEgressClient returns an egress client of the CP at addr
+// authenticating with an edge's token. It dials on first use.
+func NewEgressClient(addr, token string) *EgressClient {
+	return &EgressClient{addr: addr, token: token}
+}
+
+func (c *EgressClient) conn() (*grpc.ClientConn, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cc == nil {
+		cc, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: KeepaliveTime, Timeout: HeartbeatTimeout / 3}))
+		if err != nil {
+			return nil, fmt.Errorf("egress: dial %s: %w", c.addr, err)
+		}
+		c.cc = cc
+	}
+	return c.cc, nil
+}
+
+// Close closes the connection.
+func (c *EgressClient) Close() error {
 	c.mu.Lock()
 	cc := c.cc
+	c.cc = nil
 	c.mu.Unlock()
-	if cc == nil {
-		return nil, fmt.Errorf("egress: %w", core.ErrNotConnected)
+	if cc != nil {
+		if err := cc.Close(); err != nil {
+			return fmt.Errorf("egress close: %w", err)
+		}
+	}
+	return nil
+}
+
+// RoundTrip carries one HTTP exchange to the CP.
+func (c *EgressClient) RoundTrip(ctx context.Context, service string, req *http.Request) (*http.Response, error) {
+	cc, err := c.conn()
+	if err != nil {
+		return nil, err
 	}
 	sctx, cancel := context.WithCancel(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+c.token))
 	stream, err := pb.NewEgressServiceClient(cc).Forward(sctx)

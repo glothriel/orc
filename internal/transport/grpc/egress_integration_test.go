@@ -51,7 +51,7 @@ func (e echoEgress) Egress(_ context.Context, edgeID, service string, req *http.
 	return rec.Result(), nil
 }
 
-func connectedClient(t *testing.T, edge, token string) (*grpctransport.Client, echoEgress) {
+func connectedClient(t *testing.T, token string) (*grpctransport.EgressClient, echoEgress) {
 	t.Helper()
 	clock := sysmem.NewClock(time.Unix(0, 0))
 	eg := echoEgress{edges: make(chan string, 10)}
@@ -66,14 +66,13 @@ func connectedClient(t *testing.T, edge, token string) (*grpctransport.Client, e
 		cancel()
 		require.NoError(t, <-done)
 	})
-	c := grpctransport.NewClient(addr, token)
-	require.NoError(t, c.Connect(context.Background(), core.EdgeInfo{ID: edge}))
+	c := grpctransport.NewEgressClient(addr, token)
 	t.Cleanup(func() { _ = c.Close() })
 	return c, eg
 }
 
 func TestEgressRoundTrip(t *testing.T) {
-	c, eg := connectedClient(t, "e2", "secret-2")
+	c, eg := connectedClient(t, "secret-2")
 	ctx := context.Background()
 
 	big := make([]byte, 3<<20) // many chunks each way
@@ -109,7 +108,7 @@ func TestEgressRoundTrip(t *testing.T) {
 }
 
 func TestEgressHandlerError(t *testing.T) {
-	c, _ := connectedClient(t, "e1", "secret-1")
+	c, _ := connectedClient(t, "secret-1")
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil)
 	require.NoError(t, err)
 	_, err = c.RoundTrip(context.Background(), "broken", req)
@@ -118,7 +117,8 @@ func TestEgressHandlerError(t *testing.T) {
 }
 
 func TestEgressNotConnected(t *testing.T) {
-	c := grpctransport.NewClient("127.0.0.1:1", "secret-1")
+	c := grpctransport.NewEgressClient("127.0.0.1:1", "secret-1")
+	defer func() { _ = c.Close() }()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil)
 	require.NoError(t, err)
 	_, err = c.RoundTrip(context.Background(), "git", req)

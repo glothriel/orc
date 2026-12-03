@@ -10,7 +10,7 @@ import (
 
 var (
 	_ core.EgressServer = (*Hub)(nil)
-	_ core.EgressTunnel = (*Client)(nil)
+	_ core.EgressTunnel = egressClient{}
 )
 
 // HandleEgress sets the CP's egress handler.
@@ -20,22 +20,25 @@ func (h *Hub) HandleEgress(handler core.EgressHandler) {
 	h.egress = handler
 }
 
-// RoundTrip passes the request to the hub's egress handler as the
-// connected edge.
-func (c *Client) RoundTrip(ctx context.Context, service string, req *http.Request) (*http.Response, error) {
-	cn, id := c.current()
-	h := c.hub
-	h.mu.Lock()
-	handler := h.egress
-	live := cn != nil && h.conns[id] == cn
-	h.mu.Unlock()
-	if !live {
+// Egress returns the egress tunnel of an edge.
+func (h *Hub) Egress(edgeID string) core.EgressTunnel {
+	return egressClient{hub: h, edgeID: edgeID}
+}
+
+type egressClient struct {
+	hub    *Hub
+	edgeID string
+}
+
+// RoundTrip passes the request to the hub's egress handler as the edge.
+func (c egressClient) RoundTrip(ctx context.Context, service string, req *http.Request) (*http.Response, error) {
+	c.hub.mu.Lock()
+	handler := c.hub.egress
+	c.hub.mu.Unlock()
+	if handler == nil {
 		return nil, fmt.Errorf("egress: %w", core.ErrNotConnected)
 	}
-	if handler == nil {
-		return nil, fmt.Errorf("egress: not served")
-	}
-	resp, err := handler.Egress(ctx, id, service, req.Clone(ctx))
+	resp, err := handler.Egress(ctx, c.edgeID, service, req.Clone(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("egress %s: %w", service, err)
 	}
