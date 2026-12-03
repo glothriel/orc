@@ -71,6 +71,7 @@ type Hub struct {
 	handler core.EdgeHandler
 	conns   map[string]*conn
 	serving chan struct{}
+	egress  core.EgressHandler
 }
 
 // NewHub returns a hub that is not serving yet.

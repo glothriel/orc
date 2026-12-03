@@ -93,6 +93,7 @@ type Server struct {
 	handler core.EdgeHandler
 	conns   map[string]*queue
 	lis     net.Listener
+	egress  core.EgressHandler
 }
 
 var _ core.EdgeServer = (*Server)(nil)
@@ -136,6 +137,7 @@ func (s *Server) Serve(ctx context.Context, h core.EdgeHandler) error {
 	}
 	gs := grpc.NewServer(grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: KeepaliveTime / 2, PermitWithoutStream: true}))
 	pb.RegisterEdgeServiceServer(gs, s)
+	pb.RegisterEgressServiceServer(gs, egressService{s: s})
 	s.mu.Lock()
 	s.handler = h
 	s.mu.Unlock()
