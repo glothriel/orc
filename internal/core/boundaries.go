@@ -9,6 +9,7 @@ import (
 //go:generate go tool mockgen -source=stores.go -destination=mocks/stores.go -package=mocks
 //go:generate go tool mockgen -source=edge.go -destination=mocks/edge.go -package=mocks
 //go:generate go tool mockgen -source=egress.go -destination=mocks/egress.go -package=mocks
+//go:generate go tool mockgen -source=sandbox.go -destination=mocks/sandbox.go -package=mocks
 
 // NodeType is one node type of the DSL: its ports, the validation of its
 // attributes and its execution. One type = one implementation.

@@ -1,0 +1,121 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"log/slog"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/sandbox/host"
+	"orc/internal/sys"
+	grpctransport "orc/internal/transport/grpc"
+)
+
+// noEdges is an EdgeHandler for a CP that only serves egress.
+type noEdges struct{}
+
+func (noEdges) Connected(context.Context, core.EdgeInfo) error          { return nil }
+func (noEdges) Message(context.Context, string, core.EdgeMessage) error { return nil }
+func (noEdges) Disconnected(context.Context, string)                    {}
+
+// fakeGitHub serves the bare repositories under root over smart HTTP,
+// only with the CP's token.
+func fakeGitHub(t *testing.T, root, token string) *url.URL {
+	t.Helper()
+	backend, err := exec.Command("git", "--exec-path").Output()
+	require.NoError(t, err)
+	h := &cgi.Handler{
+		Path: filepath.Join(strings.TrimSpace(string(backend)), "git-http-backend"),
+		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=true"},
+	}
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != want {
+			w.Header().Set("WWW-Authenticate", `Basic realm="github"`)
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	return u
+}
+
+func TestSandboxGitThroughCP(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	remotes := t.TempDir()
+	bare := makeRemote(t, remotes, "acme/app", map[string]string{"README.md": "hello from acme\n"})
+	makeRemote(t, remotes, "acme/secret", map[string]string{"README.md": "secret\n"})
+
+	gh := fakeGitHub(t, remotes, "gh-token")
+	srv := grpctransport.NewServer("127.0.0.1:0", map[string]string{"e1": "edge-token"}, sys.NewClock(), nil)
+	srv.HandleEgress(cp.NewEgress(map[string]cp.Upstream{
+		"git": cp.GitUpstream{Base: gh, Token: func(context.Context) (string, error) { return "gh-token", nil }, Repos: []string{"acme/app"}},
+	}, nil, nil))
+	addr, err := srv.Listen(ctx)
+	require.NoError(t, err)
+	go func() { _ = srv.Serve(ctx, noEdges{}) }()
+	tunnel := grpctransport.NewEgressClient(addr, "edge-token")
+	defer func() { _ = tunnel.Close() }()
+
+	run := func(script string) (int, string) {
+		var out bytes.Buffer
+		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []string{"git"}, core.SandboxExec{
+			Args:   []string{"bash", "-c", script},
+			Env:    map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"},
+			Stdout: &out, Stderr: &out,
+		}, slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+		return code, out.String()
+	}
+
+	// clone and push the real GitHub URL; nothing in the sandbox knows a
+	// GitHub credential
+	code, out := run(`set -e
+git clone -q https://github.com/acme/app
+cat app/README.md
+cd app
+git config remote.origin.url
+echo change > f
+git add f
+git -c user.name=t -c user.email=t@t commit -qm change
+git push -q origin HEAD:refs/heads/orc-test
+env | grep -ci github_token || true`)
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "hello from acme\n")
+	require.Contains(t, out, "https://github.com/acme/app\n", "the configured remote stays the real URL (insteadOf applies on use)")
+	pushed, err := exec.Command("git", "-C", bare, "log", "-1", "--format=%s", "orc-test").Output()
+	require.NoError(t, err)
+	require.Equal(t, "change\n", string(pushed))
+
+	// a repository the CP does not allow
+	code, out = run(`git clone -q https://github.com/acme/secret`)
+	require.NotEqual(t, 0, code)
+	require.Contains(t, out, "403")
+
+	// the gateway without the sandbox's token
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' "$ORC_EGRESS_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	require.Equal(t, 0, code)
+	require.Equal(t, "401", out)
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$ORC_EGRESS_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	require.Equal(t, 0, code)
+	require.Equal(t, "401", out)
+}

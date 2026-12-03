@@ -1,0 +1,113 @@
+// Package host is the sandbox driver without isolation: commands run as
+// processes of the edge's user in a directory of their own, and the
+// services listen on the host's loopback. It is the local mode, and the
+// reference for what every driver does.
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sort"
+	"sync"
+
+	"orc/internal/core"
+)
+
+// Driver creates host sandboxes under Root.
+type Driver struct {
+	// Root holds a directory per sandbox (the default directory of its
+	// commands).
+	Root string
+}
+
+var _ core.SandboxDriver = Driver{}
+
+// Create makes the sandbox's directory.
+func (d Driver) Create(_ context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+	if spec.ID == "" || filepath.Base(spec.ID) != spec.ID {
+		return nil, fmt.Errorf("host sandbox: bad id %q", spec.ID)
+	}
+	dir := filepath.Join(d.Root, spec.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("host sandbox: %w", err)
+	}
+	return &sandbox{dir: dir, services: spec.Services}, nil
+}
+
+type sandbox struct {
+	dir      string
+	services []string
+	mu       sync.Mutex
+	lis      []net.Listener
+}
+
+// Listen listens on a free loopback port.
+func (s *sandbox) Listen(service string) (net.Listener, string, error) {
+	if !slices.Contains(s.services, service) {
+		return nil, "", fmt.Errorf("host sandbox: service %s is not in the spec", service)
+	}
+	var lc net.ListenConfig
+	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, "", fmt.Errorf("host sandbox: %w", err)
+	}
+	s.mu.Lock()
+	s.lis = append(s.lis, lis)
+	s.mu.Unlock()
+	return lis, lis.Addr().String(), nil
+}
+
+// Exec runs the command with the edge's environment plus spec.Env.
+func (s *sandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
+	if len(spec.Args) == 0 {
+		return 0, errors.New("host sandbox: no command")
+	}
+	cmd := exec.CommandContext(ctx, spec.Args[0], spec.Args[1:]...) //nolint:gosec // the sandbox runs what it is given
+	cmd.Dir = s.dir
+	if spec.Dir != "" {
+		cmd.Dir = spec.Dir
+		if !filepath.IsAbs(spec.Dir) {
+			cmd.Dir = filepath.Join(s.dir, spec.Dir)
+		}
+	}
+	cmd.Env = os.Environ()
+	keys := make([]string, 0, len(spec.Env))
+	for k := range spec.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		cmd.Env = append(cmd.Env, k+"="+spec.Env[k])
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = spec.Stdin, spec.Stdout, spec.Stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && ctx.Err() == nil {
+		return exit.ExitCode(), nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("host sandbox: %w", err)
+	}
+	return 0, nil
+}
+
+// Destroy closes the listeners and removes the directory.
+func (s *sandbox) Destroy(context.Context) error {
+	s.mu.Lock()
+	lis := s.lis
+	s.lis = nil
+	s.mu.Unlock()
+	for _, l := range lis {
+		_ = l.Close()
+	}
+	if err := os.RemoveAll(s.dir); err != nil {
+		return fmt.Errorf("host sandbox: %w", err)
+	}
+	return nil
+}

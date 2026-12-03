@@ -94,7 +94,7 @@ linters:
             - pkg: orc/internal/core/mocks
               desc: mocks are for tests only
         implementations:
-          # durable/*, store/*, integrations/*, transport/*, agent/*, sys:
+          # durable/*, store/*, integrations/*, transport/*, agent/*, sandbox/*, sys:
           # core and their own external libraries, never another implementation.
           list-mode: lax
           files:
@@ -103,6 +103,7 @@ linters:
             - "**/internal/integrations/**/*.go"
             - "**/internal/transport/**/*.go"
             - "**/internal/agent/**/*.go"
+            - "**/internal/sandbox/**/*.go"
             - "**/internal/sys/**/*.go"
             - "!$test"
           allow:
@@ -132,6 +133,8 @@ linters:
             - pkg: orc/internal/transport
               desc: an implementation never imports another implementation
             - pkg: orc/internal/agent
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sandbox
               desc: an implementation never imports another implementation
             - pkg: orc/internal/sys
               desc: an implementation never imports another implementation

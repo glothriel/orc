@@ -28,6 +28,7 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 			devCommand(),
 			cpCommand(),
 			edgeCommand(),
+			sandboxCommand(),
 			{
 				Name:      "validate",
 				Usage:     "validate a definition file or a definitions directory",

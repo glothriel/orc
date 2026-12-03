@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+
+	"github.com/urfave/cli/v2"
+
+	"orc/internal/core"
+	"orc/internal/edge"
+	"orc/internal/sandbox/host"
+	grpctransport "orc/internal/transport/grpc"
+)
+
+// sandboxConfig is edge.yaml's sandbox section: where sandboxed work runs
+// and which egress services it reaches.
+type sandboxConfig struct {
+	// Driver is host (a process of the edge's user; the default) or
+	// firecracker (a microVM).
+	Driver   string   `yaml:"driver"`
+	Services []string `yaml:"services"`
+}
+
+// sandboxDriver returns the configured driver; its state lives under
+// <root>/sandboxes.
+func sandboxDriver(cfg edgeConfig) (core.SandboxDriver, error) {
+	root := filepath.Join(cfg.Root, "sandboxes")
+	switch cfg.Sandbox.Driver {
+	case "", "host":
+		return host.Driver{Root: root}, nil
+	default:
+		return nil, fmt.Errorf("config: sandbox.driver: %q is not host", cfg.Sandbox.Driver)
+	}
+}
+
+func sandboxCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "sandbox",
+		Usage: "sandboxes of an edge",
+		Subcommands: []*cli.Command{{
+			Name:      "run",
+			Usage:     "run a command in a new sandbox of the edge's driver, with the egress services served through the CP; the sandbox is destroyed afterwards",
+			ArgsUsage: "-- <command> [args...]",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "config", Value: "edge.yaml"},
+				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
+			},
+			Action: sandboxRunAction,
+		}},
+	}
+}
+
+func sandboxRunAction(c *cli.Context) error {
+	if c.NArg() == 0 {
+		return fmt.Errorf("sandbox run: no command")
+	}
+	cfg, err := loadEdgeConfig(c.String("config"))
+	if err != nil {
+		return err
+	}
+	if cfg.CP.Addr == "" || cfg.CP.TokenEnv == "" {
+		return fmt.Errorf("config: cp.addr and cp.token_env are required")
+	}
+	token := os.Getenv(cfg.CP.TokenEnv)
+	if token == "" {
+		return fmt.Errorf("config: environment variable %s is not set", cfg.CP.TokenEnv)
+	}
+	driver, err := sandboxDriver(cfg)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	tunnel := grpctransport.NewEgressClient(cfg.CP.Addr, token)
+	defer func() { _ = tunnel.Close() }()
+	code, err := runInSandbox(ctx, driver, tunnel, cfg.Sandbox.Services, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return cli.Exit("", code)
+	}
+	return nil
+}
+
+// runInSandbox runs a command in a new sandbox with the services'
+// environment (added to the command's own) and destroys the sandbox.
+func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, services []string, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return 0, fmt.Errorf("sandbox id: %w", err)
+	}
+	id := "run-" + hex.EncodeToString(b)
+	s, err := edge.StartSandbox(ctx, driver, tunnel, core.SandboxSpec{ID: id, Services: services}, logger)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = s.Close(context.WithoutCancel(ctx)) }()
+	logger.Info("sandbox started", "id", id, "services", services)
+	env := map[string]string{}
+	for k, v := range s.Env {
+		env[k] = v
+	}
+	for k, v := range cmd.Env {
+		env[k] = v
+	}
+	cmd.Env = env
+	return s.Sandbox.Exec(ctx, cmd)
+}

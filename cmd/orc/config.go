@@ -86,6 +86,7 @@ type edgeConfig struct {
 	GitURL  string                  `yaml:"git_url"`
 	Repos   []string                `yaml:"repos"`
 	Runners map[string]runnerConfig `yaml:"runners"`
+	Sandbox sandboxConfig           `yaml:"sandbox"`
 	// MCPCommand is the orc binary started as "orc mcp-result"
 	// (default: the running executable).
 	MCPCommand string `yaml:"mcp_command"`
