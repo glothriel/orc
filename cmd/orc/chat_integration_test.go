@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/cp"
 )
 
 const chatDefinition = `version: 1
@@ -131,26 +132,15 @@ func TestSideChat(t *testing.T) {
 		}
 	}
 
-	// after the end (worktrees released) the chat still answers, but the
-	// workflow takes no feedback any more
-	c, err := s.chats.Get(f.ctx, chat.ID)
-	require.NoError(t, err)
-	accepts, err = s.chats.AcceptsFeedback(f.ctx, c)
-	require.NoError(t, err)
-	require.False(t, accepts)
-	late := turn("OK, send it")
-	require.Contains(t, late.Reply, "does not accept feedback")
-
+	// after the end the chat is history: readable, no new messages
+	_, err = s.chats.Send(f.ctx, chat.ID, "OK, send it")
+	require.ErrorIs(t, err, cp.ErrInstanceEnded)
+	_, err = s.chats.Open(f.ctx, id, "plan", 1, "admin")
+	require.ErrorIs(t, err, cp.ErrInstanceEnded)
 	list, err := s.chats.List(f.ctx, id)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
-	require.Len(t, list[0].Turns, 3)
-
-	// an offline edge: the turn is refused at once
-	f.stopEdge()
-	require.Eventually(t, func() bool { return !s.registry.IsConnected("laptop") }, 10*time.Second, 20*time.Millisecond)
-	_, err = s.chats.Send(f.ctx, chat.ID, "still there?")
-	require.ErrorIs(t, err, core.ErrNotConnected)
+	require.Len(t, list[0].Turns, 2)
 	_, err = s.chats.Send(f.ctx, "nope", "hi")
 	require.ErrorIs(t, err, core.ErrNotFound)
 }

@@ -255,6 +255,9 @@ type ChatDetail struct {
 	EdgeConnected bool `json:"edge_connected"`
 	// AcceptsFeedback: a step of the workflow waits for chat feedback now.
 	AcceptsFeedback bool `json:"accepts_feedback"`
+	// InstanceRunning: chats are only on running instances; an ended
+	// one's chats are history.
+	InstanceRunning bool `json:"instance_running"`
 }
 
 func chatSummary(c core.Chat) ChatView {

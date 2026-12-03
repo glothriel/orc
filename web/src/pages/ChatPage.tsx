@@ -86,28 +86,34 @@ export function ChatPage({ id }: { id: string }) {
         ))}
       </div>
       {error && <p className="error">{error}</p>}
-      <form className="chat-input" onSubmit={send}>
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={
-            !chat.edge_connected
-              ? `Edge ${chat.edge} is offline: the chat lives there.`
-              : answering
-                ? 'The agent is answering…'
-                : 'Ask the agent…'
-          }
-          disabled={!chat.edge_connected}
-          rows={3}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e)
-          }}
-        />
-        <button type="submit" disabled={disabled || !text.trim()}>
-          Send
-        </button>
-      </form>
-      {!chat.edge_connected && <p className="error small">Edge {chat.edge} is offline: new messages cannot be sent.</p>}
+      {!chat.instance_running ? (
+        <p className="muted">The instance has ended: chats are only on running instances, this one is history.</p>
+      ) : (
+        <>
+          <form className="chat-input" onSubmit={send}>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={
+                !chat.edge_connected
+                  ? `Edge ${chat.edge} is offline: the chat lives there.`
+                  : answering
+                    ? 'The agent is answering…'
+                    : 'Ask the agent…'
+              }
+              disabled={!chat.edge_connected}
+              rows={3}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e)
+              }}
+            />
+            <button type="submit" disabled={disabled || !text.trim()}>
+              Send
+            </button>
+          </form>
+          {!chat.edge_connected && <p className="error small">Edge {chat.edge} is offline: new messages cannot be sent.</p>}
+        </>
+      )}
     </main>
   )
 }

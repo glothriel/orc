@@ -133,50 +133,42 @@ func linkView(dir string, repos []core.RepoDir) (string, error) {
 
 // ChatSnapshot prepares the read-only working directory of a side chat at
 // <instance>/chats/<chat>/<org__repo>: a detached checkout per repository
-// of the branch it had in the chatted run (the base when the branch is
-// gone, reported in notes). It takes no lock of the instance's worktrees,
-// is made once and kept for every turn of the chat (a snapshot, not
-// refreshed), and is recreated from the remote when missing (after the
-// instance's release). One repository is the working directory itself.
-func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, []string, error) {
+// of the instance's branch as the run left it (the base for a repository
+// without a branch). Chats are only on running instances, whose branches
+// are on this edge. It takes no lock of the instance's worktrees, and is
+// made once and kept for every turn of the chat (a snapshot, not
+// refreshed). One repository is the working directory itself.
+func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
 	if len(ref.Repos) == 0 {
-		return core.WorkspaceDir{}, nil, fmt.Errorf("chat without repositories")
+		return core.WorkspaceDir{}, fmt.Errorf("chat without repositories")
 	}
 	dir := filepath.Join(g.instanceDir(instanceID), "chats", safe(chatID))
 	release, err := g.lock(ctx, dir)
 	if err != nil {
-		return core.WorkspaceDir{}, nil, err
+		return core.WorkspaceDir{}, err
 	}
 	defer release()
 	var ws core.WorkspaceDir
-	var notes []string
 	for _, r := range ref.Repos {
 		wt := filepath.Join(dir, safe(r.Repo))
-		var note string
 		if _, err := g.syncAndAdd(ctx, r.Repo, wt, func(bare string) ([]string, error) {
-			start := ""
-			if r.Branch != "" && g.hasRef(ctx, bare, "refs/remotes/origin/"+r.Branch) {
-				start = "origin/" + r.Branch
-			} else {
+			if r.Branch == "" {
 				base, err := g.base(ctx, bare, r.Repo)
 				if err != nil {
 					return nil, err
 				}
-				start = "origin/" + base
-				if r.Branch != "" {
-					note = fmt.Sprintf("%s: branch %s no longer exists, the snapshot shows %s", r.Repo, r.Branch, base)
-				}
+				return []string{"worktree", "add", "--detach", wt, "origin/" + base}, nil
 			}
-			return []string{"worktree", "add", "--detach", wt, start}, nil
+			if !g.hasRef(ctx, bare, "refs/heads/"+r.Branch) {
+				return nil, fmt.Errorf("%s: branch %s is not on this edge: %w", r.Repo, r.Branch, core.ErrNotFound)
+			}
+			return []string{"worktree", "add", "--detach", wt, r.Branch}, nil
 		}); err != nil {
-			return core.WorkspaceDir{}, nil, err
-		}
-		if note != "" {
-			notes = append(notes, note)
+			return core.WorkspaceDir{}, err
 		}
 		m, err := g.manifest(ctx, wt, r.Repo)
 		if err != nil {
-			return core.WorkspaceDir{}, nil, err
+			return core.WorkspaceDir{}, err
 		}
 		ws.Repos = append(ws.Repos, core.RepoDir{Repo: r.Repo, Branch: r.Branch, Path: wt, Manifest: m, ReadOnly: true})
 	}
@@ -184,7 +176,7 @@ func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref c
 	if len(ws.Repos) == 1 {
 		ws.Path = ws.Repos[0].Path
 	}
-	return ws, notes, nil
+	return ws, nil
 }
 
 // Release removes every worktree of an instance (chat snapshots too).

@@ -13,7 +13,9 @@ export function NodePanel({ detail, node, onClose }: { detail: InstanceDetail; n
   const output = run?.output
   const prompt = node.type === 'agent' && typeof output?.prompt === 'string' ? output.prompt : ''
   const shown = output && prompt ? Object.fromEntries(Object.entries(output).filter(([k]) => k !== 'prompt')) : output
-  const canChat = typeof output?.chat_session_id === 'string' && output.chat_session_id !== ''
+  // chats are only on running instances
+  const canChat =
+    detail.instance.status === 'running' && typeof output?.chat_session_id === 'string' && output.chat_session_id !== ''
   const [chatError, setChatError] = useState('')
   const openChat = () => {
     if (!run) return

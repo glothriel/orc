@@ -25,9 +25,9 @@ type FeedbackSender interface {
 }
 
 // ChatSnapshots prepares the read-only working directory of a chat
-// (workspace.Git); notes say what differs from the chatted run.
+// (workspace.Git).
 type ChatSnapshots interface {
-	ChatSnapshot(ctx context.Context, instanceID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, []string, error)
+	ChatSnapshot(ctx context.Context, instanceID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error)
 }
 
 // Chat runs one turn of a side chat (agent.chat): the first turn forks
@@ -69,7 +69,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	failed := func(err error) (core.JobResult, error) {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error()}, nil
 	}
-	ws, notes, err := c.snaps.ChatSnapshot(ctx, p.InstanceID, p.ChatID, core.WorkspaceRef{Repos: p.Repos})
+	ws, err := c.snaps.ChatSnapshot(ctx, p.InstanceID, p.ChatID, core.WorkspaceRef{Repos: p.Repos})
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
@@ -91,10 +91,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		spec.SessionID = p.SessionID
 	} else {
 		spec.ForkFrom = p.ForkFrom
-		prompt = chatPreamble(ws, notes) + "\n\n" + p.Text
-	}
-	if p.SessionID != "" && len(notes) > 0 {
-		prompt = "(" + strings.Join(notes, "; ") + ")\n\n" + p.Text
+		prompt = chatPreamble(ws) + "\n\n" + p.Text
 	}
 	session, err := c.runner.Open(ctx, spec)
 	if err != nil {
@@ -111,7 +108,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 // chatPreamble tells the agent where it is: a side chat on its earlier
 // work, in a read-only snapshot, with send_to_workflow for agreed
 // feedback.
-func chatPreamble(ws core.WorkspaceDir, notes []string) string {
+func chatPreamble(ws core.WorkspaceDir) string {
 	var b strings.Builder
 	b.WriteString("This is a side chat with a human about the work you did above. The workflow goes on without you: " +
 		"nothing you change here is committed or pushed.\n")
@@ -124,9 +121,6 @@ func chatPreamble(ws core.WorkspaceDir, notes []string) string {
 		fmt.Fprintf(&b, " %s (%s)", r.Repo, at)
 	}
 	b.WriteString(".\n")
-	for _, n := range notes {
-		b.WriteString("Note: " + n + ".\n")
-	}
 	b.WriteString("Answer the human's questions. If they want the workflow to take something into account " +
 		"(for example a remark for the next round), agree on the exact text, get their explicit OK, and only then " +
 		"call the tool " + core.SendToWorkflowTool + ".\n\nThe human writes:")

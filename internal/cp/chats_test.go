@@ -50,6 +50,7 @@ type chatFixture struct {
 	chats    *cp.ChatService
 	runs     *memory.NodeRuns
 	jobs     *memory.Jobs
+	insts    *memory.Instances
 	fb       *fakeFeedback
 	api      *cp.API
 }
@@ -61,18 +62,19 @@ func (s *seqIDs) NewID() string { s.n++; return "c" + string(rune('0'+s.n)) }
 func newChatFixture(t *testing.T) *chatFixture {
 	t.Helper()
 	clock := sysmemory.NewClock(t0)
-	f := &chatFixture{ctx: context.Background(), hub: cp.NewHub(), edges: inproc.NewHub(), runs: memory.NewNodeRuns(), jobs: memory.NewJobs(), fb: &fakeFeedback{}}
+	f := &chatFixture{ctx: context.Background(), hub: cp.NewHub(), edges: inproc.NewHub(), runs: memory.NewNodeRuns(), jobs: memory.NewJobs(), insts: memory.NewInstances(), fb: &fakeFeedback{}}
 	f.registry = cp.NewRegistry(cp.RegistryDeps{Jobs: f.jobs, Events: memory.NewJobEvents(), Server: f.edges, Clock: clock})
-	f.chats = cp.NewChatService(cp.ChatDeps{Chats: memory.NewChats(), NodeRuns: f.runs, Jobs: f.jobs, Registry: f.registry,
+	f.chats = cp.NewChatService(cp.ChatDeps{Chats: memory.NewChats(), Instances: f.insts, NodeRuns: f.runs, Jobs: f.jobs, Registry: f.registry,
 		Server: f.edges, Events: f.fb, Broadcaster: f.hub, Clock: clock, IDs: &seqIDs{}})
 	f.registry.SetChats(f.chats)
-	f.api = cp.NewAPI(cp.APIDeps{Instances: memory.NewInstances(), Broadcaster: f.hub, Chats: f.chats, Clock: clock},
+	f.api = cp.NewAPI(cp.APIDeps{Instances: f.insts, Broadcaster: f.hub, Chats: f.chats, Clock: clock},
 		cp.APIConfig{Username: "admin", Password: "pw"})
 	ctx, cancel := context.WithCancel(f.ctx)
 	done := make(chan struct{})
 	go func() { _ = f.edges.Serve(ctx, f.registry); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 
+	require.NoError(t, f.insts.Create(f.ctx, core.Instance{ID: "i", DefinitionName: "d", Status: core.InstanceRunning, CreatedAt: t0}))
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, JobID: "i/plan/1",
 		Output: map[string]any{"session_id": "s1", "chat_session_id": "snap1"}}))
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "wait", Visit: 1, Status: core.NodeRunRunning}))
@@ -137,6 +139,7 @@ func TestChatAPI(t *testing.T) {
 	require.Equal(t, []string{"org/api", "org/web"}, d.Repos)
 	require.False(t, d.EdgeConnected)
 	require.False(t, d.AcceptsFeedback)
+	require.True(t, d.InstanceRunning)
 	require.Equal(t, cp.EventChat, (<-all).Event)
 	stored, err := f.chats.Get(f.ctx, "c1")
 	require.NoError(t, err)
@@ -244,6 +247,24 @@ func TestChatAPI(t *testing.T) {
 
 // TestRegistryWithoutChats: a chat result is dropped and feedback is
 // answered with an error when no chat service is set.
+// TestChatOnEndedInstance: chats are only on running instances, opening
+// and sending alike.
+func TestChatOnEndedInstance(t *testing.T) {
+	f := newChatFixture(t)
+	var d cp.ChatDetail
+	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/instances/i/chats", `{"node":"plan","visit":1}`, &d))
+	f.edge(t)
+	require.NoError(t, f.insts.Finish(f.ctx, "i", core.InstanceEnd{Status: core.InstanceSuccess, At: t0}))
+	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/instances/i/chats", `{"node":"plan","visit":1}`, nil))
+	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/chats/"+d.ID+"/messages", `{"text":"hi"}`, nil))
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+d.ID, "", &d), "an ended instance's chats stay readable")
+	require.False(t, d.InstanceRunning)
+	_, err := f.chats.Send(f.ctx, d.ID, "hi")
+	require.ErrorIs(t, err, cp.ErrInstanceEnded)
+	_, err = f.chats.Open(f.ctx, "nope", "plan", 1, "admin")
+	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
 func TestRegistryWithoutChats(t *testing.T) {
 	edges := inproc.NewHub()
 	reg := cp.NewRegistry(cp.RegistryDeps{Jobs: memory.NewJobs(), Events: memory.NewJobEvents(), Server: edges, Clock: sysmemory.NewClock(t0)})

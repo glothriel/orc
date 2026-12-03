@@ -141,7 +141,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	s.host = host
 	s.stopper = stopper{eng: eng, host: host}
 	s.events = newEventsRuntime(db, host, ints, defs, eval, clock, logger)
-	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
+	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), Instances: db.Instances(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
 		Server: server, Events: s.events, Broadcaster: hub, Clock: clock, IDs: sys.NewIDGen(), Logger: logger})
 	registry.SetChats(s.chats)
 	if err := s.chats.FailRunning(ctx, "", "the control plane restarted during the answer; send the message again"); err != nil {

@@ -444,59 +444,48 @@ func TestNoManifest(t *testing.T) {
 	require.Equal(t, "origin/master", gitRun(t, clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"))
 }
 
-// TestChatSnapshot: a chat's read-only checkout of the chatted branches
-// (or the base), outside the instance's locks, kept across turns, removed
-// by the release and recreated from the remote afterwards; a branch that
-// is gone falls back to the base with a note.
+// TestChatSnapshot: a chat's read-only checkout of the instance's
+// branches as the run left them (committed, pushed or not) or the base,
+// outside the instance's locks, kept across turns and removed by the
+// release; a branch not on the edge is an error (chats are only on
+// running instances).
 func TestChatSnapshot(t *testing.T) {
 	f := newFixture(t)
 	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c"}}})
 	writeFiles(t, ws.Path, map[string]string{"plan.md": "the plan\n"})
-	_, err := handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"plan"}`), ws, f.sink)
-	require.NoError(t, err)
+	gitRun(t, ws.Path, "add", "plan.md")
+	gitRun(t, ws.Path, "commit", "-m", "plan")
 	// the instance's worktree stays locked by a running job: the chat does not wait for it
 
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}
-	chat, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
+	chat, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
 	require.NoError(t, err)
-	require.Empty(t, notes)
-	require.FileExists(t, filepath.Join(chat.Path, "org__api", "plan.md"))
+	require.FileExists(t, filepath.Join(chat.Path, "org__api", "plan.md"), "the local branch, not pushed")
 	require.FileExists(t, filepath.Join(chat.Path, "org__web", "web.txt"))
 	require.NotEqual(t, ws.Path, chat.Repos[0].Path)
 	require.True(t, chat.Repos[0].ReadOnly)
-	release()
 
-	// kept across turns: a later push does not change the snapshot
+	// kept across turns: a later commit does not change the snapshot
 	writeFiles(t, ws.Path, map[string]string{"later.md": "later\n"})
-	ws2, release2 := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c"}}})
-	_, err = handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"later"}`), ws2, f.sink)
-	require.NoError(t, err)
-	release2()
-	again, _, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
+	gitRun(t, ws.Path, "add", "later.md")
+	gitRun(t, ws.Path, "commit", "-m", "later")
+	release()
+	again, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
 	require.NoError(t, err)
 	require.Equal(t, chat, again)
 	require.NoFileExists(t, filepath.Join(again.Path, "org__api", "later.md"))
 
-	// release removes it; afterwards it is recreated from the remote
-	require.NoError(t, f.ws.Release(f.ctx, "inst/1"))
-	require.NoDirExists(t, chat.Path)
-	one, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", core.WorkspaceRef{Repos: ref.Repos[:1]})
+	one, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c2", core.WorkspaceRef{Repos: ref.Repos[:1]})
 	require.NoError(t, err)
-	require.Empty(t, notes)
 	require.FileExists(t, filepath.Join(one.Path, "later.md"), "one repository is the working directory itself")
 
-	gone, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/2", "c2", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/gone", ReadOnly: true}}})
-	require.NoError(t, err)
-	require.Equal(t, []string{"org/api: branch bot/gone no longer exists, the snapshot shows main"}, notes)
-	require.NoFileExists(t, filepath.Join(gone.Path, "plan.md"))
+	require.NoError(t, f.ws.Release(f.ctx, "inst/1"))
+	require.NoDirExists(t, chat.Path)
 
-	web, notes, err := f.ws.ChatSnapshot(f.ctx, "inst/2", "c5", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "bot/gone", ReadOnly: true}}})
-	require.NoError(t, err)
-	require.Equal(t, []string{"org/web: branch bot/gone no longer exists, the snapshot shows master"}, notes, "no manifest: the default branch")
-	require.FileExists(t, filepath.Join(web.Path, "web.txt"))
-
-	_, _, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c3", core.WorkspaceRef{})
+	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c3", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/gone", ReadOnly: true}}})
+	require.ErrorIs(t, err, core.ErrNotFound)
+	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c4", core.WorkspaceRef{})
 	require.Error(t, err)
-	_, _, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c4", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing"}}})
+	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c5", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing"}}})
 	require.Error(t, err)
 }

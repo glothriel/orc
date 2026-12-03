@@ -470,7 +470,10 @@ builds and tests never need Node.
 ## 7. Side chats
 
 A side chat is a one-off conversation with the agent of one node run ("why
-did you plan it like this?"), next to the workflow, not a node of it.
+did you plan it like this?"), next to the workflow, not a node of it. Chats
+are only on running instances: they need the run's workspace and the
+agent's sessions, which go with the instance. When it ends, its chats are
+history (readable, no new messages; the CP refuses them).
 
 ```mermaid
 sequenceDiagram
@@ -507,10 +510,10 @@ sequenceDiagram
   the user's message as the first job event, so the job transcript shows
   both sides. Chats and their turns are stored in `chats` (SQLite).
 - **Files.** The chat works in `<instance>/chats/<chat>/`: a detached
-  checkout of every repository of the run at its branch (the base when the
-  branch is gone, which the agent is told), made once per chat, taking no
-  lock of the instance's worktrees, never committed. The release of the
-  instance removes it; a later message recreates it from the remote.
+  checkout of every repository of the run at the instance's branch as it
+  is on the edge (pushed or not; the base for a repository without a
+  branch), made once per chat, taking no lock of the instance's worktrees,
+  never committed. The release of the instance removes it.
 - **Feedback.** The chat agent has one MCP tool, `send_to_workflow(text)`;
   its description makes the agent agree on the exact text with the human
   and get an explicit OK before calling it (there is no button). The CP

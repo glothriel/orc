@@ -29,6 +29,7 @@ type FeedbackEvents interface {
 // ChatDeps are the dependencies of the chat service.
 type ChatDeps struct {
 	Chats       core.ChatStore
+	Instances   InstanceGetter
 	NodeRuns    NodeRunLister
 	Jobs        core.JobStore
 	Registry    *Registry
@@ -40,8 +41,18 @@ type ChatDeps struct {
 	Logger      *slog.Logger
 }
 
+// InstanceGetter reads an instance (core.InstanceReader).
+type InstanceGetter interface {
+	Get(ctx context.Context, id string) (core.Instance, error)
+}
+
+// ErrInstanceEnded refuses a chat of an instance that is no longer
+// running: chats live only as long as their run's workspace (and the
+// agent's sessions) do.
+var ErrInstanceEnded = errors.New("the instance has ended; chats are only on running instances")
+
 // ChatService runs side chats: one-off conversations with the agent of a
-// node run, outside the workflow. Turns are edge jobs that are neither
+// node run of a running instance, outside the workflow. Turns are edge jobs that are neither
 // durable nor stored as workflow jobs: a turn whose edge is gone fails.
 type ChatService struct {
 	d  ChatDeps
@@ -59,9 +70,12 @@ func NewChatService(d ChatDeps) *ChatService {
 // ChatsTopic is the topic of every chat change (the chat lists).
 const ChatsTopic = "chats"
 
-// Open starts a chat on the agent run node#visit of an instance. The run
-// must have left a snapshot session (chat_session_id).
+// Open starts a chat on the agent run node#visit of a running instance.
+// The run must have left a snapshot session (chat_session_id).
 func (s *ChatService) Open(ctx context.Context, instanceID, node string, visit int, user string) (core.Chat, error) {
+	if err := s.running(ctx, instanceID); err != nil {
+		return core.Chat{}, err
+	}
 	runs, err := s.d.NodeRuns.List(ctx, instanceID)
 	if err != nil {
 		return core.Chat{}, fmt.Errorf("node runs: %w", err)
@@ -128,6 +142,9 @@ func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, er
 	if c.Running() {
 		return "", ErrChatBusy
 	}
+	if err := s.running(ctx, c.InstanceID); err != nil {
+		return "", err
+	}
 	if !s.d.Registry.IsConnected(c.Edge) {
 		return "", fmt.Errorf("edge %s of the chat is offline: %w", c.Edge, core.ErrNotConnected)
 	}
@@ -153,6 +170,18 @@ func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, er
 	}
 	s.publish(c)
 	return jobID, nil
+}
+
+// running fails unless the instance is running.
+func (s *ChatService) running(ctx context.Context, instanceID string) error {
+	inst, err := s.d.Instances.Get(ctx, instanceID)
+	if err != nil {
+		return fmt.Errorf("instance %s: %w", instanceID, err)
+	}
+	if inst.Status != core.InstanceRunning {
+		return fmt.Errorf("%s (%s): %w: %w", instanceID, inst.Status, ErrInstanceEnded, core.ErrInvalidInput)
+	}
+	return nil
 }
 
 // Result records the result of a chat turn (from the edge registry).

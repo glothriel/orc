@@ -30,15 +30,14 @@ func (c *chatTools) ExpectChat(_ context.Context, _ string, send func(context.Co
 func (c *chatTools) Forget(jobID string) { c.forgot = jobID }
 
 type chatSnaps struct {
-	ws    core.WorkspaceDir
-	notes []string
-	err   error
-	got   core.WorkspaceRef
+	ws  core.WorkspaceDir
+	err error
+	got core.WorkspaceRef
 }
 
-func (c *chatSnaps) ChatSnapshot(_ context.Context, _, _ string, ref core.WorkspaceRef) (core.WorkspaceDir, []string, error) {
+func (c *chatSnaps) ChatSnapshot(_ context.Context, _, _ string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
 	c.got = ref
-	return c.ws, c.notes, c.err
+	return c.ws, c.err
 }
 
 type feedback struct {
@@ -82,13 +81,12 @@ func TestChatHandler(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
 		sbs := newFakeSandboxes()
-		tools, snaps, fb, sink := &chatTools{}, &chatSnaps{ws: ws, notes: []string{"org/x: branch gone"}}, &feedback{}, &recordingSink{}
+		tools, snaps, fb, sink := &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, &recordingSink{}
 		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", ForkFrom: "snap-1", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
 		session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, text string, s core.ProgressSink) error {
 			require.Contains(t, text, "side chat")
 			require.Contains(t, text, "read-only snapshot")
 			require.Contains(t, text, "org/specs (spec/1) org/api (main)")
-			require.Contains(t, text, "Note: org/x: branch gone.")
 			require.Contains(t, text, core.SendToWorkflowTool)
 			require.Contains(t, text, "Why Postgres?")
 			msg, err := tools.send(ctx, "use SQLite")
@@ -114,10 +112,10 @@ func TestChatHandler(t *testing.T) {
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
 		sbs := newFakeSandboxes()
 		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", SessionID: "chat-session", MCP: []core.MCPServer{{Name: "orc"}}}).Return(session, nil)
-		session.EXPECT().Prompt(gomock.Any(), "(org/x: branch gone)\n\nAnd now?", gomock.Any()).Return(nil)
+		session.EXPECT().Prompt(gomock.Any(), "And now?", gomock.Any()).Return(nil)
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewChat(runner, sbs, &chatTools{}, &chatSnaps{ws: ws, notes: []string{"org/x: branch gone"}}, &feedback{}).Handle(ctx, chatJob(handlers.ChatParams{
+		res, err := handlers.NewChat(runner, sbs, &chatTools{}, &chatSnaps{ws: ws}, &feedback{}).Handle(ctx, chatJob(handlers.ChatParams{
 			ChatID: "c", Runner: "claude", ForkFrom: "snap-1", SessionID: "chat-session", Text: "And now?", Repos: repos}), core.WorkspaceDir{}, &recordingSink{})
 		require.NoError(t, err)
 		require.Equal(t, core.JobOK, res.Status)

@@ -67,7 +67,14 @@ func (a *API) writeChat(w http.ResponseWriter, r *http.Request, status int, c co
 		a.internal(w, "chat feedback", err)
 		return
 	}
-	writeJSON(w, status, chatDetail(c, a.d.Chats.EdgeConnected(c), accepts))
+	inst, err := a.d.Instances.Get(r.Context(), c.InstanceID)
+	if err != nil {
+		a.internal(w, "chat instance", err)
+		return
+	}
+	d := chatDetail(c, a.d.Chats.EdgeConnected(c), accepts)
+	d.InstanceRunning = inst.Status == core.InstanceRunning
+	writeJSON(w, status, d)
 }
 
 func (a *API) sendChat(w http.ResponseWriter, r *http.Request) {

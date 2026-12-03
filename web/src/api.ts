@@ -118,6 +118,7 @@ export type ChatDetail = ChatView & {
   items: ChatTurn[]
   edge_connected: boolean
   accepts_feedback: boolean
+  instance_running: boolean
 }
 
 export const enc = encodeURIComponent
