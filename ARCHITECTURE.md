@@ -365,7 +365,9 @@ sequenceDiagram
   offers the agent no client file system or terminal: the agent works
   with its own tools inside the sandbox, which is the boundary. The
   agent's only way to finish is the `submit_result` tool, served by
-  `orc mcp-result`; its schema is `summary`, `verdict` (when the node has
+  `orc mcp-result` inside the sandbox, which reaches the edge's collector
+  through the sandbox's `orc` service (one listener per job, with a
+  random key per job in the MCP server's environment); its schema is `summary`, `verdict` (when the node has
   `verdicts`) and the node's `result` schema, with no extra fields. An
   invalid result is fixed by the agent in the same turn. `session:
   continue(X)` resumes the agent session of node X on the same edge.
@@ -564,8 +566,8 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   ways (git packs, streamed model answers). The egress client has its
   own connection, so `orc sandbox run` needs no edge registration.
 - Not yet: the workspace inside the sandbox (agents run in a sandbox, but
-  with `host` only, since the worktree is still on the host),
-  `submit_result` through a sandbox service, snapshots of a ready VM,
+  with `host` only, since the worktree is still on the host), snapshots
+  of a ready VM,
   egress allowlists for the VM's own network (it has NAT for `docker
   pull`), branch rules for pushes.
 

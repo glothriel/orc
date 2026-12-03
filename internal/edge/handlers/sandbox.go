@@ -5,9 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 
 	"orc/internal/core"
 )
+
+// ResultService is the sandbox service through which the agent's MCP
+// server (submit_result, send_to_workflow) reaches the edge's collector.
+const ResultService = "orc"
 
 // sandboxID names the sandbox of a job: job IDs are long and carry
 // characters drivers do not take.
@@ -16,33 +21,24 @@ func sandboxID(jobID string) string {
 	return "job-" + hex.EncodeToString(sum[:8])
 }
 
-// openAgent creates the job's sandbox and opens the agent in it; closing
-// the returned session stops the agent and destroys the sandbox.
-func openAgent(ctx context.Context, sandboxes core.SandboxDriver, runner core.AgentRunner, jobID string, spec core.AgentSpec) (core.AgentSession, error) {
-	sb, err := sandboxes.Create(ctx, core.SandboxSpec{ID: sandboxID(jobID)})
+// jobSandbox creates the job's sandbox and listens on its result
+// service; the agent reaches the listener at addr. Destroy the sandbox
+// with destroySandbox.
+func jobSandbox(ctx context.Context, sandboxes core.SandboxDriver, jobID string) (core.Sandbox, net.Listener, string, error) {
+	sb, err := sandboxes.Create(ctx, core.SandboxSpec{ID: sandboxID(jobID), Services: []string{ResultService}})
 	if err != nil {
-		return nil, fmt.Errorf("agent sandbox: %w", err)
+		return nil, nil, "", fmt.Errorf("agent sandbox: %w", err)
 	}
-	spec.Sandbox = sb
-	session, err := runner.Open(ctx, spec)
+	lis, addr, err := sb.Listen(ResultService)
 	if err != nil {
-		_ = sb.Destroy(context.WithoutCancel(ctx))
-		return nil, err
+		destroySandbox(ctx, sb)
+		return nil, nil, "", fmt.Errorf("agent sandbox: %w", err)
 	}
-	return &sandboxedSession{AgentSession: session, sandbox: sb}, nil
+	return sb, lis, addr, nil
 }
 
-// sandboxedSession is an agent session that owns its sandbox.
-type sandboxedSession struct {
-	core.AgentSession
-	sandbox core.Sandbox
-}
-
-// Close stops the agent, then destroys the sandbox.
-func (s *sandboxedSession) Close() error {
-	err := s.AgentSession.Close()
-	if derr := s.sandbox.Destroy(context.Background()); derr != nil && err == nil {
-		err = fmt.Errorf("agent sandbox: %w", derr)
-	}
-	return err
+// destroySandbox destroys a job's sandbox, also when the job's context
+// is over.
+func destroySandbox(ctx context.Context, sb core.Sandbox) {
+	_ = sb.Destroy(context.WithoutCancel(ctx))
 }

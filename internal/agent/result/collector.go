@@ -4,13 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -91,80 +92,42 @@ type expectation struct {
 	last   *core.AgentResult
 	// send is set for a chat job: its tool is send_to_workflow
 	send SendFunc
+	// key authenticates the job's MCP server; lis is where it is served
+	key string
+	lis net.Listener
 }
 
-// Collector receives submit_result calls from orc mcp-result processes
-// over a unix socket (core.ResultCollector).
+// KeyEnv is the environment variable of orc mcp-result holding the job's
+// key.
+const KeyEnv = "ORC_RESULT_KEY"
+
+// Collector receives submit_result (or send_to_workflow) calls from orc
+// mcp-result processes (core.ResultCollector). Each job is served on a
+// listener of its own, the agent's sandbox's "orc" service, and only
+// with the job's key: a fresh random secret in the MCP server's
+// environment.
 type Collector struct {
-	socket  string
 	command string
 	logger  *slog.Logger
 	mu      sync.Mutex
 	jobs    map[string]*expectation
-	ln      net.Listener
 }
 
 var _ core.ResultCollector = (*Collector)(nil)
 
-// NewCollector returns a collector listening on socket; command is the
-// orc binary started as the MCP server (os.Executable() in production).
-func NewCollector(socket, command string, logger *slog.Logger) *Collector {
+// NewCollector returns a collector; command is the orc binary started as
+// the MCP server, as the agent's sandbox sees it.
+func NewCollector(command string, logger *slog.Logger) *Collector {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Collector{socket: socket, command: command, logger: logger, jobs: map[string]*expectation{}}
+	return &Collector{command: command, logger: logger, jobs: map[string]*expectation{}}
 }
 
-// Listen binds the unix socket; call it before Serve so agents started
-// right after can connect.
-func (c *Collector) Listen(ctx context.Context) error {
-	if err := os.MkdirAll(filepath.Dir(c.socket), 0o700); err != nil {
-		return fmt.Errorf("result socket: %w", err)
-	}
-	_ = os.Remove(c.socket)
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "unix", c.socket)
-	if err != nil {
-		return fmt.Errorf("result socket: %w", err)
-	}
-	c.mu.Lock()
-	c.ln = ln
-	c.mu.Unlock()
-	return nil
-}
-
-// Serve accepts connections until ctx is done (binding first if needed).
-func (c *Collector) Serve(ctx context.Context) error {
-	c.mu.Lock()
-	ln := c.ln
-	c.mu.Unlock()
-	if ln == nil {
-		if err := c.Listen(ctx); err != nil {
-			return err
-		}
-		c.mu.Lock()
-		ln = c.ln
-		c.mu.Unlock()
-	}
-	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("result socket: %w", err)
-		}
-		go c.handle(conn)
-	}
-}
-
-// Expect registers the contract of a job and returns the MCP server to
-// hand to the agent.
-func (c *Collector) Expect(_ context.Context, jobID string, contract core.ResultContract) (core.MCPServer, error) {
+// Expect registers the contract of a job, serves it on lis until Forget
+// and returns the MCP server to hand to the agent, which reaches lis at
+// addr.
+func (c *Collector) Expect(_ context.Context, jobID string, contract core.ResultContract, lis net.Listener, addr string) (core.MCPServer, error) {
 	schema, err := InputSchema(contract)
 	if err != nil {
 		return core.MCPServer{}, err
@@ -185,19 +148,50 @@ func (c *Collector) Expect(_ context.Context, jobID string, contract core.Result
 	if err != nil {
 		return core.MCPServer{}, fmt.Errorf("input schema: %w", err)
 	}
-	c.mu.Lock()
-	c.jobs[jobID] = &expectation{schema: schema, valid: valid}
-	c.mu.Unlock()
-	return core.MCPServer{Name: "orc", Command: c.command, Args: []string{"mcp-result", "--job", jobID, "--socket", c.socket}}, nil
+	return c.expect(jobID, &expectation{schema: schema, valid: valid}, lis, addr)
 }
 
 // ExpectChat registers a side chat job: its MCP server offers
-// send_to_workflow, whose calls go to send.
-func (c *Collector) ExpectChat(_ context.Context, jobID string, send SendFunc) (core.MCPServer, error) {
+// send_to_workflow, whose calls go to send. It is served on lis as
+// Expect's.
+func (c *Collector) ExpectChat(_ context.Context, jobID string, send SendFunc, lis net.Listener, addr string) (core.MCPServer, error) {
+	return c.expect(jobID, &expectation{schema: SendInputSchema(), send: send}, lis, addr)
+}
+
+func (c *Collector) expect(jobID string, e *expectation, lis net.Listener, addr string) (core.MCPServer, error) {
+	key, err := newKey()
+	if err != nil {
+		return core.MCPServer{}, err
+	}
+	e.key, e.lis = key, lis
 	c.mu.Lock()
-	c.jobs[jobID] = &expectation{schema: SendInputSchema(), send: send}
+	if old, ok := c.jobs[jobID]; ok {
+		_ = old.lis.Close()
+	}
+	c.jobs[jobID] = e
 	c.mu.Unlock()
-	return core.MCPServer{Name: "orc", Command: c.command, Args: []string{"mcp-result", "--job", jobID, "--socket", c.socket}}, nil
+	go c.serve(jobID, e)
+	return core.MCPServer{Name: "orc", Command: c.command, Args: []string{"mcp-result", "--job", jobID, "--addr", addr},
+		Env: map[string]string{KeyEnv: key}}, nil
+}
+
+func newKey() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("result key: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// serve accepts the connections of one job until its listener closes.
+func (c *Collector) serve(jobID string, e *expectation) {
+	for {
+		conn, err := e.lis.Accept()
+		if err != nil {
+			return
+		}
+		go c.handle(jobID, e, conn)
+	}
 }
 
 // Take returns the last valid result of a job.
@@ -211,17 +205,21 @@ func (c *Collector) Take(jobID string) (core.AgentResult, bool) {
 	return *e.last, true
 }
 
-// Forget drops a job.
+// Forget drops a job and stops serving it.
 func (c *Collector) Forget(jobID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.jobs, jobID)
+	if e, ok := c.jobs[jobID]; ok {
+		_ = e.lis.Close()
+		delete(c.jobs, jobID)
+	}
 }
 
-// request and response are the JSON lines of the socket protocol.
+// request and response are the JSON lines of the protocol.
 type request struct {
 	Op   string          `json:"op"`
 	Job  string          `json:"job"`
+	Key  string          `json:"key"`
 	Args json.RawMessage `json:"args,omitempty"`
 }
 
@@ -233,7 +231,9 @@ type response struct {
 	Error   string `json:"error,omitempty"`
 }
 
-func (c *Collector) handle(conn net.Conn) {
+// handle serves one connection to the job's listener: only that job,
+// only with its key.
+func (c *Collector) handle(jobID string, e *expectation, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
@@ -243,17 +243,19 @@ func (c *Collector) handle(conn net.Conn) {
 		var resp response
 		if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
 			resp.Error = "bad request: " + err.Error()
+		} else if req.Job != jobID || subtle.ConstantTimeCompare([]byte(req.Key), []byte(e.key)) != 1 {
+			resp.Error = "wrong job or key"
 		} else {
-			resp = c.serve(req)
+			resp = c.call(req)
 		}
 		if err := enc.Encode(resp); err != nil {
-			c.logger.Warn("result socket write", "error", err)
+			c.logger.Warn("result collector write", "error", err)
 			return
 		}
 	}
 }
 
-func (c *Collector) serve(req request) response {
+func (c *Collector) call(req request) response {
 	c.mu.Lock()
 	e, ok := c.jobs[req.Job]
 	if !ok {

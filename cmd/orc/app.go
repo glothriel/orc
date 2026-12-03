@@ -45,10 +45,10 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 				Usage: "stdio MCP server with the submit_result tool (used by edges)",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "job", Required: true},
-					&cli.StringFlag{Name: "socket", Required: true},
+					&cli.StringFlag{Name: "addr", Required: true, Usage: "the collector (host:port)"},
 				},
 				Action: func(c *cli.Context) error {
-					return result.ServeMCP(c.Context, os.Stdin, os.Stdout, c.String("job"), c.String("socket"))
+					return result.ServeMCP(c.Context, os.Stdin, os.Stdout, c.String("job"), c.String("addr"), os.Getenv(result.KeyEnv))
 				},
 			},
 		},

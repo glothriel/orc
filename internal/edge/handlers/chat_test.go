@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"sync"
 	"testing"
 
@@ -21,7 +22,7 @@ type chatTools struct {
 	err    error
 }
 
-func (c *chatTools) ExpectChat(_ context.Context, _ string, send func(context.Context, string) (string, error)) (core.MCPServer, error) {
+func (c *chatTools) ExpectChat(_ context.Context, _ string, send func(context.Context, string) (string, error), _ net.Listener, _ string) (core.MCPServer, error) {
 	c.send = send
 	return core.MCPServer{Name: "orc"}, c.err
 }

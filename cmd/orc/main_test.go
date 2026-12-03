@@ -31,7 +31,7 @@ func TestRun(t *testing.T) {
 		{"start unreachable", []string{"start", "--url", "http://127.0.0.1:1", "issue"}, 1, nil, []string{"start: Post"}},
 		{"start no args", []string{"start"}, 1, nil, []string{"expected one <definition> argument"}},
 		{"start bad input", []string{"start", "--input", "nokv", "x"}, 1, nil, []string{"expected k=v"}},
-		{"mcp-result without collector", []string{"mcp-result", "--job", "j", "--socket", "missing.sock"}, 1, nil, []string{"dial missing.sock"}},
+		{"mcp-result without collector", []string{"mcp-result", "--job", "j", "--addr", "127.0.0.1:1"}, 1, nil, []string{"dial 127.0.0.1:1"}},
 		{"help", []string{"--help"}, 0, []string{"validate"}, nil},
 	}
 	for _, tt := range tests {

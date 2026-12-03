@@ -13,30 +13,32 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// errSocket means the collector rejected a request.
-var errSocket = errors.New("result collector")
+// errCollector means the collector rejected a request.
+var errCollector = errors.New("result collector")
 
-// socketClient is one connection of orc mcp-result to the collector.
-type socketClient struct {
+// collectorClient is one connection of orc mcp-result to the collector.
+type collectorClient struct {
+	key  string
 	mu   sync.Mutex
 	conn net.Conn
 	sc   *bufio.Scanner
 }
 
-func dial(ctx context.Context, socket string) (*socketClient, error) {
+func dial(ctx context.Context, addr, key string) (*collectorClient, error) {
 	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", socket)
+	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", socket, err)
+		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	return &socketClient{conn: conn, sc: sc}, nil
+	return &collectorClient{key: key, conn: conn, sc: sc}, nil
 }
 
-func (s *socketClient) call(req request) (response, error) {
+func (s *collectorClient) call(req request) (response, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	req.Key = s.key
 	b, err := json.Marshal(req)
 	if err != nil {
 		return response{}, fmt.Errorf("encode: %w", err)
@@ -55,10 +57,11 @@ func (s *socketClient) call(req request) (response, error) {
 }
 
 // ServeMCP is orc mcp-result: a stdio MCP server with one tool,
-// submit_result, whose calls are validated by the collector of the job,
-// or send_to_workflow for a side chat job.
-func ServeMCP(ctx context.Context, in io.ReadCloser, out io.WriteCloser, jobID, socket string) error {
-	sock, err := dial(ctx, socket)
+// submit_result, whose calls are validated by the collector of the job
+// at addr (authenticated with key), or send_to_workflow for a side chat
+// job.
+func ServeMCP(ctx context.Context, in io.ReadCloser, out io.WriteCloser, jobID, addr, key string) error {
+	sock, err := dial(ctx, addr, key)
 	if err != nil {
 		return err
 	}
@@ -68,7 +71,7 @@ func ServeMCP(ctx context.Context, in io.ReadCloser, out io.WriteCloser, jobID, 
 		return err
 	}
 	if resp.Error != "" {
-		return fmt.Errorf("%w: %s", errSocket, resp.Error)
+		return fmt.Errorf("%w: %s", errCollector, resp.Error)
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "orc", Version: "v1"}, nil)
 	if resp.Tool == SendToolName {

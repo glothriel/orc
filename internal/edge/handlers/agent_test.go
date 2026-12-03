@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,7 +46,7 @@ func TestAgentHandler(t *testing.T) {
 	t.Run("reminder then result", func(t *testing.T) {
 		m := newAgentMocks(t)
 		sbs := newFakeSandboxes()
-		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", core.ResultContract{Verdicts: []string{"approve"}}).Return(mcp, nil)
+		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", core.ResultContract{Verdicts: []string{"approve"}}, gomock.Any(), "10.0.0.1:7").Return(mcp, nil)
 		m.results.EXPECT().Forget("i/n/1")
 		m.runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: dir, SessionID: "s-1", MCP: []core.MCPServer{mcp}}).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), "ROLE\n\nRULES\n\nNODE\n\nCONTRACT", m.sink).Return(nil)
@@ -60,12 +61,13 @@ func TestAgentHandler(t *testing.T) {
 		require.Len(t, sbs.ids, 1)
 		require.Regexp(t, `^job-[0-9a-f]{16}$`, sbs.ids[0])
 		require.Equal(t, 1, sbs.sb.destroyed, "the job's sandbox is destroyed with the session")
+		require.Equal(t, []string{handlers.ResultService}, sbs.sb.listened)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
 	})
 	t.Run("no result", func(t *testing.T) {
 		m := newAgentMocks(t)
-		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(mcp, nil)
+		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(mcp, nil)
 		m.results.EXPECT().Forget(gomock.Any())
 		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(2)
@@ -81,7 +83,7 @@ func TestAgentHandler(t *testing.T) {
 	})
 	t.Run("open fails", func(t *testing.T) {
 		m := newAgentMocks(t)
-		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(mcp, nil)
+		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(mcp, nil)
 		m.results.EXPECT().Forget(gomock.Any())
 		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(nil, core.ErrAffinityLost)
 		sbs := newFakeSandboxes()
@@ -93,8 +95,6 @@ func TestAgentHandler(t *testing.T) {
 	})
 	t.Run("sandbox fails", func(t *testing.T) {
 		m := newAgentMocks(t)
-		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(mcp, nil)
-		m.results.EXPECT().Forget(gomock.Any())
 		sbs := &fakeSandboxes{failErr: errors.New("no kvm")}
 		res, err := handlers.NewAgent(m.runner, sbs, m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
@@ -105,10 +105,10 @@ func TestAgentHandler(t *testing.T) {
 		m := newAgentMocks(t)
 		_, err := handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, m.exec, "R").Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
 		require.Error(t, err)
-		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(core.MCPServer{}, errors.New("bad schema"))
+		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(core.MCPServer{}, errors.New("bad schema"))
 		_, err = handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, m.exec, "R").Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "bad schema")
-		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(mcp, nil)
+		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(mcp, nil)
 		m.results.EXPECT().Forget(gomock.Any())
 		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("agent died"))
@@ -128,6 +128,16 @@ type fakeSandboxes struct {
 type fakeSandbox struct {
 	core.Sandbox
 	destroyed int
+	listened  []string
+}
+
+func (f *fakeSandbox) Listen(service string) (net.Listener, string, error) {
+	f.listened = append(f.listened, service)
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, "", err
+	}
+	return lis, "10.0.0.1:7", nil
 }
 
 func (f *fakeSandbox) Destroy(context.Context) error {

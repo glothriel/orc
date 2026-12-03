@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 
@@ -173,9 +172,6 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	if err := collector.Listen(ctx); err != nil {
-		return err
-	}
 	driver, err := sandboxDriver(edgeCfg)
 	if err != nil {
 		return err
@@ -189,7 +185,6 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Runners: runners, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: clock, Logger: logger})
 	feedback.edge = e
-	s.background(collector.Serve)
 	s.background(e.Run)
 	return nil
 }
@@ -245,7 +240,7 @@ func newCollector(cfg edgeConfig, logger *slog.Logger) (*result.Collector, error
 		}
 		command = exe
 	}
-	return result.NewCollector(filepath.Join(cfg.Root, "run", "result.sock"), command, logger), nil
+	return result.NewCollector(command, logger), nil
 }
 
 // newJobHandlers registers one handler per job kind; it returns the names

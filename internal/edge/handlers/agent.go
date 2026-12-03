@@ -51,12 +51,6 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	if err != nil {
 		return core.JobResult{}, err
 	}
-	mcp, err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema})
-	if err != nil {
-		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
-	}
-	defer a.results.Forget(job.ID)
-
 	rules := repoRules(ws)
 	var parts []string
 	for _, part := range []string{p.PromptParts.Role, rules, p.PromptParts.Node, p.PromptParts.Contract} {
@@ -65,10 +59,23 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		}
 	}
 	prompt := strings.Join(parts, "\n\n")
-
-	session, err := openAgent(ctx, a.sandboxes, a.runner, job.ID, core.AgentSpec{Runner: p.Runner, Cwd: ws.Path, SessionID: p.SessionID, MCP: []core.MCPServer{mcp}})
-	if err != nil {
+	failed := func(err error) (core.JobResult, error) {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
+	}
+
+	sb, lis, addr, err := jobSandbox(ctx, a.sandboxes, job.ID)
+	if err != nil {
+		return failed(err)
+	}
+	defer destroySandbox(ctx, sb)
+	mcp, err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema}, lis, addr)
+	if err != nil {
+		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
+	}
+	defer a.results.Forget(job.ID)
+	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, SessionID: p.SessionID, MCP: []core.MCPServer{mcp}})
+	if err != nil {
+		return failed(err)
 	}
 	defer func() { _ = session.Close() }()
 	if err := session.Prompt(ctx, prompt, sink); err != nil {

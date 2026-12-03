@@ -1,6 +1,9 @@
 package core
 
-import "context"
+import (
+	"context"
+	"net"
+)
 
 // Boundaries of the CP <-> edge protocol, the edge and the agent.
 
@@ -94,7 +97,10 @@ type AgentRunner interface {
 
 // ResultCollector collects submit_result calls of agent jobs.
 type ResultCollector interface {
-	Expect(ctx context.Context, jobID string, c ResultContract) (MCPServer, error)
+	// Expect registers the contract of a job and serves it on lis until
+	// Forget; the returned MCP server, started by the agent, reaches lis
+	// at addr (lis's address as the agent sees it).
+	Expect(ctx context.Context, jobID string, c ResultContract, lis net.Listener, addr string) (MCPServer, error)
 	Take(jobID string) (AgentResult, bool)
 	Forget(jobID string)
 }

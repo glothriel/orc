@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"path/filepath"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -40,46 +39,46 @@ func TestInputSchema(t *testing.T) {
 	require.ErrorContains(t, err, "result schema declares fields set by orc: prompt, error")
 }
 
-// collector starts a collector on a temporary socket.
-func collector(t *testing.T) (*result.Collector, string) {
+// collector returns a collector of the binary /bin/orc.
+func collector() *result.Collector { return result.NewCollector("/bin/orc", nil) }
+
+// listen returns a loopback listener (a sandbox service) and its address.
+func listen(t *testing.T) (net.Listener, string) {
 	t.Helper()
-	sock := filepath.Join(t.TempDir(), "run", "r.sock")
-	c := result.NewCollector(sock, "/bin/orc", nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	require.NoError(t, c.Listen(ctx))
-	done := make(chan error, 1)
-	go func() { done <- c.Serve(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		require.NoError(t, <-done)
-	})
-	return c, sock
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lis.Close() })
+	return lis, lis.Addr().String()
 }
 
-// mcpClient runs ServeMCP over an in-memory pipe and returns an MCP client.
-func mcpClient(t *testing.T, sock, job string) (*mcp.ClientSession, chan error) {
+// mcpClient runs ServeMCP of srv (as the agent would start it) over an
+// in-memory pipe and returns an MCP client.
+func mcpClient(t *testing.T, srv core.MCPServer) *mcp.ClientSession {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	server, clientConn := net.Pipe()
-	errs := make(chan error, 1)
-	go func() { errs <- result.ServeMCP(ctx, server, server, job, sock) }()
+	go func() { _ = result.ServeMCP(ctx, server, server, srv.Args[2], srv.Args[4], srv.Env[result.KeyEnv]) }()
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t"}, nil).Connect(ctx, &mcp.IOTransport{Reader: clientConn, Writer: clientConn}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cs.Close(); cancel() })
-	return cs, errs
+	return cs
 }
 
 func TestSubmitThroughMCP(t *testing.T) {
 	ctx := context.Background()
-	c, sock := collector(t)
+	c := collector()
+	lis, addr := listen(t)
 	srv, err := c.Expect(ctx, "job/1", core.ResultContract{Verdicts: []string{"approve", "changes"},
-		ResultSchema: json.RawMessage(`{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]}`)})
+		ResultSchema: json.RawMessage(`{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]}`)}, lis, addr)
 	require.NoError(t, err)
-	require.Equal(t, core.MCPServer{Name: "orc", Command: "/bin/orc", Args: []string{"mcp-result", "--job", "job/1", "--socket", sock}}, srv)
+	key := srv.Env[result.KeyEnv]
+	require.Len(t, key, 64)
+	require.Equal(t, core.MCPServer{Name: "orc", Command: "/bin/orc", Args: []string{"mcp-result", "--job", "job/1", "--addr", addr},
+		Env: map[string]string{result.KeyEnv: key}}, srv)
 	_, ok := c.Take("job/1")
 	require.False(t, ok)
 
-	cs, _ := mcpClient(t, sock, "job/1")
+	cs := mcpClient(t, srv)
 	tools, err := cs.ListTools(ctx, nil)
 	require.NoError(t, err)
 	require.Len(t, tools.Tools, 1)
@@ -119,14 +118,17 @@ func TestSubmitThroughMCP(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: result.ToolName, Arguments: map[string]any{"summary": "late"}})
 	require.NoError(t, err)
 	require.True(t, res.IsError, "a forgotten job rejects results")
+	_, err = net.Dial("tcp", addr) //nolint:noctx // test
+	require.Error(t, err, "Forget stops serving the job")
 }
 
 func TestVerdictWithoutVerdictsRejected(t *testing.T) {
 	ctx := context.Background()
-	c, sock := collector(t)
-	_, err := c.Expect(ctx, "job/2", core.ResultContract{})
+	c := collector()
+	lis, addr := listen(t)
+	srv, err := c.Expect(ctx, "job/2", core.ResultContract{}, lis, addr)
 	require.NoError(t, err)
-	cs, _ := mcpClient(t, sock, "job/2")
+	cs := mcpClient(t, srv)
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: result.ToolName, Arguments: map[string]any{"summary": "s", "verdict": "clear"}})
 	require.NoError(t, err)
 	require.True(t, res.IsError, "a verdict left over from a continued session is a validation error")
@@ -137,20 +139,32 @@ func TestVerdictWithoutVerdictsRejected(t *testing.T) {
 
 func TestServeMCPErrors(t *testing.T) {
 	ctx := context.Background()
-	_, sock := collector(t)
+	c := collector()
+	lis, addr := listen(t)
+	srv, err := c.Expect(ctx, "j", core.ResultContract{}, lis, addr)
+	require.NoError(t, err)
 	server, _ := net.Pipe()
-	err := result.ServeMCP(ctx, server, server, "unknown", sock)
-	require.ErrorContains(t, err, "not expecting a result")
-	err = result.ServeMCP(ctx, server, server, "j", filepath.Join(t.TempDir(), "none.sock"))
-	require.ErrorContains(t, err, "dial")
-	require.Error(t, result.NewCollector("/proc/none/x.sock", "x", nil).Serve(ctx))
-	_, err = result.NewCollector(filepath.Join(t.TempDir(), "s"), "x", nil).Expect(ctx, "j", core.ResultContract{ResultSchema: json.RawMessage(`{"properties":{"n":{"type":12}}}`)})
+	err = result.ServeMCP(ctx, server, server, "j", addr, "wrong")
+	require.ErrorContains(t, err, "wrong job or key")
+	err = result.ServeMCP(ctx, server, server, "other", addr, srv.Env[result.KeyEnv])
+	require.ErrorContains(t, err, "wrong job or key", "a job's listener serves that job only")
+	_, err = collector().Expect(ctx, "j", core.ResultContract{ResultSchema: json.RawMessage(`{"properties":{"n":{"type":12}}}`)}, lis, addr)
 	require.Error(t, err)
 }
 
-func TestSocketProtocolErrors(t *testing.T) {
-	_, sock := collector(t)
-	conn, err := net.Dial("unix", sock)
+func TestDialError(t *testing.T) {
+	lis, addr := listen(t)
+	require.NoError(t, lis.Close())
+	server, _ := net.Pipe()
+	err := result.ServeMCP(context.Background(), server, server, "j", addr, "k")
+	require.ErrorContains(t, err, "dial")
+}
+
+func TestProtocolErrors(t *testing.T) {
+	lis, addr := listen(t)
+	_, err := collector().Expect(context.Background(), "x", core.ResultContract{}, lis, addr)
+	require.NoError(t, err)
+	conn, err := net.Dial("tcp", addr) //nolint:noctx // test
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 	dec := json.NewDecoder(conn)
@@ -167,7 +181,8 @@ func TestSocketProtocolErrors(t *testing.T) {
 // its calls reach the send function, whose answer or error the agent reads.
 func TestSendToWorkflowThroughMCP(t *testing.T) {
 	ctx := context.Background()
-	c, sock := collector(t)
+	c := collector()
+	lis, addr := listen(t)
 	var sent []string
 	srv, err := c.ExpectChat(ctx, "chat/c/1", func(_ context.Context, text string) (string, error) {
 		if text == "refuse" {
@@ -175,11 +190,11 @@ func TestSendToWorkflowThroughMCP(t *testing.T) {
 		}
 		sent = append(sent, text)
 		return "sent to the workflow", nil
-	})
+	}, lis, addr)
 	require.NoError(t, err)
-	require.Equal(t, []string{"mcp-result", "--job", "chat/c/1", "--socket", sock}, srv.Args)
+	require.Equal(t, []string{"mcp-result", "--job", "chat/c/1", "--addr", addr}, srv.Args)
 
-	cs, _ := mcpClient(t, sock, "chat/c/1")
+	cs := mcpClient(t, srv)
 	tools, err := cs.ListTools(ctx, nil)
 	require.NoError(t, err)
 	require.Len(t, tools.Tools, 1)
@@ -200,22 +215,23 @@ func TestSendToWorkflowThroughMCP(t *testing.T) {
 	require.Equal(t, []string{"add X to the plan"}, sent)
 
 	// the chat job takes no submit_result; a result job takes no send
-	conn, err := net.Dial("unix", sock)
+	lis2, addr2 := listen(t)
+	srv2, err := c.Expect(ctx, "job/2", core.ResultContract{}, lis2, addr2)
 	require.NoError(t, err)
-	defer func() { _ = conn.Close() }()
-	_, err = c.Expect(ctx, "job/2", core.ResultContract{})
-	require.NoError(t, err)
-	dec := json.NewDecoder(conn)
-	for _, line := range []string{
-		`{"op":"submit","job":"chat/c/1","args":{"summary":"x"}}`,
-		`{"op":"send","job":"job/2","args":{"text":"x"}}`,
-		`{"op":"send","job":"chat/c/1","args":{"text":"  "}}`,
-		`{"op":"send","job":"nope","args":{"text":"x"}}`,
-	} {
-		_, err := conn.Write([]byte(line + "\n"))
+	raw := func(addr, line string) {
+		t.Helper()
+		conn, err := net.Dial("tcp", addr) //nolint:noctx // test
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
+		_, err = conn.Write([]byte(line + "\n"))
 		require.NoError(t, err)
 		var resp map[string]any
-		require.NoError(t, dec.Decode(&resp))
+		require.NoError(t, json.NewDecoder(conn).Decode(&resp))
 		require.NotEmpty(t, resp["error"], line)
 	}
+	chatKey, jobKey := srv.Env[result.KeyEnv], srv2.Env[result.KeyEnv]
+	raw(addr, `{"op":"submit","job":"chat/c/1","key":"`+chatKey+`","args":{"summary":"x"}}`)
+	raw(addr2, `{"op":"send","job":"job/2","key":"`+jobKey+`","args":{"text":"x"}}`)
+	raw(addr, `{"op":"send","job":"chat/c/1","key":"`+chatKey+`","args":{"text":"  "}}`)
+	raw(addr, `{"op":"send","job":"chat/c/1","key":"`+jobKey+`","args":{"text":"x"}}`)
 }
