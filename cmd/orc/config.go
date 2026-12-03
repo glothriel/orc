@@ -183,6 +183,10 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 	}
 	c.Root = resolvePath(path, c.Root)
 	c.MCPCommand = resolveCommand(path, c.MCPCommand)
+	if c.Sandbox.Firecracker.Assets == "" {
+		c.Sandbox.Firecracker.Assets = "~/.orc/firecracker"
+	}
+	c.Sandbox.Firecracker.Assets = resolvePath(path, c.Sandbox.Firecracker.Assets)
 	if strings.HasPrefix(c.GitURL, "./") || strings.HasPrefix(c.GitURL, "../") {
 		// a local path template ("./remotes/{repo}.git", examples/)
 		c.GitURL = resolvePath(path, c.GitURL)

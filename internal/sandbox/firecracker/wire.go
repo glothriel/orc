@@ -1,0 +1,110 @@
+// Package firecracker is the sandbox driver on Firecracker microVMs: a
+// VM per sandbox, booted from a root filesystem with dockerd, wrapped in
+// a container of its own (its network namespace, /dev/kvm), and reached
+// over vsock only. Inside, orc-guest (ServeGuest) forwards each service's
+// 127.0.0.1 port to the host over vsock and runs the host's commands.
+package firecracker
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+// The exec protocol on a vsock stream: the host sends one JSON line
+// (execRequest), then frames both ways until the guest sends frameExit.
+// Closing the stream from the host kills the command.
+const (
+	// execPort is the guest's vsock port for commands.
+	execPort = 1000
+	// hostCID is the vsock address of the host as seen by the guest.
+	hostCID = 2
+	// firstServicePort is the guest TCP port (and host vsock port) of the
+	// first service; the next ones follow.
+	firstServicePort = 10001
+	// maxFrame bounds one frame's payload.
+	maxFrame = 1 << 20
+)
+
+const (
+	frameStdin    byte = 1 // host to guest
+	frameStdinEOF byte = 2 // host to guest, empty
+	frameStdout   byte = 3 // guest to host
+	frameStderr   byte = 4 // guest to host
+	frameExit     byte = 5 // guest to host: the exit code as 4 bytes, big endian
+)
+
+// execRequest starts a command in the guest.
+type execRequest struct {
+	Args []string          `json:"args"`
+	Env  map[string]string `json:"env,omitempty"`
+	Dir  string            `json:"dir,omitempty"`
+}
+
+func writeFrame(w io.Writer, typ byte, p []byte) error {
+	var h [5]byte
+	h[0] = typ
+	binary.BigEndian.PutUint32(h[1:], uint32(len(p))) //nolint:gosec // frames are below maxFrame
+	if _, err := w.Write(h[:]); err != nil {
+		return fmt.Errorf("frame: %w", err)
+	}
+	if len(p) > 0 {
+		if _, err := w.Write(p); err != nil {
+			return fmt.Errorf("frame: %w", err)
+		}
+	}
+	return nil
+}
+
+func readFrame(r io.Reader) (byte, []byte, error) {
+	var h [5]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		return 0, nil, err //nolint:wrapcheck // io.EOF is the end of the stream
+	}
+	n := binary.BigEndian.Uint32(h[1:])
+	if n > maxFrame {
+		return 0, nil, fmt.Errorf("frame of %d bytes", n)
+	}
+	p := make([]byte, n)
+	if _, err := io.ReadFull(r, p); err != nil {
+		return 0, nil, fmt.Errorf("frame: %w", err)
+	}
+	return h[0], p, nil
+}
+
+// bootParams are the kernel command line parameters the driver passes to
+// orc-guest: the service ports to forward, and the time.
+const (
+	paramForward = "orc.forward"
+	paramNow     = "orc.now"
+)
+
+// parseForward reads the ports of orc.forward=10001,10002 from a kernel
+// command line.
+func parseForward(cmdline string) ([]uint32, error) {
+	for _, f := range strings.Fields(cmdline) {
+		v, ok := strings.CutPrefix(f, paramForward+"=")
+		if !ok {
+			continue
+		}
+		var ports []uint32
+		for _, s := range strings.Split(v, ",") {
+			if s == "" {
+				continue
+			}
+			p, err := strconv.ParseUint(s, 10, 16)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", paramForward, err)
+			}
+			ports = append(ports, uint32(p))
+		}
+		return ports, nil
+	}
+	return nil, nil
+}
+
+// errNoExit is a stream that ended before the guest sent the exit code.
+var errNoExit = errors.New("the guest closed the command stream without an exit code")

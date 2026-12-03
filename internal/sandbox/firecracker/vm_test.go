@@ -1,0 +1,68 @@
+//go:build firecracker
+
+package firecracker_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/sandbox/firecracker"
+)
+
+// TestVM boots a real microVM: needs /dev/kvm, docker and the assets of
+// images/firecracker/build.sh (ORC_FC_ASSETS, default ~/.orc/firecracker).
+// go test -tags firecracker ./internal/sandbox/firecracker/
+func TestVM(t *testing.T) {
+	assets := os.Getenv("ORC_FC_ASSETS")
+	if assets == "" {
+		home, _ := os.UserHomeDir()
+		assets = filepath.Join(home, ".orc", "firecracker")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	d := firecracker.New(firecracker.Config{Assets: assets, Image: "orc-fc-runner", Root: t.TempDir()})
+	start := time.Now()
+	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmtest", Services: []string{"echo"}})
+	require.NoError(t, err)
+	t.Logf("booted in %s", time.Since(start))
+	defer func() { require.NoError(t, sb.Destroy(context.Background())) }()
+
+	// a service: an HTTP server on the host side, reached from inside
+	lis, addr, err := sb.Listen("echo")
+	require.NoError(t, err)
+	require.Equal(t, "127.0.0.1:10001", addr)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_, _ = w.Write(append([]byte("host got: "), b...))
+	}), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(lis) }()
+	defer func() { _ = srv.Close() }()
+
+	var out bytes.Buffer
+	code, err := sb.Exec(ctx, core.SandboxExec{
+		Args:   []string{"bash", "-c", `set -e; uname -r; cat | curl -sS --data-binary @- http://` + addr + `/; echo; date +%Y; docker info --format '{{.ServerVersion}}' >/dev/null && echo docker-ok`},
+		Stdin:  bytes.NewBufferString("from stdin"),
+		Stdout: &out, Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	require.Equal(t, 0, code, out.String())
+	t.Log(out.String())
+	sc := bufio.NewScanner(&out)
+	var lines []string
+	for sc.Scan() {
+		lines = append(lines, sc.Text())
+	}
+	require.Contains(t, lines, "host got: from stdin")
+	require.Contains(t, lines, time.Now().Format("2006"), "the guest has the host's time")
+	require.Contains(t, lines, "docker-ok")
+}

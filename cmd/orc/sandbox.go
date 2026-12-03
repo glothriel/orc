@@ -15,6 +15,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/edge"
+	"orc/internal/sandbox/firecracker"
 	"orc/internal/sandbox/host"
 	grpctransport "orc/internal/transport/grpc"
 )
@@ -24,8 +25,20 @@ import (
 type sandboxConfig struct {
 	// Driver is host (a process of the edge's user; the default) or
 	// firecracker (a microVM).
-	Driver   string   `yaml:"driver"`
-	Services []string `yaml:"services"`
+	Driver      string            `yaml:"driver"`
+	Services    []string          `yaml:"services"`
+	Firecracker firecrackerConfig `yaml:"firecracker"`
+}
+
+// firecrackerConfig is the firecracker driver's setup.
+type firecrackerConfig struct {
+	// Assets holds firecracker, vmlinux and rootfs.ext4
+	// (images/firecracker/build.sh; default ~/.orc/firecracker).
+	Assets string `yaml:"assets"`
+	// Image is the runner image (default orc-fc-runner).
+	Image     string `yaml:"image"`
+	VCPUs     int    `yaml:"vcpus"`
+	MemoryMiB int    `yaml:"memory_mib"`
 }
 
 // sandboxDriver returns the configured driver; its state lives under
@@ -35,8 +48,14 @@ func sandboxDriver(cfg edgeConfig) (core.SandboxDriver, error) {
 	switch cfg.Sandbox.Driver {
 	case "", "host":
 		return host.Driver{Root: root}, nil
+	case "firecracker":
+		f := cfg.Sandbox.Firecracker
+		if f.Image == "" {
+			f.Image = "orc-fc-runner"
+		}
+		return firecracker.New(firecracker.Config{Assets: f.Assets, Image: f.Image, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB}), nil
 	default:
-		return nil, fmt.Errorf("config: sandbox.driver: %q is not host", cfg.Sandbox.Driver)
+		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}
 }
 
