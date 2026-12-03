@@ -81,8 +81,12 @@ type edgeConfig struct {
 		Addr     string `yaml:"addr"`
 		TokenEnv string `yaml:"token_env"`
 	} `yaml:"cp"`
-	Root    string                  `yaml:"root"`
-	MaxJobs int                     `yaml:"max_jobs"`
+	Root    string `yaml:"root"`
+	MaxJobs int    `yaml:"max_jobs"`
+	// GitURL is the clone URL template with {repo}, as the instances'
+	// sandboxes see it (default https://github.com/{repo}.git, which the
+	// sandbox's git service carries to the CP; a file:// or local path is
+	// only for the host driver).
 	GitURL  string                  `yaml:"git_url"`
 	Repos   []string                `yaml:"repos"`
 	Runners map[string]runnerConfig `yaml:"runners"`
@@ -183,6 +187,9 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 		c.Sandbox.Firecracker.Assets = "~/.orc/firecracker"
 	}
 	c.Sandbox.Firecracker.Assets = resolvePath(path, c.Sandbox.Firecracker.Assets)
+	if c.GitURL == "" {
+		c.GitURL = "https://github.com/{repo}.git"
+	}
 	if strings.HasPrefix(c.GitURL, "./") || strings.HasPrefix(c.GitURL, "../") {
 		// a local path template ("./remotes/{repo}.git", examples/)
 		c.GitURL = resolvePath(path, c.GitURL)

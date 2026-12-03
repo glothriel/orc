@@ -33,7 +33,7 @@ flowchart TB
   end
 
   subgraph edge[Edge: orc edge]
-    WS[workspace<br/>bare clones, worktrees]
+    WS[workspace in the instance's sandbox<br/>bare clones, worktrees]
     HD[handlers<br/>check, git, agent]
     AG[agent over ACP<br/>in a sandbox]
   end
@@ -348,15 +348,23 @@ sequenceDiagram
 - **At-least-once, idempotent.** Jobs have deterministic IDs; the edge
   caches results on disk and the CP keeps the first result. After a restart
   of either side, unfinished jobs are sent again and answered from the cache.
-- **Workspaces.** Per repository, one bare clone (made on first use,
-  recording the remote's default branch as `origin/HEAD`); per
-  instance, a worktree per repository on a branch (`<instance>/<org__repo>`)
-  and a detached checkout per read-only base (`<instance>/base/...`); a
-  multi-repository job runs in `<instance>/views/<key>/` with a link to
-  each. A job locks every worktree it uses, so two jobs never write one
-  worktree at once. Changes to a clone's administration (fetch, worktree
-  add/remove) are serialised per repository. When an instance ends, the CP
-  sends `workspace.release` to every edge it used.
+- **Workspaces.** An instance's workspace lives in its sandbox (§8):
+  everything the edge does there (git, setup and check commands, reading
+  manifests and rules, writing `.orc/conflicts.md`) is a command through
+  the sandbox's `Exec`, with a grant of the job (read-only git, or push to
+  the workspace's branches for `git.push` and the agent's commit). In the
+  sandbox's work directory: per repository one bare clone in `repos/`
+  (made on first use from `git_url`, by default
+  `https://github.com/{repo}.git` through the sandbox's git service;
+  recording the remote's default branch as `origin/HEAD`); in `work/`, a
+  worktree per repository on a branch (`<org__repo>`) and a detached
+  checkout per read-only base (`base/...`); a multi-repository job runs
+  in `views/<key>/` with a link to each. A job locks every worktree it
+  uses, so two jobs never write one worktree at once; changes to a
+  clone's administration (fetch, worktree add) are serialised per
+  repository. When an instance ends, the CP sends `workspace.release` to
+  every edge it used, which destroys the sandbox and with it the
+  workspace. The edge itself holds no git credentials.
 - **Which repositories.** `edge.yaml` `repos` lists what an edge serves:
   repositories or `org/*` for a whole organization.
 - **Agents.** The edge starts the runner (for example `claude-agent-acp`)
@@ -560,11 +568,12 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   `firecracker`: containers, disks, sockets) and their instances get new
   ones. A release the edge missed (it was offline) leaves the sandbox
   until the edge restarts.
-- **Isolation is the driver's.** `host` has none on purpose; a local
+- **Isolation is the driver's.** `host` has none on purpose (its
+  commands run as the edge's user, with its environment: a `file://`
+  `git_url` or the user's git credentials still work there); a local
   driver confining commands to their sandbox's directory (bubblewrap or
-  Landlock) is planned. The workspace of an instance is to live inside
-  its sandbox, with git through `Exec` and egress, so the interface needs
-  no host mounts.
+  Landlock) is planned. The workspace lives inside the sandbox, so the
+  interface needs no host mounts.
 - **Grants.** A sandbox's services take only the tokens it granted
   (`Grant(access)`, until `Revoke`): a random token per job's commands,
   carrying the job it is for. The grant's `Env` holds the services'
@@ -591,12 +600,12 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its
   own connection, so `orc sandbox run` needs no edge registration.
-- Not yet: the workspace inside the sandbox (agents run in a sandbox, but
-  with `host` only, since the worktree is still on the host), snapshots
-  of a ready VM,
-  egress allowlists for the VM's own network (it has NAT for `docker
-  pull`); the edge's own pushes (git.push, git.rebase) still go from the
-  host with its credentials, not through egress.
+- Not yet: snapshots of a ready VM, egress allowlists for the VM's own
+  network (it has NAT for `docker pull`), scoping a grant's services (a
+  check's grant also reaches the model APIs). An edge restart sweeps the
+  sandboxes and with them the workspaces: the next job of the instance
+  clones again from the remote (what was pushed survives; agent sessions
+  inside the sandbox do not, so `continue` loses affinity).
 
 ## 9. Decisions worth knowing
 

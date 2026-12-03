@@ -197,6 +197,9 @@ linters:
             - orc/internal/durable/memory
             - orc/internal/store/memory
             - orc/internal/sys
+            # the reference sandbox driver: edge tests run git in real
+            # sandboxes on the host, as they run processes with sys
+            - orc/internal/sandbox/host
             - orc/internal/transport
             - github.com/stretchr/testify
             - go.uber.org/mock

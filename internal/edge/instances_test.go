@@ -2,8 +2,10 @@ package edge_test
 
 import (
 	"context"
+	"io"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -21,6 +23,28 @@ type countingSandboxes struct {
 type countedSandbox struct {
 	core.ServiceSandbox
 	destroyed int
+	granted   []core.SandboxAccess
+	revoked   []string
+	ran       []core.SandboxExec
+}
+
+func (c *countedSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
+	c.granted = append(c.granted, access)
+	return core.SandboxGrant{Token: "tok", Env: map[string]string{"GRANT": "1", "X": "grant"}}, nil
+}
+
+func (c *countedSandbox) Revoke(token string) { c.revoked = append(c.revoked, token) }
+
+// Exec answers like a shell that echoes its last argument and exits 3.
+func (c *countedSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
+	c.ran = append(c.ran, spec)
+	_, _ = io.WriteString(spec.Stdout, spec.Args[len(spec.Args)-1])
+	_, _ = io.WriteString(spec.Stderr, "err")
+	if spec.Args[0] == "sleep" {
+		<-ctx.Done()
+		return -1, ctx.Err()
+	}
+	return 3, nil
 }
 
 func (c *countedSandbox) Destroy(context.Context) error {
@@ -75,4 +99,40 @@ func TestInstanceSandboxes(t *testing.T) {
 	_, err = is.Sandbox(ctx, "demo/3")
 	require.ErrorIs(t, err, core.ErrReleased)
 	require.Len(t, drv.created, 2)
+}
+
+// TestInstanceExec: the edge's commands run in the instance's sandbox
+// with a grant of their own, revoked by done.
+func TestInstanceExec(t *testing.T) {
+	ctx := context.Background()
+	drv := &countingSandboxes{}
+	is := edge.NewInstanceSandboxes(drv)
+	access := core.SandboxAccess{Job: "demo/1/push/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}}}
+	ex, done, err := is.Exec(ctx, "demo/1", access)
+	require.NoError(t, err)
+	sb := drv.sbs[0]
+	require.Equal(t, []core.SandboxAccess{access}, sb.granted)
+
+	res, err := ex.Run(ctx, core.ExecSpec{Command: "git", Args: []string{"status"}, Dir: "/w/app", Env: []string{"X=mine"}})
+	require.NoError(t, err)
+	require.Equal(t, core.ExecResult{ExitCode: 3, Stdout: "status", Stderr: "err"}, res)
+	require.Equal(t, []string{"git", "status"}, sb.ran[0].Args)
+	require.Equal(t, "/w/app", sb.ran[0].Dir)
+	require.Equal(t, map[string]string{"GRANT": "1", "X": "mine"}, sb.ran[0].Env, "the command's environment over the grant's")
+
+	_, err = ex.Run(ctx, core.ExecSpec{Command: "make test", Shell: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{"bash", "-lc", "make test"}, sb.ran[1].Args)
+
+	res, err = ex.Run(ctx, core.ExecSpec{Command: "sleep", Timeout: 10 * time.Millisecond})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Equal(t, "sleep", res.Stdout, "the output so far")
+
+	done()
+	done()
+	require.Equal(t, []string{"tok"}, sb.revoked)
+
+	require.NoError(t, is.Release(ctx, "demo/1"))
+	_, _, err = is.Exec(ctx, "demo/1", access)
+	require.ErrorIs(t, err, core.ErrReleased)
 }

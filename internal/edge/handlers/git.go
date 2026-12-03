@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"orc/internal/core"
@@ -68,11 +67,11 @@ func rebaseInProgress(ctx context.Context, exec core.Exec, dir string) (bool, er
 		if err != nil {
 			return false, err
 		}
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
+		if !path.IsAbs(p) {
+			p = path.Join(dir, p)
 		}
-		if _, err := os.Stat(p); err == nil {
-			return true, nil
+		if ok, err := core.FileExists(ctx, exec, p); err != nil || ok {
+			return ok, err
 		}
 	}
 	return false, nil
@@ -124,4 +123,31 @@ func params[T any](job core.Job) (T, error) {
 		return p, fmt.Errorf("job params: %w", err)
 	}
 	return p, nil
+}
+
+// jobExec runs the job's own commands (git, checks) in its instance's
+// sandbox; with push they may push the branches of the workspace's
+// writable repositories, else git is read only. Call done at the end.
+func jobExec(ctx context.Context, sandboxes core.InstanceSandboxes, job core.Job, ws core.WorkspaceDir, push bool) (core.Exec, func(), error) {
+	access := core.SandboxAccess{Job: job.ID}
+	if push {
+		for _, r := range ws.Repos {
+			if r.Branch != "" && !r.ReadOnly {
+				access.Push = append(access.Push, core.PushRef{Repo: r.Repo, Branch: r.Branch})
+			}
+		}
+	}
+	exec, done, err := sandboxes.Exec(ctx, job.InstanceID, access)
+	if err != nil {
+		return nil, nil, fmt.Errorf("instance sandbox: %w", err)
+	}
+	return exec, done, nil
+}
+
+// writeConflicts writes ConflictsFile in dir.
+func writeConflicts(ctx context.Context, exec core.Exec, dir, md string) error {
+	if err := core.WriteFile(ctx, exec, path.Join(dir, ConflictsFile), md, false); err != nil {
+		return fmt.Errorf("conflicts file: %w", err)
+	}
+	return nil
 }

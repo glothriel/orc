@@ -15,11 +15,12 @@ const MaxOutput = 20000
 
 // Check runs manifest commands (run) or one command (cmd) in the worktree.
 type Check struct {
-	exec core.Exec
+	sandboxes core.InstanceSandboxes
 }
 
-// NewCheck returns the check handler.
-func NewCheck(exec core.Exec) *Check { return &Check{exec: exec} }
+// NewCheck returns the check handler; the commands run in the instance's
+// sandbox.
+func NewCheck(sandboxes core.InstanceSandboxes) *Check { return &Check{sandboxes: sandboxes} }
 
 type checkParams struct {
 	Run      string  `json:"run"`
@@ -48,6 +49,11 @@ func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	default:
 		return core.JobResult{}, fmt.Errorf("check: unknown run %q", p.Run)
 	}
+	exec, done, err := jobExec(ctx, c.sandboxes, job, ws, false)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	defer done()
 	if p.TimeoutS > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(p.TimeoutS*float64(time.Second)))
@@ -57,7 +63,7 @@ func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	code := 0
 	for _, cmd := range cmds {
 		fmt.Fprintf(&out, "$ %s\n", cmd)
-		res, err := c.exec.Run(ctx, core.ExecSpec{Command: cmd, Shell: true, Dir: repo.Path})
+		res, err := exec.Run(ctx, core.ExecSpec{Command: cmd, Shell: true, Dir: repo.Path})
 		out.WriteString(res.Stdout + res.Stderr)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			fmt.Fprintf(&out, "\ntimeout after %gs\n", p.TimeoutS)

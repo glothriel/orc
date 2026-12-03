@@ -1,10 +1,13 @@
 package edge
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"strings"
 	"sync"
 
 	"orc/internal/core"
@@ -88,4 +91,59 @@ func (s *InstanceSandboxes) Release(ctx context.Context, instanceID string) erro
 		return fmt.Errorf("instance %s sandbox: %w", instanceID, err)
 	}
 	return nil
+}
+
+// Exec returns an Exec of the instance's sandbox with a grant of access.
+func (s *InstanceSandboxes) Exec(ctx context.Context, instanceID string, access core.SandboxAccess) (core.Exec, func(), error) {
+	sb, err := s.Sandbox(ctx, instanceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	grant, err := sb.Grant(access)
+	if err != nil {
+		return nil, nil, fmt.Errorf("instance %s sandbox: %w", instanceID, err)
+	}
+	var once sync.Once
+	return SandboxExec{Sandbox: sb, Env: grant.Env}, func() { once.Do(func() { sb.Revoke(grant.Token) }) }, nil
+}
+
+// SandboxExec is a core.Exec whose commands run in a sandbox, with Env
+// (a grant's) under each command's own.
+type SandboxExec struct {
+	Sandbox core.Sandbox
+	Env     map[string]string
+}
+
+var _ core.Exec = SandboxExec{}
+
+// Run runs the command in the sandbox; a non-zero exit code is not an
+// error. Shell runs Command through "bash -lc".
+func (e SandboxExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, error) {
+	if spec.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, spec.Timeout)
+		defer cancel()
+	}
+	args := append([]string{spec.Command}, spec.Args...)
+	if spec.Shell {
+		args = []string{"bash", "-lc", spec.Command}
+	}
+	env := maps.Clone(e.Env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	for _, kv := range spec.Env {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	var stdout, stderr bytes.Buffer
+	code, err := e.Sandbox.Exec(ctx, core.SandboxExec{Args: args, Env: env, Dir: spec.Dir, Stdout: &stdout, Stderr: &stderr})
+	res := core.ExecResult{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String()}
+	if ctx.Err() != nil {
+		return res, fmt.Errorf("exec %s: %w", args[0], ctx.Err())
+	}
+	if err != nil {
+		return res, fmt.Errorf("exec %s: %w", args[0], err)
+	}
+	return res, nil
 }

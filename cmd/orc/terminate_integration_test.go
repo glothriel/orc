@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/edge"
 	ghfake "orc/internal/integrations/github/fake"
 )
 
@@ -115,8 +116,10 @@ func (f *eventsFixture) nodeRun(t *testing.T, id, node string) core.NodeRun {
 	return core.NodeRun{}
 }
 
+// worktreeDir is where an instance's worktrees are: in its sandbox
+// (host driver).
 func worktreeDir(f *eventsFixture, id string) string {
-	return filepath.Join(f.dir(), "edge-root", "worktrees", strings.ReplaceAll(id, "/", "__"))
+	return filepath.Join(f.dir(), "edge-root", "sandboxes", edge.InstanceSandboxID(id), "work")
 }
 
 // TestTerminateWaiting: an instance waiting for a merge is terminated

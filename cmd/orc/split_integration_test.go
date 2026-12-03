@@ -64,11 +64,11 @@ func TestSeparateProcesses(t *testing.T) {
 	require.Contains(t, out.String(), " success ")
 	require.Equal(t, "hello", gitRun(t, f.bare, "show", "bot/ABC-2:hello.txt"))
 
-	// workspace.release was sent when the instance ended; the edge removes
-	// the instance's worktrees.
-	worktrees := filepath.Join(f.dir, "edge-root", "worktrees")
+	// workspace.release was sent when the instance ended; the edge
+	// destroys the instance's sandbox with its worktrees.
+	sandboxes := filepath.Join(f.dir, "edge-root", "sandboxes")
 	require.Eventually(t, func() bool {
-		entries, err := os.ReadDir(worktrees)
+		entries, err := os.ReadDir(sandboxes)
 		return err == nil && len(entries) == 0
-	}, 30*time.Second, 50*time.Millisecond, "worktrees left: %s", worktrees)
+	}, 30*time.Second, 50*time.Millisecond, "sandboxes left: %s", sandboxes)
 }

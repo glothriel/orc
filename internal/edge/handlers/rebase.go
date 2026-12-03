@@ -3,8 +3,6 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,11 +11,16 @@ import (
 
 // Rebase puts the branch's own work on top of origin/<onto> as one commit.
 type Rebase struct {
-	exec core.Exec
+	sandboxes core.InstanceSandboxes
 }
 
 // NewRebase returns the git.rebase handler.
-func NewRebase(exec core.Exec) *Rebase { return &Rebase{exec: exec} }
+func NewRebase(sandboxes core.InstanceSandboxes) *Rebase { return &Rebase{sandboxes: sandboxes} }
+
+// rebaseRun is one git.rebase job: its commands' Exec.
+type rebaseRun struct {
+	exec core.Exec
+}
 
 type rebaseParams struct {
 	Onto    string `json:"onto"`
@@ -45,8 +48,15 @@ func (r *Rebase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir,
 	if err != nil {
 		return core.JobResult{}, err
 	}
-	dir := repo.Path
-	onto := "origin/" + p.Onto
+	exec, done, err := jobExec(ctx, r.sandboxes, job, ws, false)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	defer done()
+	return rebaseRun{exec: exec}.run(ctx, repo.Path, "origin/"+p.Onto, p.Message)
+}
+
+func (r rebaseRun) run(ctx context.Context, dir, onto, message string) (core.JobResult, error) {
 	rebasing, err := rebaseInProgress(ctx, r.exec, dir)
 	if err != nil {
 		return core.JobResult{}, err
@@ -67,7 +77,7 @@ func (r *Rebase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir,
 	if err != nil {
 		return core.JobResult{}, fmt.Errorf("git.rebase: %s: %w", onto, err)
 	}
-	if err := r.commitAll(ctx, dir, p.Message); err != nil {
+	if err := r.commitAll(ctx, dir, message); err != nil {
 		return core.JobResult{}, err
 	}
 	base, err := mustGit(ctx, r.exec, dir, "merge-base", "HEAD", onto)
@@ -98,7 +108,7 @@ func (r *Rebase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir,
 		if err != nil {
 			return core.JobResult{}, err
 		}
-		if msg == strings.TrimSpace(p.Message) {
+		if msg == strings.TrimSpace(message) {
 			return upToDate(head), nil
 		}
 	}
@@ -115,7 +125,7 @@ func (r *Rebase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir,
 		}
 		return upToDate(ontoSHA), nil
 	}
-	if _, err := mustGit(ctx, r.exec, dir, append(identity(ctx, r.exec, dir), "commit", "--no-verify", "-m", p.Message)...); err != nil {
+	if _, err := mustGit(ctx, r.exec, dir, append(identity(ctx, r.exec, dir), "commit", "--no-verify", "-m", message)...); err != nil {
 		return core.JobResult{}, err
 	}
 	if base == ontoSHA {
@@ -125,7 +135,7 @@ func (r *Rebase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir,
 }
 
 // commitAll commits uncommitted changes, so they are part of the squash.
-func (r *Rebase) commitAll(ctx context.Context, dir, message string) error {
+func (r rebaseRun) commitAll(ctx context.Context, dir, message string) error {
 	d, err := dirty(ctx, r.exec, dir)
 	if err != nil || !d {
 		return err
@@ -138,7 +148,7 @@ func (r *Rebase) commitAll(ctx context.Context, dir, message string) error {
 }
 
 // finish runs a rebase (or its continuation) and maps the outcome.
-func (r *Rebase) finish(ctx context.Context, dir, onto string, args []string) (core.JobResult, error) {
+func (r rebaseRun) finish(ctx context.Context, dir, onto string, args []string) (core.JobResult, error) {
 	out, code, err := git(ctx, r.exec, dir, args...)
 	if err != nil {
 		return core.JobResult{}, err
@@ -161,17 +171,13 @@ func (r *Rebase) finish(ctx context.Context, dir, onto string, args []string) (c
 		fmt.Fprintf(&md, "- %s\n", f)
 		conflicts[i] = f
 	}
-	path := filepath.Join(dir, ConflictsFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return core.JobResult{}, fmt.Errorf("conflicts file: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(md.String()), 0o644); err != nil {
-		return core.JobResult{}, fmt.Errorf("conflicts file: %w", err)
+	if err := writeConflicts(ctx, r.exec, dir, md.String()); err != nil {
+		return core.JobResult{}, err
 	}
 	return core.JobResult{Status: core.JobOK, Port: "conflict", Output: map[string]any{"conflicts": conflicts}}, nil
 }
 
-func (r *Rebase) rebased(ctx context.Context, dir string) (core.JobResult, error) {
+func (r rebaseRun) rebased(ctx context.Context, dir string) (core.JobResult, error) {
 	sha, err := mustGit(ctx, r.exec, dir, "rev-parse", "HEAD")
 	if err != nil {
 		return core.JobResult{}, err

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -21,13 +24,12 @@ type agentMocks struct {
 	session *mocks.MockAgentSession
 	results *mocks.MockResultCollector
 	sink    *mocks.MockProgressSink
-	exec    *mocks.MockExec
 }
 
 func newAgentMocks(t *testing.T) agentMocks {
 	ctrl := gomock.NewController(t)
 	m := agentMocks{mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl), mocks.NewMockResultCollector(ctrl),
-		mocks.NewMockProgressSink(ctrl), mocks.NewMockExec(ctrl)}
+		mocks.NewMockProgressSink(ctrl)}
 	m.sink.EXPECT().Emit(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	return m
 }
@@ -54,12 +56,14 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.runner, sbs, m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.runner, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the instance's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the instance's")
 		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1"}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
+		require.Equal(t, []string{"i {i/n/1 []}", "i {i/n/1 []}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
+		require.Equal(t, 2, sbs.done)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
 	})
@@ -73,7 +77,7 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("", errors.New("fork failed"))
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no submit_result")
@@ -85,7 +89,7 @@ func TestAgentHandler(t *testing.T) {
 		m.results.EXPECT().Forget(gomock.Any())
 		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(nil, core.ErrAffinityLost)
 		sbs := newFakeSandboxes()
-		res, err := handlers.NewAgent(m.runner, sbs, m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.runner, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "affinity lost")
@@ -94,24 +98,24 @@ func TestAgentHandler(t *testing.T) {
 	t.Run("sandbox fails", func(t *testing.T) {
 		m := newAgentMocks(t)
 		sbs := &fakeSandboxes{failErr: errors.New("no kvm")}
-		res, err := handlers.NewAgent(m.runner, sbs, m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.runner, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no kvm")
 	})
 	t.Run("errors", func(t *testing.T) {
 		m := newAgentMocks(t)
-		_, err := handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, m.exec, "R").Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
+		_, err := handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "R").Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
 		require.Error(t, err)
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("bad schema"))
-		_, err = handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, m.exec, "R").Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "bad schema")
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 		m.results.EXPECT().Forget(gomock.Any())
 		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("agent died"))
 		m.session.EXPECT().Close().Return(nil)
-		_, err = handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, m.exec, "R").Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "agent died")
 	})
 }
@@ -120,6 +124,8 @@ func TestAgentHandler(t *testing.T) {
 type fakeSandboxes struct {
 	sb       *fakeSandbox
 	ids      []string
+	execs    []string
+	done     int
 	released []string
 	failErr  error
 }
@@ -160,6 +166,33 @@ func (f *fakeSandboxes) Sandbox(_ context.Context, instanceID string) (core.Serv
 	}
 	f.ids = append(f.ids, instanceID)
 	return f.sb, nil
+}
+
+// Exec runs the edge's commands on the host and records their access.
+func (f *fakeSandboxes) Exec(_ context.Context, instanceID string, access core.SandboxAccess) (core.Exec, func(), error) {
+	if f.failErr != nil {
+		return nil, nil, f.failErr
+	}
+	f.execs = append(f.execs, instanceID+" "+fmt.Sprint(access))
+	return localExec{}, func() { f.done++ }, nil
+}
+
+// localExec runs commands on the host.
+type localExec struct{}
+
+func (localExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, error) {
+	cmd := exec.CommandContext(ctx, spec.Command, spec.Args...)
+	cmd.Dir = spec.Dir
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	res := core.ExecResult{Stdout: stdout.String(), Stderr: stderr.String()}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		res.ExitCode = ee.ExitCode()
+		return res, nil
+	}
+	return res, err
 }
 
 func (f *fakeSandboxes) Release(_ context.Context, instanceID string) error {

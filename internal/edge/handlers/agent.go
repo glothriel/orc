@@ -5,8 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"orc/internal/core"
@@ -21,15 +20,14 @@ type Agent struct {
 	runner    core.AgentRunner
 	sandboxes core.InstanceSandboxes
 	results   core.ResultCollector
-	exec      core.Exec
 	reminder  string
 }
 
 // NewAgent returns the agent handler: the agent runs in its instance's
 // sandbox; reminder is sent when the first turn ends
 // without a valid result.
-func NewAgent(runner core.AgentRunner, sandboxes core.InstanceSandboxes, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
-	return &Agent{runner: runner, sandboxes: sandboxes, results: results, exec: exec, reminder: reminder}
+func NewAgent(runner core.AgentRunner, sandboxes core.InstanceSandboxes, results core.ResultCollector, reminder string) *Agent {
+	return &Agent{runner: runner, sandboxes: sandboxes, results: results, reminder: reminder}
 }
 
 type agentParams struct {
@@ -51,7 +49,12 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	if err != nil {
 		return core.JobResult{}, err
 	}
-	rules := repoRules(ws)
+	rules, err := a.repoRules(ctx, job, ws)
+	if err != nil {
+		// the instance's sandbox is not there: the job fails like an agent
+		// that does not start
+		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error()}, nil
+	}
 	var parts []string
 	for _, part := range []string{p.PromptParts.Role, rules, p.PromptParts.Node, p.PromptParts.Contract} {
 		if strings.TrimSpace(part) != "" {
@@ -100,28 +103,8 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	if !ok {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: fmt.Sprintf("%v: %s", core.ErrNoResult, NoResultHint), Output: output}, nil
 	}
-	for _, r := range ws.Repos {
-		if r.ReadOnly {
-			continue
-		}
-		// a rebase stopped on a conflict: the agent resolved files, the
-		// workflow's git.rebase continues it (a commit here would not)
-		rebasing, err := rebaseInProgress(ctx, a.exec, r.Path)
-		if err != nil {
-			return core.JobResult{}, err
-		}
-		if rebasing {
-			continue
-		}
-		d, err := dirty(ctx, a.exec, r.Path)
-		if err != nil {
-			return core.JobResult{}, err
-		}
-		if d {
-			if _, err := CommitAndPush(ctx, a.exec, r.Path, p.CommitMessage, false); err != nil {
-				return core.JobResult{}, fmt.Errorf("%s: %w", r.Repo, err)
-			}
-		}
+	if err := a.commit(ctx, job, ws, p.CommitMessage); err != nil {
+		return core.JobResult{}, err
 	}
 	// the result fields first: orc's own fields (core.ReservedResultFields)
 	// always win
@@ -138,10 +121,45 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	return core.JobResult{Status: core.JobOK, Port: port, Output: output}, nil
 }
 
+// commit commits and pushes what the agent changed in the writable
+// repositories (the edge's own commands, allowed to push their
+// branches).
+func (a *Agent) commit(ctx context.Context, job core.Job, ws core.WorkspaceDir, message string) error {
+	exec, done, err := jobExec(ctx, a.sandboxes, job, ws, true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	for _, r := range ws.Repos {
+		if r.ReadOnly {
+			continue
+		}
+		// a rebase stopped on a conflict: the agent resolved files, the
+		// workflow's git.rebase continues it (a commit here would not)
+		rebasing, err := rebaseInProgress(ctx, exec, r.Path)
+		if err != nil {
+			return err
+		}
+		if rebasing {
+			continue
+		}
+		d, err := dirty(ctx, exec, r.Path)
+		if err != nil {
+			return err
+		}
+		if d {
+			if _, err := CommitAndPush(ctx, exec, r.Path, message, false); err != nil {
+				return fmt.Errorf("%s: %w", r.Repo, err)
+			}
+		}
+	}
+	return nil
+}
+
 // repoRules reads the rules file of every repository on a branch (the
 // repositories the instance works in; base checkouts are only context).
 // Several are headed with their repository.
-func repoRules(ws core.WorkspaceDir) string {
+func (a *Agent) repoRules(ctx context.Context, job core.Job, ws core.WorkspaceDir) (string, error) {
 	var parts []string
 	var onBranch int
 	for _, r := range ws.Repos {
@@ -149,19 +167,30 @@ func repoRules(ws core.WorkspaceDir) string {
 			onBranch++
 		}
 	}
+	if onBranch == 0 {
+		return "", nil
+	}
+	exec, done, err := jobExec(ctx, a.sandboxes, job, ws, false)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	for _, r := range ws.Repos {
 		if r.Branch == "" || r.Manifest.Rules == "" {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(r.Path, r.Manifest.Rules))
-		if err != nil || strings.TrimSpace(string(b)) == "" {
+		text, _, err := core.ReadFile(ctx, exec, path.Join(r.Path, r.Manifest.Rules))
+		if err != nil {
+			return "", fmt.Errorf("rules of %s: %w", r.Repo, err)
+		}
+		if strings.TrimSpace(text) == "" {
 			continue
 		}
 		if onBranch > 1 {
-			parts = append(parts, fmt.Sprintf("Rules of %s (%s/):\n\n%s", r.Repo, filepath.Base(r.Path), strings.TrimSpace(string(b))))
+			parts = append(parts, fmt.Sprintf("Rules of %s (%s/):\n\n%s", r.Repo, path.Base(r.Path), strings.TrimSpace(text)))
 		} else {
-			parts = append(parts, strings.TrimSpace(string(b)))
+			parts = append(parts, strings.TrimSpace(text))
 		}
 	}
-	return strings.Join(parts, "\n\n")
+	return strings.Join(parts, "\n\n"), nil
 }

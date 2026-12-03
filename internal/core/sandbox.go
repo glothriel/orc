@@ -82,8 +82,13 @@ type ServiceSandbox interface {
 type InstanceSandboxes interface {
 	// Sandbox returns the instance's sandbox, created on first use.
 	Sandbox(ctx context.Context, instanceID string) (ServiceSandbox, error)
+	// Exec runs the edge's own commands (git, checks) in the instance's
+	// sandbox with a grant of access, in the sandbox's default directory
+	// unless ExecSpec.Dir says otherwise. Call done when the commands are
+	// over: it revokes the grant.
+	Exec(ctx context.Context, instanceID string, access SandboxAccess) (exec Exec, done func(), err error)
 	// Release destroys the instance's sandbox (nothing when it has none);
-	// later calls of Sandbox for the instance fail.
+	// later calls for the instance fail with ErrReleased.
 	Release(ctx context.Context, instanceID string) error
 }
 

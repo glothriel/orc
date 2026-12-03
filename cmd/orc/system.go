@@ -166,8 +166,6 @@ func newEdgeProcess(ctx context.Context, edgeCfg edgeConfig, client core.CPClien
 // sandboxes) that talks to the CP through client, its sandboxes reaching
 // the CP's egress through egress, and runs it in the background.
 func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CPClient, egress core.EgressTunnel, logger *slog.Logger) error {
-	clock, exec := sys.NewClock(), sys.NewExec()
-	ws := workspace.New(exec, edgeCfg.Root, edgeCfg.GitURL, dsl.ParseManifest)
 	collector := result.NewCollector(logger)
 	driver, err := sandboxDriver(edgeCfg)
 	if err != nil {
@@ -184,13 +182,14 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	}
 	sandboxes := edge.NewInstanceSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
 		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger})
+	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
-	jobHandlers, runners, err := newJobHandlers(exec, ws, sandboxes, collector, feedback, edgeCfg, logger)
+	jobHandlers, runners, err := newJobHandlers(ws, sandboxes, collector, feedback, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
 	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Runners: runners, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
-		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: clock, Logger: logger})
+		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: sys.NewClock(), Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
 	return nil
@@ -239,22 +238,22 @@ func loadDefinitions(ctx context.Context, dir string, types core.Lookup[core.Nod
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agent runners.
-func newJobHandlers(exec core.Exec, ws *workspace.Git, sandboxes core.InstanceSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(ws *workspace.Git, sandboxes core.InstanceSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	runnerCfgs := map[string]acp.RunnerConfig{}
 	for name, r := range cfg.Runners {
 		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
 	runner := acp.NewRunner(runnerCfgs, logger)
-	agentHandler := handlers.NewAgent(runner, sandboxes, collector, exec, result.Reminder)
+	agentHandler := handlers.NewAgent(runner, sandboxes, collector, result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
 		h    core.JobHandler
 	}{
-		{"check", handlers.NewCheck(exec)},
-		{"git.sync-base", handlers.NewSyncBase(exec)},
-		{"git.rebase", handlers.NewRebase(exec)},
-		{"git.push", handlers.NewPush(exec)},
+		{"check", handlers.NewCheck(sandboxes)},
+		{"git.sync-base", handlers.NewSyncBase(sandboxes)},
+		{"git.rebase", handlers.NewRebase(sandboxes)},
+		{"git.push", handlers.NewPush(sandboxes)},
 		{"workspace.release", handlers.NewRelease(ws, sandboxes)},
 		{"agent", agentHandler},
 		{cp.ChatJobKind, handlers.NewChat(runner, sandboxes, collector, ws, feedback)},

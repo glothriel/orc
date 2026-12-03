@@ -76,5 +76,36 @@ func TestDevGitOnlyDefinition(t *testing.T) {
 	require.Contains(t, out, sha)
 	require.Equal(t, "add hello for ABC-1", gitRun(t, f.bare, "log", "-1", "--format=%s", "bot/ABC-1"))
 	require.Equal(t, "hello", gitRun(t, f.bare, "show", "bot/ABC-1:hello.txt"))
-	require.DirExists(t, filepath.Join(f.dir, "edge-root", "worktrees"))
+	require.DirExists(t, filepath.Join(f.dir, "edge-root", "sandboxes"), "the instance's workspace was in its sandbox")
+}
+
+// TestDevGitThroughEgress: the workspace lives in the instance's sandbox
+// and reaches the repository only through the sandbox's git service: the
+// clone, fetches and the push go through the CP's egress (with the
+// github token) to GitHub; the push only to the CP's push branches.
+func TestDevGitThroughEgress(t *testing.T) {
+	for _, tc := range []struct {
+		name, pushBranches, want string
+	}{
+		{"push branch", "[bot/*]", " success "},
+		{"not a push branch", "[release/*]", " failed "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DEV_GH_TOKEN", "gh-token")
+			f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyDefinition}, "")
+			gh := fakeGitHub(t, f.remotes, "gh-token")
+			require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\ndefinitions_dir: defs\n"+
+				"github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h }\n"+
+				"egress: { git: { kind: git, url: \""+gh.String()+"\", push_branches: "+tc.pushBranches+" } }\n"), 0o600))
+			// no git_url: https://github.com/{repo}.git, through the sandbox's git service
+			require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\nsandbox: { services: [git] }\n"), 0o600))
+			code, out, errOut := f.run(t, "--start", "build", "--input", "issue=ABC-1", "--exit")
+			require.Contains(t, out, tc.want, "code %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+			if tc.want == " success " {
+				require.Equal(t, "hello", gitRun(t, f.bare, "show", "bot/ABC-1:hello.txt"))
+				return
+			}
+			require.Empty(t, gitRun(t, f.bare, "branch", "--list", "bot/*"), "nothing pushed")
+		})
+	}
 }

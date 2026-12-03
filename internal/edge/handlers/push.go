@@ -9,11 +9,12 @@ import (
 
 // Push commits what is left and pushes the branch.
 type Push struct {
-	exec core.Exec
+	sandboxes core.InstanceSandboxes
 }
 
-// NewPush returns the git.push handler.
-func NewPush(exec core.Exec) *Push { return &Push{exec: exec} }
+// NewPush returns the git.push handler; it may push the branches of the
+// workspace's writable repositories.
+func NewPush(sandboxes core.InstanceSandboxes) *Push { return &Push{sandboxes: sandboxes} }
 
 type pushParams struct {
 	Message string `json:"message"`
@@ -34,7 +35,12 @@ func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _
 	if prm.Message == "" {
 		prm.Message = job.ID
 	}
-	sha, err := CommitAndPush(ctx, p.exec, repo.Path, prm.Message, prm.Force)
+	exec, done, err := jobExec(ctx, p.sandboxes, job, ws, true)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	defer done()
+	sha, err := CommitAndPush(ctx, exec, repo.Path, prm.Message, prm.Force)
 	if err != nil {
 		return core.JobResult{}, err
 	}

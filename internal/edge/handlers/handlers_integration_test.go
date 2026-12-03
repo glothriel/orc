@@ -17,9 +17,10 @@ import (
 	"orc/internal/core"
 	"orc/internal/core/mocks"
 	"orc/internal/dsl"
+	"orc/internal/edge"
 	"orc/internal/edge/handlers"
 	"orc/internal/edge/workspace"
-	"orc/internal/sys"
+	"orc/internal/sandbox/host"
 )
 
 func gitRun(t *testing.T, dir string, args ...string) string {
@@ -81,7 +82,7 @@ type fixture struct {
 	remotes string
 	root    string
 	ws      *workspace.Git
-	exec    core.Exec
+	sbs     *edge.InstanceSandboxes
 	sink    *mocks.MockProgressSink
 }
 
@@ -93,10 +94,19 @@ func newFixture(t *testing.T) *fixture {
 	ctrl := gomock.NewController(t)
 	sink := mocks.NewMockProgressSink(ctrl)
 	sink.EXPECT().Emit(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	ex := sys.NewExec()
+	// the instances' sandboxes on the host driver: their files are on the
+	// host, where the test looks at them
 	root := filepath.Join(t.TempDir(), "root")
-	return &fixture{ctx: context.Background(), remotes: remotes, root: root, exec: ex, sink: sink,
-		ws: workspace.New(ex, root, "file://"+remotes+"/{repo}.git", dsl.ParseManifest)}
+	sbs := edge.NewInstanceSandboxes(edge.ServiceDriver{Driver: host.Driver{Root: root}})
+	return &fixture{ctx: context.Background(), remotes: remotes, root: root, sbs: sbs, sink: sink,
+		ws: workspace.New(sbs, "file://"+remotes+"/{repo}.git", dsl.ParseManifest)}
+}
+
+// release ends an instance as workspace.release does.
+func (f *fixture) release(t *testing.T, instanceID string) {
+	t.Helper()
+	_, err := handlers.NewRelease(f.ws, f.sbs).Handle(f.ctx, core.Job{ID: instanceID + "/release", InstanceID: instanceID}, core.WorkspaceDir{}, f.sink)
+	require.NoError(t, err)
 }
 
 func (f *fixture) acquire(t *testing.T, ref core.WorkspaceRef) (core.WorkspaceDir, func()) {
@@ -119,7 +129,7 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	require.FileExists(t, filepath.Join(ws.Path, ".orc", "setup-ran"))
 	require.Equal(t, "bot/x", gitRun(t, ws.Path, "rev-parse", "--abbrev-ref", "HEAD"))
 
-	check := handlers.NewCheck(f.exec)
+	check := handlers.NewCheck(f.sbs)
 	res, err := check.Handle(f.ctx, jobWith(`{"run":"validate"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, core.JobFailed, res.Status)
@@ -134,14 +144,14 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	require.Equal(t, "pass", res.Port)
 	require.Contains(t, res.Output["output"], "validated")
 
-	res, err = handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"n#1"}`), ws, f.sink)
+	res, err = handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{"message":"n#1"}`), ws, f.sink)
 	require.NoError(t, err)
 	bare := filepath.Join(f.remotes, "org/api.git")
 	require.Equal(t, res.Output["sha"], gitRun(t, bare, "rev-parse", "bot/x"))
 	require.Equal(t, "n#1", gitRun(t, bare, "log", "-1", "--format=%s", "bot/x"))
 	require.NotContains(t, gitRun(t, bare, "ls-tree", "-r", "--name-only", "bot/x"), "setup-ran", ".orc state is excluded")
 	// clean tree: push only
-	res2, err := handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{}`), ws, f.sink)
+	res2, err := handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, res.Output["sha"], res2.Output["sha"])
 	release()
@@ -151,11 +161,10 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	require.FileExists(t, filepath.Join(ws2.Path, "ok.txt"))
 	release2()
 
-	sbs := newFakeSandboxes()
-	_, err = handlers.NewRelease(f.ws, sbs).Handle(f.ctx, jobWith(`{}`), core.WorkspaceDir{}, f.sink)
+	_, err = handlers.NewRelease(f.ws, f.sbs).Handle(f.ctx, jobWith(`{}`), core.WorkspaceDir{}, f.sink)
 	require.NoError(t, err)
 	require.NoDirExists(t, ws.Path)
-	require.Equal(t, []string{"inst/1"}, sbs.released, "the instance's sandbox goes with its workspace")
+	require.NoDirExists(t, filepath.Join(f.root, edge.InstanceSandboxID("inst/1")), "the instance's sandbox goes with its workspace")
 }
 
 func TestSyncBase(t *testing.T) {
@@ -163,14 +172,14 @@ func TestSyncBase(t *testing.T) {
 	bare := filepath.Join(f.remotes, "org/api.git")
 	commitTo(t, bare, "main", map[string]string{"b.txt": "from main\n"})
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/y"}}}
-	sync := handlers.NewSyncBase(f.exec)
+	sync := handlers.NewSyncBase(f.sbs)
 
 	ws, release := f.acquire(t, ref)
 	res, err := sync.Handle(f.ctx, jobWith(`{}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "up-to-date", res.Port)
 	writeFiles(t, ws.Path, map[string]string{"a.txt": "branch change\n"})
-	_, err = handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"branch"}`), ws, f.sink)
+	_, err = handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{"message":"branch"}`), ws, f.sink)
 	require.NoError(t, err)
 	release()
 
@@ -198,7 +207,7 @@ func TestSyncBase(t *testing.T) {
 
 	// resolving and pushing commits the merge
 	writeFiles(t, ws.Path, map[string]string{"a.txt": "resolved\n"})
-	_, err = handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"resolve"}`), ws, f.sink)
+	_, err = handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{"message":"resolve"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "resolved", gitRun(t, bare, "show", "bot/y:a.txt"))
 }
@@ -212,8 +221,8 @@ func TestRebase(t *testing.T) {
 	bare := filepath.Join(f.remotes, "org/api.git")
 	gitRun(t, bare, "branch", "feature/x", "main")
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/r", From: "feature/x"}}}
-	rebase := handlers.NewRebase(f.exec)
-	push := handlers.NewPush(f.exec)
+	rebase := handlers.NewRebase(f.sbs)
+	push := handlers.NewPush(f.sbs)
 	job := jobWith(`{"onto":"feature/x","message":"R1: the task"}`)
 	own := func(dir string) string { return gitRun(t, dir, "rev-list", "--count", "origin/feature/x..HEAD") }
 
@@ -298,7 +307,7 @@ func TestRebaseNoOwnWork(t *testing.T) {
 	commitTo(t, bare, "feature/x", map[string]string{"x.txt": "feature\n"})
 	ws, release := f.acquire(t, ref)
 	defer release()
-	res, err := handlers.NewRebase(f.exec).Handle(f.ctx, jobWith(`{"onto":"feature/x","message":"m"}`), ws, f.sink)
+	res, err := handlers.NewRebase(f.sbs).Handle(f.ctx, jobWith(`{"onto":"feature/x","message":"m"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "up-to-date", res.Port)
 	require.Equal(t, gitRun(t, ws.Path, "rev-parse", "origin/feature/x"), res.Output["sha"])
@@ -309,7 +318,7 @@ func TestCheckTimeout(t *testing.T) {
 	f := newFixture(t)
 	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/t"}}})
 	defer release()
-	res, err := handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`{"cmd":"sleep 10","timeout_s":0.2}`), ws, f.sink)
+	res, err := handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"sleep 10","timeout_s":0.2}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, core.JobFailed, res.Status)
 	require.Equal(t, "fail", res.Port)
@@ -331,7 +340,7 @@ func TestMultiRepoReadOnly(t *testing.T) {
 	release()
 	_, release = f.acquire(t, ref)
 	release()
-	require.NoError(t, f.ws.Release(f.ctx, "inst/1"))
+	f.release(t, "inst/1")
 	require.NoDirExists(t, ws.Path)
 }
 
@@ -350,10 +359,10 @@ func TestMixedWorkspace(t *testing.T) {
 
 	// written through the view, checked and pushed in the writable repository
 	writeFiles(t, filepath.Join(ws.Path, "org__web"), map[string]string{"spec.md": "# Spec\n"})
-	res, err := handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`{"cmd":"test -f spec.md"}`), ws, f.sink)
+	res, err := handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"test -f spec.md"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "pass", res.Port)
-	_, err = handlers.NewPush(f.exec).Handle(f.ctx, jobWith(`{"message":"spec"}`), ws, f.sink)
+	_, err = handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{"message":"spec"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "# Spec", gitRun(t, filepath.Join(f.remotes, "org/web.git"), "show", "spec/1:spec.md"))
 
@@ -371,7 +380,7 @@ func TestMixedWorkspace(t *testing.T) {
 
 	_, release = f.acquire(t, ref)
 	release()
-	require.NoError(t, f.ws.Release(f.ctx, "inst/1"))
+	f.release(t, "inst/1")
 	require.NoDirExists(t, ws.Path)
 	require.NoDirExists(t, target.Path)
 }
@@ -396,12 +405,12 @@ func TestWorkspaceErrors(t *testing.T) {
 	require.ErrorContains(t, err, "workspace lock", "the worktree is locked by the first job")
 	release()
 
-	_, err = handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`{"run":"validate"}`), core.WorkspaceDir{}, f.sink)
+	_, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"run":"validate"}`), core.WorkspaceDir{}, f.sink)
 	require.ErrorContains(t, err, "exactly one writable repository")
 	one := core.WorkspaceDir{Repos: []core.RepoDir{{Repo: "org/api"}}}
-	_, err = handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`{"run":"lint"}`), one, f.sink)
+	_, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"run":"lint"}`), one, f.sink)
 	require.ErrorContains(t, err, "unknown run")
-	_, err = handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`[`), core.WorkspaceDir{}, f.sink)
+	_, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`[`), core.WorkspaceDir{}, f.sink)
 	require.Error(t, err)
 }
 
@@ -425,21 +434,21 @@ func TestNoManifest(t *testing.T) {
 	require.Equal(t, empty, ws.Repos[0].Manifest)
 	require.Equal(t, "bot/w", gitRun(t, ws.Path, "rev-parse", "--abbrev-ref", "HEAD"))
 	require.FileExists(t, filepath.Join(ws.Path, "web.txt"), "started from the default branch")
-	res, err := handlers.NewCheck(f.exec).Handle(f.ctx, jobWith(`{"run":"validate"}`), ws, f.sink)
+	res, err := handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"run":"validate"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "pass", res.Port, "no validate commands")
 	release()
 
 	commitTo(t, bare, "master", map[string]string{"more.txt": "more\n"})
 	ws, release = f.acquire(t, ref)
-	res, err = handlers.NewSyncBase(f.exec).Handle(f.ctx, jobWith(`{}`), ws, f.sink)
+	res, err = handlers.NewSyncBase(f.sbs).Handle(f.ctx, jobWith(`{}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "merged", res.Port)
 	require.FileExists(t, filepath.Join(ws.Path, "more.txt"))
 	release()
 
 	// a clone made before origin/HEAD was recorded gets it on the next sync
-	clone := filepath.Join(f.root, "repos", "org/web.git")
+	clone := filepath.Join(f.root, edge.InstanceSandboxID("inst/1"), "repos", "org/web.git")
 	gitRun(t, clone, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 	_, release = f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "bot/w2"}}})
 	release()
@@ -481,7 +490,7 @@ func TestChatSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(one.Path, "later.md"), "one repository is the working directory itself")
 
-	require.NoError(t, f.ws.Release(f.ctx, "inst/1"))
+	f.release(t, "inst/1")
 	require.NoDirExists(t, chat.Path)
 
 	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c3", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/gone", ReadOnly: true}}})

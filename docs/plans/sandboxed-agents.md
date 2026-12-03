@@ -89,19 +89,26 @@ Done (A2):
   must then fail with a retryable error and the workspace be re-cloned.
 - A release the edge missed (offline) leaves the sandbox until restart.
 
-### C. Workspace inside the sandbox
+### C. Workspace inside the sandbox (done)
 
-- `workspace.Git` and the git/check handlers run through a `core.Exec`
-  built on the instance sandbox's `Sandbox.Exec`; the ~15 host file
-  operations (read manifest, rules, symlinks of views, remove, result
-  files) become commands in the sandbox.
-- Clones go through the egress `git` service (CP credentials, allowed
-  repositories); each sandbox has its own clones (no shared bare cache).
-- Chat snapshots are worktrees inside the instance's sandbox.
-- Things the edge itself keeps (job result cache) stay on the host.
-- The edge then holds no git credentials at all (today it clones and
-  pushes on the host with `git_url` and the host's SSH key or credential
-  helper).
+- `InstanceSandboxes.Exec(instance, access)` is a `core.Exec` of the
+  instance's sandbox with a grant; `core.ReadFile`, `WriteFile`,
+  `FileExists`, `MkdirAll`, `Symlink`, `WorkDir` are file operations as
+  commands through it.
+- `workspace.Git` keeps its clones and worktrees in the instance's
+  sandbox (work directory from `pwd`: `repos/`, `work/`); release is the
+  sandbox's destruction. Handlers (check, sync-base, rebase, push, the
+  agent's rules and commit) run through the instance's sandbox; only
+  `git.push` and the agent's commit get a push grant (the workspace's
+  writable branches).
+- `git_url` defaults to `https://github.com/{repo}.git`: clone, fetch and
+  push go through the sandbox's git service and the CP
+  (`TestDevGitThroughEgress`, push refused outside `push_branches`). The
+  edge holds no git credentials.
+- Chat snapshots are worktrees in the instance's sandbox.
+- After an edge restart the swept workspace is cloned again on the next
+  job (pushed work survives); jobs are not failed. Agent sessions kept
+  inside a sandbox are lost with it (affinity lost on `continue`).
 
 ### D. Guest image and Firecracker end to end
 

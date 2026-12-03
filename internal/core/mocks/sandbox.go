@@ -301,6 +301,22 @@ func (m *MockInstanceSandboxes) EXPECT() *MockInstanceSandboxesMockRecorder {
 	return m.recorder
 }
 
+// Exec mocks base method.
+func (m *MockInstanceSandboxes) Exec(ctx context.Context, instanceID string, access core.SandboxAccess) (core.Exec, func(), error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Exec", ctx, instanceID, access)
+	ret0, _ := ret[0].(core.Exec)
+	ret1, _ := ret[1].(func())
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Exec indicates an expected call of Exec.
+func (mr *MockInstanceSandboxesMockRecorder) Exec(ctx, instanceID, access any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exec", reflect.TypeOf((*MockInstanceSandboxes)(nil).Exec), ctx, instanceID, access)
+}
+
 // Release mocks base method.
 func (m *MockInstanceSandboxes) Release(ctx context.Context, instanceID string) error {
 	m.ctrl.T.Helper()

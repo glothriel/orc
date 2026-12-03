@@ -3,8 +3,6 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"orc/internal/core"
@@ -15,36 +13,41 @@ const ConflictsFile = ".orc/conflicts.md"
 
 // SyncBase merges origin/<manifest base> into the current branch.
 type SyncBase struct {
-	exec core.Exec
+	sandboxes core.InstanceSandboxes
 }
 
 // NewSyncBase returns the git.sync-base handler.
-func NewSyncBase(exec core.Exec) *SyncBase { return &SyncBase{exec: exec} }
+func NewSyncBase(sandboxes core.InstanceSandboxes) *SyncBase { return &SyncBase{sandboxes: sandboxes} }
 
 // Handle merges the base: up-to-date, merged (committed) or conflict (left
 // in the tree with .orc/conflicts.md).
-func (s *SyncBase) Handle(ctx context.Context, _ core.Job, ws core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
+func (s *SyncBase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
 	repo, err := ws.Target()
 	if err != nil {
 		return core.JobResult{}, err
 	}
+	exec, done, err := jobExec(ctx, s.sandboxes, job, ws, false)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	defer done()
 	base := "origin/" + repo.Manifest.Base
-	_, code, err := git(ctx, s.exec, repo.Path, "merge-base", "--is-ancestor", base, "HEAD")
+	_, code, err := git(ctx, exec, repo.Path, "merge-base", "--is-ancestor", base, "HEAD")
 	if err != nil {
 		return core.JobResult{}, err
 	}
 	if code == 0 {
 		return core.JobResult{Status: core.JobOK, Port: "up-to-date", Output: map[string]any{"conflicts": []any{}}}, nil
 	}
-	args := append(identity(ctx, s.exec, repo.Path), "merge", "--no-edit", base)
-	out, code, err := git(ctx, s.exec, repo.Path, args...)
+	args := append(identity(ctx, exec, repo.Path), "merge", "--no-edit", base)
+	out, code, err := git(ctx, exec, repo.Path, args...)
 	if err != nil {
 		return core.JobResult{}, err
 	}
 	if code == 0 {
 		return core.JobResult{Status: core.JobOK, Port: "merged", Output: map[string]any{"conflicts": []any{}}}, nil
 	}
-	list, err := mustGit(ctx, s.exec, repo.Path, "diff", "--name-only", "--diff-filter=U")
+	list, err := mustGit(ctx, exec, repo.Path, "diff", "--name-only", "--diff-filter=U")
 	if err != nil {
 		return core.JobResult{}, err
 	}
@@ -59,12 +62,8 @@ func (s *SyncBase) Handle(ctx context.Context, _ core.Job, ws core.WorkspaceDir,
 		fmt.Fprintf(&md, "- %s\n", f)
 		conflicts[i] = f
 	}
-	path := filepath.Join(repo.Path, ConflictsFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return core.JobResult{}, fmt.Errorf("conflicts file: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(md.String()), 0o644); err != nil {
-		return core.JobResult{}, fmt.Errorf("conflicts file: %w", err)
+	if err := writeConflicts(ctx, exec, repo.Path, md.String()); err != nil {
+		return core.JobResult{}, err
 	}
 	return core.JobResult{Status: core.JobOK, Port: "conflict", Output: map[string]any{"conflicts": conflicts}}, nil
 }
