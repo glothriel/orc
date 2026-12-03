@@ -25,11 +25,14 @@ import (
 // boundaries, event sources, differs and poll intervals. An absent config
 // section leaves its fields nil and nothing of it is registered.
 type integrations struct {
-	github  *githubDeps
-	jira    *jiraDeps
-	sources *core.Registry[core.Source]
-	differs *core.Registry[core.Differ]
-	polls   map[string]time.Duration
+	github *githubDeps
+	jira   *jiraDeps
+	// githubToken is the token of the github section (a personal access
+	// token or an App installation token), for git over the egress.
+	githubToken cp.Credential
+	sources     *core.Registry[core.Source]
+	differs     *core.Registry[core.Differ]
+	polls       map[string]time.Duration
 }
 
 type githubDeps struct {
@@ -65,10 +68,11 @@ func optionalEnv(section, key, name string) (string, error) {
 func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 	ints := &integrations{sources: core.NewRegistry[core.Source](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}}
 	if g := cfg.GitHub; g != nil {
-		c, botLogin, err := githubClient(g, clock)
+		c, tokens, botLogin, err := githubClient(g, clock)
 		if err != nil {
 			return nil, err
 		}
+		ints.githubToken = tokens.Token
 		secret, err := optionalEnv("github", "webhook_secret_env", g.WebhookSecretEnv)
 		if err != nil {
 			return nil, err
@@ -117,24 +121,25 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 const appLookupTimeout = 30 * time.Second
 
 // githubClient returns the REST client of the github section (token_env:
-// a personal access token; app_dir: a GitHub App installation) and the
-// bot login (bot_login, or <app slug>[bot] for an App without one).
-func githubClient(g *githubConfig, clock core.Clock) (*github.Client, string, error) {
+// a personal access token; app_dir: a GitHub App installation), its
+// token source and the bot login (bot_login, or <app slug>[bot] for an
+// App without one).
+func githubClient(g *githubConfig, clock core.Clock) (*github.Client, github.TokenSource, string, error) {
 	switch {
 	case g.AppDir != "" && g.TokenEnv != "":
-		return nil, "", fmt.Errorf("config: github.app_dir and github.token_env are mutually exclusive")
+		return nil, nil, "", fmt.Errorf("config: github.app_dir and github.token_env are mutually exclusive")
 	case g.AppDir == "":
 		token, err := env("github", "token_env", g.TokenEnv)
 		if err != nil {
-			return nil, "", err
+			return nil, nil, "", err
 		}
-		return github.NewClient(g.APIURL, token, nil), g.BotLogin, nil
+		return github.NewClient(g.APIURL, token, nil), github.StaticToken(token), g.BotLogin, nil
 	case len(g.Repos) == 0:
-		return nil, "", fmt.Errorf("config: github.app_dir needs github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
+		return nil, nil, "", fmt.Errorf("config: github.app_dir needs github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
 	}
 	creds, err := github.LoadAppDir(g.AppDir)
 	if err != nil {
-		return nil, "", fmt.Errorf("config: github.app_dir: %w", err)
+		return nil, nil, "", fmt.Errorf("config: github.app_dir: %w", err)
 	}
 	app := github.NewApp(g.APIURL, creds, g.Repos[0], clock, nil)
 	login := g.BotLogin
@@ -142,10 +147,10 @@ func githubClient(g *githubConfig, clock core.Clock) (*github.Client, string, er
 		ctx, cancel := context.WithTimeout(context.Background(), appLookupTimeout)
 		defer cancel()
 		if login, err = app.BotLogin(ctx); err != nil {
-			return nil, "", fmt.Errorf("config: github.app_dir: %w", err)
+			return nil, nil, "", fmt.Errorf("config: github.app_dir: %w", err)
 		}
 	}
-	return github.NewClientWithTokens(g.APIURL, app, nil), login, nil
+	return github.NewClientWithTokens(g.APIURL, app, nil), app, login, nil
 }
 
 // pollInterval parses the poll_interval of a config section (def when empty).

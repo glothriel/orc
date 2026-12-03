@@ -1,0 +1,54 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/cp"
+)
+
+func TestEgressConfig(t *testing.T) {
+	t.Setenv("ORC_TEST_SET", "x")
+	t.Setenv("ORC_TEST_EMPTY", "")
+	gh := &githubConfig{TokenEnv: "ORC_TEST_SET", Repos: []string{"acme/*"}}
+	for _, tc := range []struct {
+		name string
+		cfg  cpConfig
+		want string
+	}{
+		{"url", cpConfig{Egress: map[string]egressConfig{"a": {URL: "api.example.com", Header: "h", ValueEnv: "ORC_TEST_SET"}}}, "egress.a.url"},
+		{"http header", cpConfig{Egress: map[string]egressConfig{"a": {URL: "https://x", ValueEnv: "ORC_TEST_SET"}}}, "kind http needs header and value_env"},
+		{"http value unset", cpConfig{Egress: map[string]egressConfig{"a": {URL: "https://x", Header: "h", ValueEnv: "ORC_TEST_EMPTY"}}}, "ORC_TEST_EMPTY is not set"},
+		{"http repos", cpConfig{Egress: map[string]egressConfig{"a": {URL: "https://x", Header: "h", ValueEnv: "ORC_TEST_SET", Repos: []string{"o/r"}}}}, "no repos"},
+		{"git without github", cpConfig{Egress: map[string]egressConfig{"g": {Kind: "git"}}}, "needs the github section"},
+		{"git credentials", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "git", ValueEnv: "ORC_TEST_SET"}}}, "github section"},
+		{"git repos", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "git", Repos: []string{"bad"}}}}, "egress.g.repos"},
+		{"kind", cpConfig{Egress: map[string]egressConfig{"a": {Kind: "ftp", URL: "https://x"}}}, `"ftp" is not http or git`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ints, err := newIntegrations(tc.cfg, nil)
+			require.NoError(t, err)
+			_, err = egressUpstreams(tc.cfg, ints)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	cfg := cpConfig{GitHub: gh, Egress: map[string]egressConfig{
+		"anthropic": {URL: "https://api.anthropic.com", Header: "x-api-key", ValueEnv: "ORC_TEST_SET"},
+		"git":       {Kind: "git"},
+	}}
+	ints, err := newIntegrations(cfg, nil)
+	require.NoError(t, err)
+	ups, err := egressUpstreams(cfg, ints)
+	require.NoError(t, err)
+	require.IsType(t, cp.HTTPUpstream{}, ups["anthropic"])
+	git, ok := ups["git"].(cp.GitUpstream)
+	require.True(t, ok)
+	require.Equal(t, "https://github.com", git.Base.String())
+	require.Equal(t, []string{"acme/*"}, git.Repos)
+
+	ups, err = egressUpstreams(cpConfig{}, ints)
+	require.NoError(t, err)
+	require.Nil(t, ups)
+}

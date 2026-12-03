@@ -75,7 +75,13 @@ func newSystem(ctx context.Context, cpCfg cpConfig, edgeCfg edgeConfig, logger *
 
 // newControlPlane wires the CP (edge registry, dispatcher, engine on DBOS
 // and SQLite) serving edges on server. Call host.Launch afterwards.
-func newControlPlane(ctx context.Context, cpCfg cpConfig, server core.EdgeServer, logger *slog.Logger) (*system, error) {
+// cpTransport is the CP side of a CP-edge transport.
+type cpTransport interface {
+	core.EdgeServer
+	core.EgressServer
+}
+
+func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, logger *slog.Logger) (*system, error) {
 	if err := os.MkdirAll(cpCfg.DataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("data dir: %w", err)
 	}
@@ -109,6 +115,11 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server core.EdgeServer
 	if err != nil {
 		return nil, err
 	}
+	upstreams, err := egressUpstreams(cpCfg, ints)
+	if err != nil {
+		return nil, err
+	}
+	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
 	types, err := newNodeTypes(deps{maps: maps, defs: db.Definitions(), contract: newContract(), github: ints.github, jira: ints.jira})
 	if err != nil {

@@ -30,7 +30,10 @@ type cpConfig struct {
 		TokenEnv string `yaml:"token_env"`
 	} `yaml:"edges"`
 	GitHub *githubConfig `yaml:"github"`
-	Jira   *jiraConfig   `yaml:"jira"`
+	// Egress are the outside services edges reach through the CP, by
+	// service name.
+	Egress map[string]egressConfig `yaml:"egress"`
+	Jira   *jiraConfig             `yaml:"jira"`
 	DBOS   struct {
 		// PollInterval is a Go duration (default durabledbos.DefaultPollInterval):
 		// how often DBOS checks for messages written by another process.
