@@ -51,7 +51,7 @@ func fakeVsock(t *testing.T, dir string) {
 func TestExecProtocol(t *testing.T) {
 	dir := t.TempDir()
 	fakeVsock(t, dir)
-	s := &sandbox{d: New(Config{}), dir: dir}
+	s := &sandbox{d: New(Config{}), dir: dir, socks: dir}
 	ctx := context.Background()
 
 	code, err := s.Exec(ctx, core.SandboxExec{})

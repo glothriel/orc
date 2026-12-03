@@ -68,7 +68,8 @@ flowchart TB
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
 | `edge` (`handlers`, `workspace`) | job execution on the edge machine |
 | `agent/acp`, `agent/result` | ACP client for the agent, `submit_result` MCP server |
-| `transport/grpc`, `transport/inproc` | CP-edge protocol (`proto/orc/v1`) |
+| `transport/grpc`, `transport/inproc` | CP-edge protocol (`proto/orc/v1`), egress tunnel |
+| `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
 | `sys` | real clock, IDs and process execution (fakes in `sys/memory`) |
 
 Import rules (depguard in `.golangci.yml`) keep this layered: `core` imports
@@ -516,7 +517,45 @@ sequenceDiagram
   of the instance takes it, the tool returns an error and nothing is
   stored; the chat shows `accepts_feedback` either way.
 
-## 8. Decisions worth knowing
+## 8. Sandboxes and egress
+
+Sandboxed work (the goal: an agent with its tools, Docker included)
+holds no credentials. It reaches named **services** (`anthropic`,
+`openai`, `git`, ...) at `127.0.0.1:<port>` inside the sandbox; the
+edge serves them and sends every request through the **egress tunnel**
+to the CP, which adds its own credentials.
+
+```
+sandbox ── 127.0.0.1:port ──▶ driver (vsock / loopback) ──▶ edge gateway
+                                         sandbox token checked, dropped
+edge ── gRPC EgressService.Forward (edge bearer token) ──▶ CP egress
+CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.com, ...
+```
+
+- **Drivers** (`core.SandboxDriver`) are interchangeable: `host` (a
+  process of the edge's user, services on the host's loopback: the
+  local mode, no isolation) and `firecracker` (a microVM per sandbox in a
+  runner container; the host reaches it only over vsock, `orc-guest`
+  inside forwards the service ports and runs commands). A driver moves
+  connections and runs commands; it knows nothing of HTTP or tokens.
+- **Token per sandbox.** `edge.StartSandbox` makes a random token and
+  hands it to the sandbox in the environment (`ANTHROPIC_API_KEY`,
+  `OPENAI_API_KEY`, basic auth in git's `insteadOf` for
+  `https://github.com/`); the gateway answers 401 without it, so local
+  processes cannot use the CP's credentials (with `firecracker` the
+  gateway listens only on sockets in a private directory anyway).
+- **Upstreams** (`cp.Upstream`): `http` sets one credential header
+  (API key or bearer token); `git` allows only smart HTTP of the allowed
+  repositories (`github.repos` by default) with the github section's
+  token (PAT or App installation token) as basic auth.
+- **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
+  ways (git packs, streamed model answers). The egress client has its
+  own connection, so `orc sandbox run` needs no edge registration.
+- Not yet: agents (`agent` nodes) in sandboxes, snapshots of a ready VM,
+  egress allowlists for the VM's own network (it has NAT for `docker
+  pull`), branch rules for pushes.
+
+## 9. Decisions worth knowing
 
 - **DBOS fork.** DBOS on SQLite has no LISTEN/NOTIFY and upstream wakes
   `Recv` from a 1 s poller. `go.mod` replaces it with

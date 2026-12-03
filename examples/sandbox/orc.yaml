@@ -1,0 +1,24 @@
+# A control plane that only serves egress to sandboxes (examples/sandbox,
+# see README.md). Secrets come from the environment (run.sh).
+listen: { http: "127.0.0.1:8095", grpc: "127.0.0.1:9095" }
+data_dir: ../.work/sandbox/data
+definitions_dir: definitions
+auth: { username: admin, password_env: ORC_UI_PASSWORD }
+edges:
+  - { id: local, token_env: ORC_EDGE_TOKEN }
+github:
+  token_env: GITHUB_TOKEN
+  repos: [PiwikPRO/orc]
+  poll_interval: 10m
+egress:
+  anthropic:
+    url: https://api.anthropic.com
+    header: x-api-key
+    value_env: ANTHROPIC_API_KEY
+  openai:
+    url: https://api.openai.com
+    header: Authorization
+    prefix: "Bearer "
+    value_env: OPENAI_API_KEY
+  git:
+    kind: git

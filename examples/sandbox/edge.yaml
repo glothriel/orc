@@ -1,0 +1,7 @@
+# The edge side of examples/sandbox: orc sandbox run --config edge.yaml.
+id: local
+cp: { addr: "127.0.0.1:9095", token_env: ORC_EDGE_TOKEN }
+root: ../.work/sandbox/edge
+sandbox:
+  driver: firecracker   # or host (no isolation, the local mode)
+  services: [anthropic, openai, git]

@@ -29,8 +29,12 @@ type Config struct {
 	Assets string
 	// Image is the runner container image (one container per VM).
 	Image string
-	// Root holds a directory per sandbox: its disk, config and sockets.
-	Root      string
+	// Root holds a directory per sandbox: its disk and config.
+	Root string
+	// Sockets holds a directory per sandbox for its vsock sockets, short
+	// enough for unix socket paths (default $XDG_RUNTIME_DIR/orc-sandboxes,
+	// else <temp dir>/orc-sandboxes-<uid>).
+	Sockets   string
 	VCPUs     int
 	MemoryMiB int
 	// BootTimeout bounds the wait for the guest to serve commands.
@@ -57,6 +61,13 @@ func New(cfg Config) *Driver {
 	}
 	if cfg.Docker == "" {
 		cfg.Docker = "docker"
+	}
+	if cfg.Sockets == "" {
+		if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
+			cfg.Sockets = filepath.Join(rt, "orc-sandboxes")
+		} else {
+			cfg.Sockets = filepath.Join(os.TempDir(), fmt.Sprintf("orc-sandboxes-%d", os.Getuid()))
+		}
 	}
 	return &Driver{cfg: cfg}
 }
@@ -94,9 +105,12 @@ type vmConfig struct {
 // Paths inside the runner container (see images/firecracker/runner).
 const (
 	vmDir     = "/vm"
+	sockDir   = "/sock"
 	assetsDir = "/assets"
 	vsockName = "v.sock"
 	guestCID  = 3
+	// maxSocketPath is the longest unix socket path (sun_path, with NUL).
+	maxSocketPath = 107
 )
 
 // Create boots a VM and waits until its guest serves commands.
@@ -108,10 +122,19 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	if err != nil {
 		return nil, fmt.Errorf("firecracker: %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	socks, err := filepath.Abs(filepath.Join(d.cfg.Sockets, spec.ID))
+	if err != nil {
 		return nil, fmt.Errorf("firecracker: %w", err)
 	}
-	s := &sandbox{d: d, dir: dir, container: "orc-sandbox-" + spec.ID, ports: map[string]uint32{}, listeners: map[string]net.Listener{}}
+	if n := len(filepath.Join(socks, vsockName+"_65535")); n > maxSocketPath {
+		return nil, fmt.Errorf("firecracker: socket directory %s is too long for unix sockets (%d > %d bytes)", socks, n, maxSocketPath)
+	}
+	for _, p := range []string{dir, socks} {
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			return nil, fmt.Errorf("firecracker: %w", err)
+		}
+	}
+	s := &sandbox{d: d, dir: dir, socks: socks, container: "orc-sandbox-" + spec.ID, ports: map[string]uint32{}, listeners: map[string]net.Listener{}}
 	ok := false
 	defer func() {
 		if !ok {
@@ -123,7 +146,7 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	ports := make([]string, 0, len(spec.Services))
 	for i, svc := range spec.Services {
 		p := uint32(firstServicePort + i) //nolint:gosec // a handful of services
-		lis, err := net.Listen("unix", filepath.Join(dir, fmt.Sprintf("%s_%d", vsockName, p)))
+		lis, err := net.Listen("unix", filepath.Join(socks, fmt.Sprintf("%s_%d", vsockName, p)))
 		if err != nil {
 			return nil, fmt.Errorf("firecracker: service %s: %w", svc, err)
 		}
@@ -149,7 +172,7 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 		Dev string `json:"host_dev_name"`
 		MAC string `json:"guest_mac"`
 	}{ID: "eth0", Dev: "tap0", MAC: "06:00:ac:10:00:02"})
-	vc.Vsock.CID, vc.Vsock.Path = guestCID, vmDir+"/"+vsockName
+	vc.Vsock.CID, vc.Vsock.Path = guestCID, sockDir+"/"+vsockName
 	b, err := json.MarshalIndent(vc, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("firecracker: %w", err)
@@ -163,7 +186,7 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	}
 	run := exec.CommandContext(ctx, d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
 		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN",
-		"-v", dir+":"+vmDir, "-v", assets+":"+assetsDir+":ro", d.cfg.Image)
+		"-v", dir+":"+vmDir, "-v", socks+":"+sockDir, "-v", assets+":"+assetsDir+":ro", d.cfg.Image)
 	if out, err := run.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("firecracker: docker run: %w: %s", err, out)
 	}
@@ -177,6 +200,7 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 type sandbox struct {
 	d         *Driver
 	dir       string
+	socks     string
 	container string
 	ports     map[string]uint32
 	mu        sync.Mutex
@@ -198,7 +222,7 @@ func (s *sandbox) Listen(service string) (net.Listener, string, error) {
 // vsock socket ("CONNECT <port>" handshake).
 func (s *sandbox) dialGuest(ctx context.Context, port int) (net.Conn, *bufio.Reader, error) {
 	var dl net.Dialer
-	c, err := dl.DialContext(ctx, "unix", filepath.Join(s.dir, vsockName))
+	c, err := dl.DialContext(ctx, "unix", filepath.Join(s.socks, vsockName))
 	if err != nil {
 		return nil, nil, fmt.Errorf("vsock: %w", err)
 	}
@@ -336,8 +360,13 @@ func (s *sandbox) Destroy(ctx context.Context) error {
 	}
 	s.listeners = map[string]net.Listener{}
 	s.mu.Unlock()
-	if err := os.RemoveAll(s.dir); err != nil {
-		errs = append(errs, err)
+	for _, p := range []string{s.dir, s.socks} {
+		if p == "" {
+			continue
+		}
+		if err := os.RemoveAll(p); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("firecracker: destroy: %w", err)
