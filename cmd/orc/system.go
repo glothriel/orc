@@ -173,8 +173,17 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	sandboxes := edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
-		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger}
+	// the sandboxes of an earlier process of this edge: their instances'
+	// jobs start over in new ones
+	swept, err := driver.Sweep(ctx)
+	if err != nil {
+		return fmt.Errorf("sandbox sweep: %w", err)
+	}
+	if len(swept) > 0 {
+		logger.Info("destroyed sandboxes of an earlier edge process", "sandboxes", swept)
+	}
+	sandboxes := edge.NewInstanceSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
+		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger})
 	feedback := &feedbackForwarder{}
 	jobHandlers, runners, err := newJobHandlers(exec, ws, sandboxes, collector, feedback, edgeCfg, logger)
 	if err != nil {
@@ -230,7 +239,7 @@ func loadDefinitions(ctx context.Context, dir string, types core.Lookup[core.Nod
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agent runners.
-func newJobHandlers(exec core.Exec, ws *workspace.Git, sandboxes core.ServiceSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(exec core.Exec, ws *workspace.Git, sandboxes core.InstanceSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	runnerCfgs := map[string]acp.RunnerConfig{}
 	for name, r := range cfg.Runners {
 		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}
@@ -246,7 +255,7 @@ func newJobHandlers(exec core.Exec, ws *workspace.Git, sandboxes core.ServiceSan
 		{"git.sync-base", handlers.NewSyncBase(exec)},
 		{"git.rebase", handlers.NewRebase(exec)},
 		{"git.push", handlers.NewPush(exec)},
-		{"workspace.release", handlers.NewRelease(ws)},
+		{"workspace.release", handlers.NewRelease(ws, sandboxes)},
 		{"agent", agentHandler},
 		{cp.ChatJobKind, handlers.NewChat(runner, sandboxes, collector, ws, feedback)},
 	} {

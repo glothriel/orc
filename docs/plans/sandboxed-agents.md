@@ -73,14 +73,21 @@ Done (A2):
   `git.rebase` then run in the sandbox with a grant for the instance's
   branches; until then the edge pushes from the host.
 
-### B. Sandbox per instance
+### B. Sandbox per instance (done)
 
-- An edge component owns the sandbox of each instance: created on the
-  instance's first job, destroyed by `workspace.release`.
-- At edge start, orphaned sandboxes are destroyed (drivers list theirs;
-  firecracker: `orc-sandbox-*` containers); their instances' jobs fail
-  with a retryable error. Re-attaching is a possible later step.
-- Agent and chat jobs use the instance's sandbox (no per-job sandbox).
+- `edge.InstanceSandboxes` (`core.InstanceSandboxes`): created on the
+  instance's first agent/chat job, shared by its jobs (a grant each),
+  destroyed by `workspace.release`; after a release the instance gets
+  none (`core.ErrReleased`).
+- `SandboxDriver.Sweep` at edge start destroys what an earlier process
+  left (`host`: directories, its processes are not tracked;
+  `firecracker`: `orc-sandbox-<id>` containers, disks, sockets of the
+  directories under its root).
+- Not yet: failing the jobs of a swept instance retryably. Until C it
+  does not matter (the workspace is on the host; a new sandbox is as
+  good); with C a swept sandbox loses the instance's workspace, so jobs
+  must then fail with a retryable error and the workspace be re-cloned.
+- A release the edge missed (offline) leaves the sandbox until restart.
 
 ### C. Workspace inside the sandbox
 

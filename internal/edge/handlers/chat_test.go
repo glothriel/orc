@@ -66,7 +66,7 @@ func (r *recordingSink) Emit(_ context.Context, kind string, _ any) error {
 
 func chatJob(p handlers.ChatParams) core.Job {
 	b, _ := json.Marshal(p)
-	return core.Job{ID: "chat/c/1", Kind: "agent.chat", Params: b}
+	return core.Job{ID: "chat/c/1", InstanceID: p.InstanceID, Kind: "agent.chat", Params: b}
 }
 
 func TestChatHandler(t *testing.T) {
@@ -104,6 +104,8 @@ func TestChatHandler(t *testing.T) {
 		require.Equal(t, []string{"user_message", "agent_message", "agent_message"}, sink.kinds)
 		require.Equal(t, []string{"chat/c/1: use SQLite"}, fb.sent)
 		require.Equal(t, "chat/c/1", tools.forgot)
+		require.Equal(t, []string{"i"}, sbs.ids, "the chat runs in its instance's sandbox")
+		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 	})
 
 	t.Run("later turn loads the chat session", func(t *testing.T) {

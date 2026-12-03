@@ -151,9 +151,11 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	require.FileExists(t, filepath.Join(ws2.Path, "ok.txt"))
 	release2()
 
-	_, err = handlers.NewRelease(f.ws).Handle(f.ctx, jobWith(`{}`), core.WorkspaceDir{}, f.sink)
+	sbs := newFakeSandboxes()
+	_, err = handlers.NewRelease(f.ws, sbs).Handle(f.ctx, jobWith(`{}`), core.WorkspaceDir{}, f.sink)
 	require.NoError(t, err)
 	require.NoDirExists(t, ws.Path)
+	require.Equal(t, []string{"inst/1"}, sbs.released, "the instance's sandbox goes with its workspace")
 }
 
 func TestSyncBase(t *testing.T) {

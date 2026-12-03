@@ -39,7 +39,7 @@ func TestAgentHandler(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "rules.md"), []byte("RULES"), 0o600))
 	ws := core.WorkspaceDir{Path: dir, Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: dir, ReadOnly: true, Manifest: core.RepoManifest{Rules: "rules.md"}}}}
-	job := core.Job{ID: "i/n/1", Params: json.RawMessage(agentJobParams)}
+	job := core.Job{ID: "i/n/1", InstanceID: "i", Params: json.RawMessage(agentJobParams)}
 
 	t.Run("reminder then result", func(t *testing.T) {
 		m := newAgentMocks(t)
@@ -56,9 +56,8 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().Close().Return(nil)
 		res, err := handlers.NewAgent(m.runner, sbs, m.results, m.exec, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
-		require.Len(t, sbs.ids, 1)
-		require.Regexp(t, `^job-[0-9a-f]{16}$`, sbs.ids[0])
-		require.Equal(t, 1, sbs.sb.destroyed, "the job's sandbox is destroyed with the session")
+		require.Equal(t, []string{"i"}, sbs.ids, "the instance's sandbox")
+		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the instance's")
 		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1"}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
@@ -90,7 +89,7 @@ func TestAgentHandler(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "affinity lost")
-		require.Equal(t, 1, sbs.sb.destroyed, "the sandbox goes when the agent does not open")
+		require.Equal(t, []string{"tok"}, sbs.sb.revoked, "the grant goes when the agent does not open")
 	})
 	t.Run("sandbox fails", func(t *testing.T) {
 		m := newAgentMocks(t)
@@ -119,9 +118,10 @@ func TestAgentHandler(t *testing.T) {
 
 // fakeSandboxes hands out one sandbox and records its life.
 type fakeSandboxes struct {
-	sb      *fakeSandbox
-	ids     []string
-	failErr error
+	sb       *fakeSandbox
+	ids      []string
+	released []string
+	failErr  error
 }
 
 type fakeSandbox struct {
@@ -154,10 +154,15 @@ func (f *fakeSandbox) Destroy(context.Context) error {
 
 func newFakeSandboxes() *fakeSandboxes { return &fakeSandboxes{sb: &fakeSandbox{}} }
 
-func (f *fakeSandboxes) Create(_ context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+func (f *fakeSandboxes) Sandbox(_ context.Context, instanceID string) (core.ServiceSandbox, error) {
 	if f.failErr != nil {
 		return nil, f.failErr
 	}
-	f.ids = append(f.ids, spec.ID)
+	f.ids = append(f.ids, instanceID)
 	return f.sb, nil
+}
+
+func (f *fakeSandboxes) Release(_ context.Context, instanceID string) error {
+	f.released = append(f.released, instanceID)
+	return nil
 }

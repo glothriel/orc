@@ -373,3 +373,36 @@ func (s *sandbox) Destroy(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Sweep destroys the sandboxes that have a directory under Root or
+// Sockets: their containers, disks and sockets.
+func (d *Driver) Sweep(ctx context.Context) ([]string, error) {
+	seen := map[string]bool{}
+	var ids []string
+	for _, base := range []string{d.cfg.Root, d.cfg.Sockets} {
+		entries, err := os.ReadDir(base)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("firecracker: sweep: %w", err)
+		}
+		for _, e := range entries {
+			if e.IsDir() && validID.MatchString(e.Name()) && !seen[e.Name()] {
+				seen[e.Name()] = true
+				ids = append(ids, e.Name())
+			}
+		}
+	}
+	var errs []error
+	for _, id := range ids {
+		s := &sandbox{d: d, dir: filepath.Join(d.cfg.Root, id), socks: filepath.Join(d.cfg.Sockets, id), container: "orc-sandbox-" + id}
+		if err := s.Destroy(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return ids, fmt.Errorf("firecracker: sweep: %w", err)
+	}
+	return ids, nil
+}

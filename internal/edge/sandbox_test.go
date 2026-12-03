@@ -30,6 +30,8 @@ func (d *loopSandbox) Create(_ context.Context, spec core.SandboxSpec) (core.San
 	return d, nil
 }
 
+func (d *loopSandbox) Sweep(context.Context) ([]string, error) { return nil, nil }
+
 func (d *loopSandbox) Listen(string) (net.Listener, string, error) {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

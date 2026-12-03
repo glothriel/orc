@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 
 	"orc/internal/core"
 )
@@ -40,17 +41,20 @@ func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _
 	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"sha": sha}}, nil
 }
 
-// Release removes the worktrees of the job's instance.
+// Release removes the worktrees and the sandbox of the job's instance.
 type Release struct {
-	ws core.Workspaces
+	ws        core.Workspaces
+	sandboxes core.InstanceSandboxes
 }
 
 // NewRelease returns the workspace.release handler.
-func NewRelease(ws core.Workspaces) *Release { return &Release{ws: ws} }
+func NewRelease(ws core.Workspaces, sandboxes core.InstanceSandboxes) *Release {
+	return &Release{ws: ws, sandboxes: sandboxes}
+}
 
-// Handle releases the instance workspace.
+// Handle releases the instance's workspace and sandbox.
 func (r *Release) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
-	if err := r.ws.Release(ctx, job.InstanceID); err != nil {
+	if err := errors.Join(r.sandboxes.Release(ctx, job.InstanceID), r.ws.Release(ctx, job.InstanceID)); err != nil {
 		return core.JobResult{}, err
 	}
 	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{}}, nil

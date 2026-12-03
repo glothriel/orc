@@ -148,3 +148,32 @@ func (s *sandbox) Destroy(context.Context) error {
 	}
 	return nil
 }
+
+// Sweep removes every sandbox directory under Root. Processes a previous
+// edge left running are not tracked (the host driver isolates nothing)
+// and are not killed.
+func (d Driver) Sweep(context.Context) ([]string, error) {
+	entries, err := os.ReadDir(d.Root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("host sandbox: sweep: %w", err)
+	}
+	var ids []string
+	var errs []error
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(d.Root, e.Name())); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		ids = append(ids, e.Name())
+	}
+	if err := errors.Join(errs...); err != nil {
+		return ids, fmt.Errorf("host sandbox: sweep: %w", err)
+	}
+	return ids, nil
+}

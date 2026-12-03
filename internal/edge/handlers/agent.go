@@ -19,16 +19,16 @@ const NoResultHint = "the agent ended its turn twice without a valid submit_resu
 // Agent runs one agent turn (plus one reminder) and collects its result.
 type Agent struct {
 	runner    core.AgentRunner
-	sandboxes core.ServiceSandboxes
+	sandboxes core.InstanceSandboxes
 	results   core.ResultCollector
 	exec      core.Exec
 	reminder  string
 }
 
-// NewAgent returns the agent handler: the agent runs in a sandbox of
-// sandboxes, one per job; reminder is sent when the first turn ends
+// NewAgent returns the agent handler: the agent runs in its instance's
+// sandbox; reminder is sent when the first turn ends
 // without a valid result.
-func NewAgent(runner core.AgentRunner, sandboxes core.ServiceSandboxes, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
+func NewAgent(runner core.AgentRunner, sandboxes core.InstanceSandboxes, results core.ResultCollector, exec core.Exec, reminder string) *Agent {
 	return &Agent{runner: runner, sandboxes: sandboxes, results: results, exec: exec, reminder: reminder}
 }
 
@@ -63,11 +63,11 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	sb, grant, err := jobSandbox(ctx, a.sandboxes, job.ID)
+	sb, grant, err := jobGrant(ctx, a.sandboxes, job.InstanceID, job.ID)
 	if err != nil {
 		return failed(err)
 	}
-	defer releaseSandbox(ctx, sb, grant)
+	defer sb.Revoke(grant.Token)
 	if err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema}); err != nil {
 		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
 	}

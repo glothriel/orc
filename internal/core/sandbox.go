@@ -13,6 +13,10 @@ import (
 // process on the host, a microVM, a system container.
 type SandboxDriver interface {
 	Create(ctx context.Context, spec SandboxSpec) (Sandbox, error)
+	// Sweep destroys every sandbox of the driver that is still there (an
+	// edge's sandboxes left by its previous process) and returns their
+	// IDs. Call it before creating any.
+	Sweep(ctx context.Context) ([]string, error)
 }
 
 // SandboxSpec describes a sandbox to create.
@@ -71,6 +75,16 @@ type ServiceSandbox interface {
 	// commands' Exec.
 	Grant(access SandboxAccess) (SandboxGrant, error)
 	Revoke(token string)
+}
+
+// InstanceSandboxes keeps one sandbox per instance on an edge: the
+// instance's jobs share it until the instance's workspaces are released.
+type InstanceSandboxes interface {
+	// Sandbox returns the instance's sandbox, created on first use.
+	Sandbox(ctx context.Context, instanceID string) (ServiceSandbox, error)
+	// Release destroys the instance's sandbox (nothing when it has none);
+	// later calls of Sandbox for the instance fail.
+	Release(ctx context.Context, instanceID string) error
 }
 
 // SandboxAccess is what the commands of a grant may do through the

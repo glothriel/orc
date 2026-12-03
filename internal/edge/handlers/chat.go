@@ -35,15 +35,15 @@ type ChatSnapshots interface {
 // Nothing is committed; the agent may send feedback to the workflow.
 type Chat struct {
 	runner    core.AgentRunner
-	sandboxes core.ServiceSandboxes
+	sandboxes core.InstanceSandboxes
 	tools     ChatTools
 	snaps     ChatSnapshots
 	feedback  FeedbackSender
 }
 
-// NewChat returns the agent.chat handler; the agent runs in a sandbox of
-// sandboxes, one per turn.
-func NewChat(runner core.AgentRunner, sandboxes core.ServiceSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
+// NewChat returns the agent.chat handler; the agent runs in the
+// instance's sandbox.
+func NewChat(runner core.AgentRunner, sandboxes core.InstanceSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
 	return &Chat{runner: runner, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
 }
 
@@ -73,11 +73,11 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	sb, grant, err := jobSandbox(ctx, c.sandboxes, job.ID)
+	sb, grant, err := jobGrant(ctx, c.sandboxes, job.InstanceID, job.ID)
 	if err != nil {
 		return failed(err)
 	}
-	defer releaseSandbox(ctx, sb, grant)
+	defer sb.Revoke(grant.Token)
 	if err := c.tools.ExpectChat(ctx, job.ID, func(ctx context.Context, text string) (string, error) {
 		return c.feedback.SendFeedback(ctx, job.ID, text)
 	}); err != nil {

@@ -360,8 +360,7 @@ sequenceDiagram
 - **Which repositories.** `edge.yaml` `repos` lists what an edge serves:
   repositories or `org/*` for a whole organization.
 - **Agents.** The edge starts the runner (for example `claude-agent-acp`)
-  per session in a sandbox of its own (§8), one per job, through
-  `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
+  per session in its instance's sandbox (§8) through `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
   offers the agent no client file system or terminal: the agent works
   with its own tools inside the sandbox, which is the boundary. The
   agent's only way to finish is the `submit_result` tool of the edge's
@@ -553,6 +552,14 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   (`orc`: the MCP server of the result collector), one gateway server per
   service; they are `core.Sandbox` like any other, and nothing reaches
   into a sandbox but through that interface.
+- **Sandbox per instance.** `edge.InstanceSandboxes` creates an
+  instance's sandbox on its first agent or chat job; its jobs share it,
+  each with a grant of its own, and `workspace.release` (the instance's
+  end) destroys it. At start the edge sweeps its driver: sandboxes left
+  by an earlier process are destroyed (`host`: their directories;
+  `firecracker`: containers, disks, sockets) and their instances get new
+  ones. A release the edge missed (it was offline) leaves the sandbox
+  until the edge restarts.
 - **Isolation is the driver's.** `host` has none on purpose; a local
   driver confining commands to their sandbox's directory (bubblewrap or
   Landlock) is planned. The workspace of an instance is to live inside

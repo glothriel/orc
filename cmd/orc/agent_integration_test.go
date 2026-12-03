@@ -105,8 +105,12 @@ func TestAgentReminderThenSuccess(t *testing.T) {
 		}},
 		map[string]any{"match": "ended your turn without calling submit_result", "actions": []any{submit("all good", 3)}},
 	}})
+	// a sandbox an earlier edge process left: the edge destroys it at start
+	stale := filepath.Join(f.dir, "edge-root", "sandboxes", "inst-stale")
+	require.NoError(t, os.MkdirAll(stale, 0o700))
 	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
 	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
+	require.NoDirExists(t, stale)
 	require.Contains(t, out, `"count":3`)
 	require.Contains(t, out, `"summary":"all good"`)
 	st := readState(t, sc)

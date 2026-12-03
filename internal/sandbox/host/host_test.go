@@ -114,3 +114,24 @@ func TestHostExecCancelKillsChildren(t *testing.T) {
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return syscall.Kill(pid, 0) != nil }, 5*time.Second, 20*time.Millisecond, "the child is killed")
 }
+
+// TestHostSweep: Sweep removes the sandboxes a previous process left.
+func TestHostSweep(t *testing.T) {
+	ctx := context.Background()
+	root := filepath.Join(t.TempDir(), "sandboxes")
+	ids, err := host.Driver{Root: root}.Sweep(ctx)
+	require.NoError(t, err)
+	require.Empty(t, ids, "no root yet")
+	for _, id := range []string{"a", "b"} {
+		sb, err := host.Driver{Root: root}.Create(ctx, core.SandboxSpec{ID: id})
+		require.NoError(t, err)
+		_, err = sb.Exec(ctx, core.SandboxExec{Args: []string{"touch", "f"}})
+		require.NoError(t, err)
+	}
+	ids, err = host.Driver{Root: root}.Sweep(ctx)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"a", "b"}, ids)
+	entries, err := os.ReadDir(root)
+	require.NoError(t, err)
+	require.Empty(t, entries)
+}

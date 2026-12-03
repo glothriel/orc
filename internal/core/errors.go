@@ -41,4 +41,7 @@ var (
 	// ErrUndeclaredPort means a node exited through a port its type does
 	// not declare for it.
 	ErrUndeclaredPort = errors.New("undeclared port")
+	// ErrReleased means an instance's sandbox was released (its
+	// instance ended).
+	ErrReleased = errors.New("the instance's sandbox was released")
 )
