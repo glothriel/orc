@@ -110,12 +110,21 @@ Done (A2):
   job (pushed work survives); jobs are not failed. Agent sessions kept
   inside a sandbox are lost with it (affinity lost on `continue`).
 
-### D. Guest image and Firecracker end to end
+### D. Guest image and Firecracker end to end (done)
 
-- Guest image: node + claude-agent-acp (later codex-acp, opencode);
-  no orc binary needed after A.
-- The same real-agent test as step 4, on `firecracker`.
-- Boot time per instance; snapshots of a ready VM if it matters.
+- Guest image (`images/firecracker/guest`): node, npm, ripgrep and
+  `@agentclientprotocol/claude-agent-acp` (pinned, build arg
+  `CLAUDE_AGENT_ACP_VERSION`; its SDK brings Claude Code's musl build).
+  No orc binary inside.
+- The real-agent test on `firecracker` (2026-12-04): the instance's
+  microVM booted (about 3.4 s), the edge cloned `acme/demo` inside it
+  through the git service, the CP and a local smart-HTTP server standing
+  in for GitHub; Claude (subscription token through egress) wrote the
+  file in `/root/work/acme__demo`; the edge committed and pushed
+  `orc/hello` (receive-pack with the push grant, `push_branches:
+  [orc/*]`); release destroyed the VM.
+- Next, if boot time matters: snapshots of a ready VM. codex-acp and
+  opencode in the image when their runners are wanted.
 
 ### E. Later
 
