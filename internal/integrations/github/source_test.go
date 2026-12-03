@@ -2,6 +2,9 @@ package github_test
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -154,4 +157,258 @@ func TestFetchAndDiff(t *testing.T) {
 	require.Error(t, err)
 	_, err = d.Diff(&core.EntitySnapshot{Data: map[string]any{"number": "x"}}, after)
 	require.Error(t, err)
+}
+
+// TestFetchCI: the snapshot carries the GitHub Actions result of the head
+// commit; runs of other commits are ignored, every page of runs is read,
+// and a run does not update the pull request.
+func TestFetchCI(t *testing.T) {
+	e := newEnv(t)
+	d := github.NewDiffer("my-bot")
+	n := e.gh.AddPR("org/api", "ci", "main", "t")
+	pr, _ := e.gh.PR("org/api", n)
+	require.Len(t, pr.HeadSHA, 40)
+	ciOf := func(s core.EntitySnapshot) map[string]any {
+		c, ok := s.Data["ci"].(map[string]any)
+		require.True(t, ok)
+		return c
+	}
+
+	first := fetch(t, e, "org/api#1")
+	require.Equal(t, map[string]any{"sha": pr.HeadSHA, "state": "none", "failed": []any{}}, ciOf(first))
+
+	e.clock.Advance(10 * time.Minute)
+	e.gh.AddRun("org/api", fake.Run{HeadSHA: "other", WorkflowID: 1, Name: "test", Status: "completed", Conclusion: "failure"})
+	test := e.gh.AddRun("org/api", fake.Run{HeadSHA: pr.HeadSHA, WorkflowID: 1, Name: "test", Status: "in_progress"})
+	for i := range 100 { // newer runs come first: the test run is on the second page
+		e.gh.AddRun("org/api", fake.Run{HeadSHA: pr.HeadSHA, WorkflowID: int64(100 + i), Name: "lint" + itoa(i), Status: "completed", Conclusion: "success"})
+	}
+	second := fetch(t, e, "org/api#1")
+	require.Equal(t, "pending", ciOf(second)["state"])
+
+	e.gh.UpdateRun("org/api", test, "completed", "failure")
+	third := fetch(t, e, "org/api#1")
+	require.Equal(t, map[string]any{"sha": pr.HeadSHA, "state": "failure", "failed": []any{map[string]any{
+		"workflow": "test", "conclusion": "failure", "url": "https://github.test/org/api/actions/runs/" + itoa(int(test)),
+	}}}, ciOf(third))
+	evs, err := d.Diff(&second, third)
+	require.NoError(t, err)
+	require.Equal(t, []string{"pr.ci_failed"}, types(evs))
+
+	after, _ := e.gh.PR("org/api", n)
+	require.True(t, after.Updated.Equal(pr.Updated), "runs do not update the pull request")
+}
+
+// count returns how many requests the fake served as req ("METHOD /path").
+func count(e *env, req string) int {
+	n := 0
+	for _, r := range e.gh.Requests() {
+		if r == req {
+			n++
+		}
+	}
+	return n
+}
+
+// TestChangedCI: Changed adds the open pull requests whose workflow runs
+// changed since the cursor, although runs do not update them; runs are
+// listed only in repositories with an open pull request, created at most
+// 6 hours before the cursor, and mapped to pull requests through the
+// run's list or, when empty, its commit.
+func TestChangedCI(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	src := github.NewSource(e.c, github.Config{Repos: []string{"org/api", "org/web", "org/idle"}}, e.clock)
+	api := e.gh.AddPR("org/api", "a", "main", "t")
+	closed := e.gh.AddPR("org/api", "b", "main", "t")
+	e.gh.ClosePR("org/api", closed)
+	web := e.gh.AddPR("org/web", "c", "main", "t")
+	e.gh.ClosePR("org/idle", e.gh.AddPR("org/idle", "d", "main", "t"))
+	sha := func(repo string, n int) string { p, _ := e.gh.PR(repo, n); return p.HeadSHA }
+	old := e.gh.AddRun("org/api", fake.Run{HeadSHA: sha("org/api", api), WorkflowID: 1, Name: "test", Status: "in_progress"})
+
+	e.clock.Advance(7*time.Hour - time.Minute)
+	e.gh.AddRun("org/web", fake.Run{HeadSHA: sha("org/web", web), WorkflowID: 1, Name: "test", Status: "completed", Conclusion: "failure"})
+	e.clock.Advance(time.Minute)
+	cursor := core.PollCursor{At: e.clock.Now()}
+	e.gh.UpdateRun("org/api", old, "completed", "failure")
+	refs, _, err := src.Changed(ctx, cursor)
+	require.NoError(t, err)
+	require.Empty(t, refs, "a run created over 6 hours before the cursor is not listed, one updated before it is ignored")
+	require.Equal(t, 1, count(e, "GET /repos/org/api/actions/runs"))
+	require.Equal(t, 1, count(e, "GET /repos/org/web/actions/runs"))
+	require.Zero(t, count(e, "GET /repos/org/idle/actions/runs"), "a repository without open pull requests")
+
+	e.clock.Advance(time.Minute)
+	e.gh.AddRun("org/api", fake.Run{HeadSHA: sha("org/api", api), WorkflowID: 2, Name: "lint", Status: "in_progress"})
+	e.gh.AddRun("org/api", fake.Run{HeadSHA: sha("org/api", closed), WorkflowID: 1, Name: "test", Status: "completed",
+		Conclusion: "failure", NoPullRequests: true})
+	for range 2 { // a fork: mapped through the commit, asked once
+		e.gh.AddRun("org/web", fake.Run{HeadSHA: sha("org/web", web), WorkflowID: 2, Name: "lint", Status: "queued", NoPullRequests: true})
+	}
+	e.gh.AddRun("org/web", fake.Run{HeadSHA: sha("org/api", api), WorkflowID: 3, Name: "x", Status: "queued", NoPullRequests: true})
+	e.gh.AddComment("org/api", api, fake.User{Login: "alice"}, "also updated")
+	refs, _, err = src.Changed(ctx, cursor)
+	require.NoError(t, err)
+	require.Equal(t, []core.EntityRef{
+		{Source: "github", Kind: "pr", ID: "org/api#1"},
+		{Source: "github", Kind: "pr", ID: "org/web#1"},
+	}, refs, "once each; the closed pull request and the commit of another repository's are ignored")
+	require.Equal(t, 1, count(e, "GET /repos/org/web/commits/"+sha("org/web", web)+"/pulls"))
+	require.Equal(t, 1, count(e, "GET /repos/org/api/commits/"+sha("org/api", closed)+"/pulls"))
+	require.Zero(t, count(e, "GET /repos/org/idle/actions/runs"))
+}
+
+// TestChangedCIOrgPattern: one search finds the open pull requests of
+// every scope; runs are listed only in configured repositories.
+func TestChangedCIOrgPattern(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	src := github.NewSource(e.c, github.Config{Repos: []string{"Org/*", "other/x"}}, e.clock)
+	api := e.gh.AddPR("org/api", "a", "main", "t")
+	x := e.gh.AddPR("other/x", "b", "main", "t")
+	third := e.gh.AddPR("third/y", "c", "main", "t")
+	e.clock.Advance(time.Hour)
+	cursor := core.PollCursor{At: e.clock.Now()}
+	for _, pr := range []struct {
+		repo string
+		n    int
+	}{{"org/api", api}, {"other/x", x}, {"third/y", third}} {
+		p, _ := e.gh.PR(pr.repo, pr.n)
+		e.gh.AddRun(pr.repo, fake.Run{HeadSHA: p.HeadSHA, WorkflowID: 1, Name: "test", Status: "in_progress"})
+	}
+	refs, _, err := src.Changed(ctx, cursor)
+	require.NoError(t, err)
+	require.Equal(t, []core.EntityRef{
+		{Source: "github", Kind: "pr", ID: "org/api#1"},
+		{Source: "github", Kind: "pr", ID: "other/x#1"},
+	}, refs)
+	require.Equal(t, 5, count(e, "GET /search/issues"), "2 per scope and 1 for open pull requests")
+	require.Zero(t, count(e, "GET /repos/third/y/actions/runs"))
+}
+
+// TestCIFailedByPolling: a failing run is noticed by polling alone and
+// diffs to pr.ci_failed; a rerun failing again does so once more.
+func TestCIFailedByPolling(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	src, d := e.source(), github.NewDiffer("my-bot")
+	n := e.gh.AddPR("org/api", "ci", "main", "t")
+	pr, _ := e.gh.PR("org/api", n)
+	ref := core.EntityRef{Source: "github", Kind: "pr", ID: "org/api#1"}
+	var last *core.EntitySnapshot
+	cur := core.PollCursor{Name: "poll:github"}
+	// poll runs a pass as the poller and reconciler do and returns the
+	// events of the polled pull request.
+	poll := func() []string {
+		t.Helper()
+		refs, next, err := src.Changed(ctx, cur)
+		require.NoError(t, err)
+		require.Equal(t, []core.EntityRef{ref}, refs)
+		cur = next
+		snap, err := src.Fetch(ctx, ref)
+		require.NoError(t, err)
+		evs, err := d.Diff(last, snap)
+		require.NoError(t, err)
+		last = &snap
+		return types(evs)
+	}
+	require.Empty(t, poll(), "baseline")
+
+	e.clock.Advance(time.Minute)
+	run := e.gh.AddRun("org/api", fake.Run{HeadSHA: pr.HeadSHA, WorkflowID: 1, Name: "test", Status: "in_progress"})
+	e.clock.Advance(5 * time.Minute)
+	e.gh.UpdateRun("org/api", run, "completed", "failure")
+	e.clock.Advance(time.Minute)
+	require.Equal(t, []string{"pr.ci_failed"}, poll())
+
+	e.clock.Advance(5 * time.Minute)
+	e.gh.UpdateRun("org/api", run, "in_progress", "")
+	e.clock.Advance(time.Minute)
+	require.Empty(t, poll(), "the rerun is pending")
+	e.clock.Advance(5 * time.Minute)
+	e.gh.UpdateRun("org/api", run, "completed", "failure")
+	e.clock.Advance(time.Minute)
+	require.Equal(t, []string{"pr.ci_failed"}, poll())
+}
+
+// TestWebhookWorkflowRun: a workflow_run delivery yields the pull
+// requests the run lists or, when it lists none, those of its commit.
+func TestWebhookWorkflowRun(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	src := github.NewSource(e.c, github.Config{WebhookSecret: "s3", Repos: []string{"org/api"}}, e.clock)
+	n := e.gh.AddPR("org/api", "a", "main", "t")
+	pr, _ := e.gh.PR("org/api", n)
+	want := []core.EntityRef{{Source: "github", Kind: "pr", ID: "org/api#1"}}
+	listed := `{"action":"completed","repository":{"full_name":"org/api"},"workflow_run":{"id":5,"head_sha":"x","pull_requests":[{"number":1}]}}`
+	fork := `{"action":"requested","repository":{"full_name":"org/api"},"workflow_run":{"id":6,"head_sha":"` + pr.HeadSHA + `","pull_requests":[]}}`
+	other := `{"action":"completed","repository":{"full_name":"org/web"},"workflow_run":{"id":7,"head_sha":"x","pull_requests":[{"number":1}]}}`
+	hook := func(body, sig string) ([]core.EntityRef, error) {
+		h := http.Header{}
+		h.Set("X-GitHub-Event", "workflow_run")
+		h.Set("X-Hub-Signature-256", sig)
+		return src.Webhook(ctx, h, []byte(body))
+	}
+
+	refs, err := hook(listed, sign("s3", listed))
+	require.NoError(t, err)
+	require.Equal(t, want, refs)
+	require.Zero(t, count(e, "GET /repos/org/api/commits/x/pulls"), "the run's list is used as is")
+
+	refs, err = hook(fork, sign("s3", fork))
+	require.NoError(t, err)
+	require.Equal(t, want, refs)
+	require.Equal(t, 1, count(e, "GET /repos/org/api/commits/"+pr.HeadSHA+"/pulls"))
+
+	refs, err = hook(other, sign("s3", other))
+	require.NoError(t, err)
+	require.Nil(t, refs, "other repository")
+
+	_, err = hook(listed, sign("nope", listed))
+	require.ErrorIs(t, err, core.ErrUnauthorized)
+}
+
+// TestFakeWorkflowRunWebhook: the fake delivers a workflow_run webhook
+// when a run is added or updated, without touching the pull request.
+func TestFakeWorkflowRunWebhook(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	src := github.NewSource(e.c, github.Config{WebhookSecret: "s3", Repos: []string{"org/api"}}, e.clock)
+	type delivery struct {
+		h    http.Header
+		body []byte
+	}
+	got := make(chan delivery, 10)
+	recv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got <- delivery{r.Header.Clone(), body}
+	}))
+	t.Cleanup(recv.Close)
+	n := e.gh.AddPR("org/api", "a", "main", "t")
+	pr, _ := e.gh.PR("org/api", n)
+	e.gh.SetWebhook(recv.URL, "s3")
+	e.clock.Advance(time.Minute)
+
+	run := e.gh.AddRun("org/api", fake.Run{HeadSHA: pr.HeadSHA, WorkflowID: 1, Name: "test", Status: "queued"})
+	e.gh.UpdateRun("org/api", run, "completed", "failure")
+	e.gh.AddRun("org/api", fake.Run{HeadSHA: pr.HeadSHA, WorkflowID: 2, Name: "lint", Status: "queued", NoPullRequests: true})
+	for range 3 {
+		select {
+		case d := <-got:
+			require.Equal(t, "workflow_run", d.h.Get("X-GitHub-Event"))
+			refs, err := src.Webhook(ctx, d.h, d.body)
+			require.NoError(t, err)
+			require.Equal(t, []core.EntityRef{{Source: "github", Kind: "pr", ID: "org/api#1"}}, refs)
+		case <-time.After(5 * time.Second):
+			t.Fatal("no webhook delivered")
+		}
+	}
+	select {
+	case d := <-got:
+		t.Fatalf("unexpected delivery %s %s", d.h.Get("X-GitHub-Event"), d.body)
+	case <-time.After(100 * time.Millisecond):
+	}
+	after, _ := e.gh.PR("org/api", n)
+	require.True(t, after.Updated.Equal(pr.Updated), "runs do not update the pull request")
 }

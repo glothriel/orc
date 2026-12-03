@@ -117,7 +117,7 @@ func (r *EventRouter) trigger(ctx context.Context, def core.Definition, ev core.
 		return nil
 	}
 	id, err := r.d.Starter.Start(ctx, core.StartRequest{Definition: def.Name, Subject: ev.Subject,
-		Input: map[string]any{"subject": ev.Subject, "event": evMap}, InstanceID: TriggeredID(def.Name, ev)})
+		Input: map[string]any{"subject": ev.Subject, "event": evMap}, InstanceID: TriggeredID(def.Name, ev), TriggerKey: ev.DedupeKey})
 	if errors.Is(err, core.ErrInvalidInput) {
 		r.d.Logger.Warn("trigger input rejected", "definition", def.Name, "err", err)
 		return nil

@@ -81,7 +81,7 @@ type WaitRequest struct {
 	InstanceID     string
 	Prefix         string
 	Events         []EventFilter
-	// Since is the start of the visit before the wait (see
+	// Since starts the window of the wait visit (see
 	// ExecContext.EventsSince); Exclude are the events the instance
 	// already consumed.
 	Since   time.Time
@@ -96,8 +96,11 @@ type WaitRequest struct {
 
 // WaitResult is the outcome of waiting for an event.
 type WaitResult struct {
-	Event    Event
-	TimedOut bool
+	Event Event
+	// FromPending: Event is one of WaitRequest.Pending, taken without
+	// subscribing; the wait looked at no other event.
+	FromPending bool
+	TimedOut    bool
 	// Interrupted: the wait was cut short, by an interrupt of its
 	// instance (ErrInterrupted from Recv) or by EventWaiter.Cancel.
 	Interrupted bool

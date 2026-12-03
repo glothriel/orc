@@ -26,6 +26,8 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/comments", g.createComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", g.updateComment)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/labels", g.addLabels)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", g.listRuns)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/commits/{sha}/pulls", g.commitPulls)
 	mux.HandleFunc("GET /repos/{owner}/{repo}", g.getRepo)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/contents/{path...}", g.getContent)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", g.getInstallation)
@@ -35,6 +37,7 @@ func (g *GitHub) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		g.requests = append(g.requests, r.Method+" "+r.URL.Path)
 		if appEndpoint(r) {
 			if err := g.checkJWTLocked(r.Header.Get("Authorization")); err != nil {
 				writeErr(w, http.StatusUnauthorized, err.Error())
@@ -101,7 +104,7 @@ func pullJSON(p *PR) map[string]any {
 		labels = append(labels, map[string]any{"name": l})
 	}
 	out := map[string]any{"number": p.Number, "html_url": htmlURL(p.Repo, p.Number), "state": p.State, "merged": p.Merged,
-		"title": p.Title, "body": p.Body, "labels": labels, "head": map[string]any{"ref": p.Head}, "base": map[string]any{"ref": p.Base},
+		"title": p.Title, "body": p.Body, "labels": labels, "head": map[string]any{"ref": p.Head, "sha": p.HeadSHA}, "base": map[string]any{"ref": p.Base},
 		"user": userJSON(User{Login: "author"}), "merged_by": nil}
 	if p.Merged {
 		out["merged_by"] = userJSON(p.MergedBy)
@@ -127,19 +130,23 @@ func (g *GitHub) search(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []any{}
 	issues, prs := !strings.Contains(q, "is:pr"), !strings.Contains(q, "is:issue")
+	open := strings.Contains(q, "is:open")
+	seen := map[string]bool{} // scopes are ORed: an item matching several is listed once
 	for _, m := range repoQ.FindAllStringSubmatch(q, -1) {
 		scope := m[1]
 		if strings.HasPrefix(m[0], "org:") {
 			scope += "/*"
 		}
 		for _, p := range g.prsOf(scope) {
-			if prs && !p.Updated.Before(since) {
+			if prs && !p.Updated.Before(since) && (!open || p.State == "open") && !seen[key(p.Repo, p.Number)] {
+				seen[key(p.Repo, p.Number)] = true
 				items = append(items, map[string]any{"number": p.Number, "pull_request": map[string]any{},
 					"repository_url": "https://api.github.test/repos/" + p.Repo})
 			}
 		}
 		for _, is := range g.issuesOf(scope) {
-			if issues && !is.Updated.Before(since) {
+			if issues && !is.Updated.Before(since) && (!open || is.State == "open") && !seen[key(is.Repo, is.Number)] {
+				seen[key(is.Repo, is.Number)] = true
 				items = append(items, map[string]any{"number": is.Number, "repository_url": "https://api.github.test/repos/" + is.Repo})
 			}
 		}

@@ -14,6 +14,8 @@ const (
 	EventMerged          = "pr.merged"
 	EventClosed          = "pr.closed"
 	EventLabelAdded      = "pr.label_added"
+	EventCIFailed        = "pr.ci_failed"
+	EventCIPassed        = "pr.ci_passed"
 )
 
 // Event types of issues.
@@ -24,7 +26,8 @@ const (
 
 // Differ computes pull request and issue events from two snapshots. On
 // the first read labels are compared with the empty set and reviews,
-// comments and the state are a baseline without events.
+// comments, the state and CI are a baseline without events (so is CI of a
+// snapshot stored before it was recorded).
 type Differ struct {
 	botLogin string
 }
@@ -98,7 +101,31 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	case p.State != "closed" && c.State == "closed" && !c.Merged:
 		out = append(out, newEvent(EventClosed, "closed@"+taken, actor{}, nil))
 	}
+	if typ, extra, ok := ciEvent(p.CI, c.CI); ok {
+		out = append(out, newEvent(typ, c.CI.SHA+"@"+taken, actor{Bot: true}, extra))
+	}
 	return out, nil
+}
+
+// ciEvent returns pr.ci_failed or pr.ci_passed with its data when cur
+// reached failure or success on a new commit or from another state; prev
+// without a state (not recorded) is a baseline. CI is not a person, so
+// its events come from a bot.
+func ciEvent(prev, cur ci) (string, map[string]any, bool) {
+	if prev.State == "" || (prev.State == cur.State && prev.SHA == cur.SHA) {
+		return "", nil, false
+	}
+	switch cur.State {
+	case ciFailure:
+		failed := make([]any, 0, len(cur.Failed))
+		for _, r := range cur.Failed {
+			failed = append(failed, map[string]any{"workflow": r.Workflow, "conclusion": r.Conclusion, "url": r.URL})
+		}
+		return EventCIFailed, map[string]any{"sha": cur.SHA, "failed": failed}, true
+	case ciSuccess:
+		return EventCIPassed, map[string]any{"sha": cur.SHA}, true
+	}
+	return "", nil, false
 }
 
 func (d *Differ) actor(a actor) core.Actor {

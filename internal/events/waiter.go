@@ -34,7 +34,8 @@ type delivery struct {
 
 // Wait takes the earliest pending event (req.Pending: received by an
 // earlier wait of the instance, not taken) that the subscription accepts,
-// regardless of req.Since, without subscribing. Otherwise it subscribes in
+// regardless of req.Since, without subscribing (WaitResult.FromPending).
+// Otherwise it subscribes in
 // the step <prefix>/subscribe: an inbox event since req.Since that the
 // subscription accepts is returned at once (the event came before the
 // subscription; consumed events in req.Exclude are skipped); otherwise the
@@ -53,7 +54,7 @@ func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest)
 	anyTime.Since = time.Time{}
 	for _, ev := range req.Pending {
 		if Accepts(anyTime, ev) {
-			return core.WaitResult{Event: ev}, nil
+			return core.WaitResult{Event: ev, FromPending: true}, nil
 		}
 	}
 	var early *core.Event

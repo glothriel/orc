@@ -11,6 +11,10 @@ type RunInput struct {
 	ParentNode     string
 	Key            string
 	Subject        string
+	// TriggerKey is the dedupe key of the event that started the
+	// instance (a trigger), consumed from its start: none of its waits
+	// takes it.
+	TriggerKey string `json:",omitempty"`
 }
 
 // InstanceStatus is the closed set of instance statuses.
@@ -76,9 +80,13 @@ type InstanceState struct {
 	// Ports holds the port taken by the last visit of each node.
 	Ports map[string]string
 	Event *Event
-	// LastStartedAt is when the last node visit started; Consumed lists
-	// the dedupe keys of the events consumed by wait visits, in order.
+	// LastStartedAt is when the last node visit started. WaitEnded maps
+	// a wait node to the end of its last visit that subscribed (the start
+	// of the visit after it): the windows of waits
+	// (ExecContext.EventsSince). Consumed lists the dedupe keys of the
+	// events consumed by wait visits, in order.
 	LastStartedAt time.Time
+	WaitEnded     map[string]time.Time `json:",omitempty"`
 	Consumed      []string
 	// Pending are events a wait of the instance received but did not take
 	// (WaitResult.Leftover), ordered by At; the next waits are offered

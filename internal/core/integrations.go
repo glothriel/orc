@@ -46,4 +46,6 @@ type StartRequest struct {
 	Input      map[string]any
 	// InstanceID is generated when empty.
 	InstanceID string
+	// TriggerKey is the dedupe key of the starting event (RunInput).
+	TriggerKey string
 }

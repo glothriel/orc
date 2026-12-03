@@ -246,8 +246,8 @@ func TestWaitTimeoutNoLeftover(t *testing.T) {
 }
 
 // TestWaitTakesPending: a pending event the wait accepts is taken at once,
-// whatever its age, without subscribing; rejected and consumed pending
-// events are skipped.
+// whatever its age, without subscribing (FromPending); rejected and
+// consumed pending events are skipped.
 func TestWaitTakesPending(t *testing.T) {
 	ctx := context.Background()
 	f := newWaitFixture(t)
@@ -260,6 +260,7 @@ func TestWaitTakesPending(t *testing.T) {
 	f.start(t, "i1", map[string]any{"pending": pending, "exclude": []string{"consumed"}})
 	res := <-f.results
 	require.Equal(t, "pending", res.Event.DedupeKey, "the earliest accepted pending event, older than Since")
+	require.True(t, res.FromPending)
 	require.Empty(t, f.host.Journal("i1"), "no subscription")
 	require.NoError(t, f.host.WaitIdle(ctx))
 }

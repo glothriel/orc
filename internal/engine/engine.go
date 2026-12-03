@@ -69,6 +69,10 @@ type run struct {
 	idx map[string]core.NodeSpec
 	lib []string
 	st  core.InstanceState
+	// waited is the node of the last visit when it was a wait that
+	// subscribed (Outcome.Waited): the next visit's start is the end of
+	// that wait (InstanceState.WaitEnded).
+	waited string
 }
 
 // RunInstance is the durable workflow function. It returns an error only
@@ -101,6 +105,11 @@ func (e *Engine) RunInstance(ctx context.Context, d core.Durable, in core.RunInp
 		Vars:       copyMap(def.Vars),
 		Outputs:    map[string]map[string]any{},
 		Ports:      map[string]string{},
+		WaitEnded:  map[string]time.Time{},
+	}
+	if in.TriggerKey != "" {
+		// the event that started the instance is not one to wait for
+		r.st.Consumed = []string{in.TriggerKey}
 	}
 	if err := r.init(ctx); err != nil {
 		return r.abort(ctx, err)
@@ -180,7 +189,16 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 	}, &nr.StartedAt); err != nil {
 		return core.Outcome{}, err
 	}
-	since := r.st.LastStartedAt
+	if r.waited != "" {
+		// the wait before this visit ended when this visit started
+		// (journaled above)
+		r.st.WaitEnded[r.waited] = nr.StartedAt
+		r.waited = ""
+	}
+	since, ok := r.st.WaitEnded[spec.ID]
+	if !ok {
+		since = r.st.LastStartedAt
+	}
 	if since.IsZero() {
 		since = nr.StartedAt
 	}
@@ -220,6 +238,9 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 		}
 	}
 	r.st.Pending = pending(r.st.Pending, out.Leftover, r.st.Consumed)
+	if out.Waited {
+		r.waited = spec.ID
+	}
 	r.recordFailure(spec.ID, visit, out, exhausted)
 	if len(spec.Set) > 0 {
 		var set map[string]any

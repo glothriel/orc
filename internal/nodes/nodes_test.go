@@ -235,6 +235,14 @@ func TestWaitExecute(t *testing.T) {
 	require.Equal(t, "pr.closed", out.Port)
 	require.Equal(t, "pr.closed", out.Event.Type)
 	require.Equal(t, map[string]any{"pr": "org/a#1"}, out.Output["data"])
+	require.True(t, out.Waited, "it subscribed: the node's next window starts at its end")
+
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), events).Return([]any{map[string]any{"type": "pr.closed"}}, nil)
+	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).Return(core.WaitResult{Event: core.Event{Type: "pr.closed"}, FromPending: true}, nil)
+	out, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": events}))
+	require.NoError(t, err)
+	require.Equal(t, "pr.closed", out.Port)
+	require.False(t, out.Waited, "a pending event: the wait looked at no new event, the window stays")
 
 	ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("bad template"))
 	_, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": []any{map[string]any{"type": "e", "match": map[string]any{"x": "{{"}}}}))

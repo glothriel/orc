@@ -89,7 +89,9 @@ func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Proble
 }
 
 // Execute renders the event filters and waits for an event; the port is
-// its type (interrupted when the wait was cut short).
+// its type (interrupted when the wait was cut short). Unless it took a
+// pending event, the visit Waited: the node's next visit accepts events
+// since its end.
 func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	req := core.WaitRequest{
 		SubscriptionID: core.VisitID(x.Instance.InstanceID, x.Node, x.Visit),
@@ -126,11 +128,12 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 	if err != nil {
 		return core.Outcome{}, fmt.Errorf("wait: %w", err)
 	}
+	waited := !res.FromPending
 	switch {
 	case res.Interrupted:
-		return core.Outcome{Port: core.PortInterrupted, Output: map[string]any{}, Leftover: res.Leftover}, nil
+		return core.Outcome{Port: core.PortInterrupted, Output: map[string]any{}, Leftover: res.Leftover, Waited: waited}, nil
 	case res.TimedOut:
-		return core.Outcome{Port: PortTimeout, Output: map[string]any{}, Leftover: res.Leftover}, nil
+		return core.Outcome{Port: PortTimeout, Output: map[string]any{}, Leftover: res.Leftover, Waited: waited}, nil
 	}
 	port := res.Event.Type
 	b, err := json.Marshal(res.Event)
@@ -142,5 +145,5 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		return core.Outcome{}, fmt.Errorf("decode event: %w", err)
 	}
 	ev := res.Event
-	return core.Outcome{Port: port, Output: out, Event: &ev, Leftover: res.Leftover}, nil
+	return core.Outcome{Port: port, Output: out, Event: &ev, Leftover: res.Leftover, Waited: waited}, nil
 }

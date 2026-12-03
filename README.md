@@ -135,6 +135,12 @@ jira:                                     # optional; enables jira.comment
   poll_interval: 120s
 ```
 
+The GitHub webhook (JSON) sends the events `pull_request`,
+`pull_request_review`, `pull_request_review_comment`, `issues`,
+`issue_comment` and `workflow_run`. The token or GitHub App also needs read
+access to Actions (`actions: read`) for the CI events `pr.ci_failed` and
+`pr.ci_passed`.
+
 `edge.yaml`:
 
 ```yaml

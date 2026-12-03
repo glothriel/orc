@@ -47,7 +47,7 @@ func (s *InstanceStarter) Start(ctx context.Context, req core.StartRequest) (str
 		}
 		id = def.Name + "/" + suffix
 	}
-	if err := s.d.Host.Start(ctx, core.RunInput{InstanceID: id, DefinitionHash: def.Hash, Input: input, Subject: req.Subject}); err != nil {
+	if err := s.d.Host.Start(ctx, core.RunInput{InstanceID: id, DefinitionHash: def.Hash, Input: input, Subject: req.Subject, TriggerKey: req.TriggerKey}); err != nil {
 		return "", fmt.Errorf("start %s: %w", id, err)
 	}
 	return id, nil

@@ -133,8 +133,7 @@ func waitFor(id string, on map[string]string, types ...string) core.NodeSpec {
 // TestWaitKeepsEventsDeliveredTogether reproduces a final pull request
 // that was approved and merged in one poll batch (or while the instance
 // was down): the wait takes the approval, a script ignores it and the
-// wait runs again, so the merge must not be lost although it is older
-// than the second visit's Since.
+// wait runs again and takes the merge, pending since the first visit.
 func TestWaitKeepsEventsDeliveredTogether(t *testing.T) {
 	h := newEventsHarness(t)
 	h.tick(time.Minute)

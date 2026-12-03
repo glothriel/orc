@@ -235,10 +235,22 @@ sequenceDiagram
   per item (`<instance>/<node>/<key>`) within the `concurrency` limits (one
   per `group` by default), and leaves through `done`, `failed` or `invalid`.
   Entering it again keeps finished items and only runs new or failed ones.
-- **`wait`** subscribes to events and accepts those observed since the
-  previous node started, so a human who reacts quickly is not missed; events
-  an instance already consumed are never delivered to it twice. Each event
-  type has its own `match`, and the node leaves through the port named
+- **`wait`** subscribes to events and accepts those observed since a
+  window start of its own node. Its first visit: since the previous node
+  started, so a human who reacts quickly is not missed. A later visit of
+  the same wait node: since that node's previous visit ended (with an
+  event, `timeout` or `interrupted`), so an event that arrives while the
+  instance works between two visits (a review posted during a long agent
+  run several nodes before the wait comes back) is not missed, while one
+  the previous visit did not accept is not taken. Another wait's window
+  is not inherited: what came during earlier nodes is not taken by a
+  wait's first visit. The end of a visit is the journaled start of the
+  visit after it, so a replay computes the same windows. A visit that
+  takes a pending event (below) looks at nothing new and does not move
+  its node's window. Events an instance already consumed are never
+  delivered to it twice, and the event that started a triggered instance
+  counts as consumed from its start. Each event type has its own `match`,
+  and the node leaves through the port named
   after the type it took (or `timeout`):
 
   ```yaml
@@ -261,7 +273,9 @@ sequenceDiagram
   pending until a wait takes them or the instance ends (the API state shows
   `pending_events`). Only events delivered to a wait of the instance become
   pending: an event no wait accepted (a `resume` label added while the
-  instance waited for something else) is never replayed later. Example: a
+  instance waited for something else) is not pending; only a later visit
+  of a wait node whose window holds it (it came after that node's
+  previous visit ended) can still take it. Example: a
   final pull request approved and merged in one poll; the wait takes the
   approval, a script ignores it, the wait runs again and takes the pending
   merge.
@@ -371,15 +385,15 @@ Webhooks only say "this entity changed"; the CP then fetches the entity and
 diffs it with its last snapshot. Events therefore look the same whether they
 come from a webhook or a poller, and nothing is lost when a webhook is
 dropped. Events: `pr.label_added`, `pr.review_submitted`, `pr.comment_added`,
-`pr.merged`, `pr.closed`, `issue.label_added`, `issue.comment_added`,
-`jira.label_added`, `jira.comment_added`, ... Each has a dedupe key
-(comment or review id, label and snapshot time) and an actor; `author:
-humans` in `match` means "not a bot". The actor is a bot when the account
-is (`bot_login`, `bot_account_id`, GitHub type Bot) and on every comment
-carrying orc's marker (below), so orc's own comments never wake a wait for
-humans even when orc posts with a person's token. Labels have no actor
-(snapshots do not say who added them), so any label counts as human.
-Labels act only when added.
+`pr.merged`, `pr.closed`, `pr.ci_failed`, `pr.ci_passed`, `issue.label_added`,
+`issue.comment_added`, `jira.label_added`, `jira.comment_added`, ... Each has
+a dedupe key (comment or review id, label, head commit and snapshot time) and
+an actor; `author: humans` in `match` means "not a bot". The actor is a bot
+when the account is (`bot_login`, `bot_account_id`, GitHub type Bot) and on
+every comment carrying orc's marker (below), so orc's own comments never
+wake a wait for humans even when orc posts with a person's token. Labels
+have no actor (snapshots do not say who added them), so any label counts as
+human. Labels act only when added.
 
 Events raised inside orc for one instance are **directed**: `Event.Instance`
 names the instance, only its waits can receive the event, and it starts no
@@ -391,6 +405,24 @@ webhook is enough) are accepted from every matching repository, and a
 GitHub App finds its installation through the first entry (the
 organization's installation for `org/*`). Nothing in the configuration has
 to list the repositories a plan will touch.
+
+CI is the GitHub Actions workflow runs of a pull request's head commit,
+the latest run of each workflow. Its state is `none` (no runs), `pending`
+(a run not completed), `failure` (a run failed, timed out or failed to
+start) or `success`; cancelled, skipped and neutral runs are not failures,
+and a failure is reported only once every run has finished. `pr.ci_failed`
+and `pr.ci_passed` are raised when the state turns to failure or success,
+or is failure or success for a new head commit; the first read is a
+baseline. Their actor is a bot; data: `repo`, `number`, `pr`, `sha`, and
+for `pr.ci_failed` `failed: [{workflow, conclusion, url}]`. A run does not
+update its pull request, so the poller also lists the Actions runs of every
+configured repository with an open pull request (found by one `is:pr
+is:open` search over all scopes), created since the cursor minus 6 hours and
+updated since the cursor, and maps them to pull requests through the run's
+`pull_requests` or, when empty (forks), `commits/{sha}/pulls`; webhooks
+accept `workflow_run`. For `org/*` on a large organization this costs one
+runs request per repository with an open pull request per pass, and the
+search returns at most 1000 results: webhooks are preferable there.
 
 GitHub authenticates with a token or a GitHub App (JWT, installation tokens
 cached until shortly before expiry). Comments written by orc carry a marker

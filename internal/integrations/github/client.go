@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // SourceName is the name of the source and EntityRef.Source.
@@ -176,6 +177,9 @@ type pull struct {
 	MergedBy *user   `json:"merged_by"`
 	Labels   []label `json:"labels"`
 	User     user    `json:"user"`
+	Head     struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
 }
 
 type issue struct {
@@ -206,4 +210,24 @@ type reviewComment struct {
 	Line         *int   `json:"line"`
 	OriginalLine *int   `json:"original_line"`
 	Body         string `json:"body"`
+}
+
+// workflowRun is a GitHub Actions workflow run; the API returns its latest
+// attempt (a rerun keeps the ID and raises RunAttempt). PullRequests are
+// the pull requests of its head commit GitHub links it to (empty for a
+// pull request from a fork and for some push runs).
+type workflowRun struct {
+	ID           int64     `json:"id"`
+	WorkflowID   int64     `json:"workflow_id"`
+	Name         string    `json:"name"`
+	HeadSHA      string    `json:"head_sha"`
+	RunAttempt   int       `json:"run_attempt"`
+	Status       string    `json:"status"`
+	Conclusion   string    `json:"conclusion"`
+	HTMLURL      string    `json:"html_url"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	PullRequests []struct {
+		Number int `json:"number"`
+	} `json:"pull_requests"`
 }

@@ -6,15 +6,17 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 )
 
-// SetWebhook makes the fake deliver a signed pull_request (issues) webhook
-// to url after every change of a pull request (issue), like a GitHub
-// repository webhook
-// (only the repository and the number are sent: orc reconciles the rest).
+// SetWebhook makes the fake deliver a signed pull_request (issues,
+// workflow_run) webhook to url after every change of a pull request
+// (issue, workflow run), like a GitHub repository webhook (only the
+// repository and the number, or the run's ID, head commit and pull
+// requests, are sent: orc reconciles the rest).
 // An empty url turns delivery off. Deliveries run in the background; a
 // failed one is lost, as with GitHub.
 func (g *GitHub) SetWebhook(url, secret string) {
@@ -35,6 +37,17 @@ func (g *GitHub) notifyLocked(p *PR) {
 // notifyIssueLocked queues a webhook delivery for a changed issue.
 func (g *GitHub) notifyIssueLocked(is *Issue) {
 	g.deliverLocked("issues", fmt.Sprintf(`{"action":"edited","repository":{"full_name":%q},"issue":{"number":%d}}`, is.Repo, is.Number))
+}
+
+// notifyRunLocked queues a workflow_run webhook delivery for a run of
+// repo (its ID, head commit and pull requests, as listed by listRuns).
+func (g *GitHub) notifyRunLocked(repo string, rn *run, action string) {
+	payload, err := json.Marshal(map[string]any{"action": action, "repository": map[string]any{"full_name": repo},
+		"workflow_run": map[string]any{"id": rn.id, "head_sha": rn.HeadSHA, "pull_requests": g.runPullsLocked(repo, rn)}})
+	if err != nil {
+		panic(err)
+	}
+	g.deliverLocked("workflow_run", string(payload))
 }
 
 func (g *GitHub) deliverLocked(event, payload string) {

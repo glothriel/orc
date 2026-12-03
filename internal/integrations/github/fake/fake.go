@@ -1,13 +1,16 @@
 // Package fake is an in-memory GitHub: it implements the pull request,
 // comment and repository file boundaries directly and serves the REST
 // endpoints used by the GitHub client and source over httptest, on the
-// same state. Tests add issues, reviews, comments, labels and merges.
+// same state. Tests add issues, reviews, comments, labels, merges and
+// workflow runs.
 // Issues and pull requests share the numbers of a repository, as on
 // GitHub.
 package fake
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http/httptest"
 	"sort"
@@ -52,6 +55,7 @@ type PR struct {
 	Title    string
 	Body     string
 	Head     string
+	HeadSHA  string
 	Base     string
 	State    string
 	Merged   bool
@@ -90,11 +94,14 @@ type GitHub struct {
 	issues map[string]*Issue
 	files  map[string]string
 	repos  map[string]core.Repository
+	runs   map[string][]*run
 	merger Merger
 	app    *App
 	// tokensIssued counts installation tokens (App)
 	tokensIssued int
-	srv          *httptest.Server
+	// requests served, "METHOD /path" (Requests)
+	requests []string
+	srv      *httptest.Server
 	// webhook delivery (SetWebhook)
 	hookURL, hookSecret string
 	hooks               sync.WaitGroup
@@ -104,7 +111,8 @@ type GitHub struct {
 // token, when set, is required by the server as a bearer token.
 func New(clock core.Clock, bot, token string) *GitHub {
 	return &GitHub{clock: clock, token: token, bot: User{Login: bot, Bot: true}, nextID: 1000,
-		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, repos: map[string]core.Repository{}}
+		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, repos: map[string]core.Repository{},
+		runs: map[string][]*run{}}
 }
 
 // SetMerger installs a hook run on every merge (tests move git branches
@@ -214,7 +222,7 @@ func (g *GitHub) threadLocked(repo string, n int) (thread, error) {
 
 func (g *GitHub) addPRLocked(repo, head, base, title, body string) int {
 	n := g.nextNumberLocked(repo)
-	p := &PR{Repo: repo, Number: n, Title: title, Body: body, Head: head, Base: base, State: "open", Labels: []string{}}
+	p := &PR{Repo: repo, Number: n, Title: title, Body: body, Head: head, HeadSHA: headSHA(repo, n, head), Base: base, State: "open", Labels: []string{}}
 	g.touch(p)
 	g.prs[key(repo, n)] = p
 	return n
@@ -242,6 +250,23 @@ func (g *GitHub) PR(repo string, n int) (PR, bool) {
 	c := *p
 	c.Labels = append([]string(nil), p.Labels...)
 	return c, true
+}
+
+// headSHA is the deterministic head commit (40 hex digits, as a Git
+// SHA-1) of a new pull request.
+func headSHA(repo string, n int, head string) string {
+	sum := sha256.Sum256([]byte(key(repo, n) + ":" + head))
+	return hex.EncodeToString(sum[:20])
+}
+
+// SetHeadSHA moves the head commit of a pull request (a push to its
+// branch, which updates the pull request).
+func (g *GitHub) SetHeadSHA(repo string, n int, sha string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := g.prs[key(repo, n)]
+	p.HeadSHA = sha
+	g.touch(p)
 }
 
 // AddReview submits a review (state APPROVED, CHANGES_REQUESTED,
@@ -382,6 +407,14 @@ func (g *GitHub) SetFile(repo, path, content string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.files[repo+":"+strings.TrimLeft(path, "/")] = content
+}
+
+// Requests returns the requests served so far as "METHOD /path" (without
+// the query).
+func (g *GitHub) Requests() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.requests...)
 }
 
 // Server returns the HTTP server of the fake (started on first use;

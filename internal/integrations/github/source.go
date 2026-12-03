@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type prState struct {
 	Labels   []string  `json:"labels"`
 	Reviews  []rev     `json:"reviews"`
 	Comments []comment `json:"comments"`
+	CI       ci        `json:"ci"`
 }
 
 type actor struct {
@@ -85,9 +87,10 @@ func NewSource(c *Client, cfg Config, clock core.Clock) *Source {
 }
 
 // Changed searches pull requests and issues updated since the cursor in
-// every configured repository (one search per organization for org/*);
-// the next cursor is the time of this pass minus 2 minutes (a zero cursor
-// starts 2 minutes back).
+// every configured repository (one search per organization for org/*) and
+// adds the open pull requests whose workflow runs changed since the
+// cursor (ciChanged), each once; the next cursor is the time of this pass
+// minus 2 minutes (a zero cursor starts 2 minutes back).
 func (s *Source) Changed(ctx context.Context, since core.PollCursor) ([]core.EntityRef, core.PollCursor, error) {
 	now := s.clock.Now()
 	from := since.At
@@ -109,6 +112,15 @@ func (s *Source) Changed(ctx context.Context, since core.PollCursor) ([]core.Ent
 					refs = append(refs, kind.ref(f.repo, f.number))
 				}
 			}
+		}
+	}
+	ciRefs, err := s.ciChanged(ctx, from)
+	if err != nil {
+		return nil, since, err
+	}
+	for _, ref := range ciRefs {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
 		}
 	}
 	return refs, core.PollCursor{Name: since.Name, At: now.Add(-cursorLag)}, nil
@@ -191,9 +203,11 @@ func issueRef(repo string, n int) core.EntityRef {
 
 // Webhook verifies X-Hub-Signature-256 and returns the pull request of a
 // pull_request, pull_request_review, pull_request_review_comment or
-// issue_comment (on a pull request) delivery, or the issue of an issues or
-// issue_comment (on an issue) delivery, in a configured repository.
-func (s *Source) Webhook(_ context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
+// issue_comment (on a pull request) delivery, the issue of an issues or
+// issue_comment (on an issue) delivery, or the pull requests of the run
+// of a workflow_run delivery (mapped as by the poller, runPRs), in a
+// configured repository.
+func (s *Source) Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
 	h := http.Header(headers)
 	sig, ok := strings.CutPrefix(h.Get("X-Hub-Signature-256"), "sha256=")
 	got, err := hex.DecodeString(sig)
@@ -216,6 +230,7 @@ func (s *Source) Webhook(_ context.Context, headers map[string][]string, body []
 			Number      int             `json:"number"`
 			PullRequest json.RawMessage `json:"pull_request"`
 		} `json:"issue"`
+		WorkflowRun *workflowRun `json:"workflow_run"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, fmt.Errorf("github webhook: %w", err)
@@ -236,12 +251,28 @@ func (s *Source) Webhook(_ context.Context, headers map[string][]string, body []
 		default:
 			return []core.EntityRef{issueRef(p.Repository.FullName, p.Issue.Number)}, nil
 		}
+	case "workflow_run":
+		if p.WorkflowRun == nil {
+			return nil, nil
+		}
+		// Without the poller's open set every mapped pull request is
+		// returned; a closed one whose CI did not change diffs to nothing.
+		numbers, err := runPRs(ctx, s.c, p.Repository.FullName, []workflowRun{*p.WorkflowRun})
+		if err != nil {
+			return nil, err
+		}
+		var refs []core.EntityRef
+		for _, n := range numbers {
+			refs = append(refs, prRef(p.Repository.FullName, n))
+		}
+		return refs, nil
 	}
 	return nil, nil
 }
 
 // Fetch reads a pull request (its reviews with their comments, issue
-// comments and labels) or an issue (title, body, comments and labels).
+// comments, labels and the GitHub Actions result of its head commit) or
+// an issue (title, body, comments and labels).
 func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnapshot, error) {
 	repo, n, err := splitTarget(ref.ID)
 	if err != nil {
@@ -268,8 +299,12 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
+	checks, err := s.fetchCI(ctx, repo, pr.Head.SHA)
+	if err != nil {
+		return core.EntitySnapshot{}, err
+	}
 	st := prState{Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
-		Labels: []string{}, Reviews: []rev{}, Comments: []comment{}}
+		Labels: []string{}, Reviews: []rev{}, Comments: []comment{}, CI: checks}
 	for _, l := range pr.Labels {
 		st.Labels = append(st.Labels, l.Name)
 	}
