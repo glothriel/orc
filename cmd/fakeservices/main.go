@@ -67,6 +67,7 @@ func run(ctx context.Context, o options) error {
 	jira := jirafake.New(clock, botAccount, jiraEmail, jiraToken)
 	repos := strings.Split(o.repos, ",")
 	for _, repo := range repos {
+		gh.SetPermission(repo, "alice", "write")
 		b, err := os.ReadFile(filepath.Join(o.seed, repo, ".orc", "repo.yaml"))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // no manifest: the defaults

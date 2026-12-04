@@ -102,6 +102,7 @@ func newParallelFixture(t *testing.T) *demoFixture {
 	bare := makeRemote(t, f.remotes, parallelRepo, map[string]string{".orc/repo.yaml": manifest, "README.md": "app\n"})
 	commitBranch(t, bare, "feature", map[string]string{"FEATURE.md": "feature\n"})
 	f.gh.SetFile(parallelRepo, ".orc/repo.yaml", manifest)
+	f.gh.SetPermission(parallelRepo, "alice", "write")
 	f.gh.SetMerger(gitMerger(f.remotes))
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
