@@ -2,6 +2,7 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react'
 import type { InstanceDetail, NodeRun } from '../api'
 import { type Layout, NODE_H, NODE_W, itemId } from './layout'
+import { visitInfo } from './visits'
 import { GroupNodeView, ItemNodeView, StackNodeView, StepNodeView } from './nodes'
 
 export const nodeTypes = {
@@ -28,6 +29,7 @@ export function buildGraph(d: InstanceDetail, lay: Layout, selected: string | nu
   const budgets = d.state?.budgets ?? {}
   const ports = d.state?.ports ?? {}
   const current = d.instance.status === 'running' ? d.state?.node : undefined
+  const info = visitInfo(d)
   const nodes: Node[] = []
   const edges: Edge[] = []
 
@@ -40,6 +42,10 @@ export function buildGraph(d: InstanceDetail, lay: Layout, selected: string | nu
       visits: visits[n.id] ?? 0,
       budget: n.budget ? `${budgets[n.budget] ?? 0}/${n.budget_max ?? '?'}` : undefined,
       current: n.id === current,
+      attention: n.id === current ? info.attention : undefined,
+      blocking: n.id === info.failed,
+      dimmed: !info.visited.has(n.id),
+      recovered: info.recovered.get(n.id) ?? 0,
     }
     const run = typeof n.attrs?.run === 'string' ? n.attrs.run : ''
     const m = maps.get(n.id)
@@ -84,15 +90,15 @@ export function buildGraph(d: InstanceDetail, lay: Layout, selected: string | nu
   const ids = new Set(d.definition.nodes.map((n) => n.id))
   for (const e of d.definition.edges) {
     if (!ids.has(e.from) || !ids.has(e.to)) continue
-    const taken = ports[e.from] === e.port
+    const taken = info.taken.has(`${e.from}:${e.port}`) || ports[e.from] === e.port
     edges.push({
       id: `${e.from}:${e.port}`,
       source: e.from,
       target: e.to,
       label: e.port,
-      className: taken ? 'taken' : undefined,
+      className: taken ? 'taken' : 'untaken',
       markerEnd: { type: MarkerType.ArrowClosed },
-      style: taken ? { strokeWidth: 3 } : undefined,
+      style: taken ? { strokeWidth: 3 } : { strokeDasharray: '5 4' },
       labelStyle: taken ? { fontWeight: 700 } : undefined,
     })
   }

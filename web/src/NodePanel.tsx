@@ -47,6 +47,14 @@ export function NodePanel({ detail, node, onClose }: { detail: InstanceDetail; n
                     <Status status={r.status} />
                   </td>
                   <td>{r.port}</td>
+                  <td className="small">
+                    {r.status === 'failed' &&
+                      (detail.state?.failure?.node === node.id && detail.state.failure.visit === r.visit ? (
+                        <span className="error">blocking now</span>
+                      ) : (
+                        <span className="muted">recovered</span>
+                      ))}
+                  </td>
                   <td className="muted small">{formatTime(r.started_at)}</td>
                 </tr>
               ))}
