@@ -72,7 +72,7 @@ func chatJob(p handlers.ChatParams) core.Job {
 func TestChatHandler(t *testing.T) {
 	ctx := context.Background()
 	repos := []core.RepoRef{{Repo: "org/specs", Branch: "spec/1", ReadOnly: true}, {Repo: "org/api", ReadOnly: true}}
-	ws := core.WorkspaceDir{Path: "/chats/c", Repos: []core.RepoDir{
+	ws := core.WorkspaceDir{Path: "/chats/c", Root: "/chats/c", Repos: []core.RepoDir{
 		{Repo: "org/specs", Branch: "spec/1", Path: "/chats/c/org__specs", ReadOnly: true},
 		{Repo: "org/api", Path: "/chats/c/org__api", ReadOnly: true, Manifest: core.RepoManifest{Base: "main"}}}}
 
@@ -81,7 +81,7 @@ func TestChatHandler(t *testing.T) {
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
 		sbs := newFakeSandboxes()
 		tools, snaps, fb, sink := &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, &recordingSink{}
-		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", Env: fakeGrant().Env, ForkFrom: "snap-1", MCP: []core.MCPServer{fakeMCP()}}).Return(session, nil)
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", Env: map[string]string{"ANTHROPIC_API_KEY": "tok", "ORC_WORKSPACE": ws.Root}, ForkFrom: "snap-1", MCP: []core.MCPServer{fakeMCP()}}).Return(session, nil)
 		session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, text string, s core.ProgressSink) error {
 			require.Contains(t, text, "side chat")
 			require.Contains(t, text, "read-only snapshot")
@@ -112,7 +112,7 @@ func TestChatHandler(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		runner, session := mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl)
 		sbs := newFakeSandboxes()
-		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", Env: fakeGrant().Env, SessionID: "chat-session", MCP: []core.MCPServer{fakeMCP()}}).Return(session, nil)
+		runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: "/chats/c", Env: map[string]string{"ANTHROPIC_API_KEY": "tok", "ORC_WORKSPACE": ws.Root}, SessionID: "chat-session", MCP: []core.MCPServer{fakeMCP()}}).Return(session, nil)
 		session.EXPECT().Prompt(gomock.Any(), "And now?", gomock.Any()).Return(nil)
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)

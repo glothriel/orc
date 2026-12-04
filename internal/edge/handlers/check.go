@@ -10,6 +10,20 @@ import (
 	"orc/internal/core"
 )
 
+// WorkspaceEnv names the variable holding the workspace root for commands
+// and agents.
+const WorkspaceEnv = "ORC_WORKSPACE"
+
+// agentEnv is the grant env plus the workspace root.
+func agentEnv(grant core.SandboxGrant, ws core.WorkspaceDir) map[string]string {
+	env := make(map[string]string, len(grant.Env)+1)
+	for k, v := range grant.Env {
+		env[k] = v
+	}
+	env[WorkspaceEnv] = ws.Root
+	return env
+}
+
 // MaxOutput is the maximum length of the check output kept in the result.
 const MaxOutput = 20000
 
@@ -63,7 +77,7 @@ func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	code := 0
 	for _, cmd := range cmds {
 		fmt.Fprintf(&out, "$ %s\n", cmd)
-		res, err := exec.Run(ctx, core.ExecSpec{Command: cmd, Shell: true, Dir: repo.Path})
+		res, err := exec.Run(ctx, core.ExecSpec{Command: cmd, Shell: true, Dir: repo.Path, Env: []string{WorkspaceEnv + "=" + ws.Root}})
 		out.WriteString(res.Stdout + res.Stderr)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			fmt.Fprintf(&out, "\ntimeout after %gs\n", p.TimeoutS)

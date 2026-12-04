@@ -140,3 +140,67 @@ func TestChatSnapshotShippedManifest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "develop", ws.Repos[0].Manifest.Base)
 }
+
+// newGit2 is newGit with a second remote, org/other.
+func newGit2(t *testing.T) *workspace.Git {
+	root := t.TempDir()
+	remote(t, root)
+	out, err := exec.Command("cp", "-r", filepath.Join(root, "remotes", "org", "repo.git"), filepath.Join(root, "remotes", "org", "other.git")).CombinedOutput()
+	require.NoError(t, err, string(out))
+	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", parse)
+}
+
+func TestRootSingleRepository(t *testing.T) {
+	ctx := context.Background()
+	for name, r := range map[string]core.RepoRef{
+		"branch":    {Repo: "org/repo", Branch: "feat"},
+		"no branch": {Repo: "org/repo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGit(t)
+			ws, release, err := g.Acquire(ctx, "i1", core.WorkspaceRef{Repos: []core.RepoRef{r}})
+			require.NoError(t, err)
+			defer release()
+			require.NotEmpty(t, ws.Root)
+			require.NotEqual(t, ws.Path, ws.Root)
+			got, err := filepath.EvalSymlinks(filepath.Join(ws.Root, "org__repo"))
+			require.NoError(t, err)
+			want, err := filepath.EvalSymlinks(ws.Path)
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		})
+	}
+}
+
+func TestRootSeveralRepositories(t *testing.T) {
+	ctx := context.Background()
+	g := newGit2(t)
+	ws, release, err := g.Acquire(ctx, "i1", core.WorkspaceRef{Repos: []core.RepoRef{
+		{Repo: "org/repo", Branch: "feat"}, {Repo: "org/other"},
+	}})
+	require.NoError(t, err)
+	defer release()
+	require.NotEmpty(t, ws.Root)
+	require.Equal(t, ws.Root, ws.Path)
+	for _, r := range ws.Repos {
+		got, err := filepath.EvalSymlinks(filepath.Join(ws.Root, strings.ReplaceAll(r.Repo, "/", "__")))
+		require.NoError(t, err)
+		want, err := filepath.EvalSymlinks(r.Path)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+}
+
+func TestChatSnapshotRoot(t *testing.T) {
+	ctx := context.Background()
+	g := newGit2(t)
+	ws, err := g.ChatSnapshot(ctx, "i1", "c1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	require.NoError(t, err)
+	require.Equal(t, filepath.Dir(ws.Path), ws.Root)
+	require.DirExists(t, filepath.Join(ws.Root, "org__repo"))
+
+	ws, err = g.ChatSnapshot(ctx, "i1", "c2", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}, {Repo: "org/other"}}})
+	require.NoError(t, err)
+	require.Equal(t, ws.Path, ws.Root)
+	require.DirExists(t, filepath.Join(ws.Root, "org__other"))
+}
