@@ -28,6 +28,8 @@ type InstanceView struct {
 	UpdatedAt  time.Time      `json:"updated_at"`
 	// Attention is nil for an instance without state.
 	Attention *AttentionView `json:"attention,omitempty"`
+	// Links point to external systems (the subject).
+	Links []core.Link `json:"links,omitempty"`
 }
 
 // StateView is the interpreter state of an instance.
@@ -63,6 +65,8 @@ type NodeRunView struct {
 	Waiting    string     `json:"waiting,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// Links come from the outputs the node type declares as links.
+	Links []core.Link `json:"links,omitempty"`
 }
 
 // MapView is the expansion of a map node.

@@ -36,6 +36,8 @@ type system struct {
 	hub      *cp.Hub
 	registry *cp.Registry
 	chats    *cp.ChatService
+	types    *core.Registry[core.NodeType]
+	linkers  []core.SubjectLinker
 	clock    core.Clock
 	events   *eventsRuntime
 	cpCfg    cpConfig
@@ -127,6 +129,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	if err != nil {
 		return nil, err
 	}
+	s.types, s.linkers = types, ints.linkers
 	defs, err := loadDefinitions(ctx, cpCfg.DefinitionsDir, types, eval, db.Definitions())
 	if err != nil {
 		return nil, err

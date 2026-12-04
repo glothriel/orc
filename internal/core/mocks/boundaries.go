@@ -85,6 +85,85 @@ func (mr *MockNodeTypeMockRecorder) Validate(spec, vc any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Validate", reflect.TypeOf((*MockNodeType)(nil).Validate), spec, vc)
 }
 
+// MockOutputLinker is a mock of OutputLinker interface.
+type MockOutputLinker struct {
+	ctrl     *gomock.Controller
+	recorder *MockOutputLinkerMockRecorder
+	isgomock struct{}
+}
+
+// MockOutputLinkerMockRecorder is the mock recorder for MockOutputLinker.
+type MockOutputLinkerMockRecorder struct {
+	mock *MockOutputLinker
+}
+
+// NewMockOutputLinker creates a new mock instance.
+func NewMockOutputLinker(ctrl *gomock.Controller) *MockOutputLinker {
+	mock := &MockOutputLinker{ctrl: ctrl}
+	mock.recorder = &MockOutputLinkerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockOutputLinker) EXPECT() *MockOutputLinkerMockRecorder {
+	return m.recorder
+}
+
+// OutputLink mocks base method.
+func (m *MockOutputLinker) OutputLink(spec core.NodeSpec) (string, core.Link, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OutputLink", spec)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(core.Link)
+	ret2, _ := ret[2].(bool)
+	return ret0, ret1, ret2
+}
+
+// OutputLink indicates an expected call of OutputLink.
+func (mr *MockOutputLinkerMockRecorder) OutputLink(spec any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OutputLink", reflect.TypeOf((*MockOutputLinker)(nil).OutputLink), spec)
+}
+
+// MockSubjectLinker is a mock of SubjectLinker interface.
+type MockSubjectLinker struct {
+	ctrl     *gomock.Controller
+	recorder *MockSubjectLinkerMockRecorder
+	isgomock struct{}
+}
+
+// MockSubjectLinkerMockRecorder is the mock recorder for MockSubjectLinker.
+type MockSubjectLinkerMockRecorder struct {
+	mock *MockSubjectLinker
+}
+
+// NewMockSubjectLinker creates a new mock instance.
+func NewMockSubjectLinker(ctrl *gomock.Controller) *MockSubjectLinker {
+	mock := &MockSubjectLinker{ctrl: ctrl}
+	mock.recorder = &MockSubjectLinkerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSubjectLinker) EXPECT() *MockSubjectLinkerMockRecorder {
+	return m.recorder
+}
+
+// SubjectLink mocks base method.
+func (m *MockSubjectLinker) SubjectLink(subject string) (core.Link, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SubjectLink", subject)
+	ret0, _ := ret[0].(core.Link)
+	ret1, _ := ret[1].(bool)
+	return ret0, ret1
+}
+
+// SubjectLink indicates an expected call of SubjectLink.
+func (mr *MockSubjectLinkerMockRecorder) SubjectLink(subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubjectLink", reflect.TypeOf((*MockSubjectLinker)(nil).SubjectLink), subject)
+}
+
 // MockValidationContext is a mock of ValidationContext interface.
 type MockValidationContext struct {
 	ctrl     *gomock.Controller

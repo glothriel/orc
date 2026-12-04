@@ -35,6 +35,11 @@ type DefinitionGetter interface {
 	Get(ctx context.Context, hash string) (core.Definition, error)
 }
 
+// NodeTypeGetter looks up node types by name.
+type NodeTypeGetter interface {
+	Get(name string) (core.NodeType, bool)
+}
+
 // NodeRunLister lists the node runs of an instance.
 type NodeRunLister interface {
 	List(ctx context.Context, instanceID string) ([]core.NodeRun, error)
@@ -130,8 +135,12 @@ type APIDeps struct {
 	// Subscriptions gives the filters a waiting instance holds; nil: no
 	// waiting_for.
 	Subscriptions core.SubscriptionStore
-	Edges         EdgeLister
-	Broadcaster   Broadcaster
+	// SubjectLinkers give the subject links; NodeTypes the output links of
+	// node runs; both optional.
+	SubjectLinkers []core.SubjectLinker
+	NodeTypes      NodeTypeGetter
+	Edges          EdgeLister
+	Broadcaster    Broadcaster
 	// Chats serves the side chats; nil: no chat endpoints.
 	Chats  *ChatService
 	Clock  core.Clock
@@ -269,7 +278,7 @@ func (a *API) stopInstance(what string, stop func(ctx context.Context, id string
 			a.internal(w, "get instance", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, instanceView(inst))
+		writeJSON(w, http.StatusOK, a.instanceView(inst))
 	}
 }
 
@@ -288,7 +297,7 @@ func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 	out := make([]InstanceView, 0, len(list))
 	att := newAttentionDeriver(a.d)
 	for _, inst := range list {
-		v := instanceView(inst)
+		v := a.instanceView(inst)
 		if v.Attention, err = att.of(r.Context(), inst); err != nil {
 			a.internal(w, "attention", err)
 			return
@@ -309,7 +318,7 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "get instance", err)
 		return
 	}
-	detail := InstanceDetail{Instance: instanceView(inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
+	detail := InstanceDetail{Instance: a.instanceView(inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
 	st, err := a.d.Instances.State(ctx, id)
 	switch {
 	case err == nil:
@@ -320,6 +329,7 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	def, err := a.d.Definitions.Get(ctx, inst.DefinitionHash)
+	defFound := err == nil
 	switch {
 	case err == nil:
 		detail.Definition = definitionView(def)
@@ -336,6 +346,9 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, run := range runs {
 		v := nodeRunView(run)
+		if defFound {
+			v.Links = a.outputLinks(def, run)
+		}
 		if run.Status == core.NodeRunRunning && a.d.Jobs != nil {
 			v.Waiting = a.waitingReason(ctx, v.JobID)
 		}
@@ -439,4 +452,47 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// instanceView adds the subject link to the plain view.
+func (a *API) instanceView(inst core.Instance) InstanceView {
+	v := instanceView(inst)
+	for _, l := range a.d.SubjectLinkers {
+		if link, ok := l.SubjectLink(inst.Subject); ok {
+			v.Links = append(v.Links, link)
+		}
+	}
+	return v
+}
+
+// outputLinks returns the link of the output its node type declares as
+// one, when the run's output has it.
+func (a *API) outputLinks(def core.Definition, run core.NodeRun) []core.Link {
+	if a.d.NodeTypes == nil || run.Output == nil {
+		return nil
+	}
+	for _, spec := range def.Nodes {
+		if spec.ID != run.NodeID {
+			continue
+		}
+		t, ok := a.d.NodeTypes.Get(spec.Type)
+		if !ok {
+			return nil
+		}
+		ol, ok := t.(core.OutputLinker)
+		if !ok {
+			return nil
+		}
+		key, link, ok := ol.OutputLink(spec)
+		if !ok {
+			return nil
+		}
+		url, _ := run.Output[key].(string)
+		if url == "" {
+			return nil
+		}
+		link.URL = url
+		return []core.Link{link}
+	}
+	return nil
 }
