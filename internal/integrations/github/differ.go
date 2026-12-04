@@ -64,7 +64,7 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	}
 	var out []core.Event
 	for _, l := range newLabels(p.Labels, c.Labels) {
-		out = append(out, newEvent(EventLabelAdded, l+"@"+taken, actor{}, map[string]any{"label": l}))
+		out = append(out, newEvent(EventLabelAdded, l+"@"+taken, c.LabeledBy[l], map[string]any{"label": l}))
 	}
 	if prev == nil {
 		return out, nil
@@ -181,7 +181,7 @@ func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 	}
 	var out []core.Event
 	for _, l := range newLabels(p.Labels, c.Labels) {
-		out = append(out, newEvent(EventIssueLabelAdded, l+"@"+taken, actor{}, map[string]any{"label": l}))
+		out = append(out, newEvent(EventIssueLabelAdded, l+"@"+taken, c.LabeledBy[l], map[string]any{"label": l}))
 	}
 	if prev == nil {
 		return out, nil
