@@ -46,7 +46,7 @@ func TestFetchAndDiffIssue(t *testing.T) {
 	e := newEnv(t)
 	d := github.NewDiffer("my-bot")
 	n := e.gh.AddIssue("org/api", "Greeting", "Say hello.")
-	e.gh.AddLabel("org/api", n, "agent")
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "agent")
 	e.gh.AddComment("org/api", n, fake.User{Login: "alice"}, "baseline")
 	ref := core.EntityRef{Source: "github", Kind: "issue", ID: "org/api#1"}
 	first, err := e.source().Fetch(context.Background(), ref)
@@ -59,19 +59,21 @@ func TestFetchAndDiffIssue(t *testing.T) {
 	require.Equal(t, map[string]any{"repo": "org/api", "number": 1, "issue": "org/api#1", "title": "Greeting",
 		"description": "Say hello.", "label": "agent"}, ev.Data)
 	require.Equal(t, "github:org/api#1:issue.label_added:agent@2026-01-01T12:00:00Z", ev.DedupeKey)
+	require.Equal(t, core.Actor{Login: "alice"}, ev.Actor)
 
 	e.clock.Advance(time.Minute)
 	e.gh.SetIssueText("org/api", n, "Greeting v2", "Say hello twice.")
 	cid := e.gh.AddComment("org/api", n, fake.User{Login: "bob"}, "1 ok")
 	e.gh.AddComment("org/api", n, fake.User{Login: "My-Bot"}, "from orc")
 	e.gh.AddComment("org/api", n, fake.User{Login: "app[bot]", Bot: true}, "from an app")
-	e.gh.AddLabel("org/api", n, "resume")
+	e.gh.AddLabel("org/api", n, fake.User{Login: "bob"}, "resume")
 	second, err := e.source().Fetch(context.Background(), ref)
 	require.NoError(t, err)
 	evs, err = d.Diff(&first, second)
 	require.NoError(t, err)
 	require.Equal(t, []string{"issue.label_added", "issue.comment_added", "issue.comment_added", "issue.comment_added"}, types(evs))
 	require.Equal(t, "resume", evs[0].Data["label"])
+	require.Equal(t, core.Actor{Login: "bob"}, evs[0].Actor)
 	c := evs[1]
 	require.Equal(t, "bob", c.Actor.Login)
 	require.False(t, c.Actor.Bot)
@@ -90,6 +92,81 @@ func TestFetchAndDiffIssue(t *testing.T) {
 	require.ErrorIs(t, err, core.ErrNotFound)
 }
 
+func TestLabelActor(t *testing.T) {
+	e := newEnv(t)
+	d := github.NewDiffer("my-bot")
+	n := e.gh.AddIssue("org/api", "t", "b")
+	ref := core.EntityRef{Source: "github", Kind: "issue", ID: "org/api#1"}
+	fetchDiff := func(prev *core.EntitySnapshot) (core.EntitySnapshot, []core.Event) {
+		t.Helper()
+		cur, err := e.source().Fetch(context.Background(), ref)
+		require.NoError(t, err)
+		evs, err := d.Diff(prev, cur)
+		require.NoError(t, err)
+		return cur, evs
+	}
+
+	// re-added by someone else: the last labeled event wins; orc's own label is a bot's
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "agent")
+	e.gh.RemoveLabel("org/api", n, "agent")
+	e.gh.AddLabel("org/api", n, fake.User{Login: "carol"}, "agent")
+	_, err := github.NewPullRequests(e.c).Ensure(context.Background(), core.PullRequestSpec{Repo: "org/api", Head: "h", Base: "main", Title: "x", Labels: []string{"stage:plan"}})
+	require.NoError(t, err)
+	_, evs := fetchDiff(nil)
+	require.Len(t, evs, 1)
+	require.Equal(t, core.Actor{Login: "carol"}, evs[0].Actor)
+	pr, err := e.source().Fetch(context.Background(), core.EntityRef{Source: "github", Kind: "pr", ID: "org/api#2"})
+	require.NoError(t, err)
+	evs, err = d.Diff(nil, pr)
+	require.NoError(t, err)
+	require.Len(t, evs, 1)
+	require.Equal(t, "my-bot", evs[0].Actor.Login)
+	require.True(t, evs[0].Actor.Bot)
+
+	// listed late: looked up again a second later
+	e.clock.Advance(time.Minute)
+	prev, _ := fetchDiff(nil)
+	e.gh.DelayLabelEvents(2 * time.Second)
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "resume")
+	type result struct {
+		snap core.EntitySnapshot
+		evs  []core.Event
+	}
+	async := func(prev *core.EntitySnapshot) <-chan result {
+		ch := make(chan result, 1)
+		go func() { s, evs := fetchDiff(prev); ch <- result{s, evs} }()
+		return ch
+	}
+	got := async(&prev)
+	for range 2 {
+		e.clock.BlockUntil(1)
+		e.clock.Advance(time.Second)
+	}
+	r := <-got
+	require.Len(t, r.evs, 1)
+	require.Equal(t, core.Actor{Login: "alice"}, r.evs[0].Actor)
+
+	// never listed (renamed since, or very late): no actor after the retries
+	e.gh.DelayLabelEvents(time.Hour)
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "late")
+	got = async(&r.snap)
+	for range 3 {
+		e.clock.BlockUntil(1)
+		e.clock.Advance(time.Second)
+	}
+	r = <-got
+	require.Len(t, r.evs, 1)
+	require.Equal(t, "late", r.evs[0].Data["label"])
+	require.Equal(t, core.Actor{}, r.evs[0].Actor)
+
+	// an entity not updated recently is not retried
+	e.clock.Advance(time.Minute)
+	e.gh.SetIssueText("org/api", n, "t", "b")
+	e.clock.Advance(time.Minute)
+	_, evs = fetchDiff(&r.snap)
+	require.Empty(t, evs, "labels without an event are not added again")
+}
+
 func TestFakeIssueAPI(t *testing.T) {
 	e := newEnv(t)
 	n := e.gh.AddIssue("org/api", "t", "b")
@@ -98,7 +175,7 @@ func TestFakeIssueAPI(t *testing.T) {
 	require.Equal(t, "open", is.State)
 	_, ok = e.gh.Issue("org/api", 42)
 	require.False(t, ok)
-	e.gh.AddLabel("org/api", n, "agent")
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "agent")
 	e.gh.RemoveLabel("org/api", n, "agent")
 	is, _ = e.gh.Issue("org/api", n)
 	require.Empty(t, is.Labels)

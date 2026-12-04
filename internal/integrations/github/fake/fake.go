@@ -48,6 +48,14 @@ type comment struct {
 	body string
 }
 
+// labelEvent is a "labeled" issue event: who added which label.
+type labelEvent struct {
+	id    int64
+	label string
+	user  User
+	at    time.Time
+}
+
 // PR is the state of a pull request.
 type PR struct {
 	Repo     string
@@ -65,6 +73,7 @@ type PR struct {
 	Updated  time.Time
 	reviews  []review
 	comments []comment
+	labeled  []labelEvent
 }
 
 // Issue is the state of an issue.
@@ -77,6 +86,7 @@ type Issue struct {
 	Labels   []string
 	Updated  time.Time
 	comments []comment
+	labeled  []labelEvent
 }
 
 // Merger is called for every merge of a pull request (SetMerger); an
@@ -98,8 +108,10 @@ type GitHub struct {
 	// labels created per repository: name -> colour; labelDenied repositories answer 403
 	labels      map[string]map[string]string
 	labelDenied map[string]bool
-	merger      Merger
-	app         *App
+	// labelEventLag hides labeled events younger than it (DelayLabelEvents)
+	labelEventLag time.Duration
+	merger        Merger
+	app           *App
 	// tokensIssued counts installation tokens (App)
 	tokensIssued int
 	// requests served, "METHOD /path" (Requests)
@@ -206,19 +218,21 @@ func (g *GitHub) issuesOf(repo string) []*Issue {
 
 func (g *GitHub) touchIssue(is *Issue) { is.Updated = g.clock.Now(); g.notifyIssueLocked(is) }
 
-// thread is what pull requests and issues share: comments and labels.
+// thread is what pull requests and issues share: comments, labels and
+// the events of adding them.
 type thread struct {
 	comments *[]comment
 	labels   *[]string
+	labeled  *[]labelEvent
 	touch    func()
 }
 
 func (g *GitHub) threadLocked(repo string, n int) (thread, error) {
 	if p, ok := g.prs[key(repo, n)]; ok {
-		return thread{comments: &p.comments, labels: &p.Labels, touch: func() { g.touch(p) }}, nil
+		return thread{comments: &p.comments, labels: &p.Labels, labeled: &p.labeled, touch: func() { g.touch(p) }}, nil
 	}
 	if is, ok := g.issues[key(repo, n)]; ok {
-		return thread{comments: &is.comments, labels: &is.Labels, touch: func() { g.touchIssue(is) }}, nil
+		return thread{comments: &is.comments, labels: &is.Labels, labeled: &is.labeled, touch: func() { g.touchIssue(is) }}, nil
 	}
 	return thread{}, fmt.Errorf("issue or pull request %s: %w", key(repo, n), core.ErrNotFound)
 }
@@ -320,15 +334,15 @@ func (g *GitHub) CommentsBy(repo string, n int, login string) []string {
 	return out
 }
 
-// AddLabel adds a label to an issue or a pull request.
-func (g *GitHub) AddLabel(repo string, n int, label string) {
+// AddLabel adds a label to an issue or a pull request as u.
+func (g *GitHub) AddLabel(repo string, n int, u User, label string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	th, err := g.threadLocked(repo, n)
 	if err != nil {
 		panic(err)
 	}
-	addLabelsLocked(th, label)
+	g.addLabelsLocked(th, u, label)
 }
 
 // RemoveLabel removes a label from an issue or a pull request.
@@ -349,10 +363,13 @@ func (g *GitHub) RemoveLabel(repo string, n int, label string) {
 	th.touch()
 }
 
-func addLabelsLocked(th thread, labels ...string) {
+// addLabelsLocked adds the labels missing on the thread as u, each with
+// a labeled event (as on GitHub, a label already present adds none).
+func (g *GitHub) addLabelsLocked(th thread, u User, labels ...string) {
 	for _, l := range labels {
 		if !contains(*th.labels, l) {
 			*th.labels = append(*th.labels, l)
+			*th.labeled = append(*th.labeled, labelEvent{id: g.id(), label: l, user: u, at: g.clock.Now()})
 		}
 	}
 	th.touch()
@@ -451,7 +468,7 @@ func (g *GitHub) Ensure(_ context.Context, spec core.PullRequestSpec) (core.Pull
 	defer g.mu.Unlock()
 	p := g.ensureLocked(spec.Repo, spec.Head, spec.Base, spec.Title, spec.Body)
 	th, _ := g.threadLocked(p.Repo, p.Number)
-	addLabelsLocked(th, spec.Labels...)
+	g.addLabelsLocked(th, g.bot, spec.Labels...)
 	return core.PullRequest{Repo: p.Repo, Number: p.Number, URL: htmlURL(p.Repo, p.Number)}, nil
 }
 
@@ -568,6 +585,14 @@ func (g *GitHub) SetLabel(repo, name, color string) {
 		g.labels[repo] = map[string]string{}
 	}
 	g.labels[repo][name] = color
+}
+
+// DelayLabelEvents makes /issues/{n}/events list a labeled event only d
+// after it happened, as GitHub may list it after the label shows.
+func (g *GitHub) DelayLabelEvents(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.labelEventLag = d
 }
 
 // DenyLabels makes creating labels in a repository fail with 403.

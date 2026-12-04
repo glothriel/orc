@@ -170,24 +170,34 @@ type label struct {
 }
 
 type pull struct {
-	Number   int     `json:"number"`
-	HTMLURL  string  `json:"html_url"`
-	State    string  `json:"state"`
-	Merged   bool    `json:"merged"`
-	MergedBy *user   `json:"merged_by"`
-	Labels   []label `json:"labels"`
-	User     user    `json:"user"`
-	Head     struct {
+	Number    int       `json:"number"`
+	HTMLURL   string    `json:"html_url"`
+	State     string    `json:"state"`
+	Merged    bool      `json:"merged"`
+	MergedBy  *user     `json:"merged_by"`
+	Labels    []label   `json:"labels"`
+	User      user      `json:"user"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Head      struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
 }
 
 type issue struct {
-	Number int     `json:"number"`
-	Title  string  `json:"title"`
-	Body   string  `json:"body"`
-	State  string  `json:"state"`
-	Labels []label `json:"labels"`
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	State     string    `json:"state"`
+	Labels    []label   `json:"labels"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// issueEvent is an entry of /issues/{n}/events (pull requests included);
+// only labeled events are read.
+type issueEvent struct {
+	Event string `json:"event"`
+	Actor *user  `json:"actor"`
+	Label *label `json:"label"`
 }
 
 type review struct {

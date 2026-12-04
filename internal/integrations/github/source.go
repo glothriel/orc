@@ -22,15 +22,17 @@ const cursorLag = 2 * time.Minute
 
 // prState is the snapshot of a pull request (EntitySnapshot.Data).
 type prState struct {
-	Repo     string    `json:"repo"`
-	Number   int       `json:"number"`
-	State    string    `json:"state"`
-	Merged   bool      `json:"merged"`
-	MergedBy actor     `json:"merged_by"`
-	Labels   []string  `json:"labels"`
-	Reviews  []rev     `json:"reviews"`
-	Comments []comment `json:"comments"`
-	CI       ci        `json:"ci"`
+	Repo     string   `json:"repo"`
+	Number   int      `json:"number"`
+	State    string   `json:"state"`
+	Merged   bool     `json:"merged"`
+	MergedBy actor    `json:"merged_by"`
+	Labels   []string `json:"labels"`
+	// LabeledBy is who added each label last (labelActors).
+	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
+	Reviews   []rev            `json:"reviews"`
+	Comments  []comment        `json:"comments"`
+	CI        ci               `json:"ci"`
 }
 
 type actor struct {
@@ -303,11 +305,12 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	st := prState{Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
-		Labels: []string{}, Reviews: []rev{}, Comments: []comment{}, CI: checks}
-	for _, l := range pr.Labels {
-		st.Labels = append(st.Labels, l.Name)
+	labels, by, err := s.labelActors(ctx, repo, n, pr.Labels, pr.UpdatedAt)
+	if err != nil {
+		return core.EntitySnapshot{}, err
 	}
+	st := prState{Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
+		Labels: labels, LabeledBy: by, Reviews: []rev{}, Comments: []comment{}, CI: checks}
 	byReview := map[int64][]revComment{}
 	for _, rc := range rcs {
 		line := 0
@@ -338,13 +341,62 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 
 // issueState is the snapshot of an issue (EntitySnapshot.Data).
 type issueState struct {
-	Repo     string    `json:"repo"`
-	Number   int       `json:"number"`
-	State    string    `json:"state"`
-	Title    string    `json:"title"`
-	Body     string    `json:"body"`
-	Labels   []string  `json:"labels"`
-	Comments []comment `json:"comments"`
+	Repo   string   `json:"repo"`
+	Number int      `json:"number"`
+	State  string   `json:"state"`
+	Title  string   `json:"title"`
+	Body   string   `json:"body"`
+	Labels []string `json:"labels"`
+	// LabeledBy is who added each label last (labelActors).
+	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
+	Comments  []comment        `json:"comments"`
+}
+
+// GitHub may list a labeled event a moment after the label shows: a
+// label without one on an entity updated within labelRecent is looked up
+// again, up to labelRetries times labelRetryWait apart.
+const (
+	labelRecent    = time.Minute
+	labelRetries   = 3
+	labelRetryWait = time.Second
+)
+
+// labelActors returns the labels of an issue or a pull request with who
+// added each one last, read from its labeled events. A label still without
+// one after the retries (renamed since, or listed late) has an empty
+// actor, which matches no author allowlist.
+func (s *Source) labelActors(ctx context.Context, repo string, n int, ls []label, updated time.Time) ([]string, map[string]actor, error) {
+	labels := []string{}
+	if len(ls) == 0 {
+		return labels, nil, nil
+	}
+	last := map[string]actor{}
+	for try := 0; ; try++ {
+		events, err := list[issueEvent](ctx, s.c, fmt.Sprintf("/repos/%s/issues/%d/events", repo, n))
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, e := range events {
+			if e.Event == "labeled" && e.Label != nil {
+				last[e.Label.Name] = toActor(e.Actor)
+			}
+		}
+		missing := slices.ContainsFunc(ls, func(l label) bool { _, ok := last[l.Name]; return !ok })
+		if !missing || try == labelRetries || s.clock.Now().Sub(updated) >= labelRecent {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, fmt.Errorf("label events of %s#%d: %w", repo, n, ctx.Err())
+		case <-s.clock.After(labelRetryWait):
+		}
+	}
+	by := map[string]actor{}
+	for _, l := range ls {
+		labels = append(labels, l.Name)
+		by[l.Name] = last[l.Name]
+	}
+	return labels, by, nil
 }
 
 func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string, n int, taken time.Time) (core.EntitySnapshot, error) {
@@ -357,10 +409,11 @@ func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: []string{}, Comments: []comment{}}
-	for _, l := range is.Labels {
-		st.Labels = append(st.Labels, l.Name)
+	labels, by, err := s.labelActors(ctx, repo, n, is.Labels, is.UpdatedAt)
+	if err != nil {
+		return core.EntitySnapshot{}, err
 	}
+	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: labels, LabeledBy: by, Comments: []comment{}}
 	for _, c := range ics {
 		st.Comments = append(st.Comments, toComment(c))
 	}

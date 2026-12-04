@@ -27,6 +27,7 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/comments", g.createComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", g.updateComment)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/labels", g.addLabels)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/issues/{n}/events", g.listIssueEvents)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/labels", g.createLabel)
 	mux.HandleFunc("GET /orgs/{org}/repos", g.listOrgRepos)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", g.listRuns)
@@ -108,7 +109,7 @@ func pullJSON(p *PR) map[string]any {
 	}
 	out := map[string]any{"number": p.Number, "html_url": htmlURL(p.Repo, p.Number), "state": p.State, "merged": p.Merged,
 		"title": p.Title, "body": p.Body, "labels": labels, "head": map[string]any{"ref": p.Head, "sha": p.HeadSHA}, "base": map[string]any{"ref": p.Base},
-		"user": userJSON(User{Login: "author"}), "merged_by": nil}
+		"user": userJSON(User{Login: "author"}), "merged_by": nil, "updated_at": p.Updated.UTC().Format(time.RFC3339)}
 	if p.Merged {
 		out["merged_by"] = userJSON(p.MergedBy)
 	}
@@ -291,7 +292,8 @@ func (g *GitHub) getIssue(w http.ResponseWriter, r *http.Request) {
 			labels = append(labels, map[string]any{"name": l})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"number": is.Number, "title": is.Title, "body": is.Body, "state": is.State,
-			"labels": labels, "html_url": fmt.Sprintf("https://github.test/%s/issues/%d", is.Repo, is.Number), "user": userJSON(User{Login: "author"})})
+			"labels": labels, "html_url": fmt.Sprintf("https://github.test/%s/issues/%d", is.Repo, is.Number), "user": userJSON(User{Login: "author"}),
+			"updated_at": is.Updated.UTC().Format(time.RFC3339)})
 		return
 	}
 	if p, err := g.pr(repoOf(r), n); err == nil {
@@ -369,8 +371,26 @@ func (g *GitHub) addLabels(w http.ResponseWriter, r *http.Request) {
 		Labels []string `json:"labels"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&b)
-	addLabelsLocked(th, b.Labels...)
+	g.addLabelsLocked(th, g.bot, b.Labels...)
 	writeJSON(w, http.StatusOK, []any{})
+}
+
+// listIssueEvents serves the labeled events of an issue or a pull
+// request, oldest first (the only event type the fake records).
+func (g *GitHub) listIssueEvents(w http.ResponseWriter, r *http.Request) {
+	th, _, ok := g.threadOf(w, r)
+	if !ok {
+		return
+	}
+	out := []any{}
+	for _, e := range *th.labeled {
+		if g.clock.Now().Sub(e.at) < g.labelEventLag {
+			continue
+		}
+		out = append(out, map[string]any{"id": e.id, "event": "labeled", "actor": userJSON(e.user),
+			"label": map[string]any{"name": e.label}, "created_at": e.at.UTC().Format(time.RFC3339)})
+	}
+	writeJSON(w, http.StatusOK, page(r, out))
 }
 
 func (g *GitHub) getRepo(w http.ResponseWriter, r *http.Request) {

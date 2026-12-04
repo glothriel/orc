@@ -32,10 +32,13 @@ Consequences of diffing:
 - Several changes between two reads give several events at once.
 - Each event has a **dedupe key** (comment or review id, label plus snapshot
   time, head commit, ...), so one change is delivered once.
-- Labels carry **no actor** (snapshots do not say who added them): an empty
-  login, not a bot, so `author: humans` accepts them. Only added labels
-  produce events (GitHub: `pr.label_added`, `issue.label_added`; Jira has
-  `jira.label_removed` too).
+- GitHub labels carry **who added them last**, read from the issue's
+  `labeled` events (orc's own labels come from the bot). A label with no such
+  event (renamed since, or listed late: an entity updated within the last
+  minute is looked up again up to 3 times, a second apart) has an empty
+  actor: not a bot, so `author: humans` accepts it, but no login list does.
+  Jira labels carry no actor. Only added labels produce events (GitHub:
+  `pr.label_added`, `issue.label_added`; Jira has `jira.label_removed` too).
 
 ## The event
 
@@ -65,7 +68,7 @@ when orc posts with a person's token.
 
 | Type | When | Extra `data` | Actor |
 | --- | --- | --- | --- |
-| `pr.label_added` | a label appears | `label` | none |
+| `pr.label_added` | a label appears | `label` | who added it (see above) |
 | `pr.review_submitted` | a non-pending review is submitted | `review_id`, `state` (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, ...), `body`, `comments`: `[{path, line, body}]` | the reviewer |
 | `pr.comment_added` | a new comment | `comment_id`, `body` | the author (bot if orc wrote it) |
 | `pr.merged` | merged | none | who merged it |
@@ -87,7 +90,7 @@ token needs `actions: read`); on a large `org/*` scope prefer webhooks.
 
 | Type | Extra `data` | Actor |
 | --- | --- | --- |
-| `issue.label_added` | `label` | none |
+| `issue.label_added` | `label` | who added it (as `pr.label_added`) |
 | `issue.comment_added` | `comment_id`, `body` | the author |
 
 ### Jira

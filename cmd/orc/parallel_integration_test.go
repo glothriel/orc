@@ -44,7 +44,7 @@ func TestParallelSameRepo(t *testing.T) {
 	n := f.gh.AddIssue(parallelRepo, "Build", "Three changes.")
 	f.startCP()
 	f.startEdge()
-	f.gh.AddLabel(parallelRepo, n, "go")
+	f.gh.AddLabel(parallelRepo, n, ghfake.User{Login: "alice"}, "go")
 	id := f.waitInstanceOf("build")
 	require.Regexp(t, `^build/github:org/app#1/[0-9a-f]{8}$`, id)
 	f.requireDone(id)

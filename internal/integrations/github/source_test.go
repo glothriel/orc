@@ -95,7 +95,7 @@ func TestFetchAndDiff(t *testing.T) {
 	e := newEnv(t)
 	d := github.NewDiffer("my-bot")
 	n := e.gh.AddPR("org/api", "f", "main", "t")
-	e.gh.AddLabel("org/api", n, "orc")
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "orc")
 	e.gh.AddComment("org/api", n, fake.User{Login: "alice"}, "baseline")
 	e.gh.AddReview("org/api", n, fake.User{Login: "alice"}, "COMMENTED", "baseline")
 
@@ -104,6 +104,7 @@ func TestFetchAndDiff(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"pr.label_added"}, types(evs), "first read: only labels, compared with the empty set")
 	require.Equal(t, "orc", evs[0].Data["label"])
+	require.Equal(t, core.Actor{Login: "alice"}, evs[0].Actor, "who added the label, from its labeled event")
 	require.Equal(t, "github:org/api#1", evs[0].Subject)
 	require.Equal(t, "org/api#1", evs[0].Data["pr"])
 	require.Equal(t, "github:org/api#1:pr.label_added:orc@2026-01-01T12:00:00Z", evs[0].DedupeKey)
@@ -114,7 +115,7 @@ func TestFetchAndDiff(t *testing.T) {
 	e.gh.AddReview("org/api", n, fake.User{Login: "bob"}, "PENDING", "draft")
 	cid := e.gh.AddComment("org/api", n, fake.User{Login: "my-bot"}, "from orc")
 	e.gh.AddComment("org/api", n, fake.User{Login: "dependabot[bot]", Bot: true}, "bump")
-	e.gh.AddLabel("org/api", n, "orc") // no change
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "orc") // no change
 	second := fetch(t, e, "org/api#1")
 	evs, err = d.Diff(&first, second)
 	require.NoError(t, err)
