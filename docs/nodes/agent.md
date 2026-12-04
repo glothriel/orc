@@ -1,0 +1,57 @@
+# `agent`
+
+Runs one turn of a coding agent (over ACP) on an edge, in the instance's workspace. The agent reports through orc's MCP tool; whatever it changed in the writable repositories is committed (and pushed) when the turn ends.
+
+## Keys
+
+| Key | Type | Required / default | Templated | Meaning |
+|---|---|---|---|---|
+| `role` | string | one of `role` or `prompt` is required | no | name of a role file `prompts/<role>.md` in the definitions directory; its text goes first in the prompt |
+| `prompt` | string, or `{file, with}` | see `role` | yes | the task. A string is a template. `file` is a template file in the definitions directory, `with` a mapping of extra scope variables for it |
+| `verdicts` | list of strings | none: the single port `done` | no | the decisions the agent chooses from; each is a port. Unique, non-empty, not `failed` |
+| `result` | mapping | none | no | JSON Schema of extra fields the agent returns, inline or `{$ref: schemas/x.json}` |
+| `session` | string `continue(<agent node>)` | new session | no | continues the agent session of another agent node on the same edge |
+| `runner` | string | `claude` | no | which agent runner the edge starts |
+| `commit` | string | `<node>#<visit>` | yes | message of the commit of the turn's changes |
+
+## Ports
+
+The `verdicts` (or `done` without any) and `failed`.
+
+## Output
+
+`nodes.<id>`: `summary` (the agent's own summary), `verdict` (when the node has `verdicts`), every field of `result`, `session_id`, `chat_session_id` (when a side chat can be opened), `prompt` (what was sent), `edge` (which edge ran it) and `error` on a failure.
+
+## Pitfalls
+
+- The agent must report its result with the orc tool. If it ends the turn without, it gets one reminder; then the node leaves through `failed`.
+- `result` may not declare fields orc sets itself (`summary`, `verdict`, `session_id`, `chat_session_id`, `prompt`, `edge`, ...); orc's fields win and validation rejects the schema.
+- Prompt text and `role` are separate: `role` is plain text from a file (not a template), `prompt` is rendered. Repository rules from the manifest are added too.
+- `session: continue(X)` needs `X` to be another `agent` node that has run already, and the continuation runs on the edge of that run. If its session is gone (the edge lost the instance, or `X` has not run) the node errors with an affinity error rather than starting fresh.
+- The commit of the turn happens only when the agent returned a result; after `failed` nothing is committed.
+- Only writable repositories are committed. With a read-only workspace (`mode: read-only`) the agent can read but nothing is saved.
+- `interrupted`/`terminate`: the running job is cancelled; the turn's changes stay in the worktree.
+
+## Example
+
+```yaml
+version: 1
+name: agent-example
+workspace: { repo: acme/app, branch: "bot/{{input.issue}}" }
+input:
+  type: object
+  required: [issue]
+defaults: { on: { failed: bad } }
+nodes:
+  review:
+    type: agent
+    prompt: "Review the change for {{input.issue}} and decide."
+    verdicts: [approve, changes]
+    result:
+      type: object
+      properties:
+        comments: { type: array, items: { type: string } }
+    on: { approve: done, changes: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }
+```
