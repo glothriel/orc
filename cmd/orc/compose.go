@@ -14,6 +14,8 @@ type deps struct {
 	maps     core.MapStore
 	defs     core.DefinitionStore
 	contract nodes.ContractRenderer
+	// manifests are the central repository manifests (nil: none).
+	manifests core.CentralManifests
 	// github and jira are nil when the integration is not configured;
 	// their node types are then not registered.
 	github *githubDeps
@@ -54,10 +56,10 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 	var optional []entry
 	if g := d.github; g != nil {
 		optional = append(optional,
-			entry{"github.pr", nodes.NewGitHubPR(g.prs, g.files, dsl.ParseManifest)},
+			entry{"github.pr", nodes.NewGitHubPR(g.prs, g.files, d.manifests, dsl.ParseManifest)},
 			entry{"github.comment", nodes.NewGitHubComment(g.comments)},
-			entry{"github.merge", nodes.NewGitHubMerge(g.prs, g.files, dsl.ParseManifest)},
-			entry{"repos.catalog", nodes.NewReposCatalog(g.files, dsl.ParseManifest)})
+			entry{"github.merge", nodes.NewGitHubMerge(g.prs, g.files, d.manifests, dsl.ParseManifest)},
+			entry{"repos.catalog", nodes.NewReposCatalog(g.files, d.manifests, dsl.ParseManifest)})
 	}
 	if j := d.jira; j != nil {
 		optional = append(optional, entry{"jira.comment", nodes.NewJiraComment(j.comments)})

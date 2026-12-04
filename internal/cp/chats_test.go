@@ -81,7 +81,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "lost", Visit: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"chat_session_id": "snap2"}}))
 	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/1", InstanceID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"runner":"claude"}`),
-		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/1", From: "main"}, {Repo: "org/web", ReadOnly: true}}}}))
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/1", From: "main", Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}}}))
 	_, err := f.jobs.SetResult(f.ctx, "i/plan/1", core.JobResult{Status: core.JobOK, Edge: "laptop"})
 	require.NoError(t, err)
 	return f
@@ -143,7 +143,7 @@ func TestChatAPI(t *testing.T) {
 	require.Equal(t, cp.EventChat, (<-all).Event)
 	stored, err := f.chats.Get(f.ctx, "c1")
 	require.NoError(t, err)
-	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/1", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}, stored.Workspace.Repos,
+	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/1", ReadOnly: true, Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}, stored.Workspace.Repos,
 		"every repository read-only, no from")
 	require.Equal(t, "claude", stored.Runner)
 

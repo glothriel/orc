@@ -423,3 +423,37 @@ func TestDispatchErrors(t *testing.T) {
 	_, err = disp.Run(ctx, d, core.JobRequest{ID: "k"})
 	require.ErrorIs(t, err, boom)
 }
+
+type centralStub map[string]string
+
+func (c centralStub) Read(_ context.Context, repo string) ([]byte, bool, error) {
+	s, ok := c[repo]
+	return []byte(s), ok, nil
+}
+
+func TestDispatchStoresManifest(t *testing.T) {
+	ctx := context.Background()
+	ctrl := gomock.NewController(t)
+	jobs := mocks.NewMockJobStore(ctrl)
+	aff := mocks.NewMockAffinityStore(ctrl)
+	server := mocks.NewMockEdgeServer(ctrl)
+	d := mocks.NewMockDurable(ctrl)
+	clock := sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	disp := cp.NewDispatcher(cp.DispatcherDeps{Registry: cp.NewRegistry(cp.RegistryDeps{Clock: clock}), Jobs: jobs, Affinity: aff, Server: server, Clock: clock,
+		Manifests: centralStub{"org/api": "base: main\n"}})
+	d.EXPECT().Step(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ string, fn core.StepFunc, _ any) error {
+			_, err := fn(ctx)
+			return err
+		})
+	d.EXPECT().Recv(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
+	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{}, core.ErrNotFound)
+	var stored core.Job
+	jobs.EXPECT().Put(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, j core.Job) error { stored = j; return nil })
+	req := core.JobRequest{ID: "j", InstanceID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api"}, {Repo: "org/web", Manifest: "stale"}}}}
+	_, err := disp.Run(ctx, d, req)
+	require.NoError(t, err)
+	require.Equal(t, "base: main\n", stored.Workspace.Repos[0].Manifest)
+	require.Empty(t, stored.Workspace.Repos[1].Manifest)
+	require.Equal(t, "stale", req.Workspace.Repos[1].Manifest, "the request is not modified")
+}

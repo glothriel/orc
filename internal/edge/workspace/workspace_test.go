@@ -1,0 +1,142 @@
+package workspace_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/edge/workspace"
+)
+
+// hostExec runs commands on the host in dir (the "sandbox").
+type hostExec struct{ dir string }
+
+func (h hostExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, error) {
+	name, args := spec.Command, spec.Args
+	if spec.Shell {
+		name, args = "sh", []string{"-c", spec.Command}
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = h.dir
+	if spec.Dir != "" {
+		cmd.Dir = spec.Dir
+	}
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	res := core.ExecResult{Stdout: stdout.String(), Stderr: stderr.String()}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		res.ExitCode = ee.ExitCode()
+		return res, nil
+	}
+	return res, err
+}
+
+type sandboxes struct {
+	core.InstanceSandboxes
+	exec core.Exec
+}
+
+func (s sandboxes) Exec(context.Context, string, core.SandboxAccess) (core.Exec, func(), error) {
+	return s.exec, func() {}, nil
+}
+
+// parse reads "base: x" and "setup: x" lines; "bad" does not parse.
+func parse(src []byte) (core.RepoManifest, error) {
+	var m core.RepoManifest
+	for _, l := range strings.Split(string(src), "\n") {
+		k, v, _ := strings.Cut(l, ": ")
+		switch k {
+		case "base":
+			m.Base = v
+		case "setup":
+			m.Setup = append(m.Setup, v)
+		case "bad":
+			return m, fmt.Errorf("bad manifest")
+		}
+	}
+	return m, nil
+}
+
+// remote makes org/repo with branches main (the default) and develop,
+// without .orc/repo.yaml.
+func remote(t *testing.T, root string) {
+	t.Helper()
+	dir := filepath.Join(root, "remotes", "org", "repo.git")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"},
+		{"branch", "develop"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+}
+
+func newGit(t *testing.T) *workspace.Git {
+	root := t.TempDir()
+	remote(t, root)
+	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", parse)
+}
+
+func TestShippedManifest(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "base: develop\nsetup: touch ran"}}}
+	ws, release, err := g.Acquire(ctx, "i1", ref)
+	require.NoError(t, err)
+	defer release()
+	m := ws.Repos[0].Manifest
+	require.Equal(t, "org/repo", m.Repo)
+	require.Equal(t, "develop", m.Base)
+
+	// A branch without a remote branch starts at the shipped base and
+	// runs the shipped setup.
+	ref = core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Manifest: "base: develop\nsetup: touch ran"}}}
+	ws, release2, err := g.Acquire(ctx, "i2", ref)
+	require.NoError(t, err)
+	defer release2()
+	require.Equal(t, []string{"touch ran"}, ws.Repos[0].Manifest.Setup)
+	_, err = os.Stat(filepath.Join(ws.Path, "ran"))
+	require.NoError(t, err)
+}
+
+func TestNoShippedManifest(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ws, release, err := g.Acquire(ctx, "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	require.NoError(t, err)
+	defer release()
+	require.Equal(t, "main", ws.Repos[0].Manifest.Base)
+}
+
+func TestShippedManifestInvalid(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "bad: x"}}}
+	_, _, err := g.Acquire(ctx, "i1", ref)
+	require.ErrorContains(t, err, "manifest of org/repo")
+	_, err = g.ChatSnapshot(ctx, "i1", "c1", ref)
+	require.ErrorContains(t, err, "manifest of org/repo")
+}
+
+func TestChatSnapshotShippedManifest(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "base: develop"}}}
+	ws, err := g.ChatSnapshot(ctx, "i1", "c1", ref)
+	require.NoError(t, err)
+	require.Equal(t, "develop", ws.Repos[0].Manifest.Base)
+}

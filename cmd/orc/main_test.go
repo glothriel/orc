@@ -2,6 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"github.com/urfave/cli/v2"
+	"orc/internal/core"
+	"orc/internal/nodes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -186,10 +191,114 @@ func TestDBOSPollInterval(t *testing.T) {
 	}
 }
 
+func TestManifestsDirConfig(t *testing.T) {
+	dir := t.TempDir()
+	load := func(content string) (cpConfig, error) {
+		path := filepath.Join(dir, "orc.yaml")
+		require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\n"+content), 0o600))
+		return loadCPConfig(path)
+	}
+	c, err := load("")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(dir, "d", "manifests"), c.ManifestsDir)
+	c, err = load("manifests_dir: repos/x\n")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(dir, "d", "repos", "x"), c.ManifestsDir)
+	for _, bad := range []string{"/abs", "../up", "a/../../b", ".."} {
+		_, err = load("manifests_dir: " + bad + "\n")
+		require.ErrorContains(t, err, "manifests_dir", bad)
+	}
+}
+
 // TestExamplesValid: the shipped demo definitions validate.
 func TestExamplesValid(t *testing.T) {
 	var out, errOut bytes.Buffer
 	require.Equal(t, 0, run([]string{"orc", "validate", "../../examples"}, &out, &errOut), errOut.String())
 	require.Contains(t, out.String(), "ok demo ")
 	require.Contains(t, out.String(), "ok demo-task ")
+}
+
+type fakeRepoFiles struct {
+	has map[string]error // repo -> Read result error (nil: file exists)
+}
+
+func (f fakeRepoFiles) Repo(context.Context, string) (core.Repository, error) {
+	return core.Repository{}, nil
+}
+
+func (f fakeRepoFiles) Read(_ context.Context, repo, _, _ string) ([]byte, error) {
+	if err, ok := f.has[repo]; ok {
+		return []byte("base: main\n"), err
+	}
+	return nil, core.ErrNotFound
+}
+
+func writeManifest(t *testing.T, dir, repo, src string) {
+	t.Helper()
+	p := filepath.Join(dir, "manifests", repo+".yaml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+	require.NoError(t, os.WriteFile(p, []byte(src), 0o600))
+}
+
+func TestValidateManifests(t *testing.T) {
+	copyValid := func(t *testing.T) string {
+		dir := t.TempDir()
+		require.NoError(t, os.CopyFS(dir, os.DirFS("../../internal/dsl/testdata/valid")))
+		return dir
+	}
+	t.Run("no directory", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		require.Equal(t, 0, run([]string{"orc", "validate", copyValid(t)}, &out, &errOut), errOut.String())
+	})
+	t.Run("valid", func(t *testing.T) {
+		dir := copyValid(t)
+		writeManifest(t, dir, "org/api", "base: main\n")
+		var out, errOut bytes.Buffer
+		require.Equal(t, 0, run([]string{"orc", "validate", dir}, &out, &errOut), errOut.String())
+	})
+	t.Run("unknown key and bad yaml", func(t *testing.T) {
+		dir := copyValid(t)
+		writeManifest(t, dir, "org/api", "base: main\nbogus: 1\n")
+		writeManifest(t, dir, "org/web", "base: [\n")
+		var out, errOut bytes.Buffer
+		require.Equal(t, 1, run([]string{"orc", "validate", dir}, &out, &errOut))
+		require.Contains(t, errOut.String(), filepath.Join(dir, "manifests", "org", "api.yaml")+":2:")
+		require.Contains(t, errOut.String(), filepath.Join(dir, "manifests", "org", "web.yaml")+":")
+		require.Contains(t, errOut.String(), "validation failed: 2 problem(s)")
+	})
+	t.Run("file does not check manifests", func(t *testing.T) {
+		dir := copyValid(t)
+		writeManifest(t, dir, "org/api", "bogus: 1\n")
+		var out, errOut bytes.Buffer
+		require.Equal(t, 0, run([]string{"orc", "validate", filepath.Join(dir, "child.yaml")}, &out, &errOut), errOut.String())
+	})
+	t.Run("custom directory name", func(t *testing.T) {
+		dir := copyValid(t)
+		cfg := filepath.Join(t.TempDir(), "orc.yaml")
+		require.NoError(t, os.WriteFile(cfg, []byte("definitions_dir: "+dir+"\nmanifests_dir: repos\njira: {base_url: x}\n"), 0o600))
+		p := filepath.Join(dir, "repos", "org")
+		require.NoError(t, os.MkdirAll(p, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(p, "api.yaml"), []byte("bogus: 1\n"), 0o600))
+		var out, errOut bytes.Buffer
+		require.Equal(t, 1, run([]string{"orc", "validate", "--config", cfg, dir}, &out, &errOut))
+		require.Contains(t, errOut.String(), filepath.Join("repos", "org", "api.yaml")+":1:")
+	})
+	t.Run("warnings", func(t *testing.T) {
+		dir := copyValid(t)
+		writeManifest(t, dir, "org/api", "base: main\n")
+		writeManifest(t, dir, "org/web", "base: main\n")
+		writeManifest(t, dir, "org/db", "base: main\n")
+		files := fakeRepoFiles{has: map[string]error{"org/api": nil, "org/db": errors.New("boom")}}
+		var errOut bytes.Buffer
+		app := &cli.App{ErrWriter: &errOut}
+		ctx := cli.NewContext(app, nil, nil)
+		probs := validateManifests(ctx, filepath.Join(dir, "manifests"), func() (nodes.RepoFiles, error) { return files, nil })
+		require.Empty(t, probs)
+		require.Contains(t, errOut.String(), "warning: org/api has .orc/repo.yaml and a central manifest")
+		require.Contains(t, errOut.String(), "warning: org/db: cannot read .orc/repo.yaml: boom")
+		require.NotContains(t, errOut.String(), "org/web")
+		errOut.Reset()
+		validateManifests(ctx, filepath.Join(dir, "manifests"), func() (nodes.RepoFiles, error) { return nil, errors.New("no token") })
+		require.Contains(t, errOut.String(), "warning: repository manifests not compared")
+	})
 }

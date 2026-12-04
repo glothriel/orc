@@ -23,7 +23,7 @@ func RunJobStore(t *testing.T, newStore func(t *testing.T) core.JobStore) {
 
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	j1 := core.Job{ID: "i/a/1", InstanceID: "i", Kind: "check", Edge: "e1", Params: json.RawMessage(`{"run":"validate"}`),
-		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}, CreatedAt: at}
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", Manifest: "base: x"}}}, CreatedAt: at}
 	j2 := core.Job{ID: "i/b/1", InstanceID: "i", Kind: "git.push", Edge: "e1", CreatedAt: at}
 	j3 := core.Job{ID: "i/c/1", InstanceID: "i", Kind: "check", CreatedAt: at}
 	for _, j := range []core.Job{j1, j2, j3} {
@@ -32,7 +32,7 @@ func RunJobStore(t *testing.T, newStore func(t *testing.T) core.JobStore) {
 	got, err := s.Get(ctx, "i/a/1")
 	require.NoError(t, err)
 	require.JSONEq(t, `{"run":"validate"}`, string(got.Params))
-	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "b"}}, got.Workspace.Repos)
+	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "b", Manifest: "base: x"}}, got.Workspace.Repos)
 
 	unfinished, err := s.Unfinished(ctx, "e1")
 	require.NoError(t, err)

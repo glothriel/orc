@@ -192,7 +192,7 @@ func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref c
 		wt := path.Join(dir, safe(r.Repo))
 		if _, err := w.syncAndAdd(ctx, r.Repo, wt, func(bare string) ([]string, error) {
 			if r.Branch == "" {
-				base, err := w.base(ctx, bare, r.Repo)
+				base, err := w.base(ctx, bare, r)
 				if err != nil {
 					return nil, err
 				}
@@ -205,7 +205,7 @@ func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref c
 		}); err != nil {
 			return core.WorkspaceDir{}, err
 		}
-		m, err := w.manifest(ctx, wt, r.Repo)
+		m, err := w.manifest(ctx, wt, r)
 		if err != nil {
 			return core.WorkspaceDir{}, err
 		}
@@ -250,7 +250,7 @@ func (w *inst) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.
 	if err != nil {
 		return core.RepoDir{}, err
 	}
-	m, err := w.manifest(ctx, wt, ref.Repo)
+	m, err := w.manifest(ctx, wt, ref)
 	if err != nil {
 		return core.RepoDir{}, err
 	}
@@ -271,7 +271,7 @@ func (w *inst) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.
 // atBase prepares a detached, read-only checkout of the manifest base.
 func (w *inst) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.RepoDir, error) {
 	if _, err := w.syncAndAdd(ctx, ref.Repo, wt, func(bare string) ([]string, error) {
-		base, err := w.base(ctx, bare, ref.Repo)
+		base, err := w.base(ctx, bare, ref)
 		if err != nil {
 			return nil, err
 		}
@@ -279,7 +279,7 @@ func (w *inst) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.Re
 	}); err != nil {
 		return core.RepoDir{}, err
 	}
-	m, err := w.manifest(ctx, wt, ref.Repo)
+	m, err := w.manifest(ctx, wt, ref)
 	if err != nil {
 		return core.RepoDir{}, err
 	}
@@ -371,16 +371,21 @@ func (w *inst) startPoint(ctx context.Context, bare string, ref core.RepoRef) (s
 			return "origin/" + b, nil
 		}
 	}
-	base, err := w.base(ctx, bare, ref.Repo)
+	base, err := w.base(ctx, bare, ref)
 	if err != nil {
 		return "", err
 	}
 	return "origin/" + base, nil
 }
 
-// base is the manifest base of a repository, read on the remote's
-// default branch.
-func (w *inst) base(ctx context.Context, bare, repo string) (string, error) {
+// base is the manifest base of a repository: of the shipped manifest,
+// else read on the remote's default branch.
+func (w *inst) base(ctx context.Context, bare string, ref core.RepoRef) (string, error) {
+	repo := ref.Repo
+	if ref.Manifest != "" {
+		m, err := w.complete(ctx, repo, []byte(ref.Manifest))
+		return m.Base, err
+	}
 	var src []byte
 	if obj := originHead + ":" + ManifestFile; w.hasRef(ctx, bare, obj) {
 		out, err := w.git(ctx, bare, "show", obj)
@@ -408,8 +413,13 @@ func (w *inst) hasRef(ctx context.Context, bare, ref string) bool {
 	return err == nil && res.ExitCode == 0
 }
 
-// manifest reads the manifest of a worktree of repo.
-func (w *inst) manifest(ctx context.Context, wt, repo string) (core.RepoManifest, error) {
+// manifest is the manifest shipped in the ref, else the one read in the
+// worktree of the repository.
+func (w *inst) manifest(ctx context.Context, wt string, ref core.RepoRef) (core.RepoManifest, error) {
+	repo := ref.Repo
+	if ref.Manifest != "" {
+		return w.complete(ctx, repo, []byte(ref.Manifest))
+	}
 	text, ok, err := core.ReadFile(ctx, w.exec, path.Join(wt, ManifestFile))
 	if err != nil {
 		return core.RepoManifest{}, fmt.Errorf("manifest of %s: %w", repo, err)
