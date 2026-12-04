@@ -18,7 +18,7 @@ func (*GitHubComment) Ports(core.NodeSpec) []string { return []string{PortDone, 
 
 // OutputLink names the url output as the comment link.
 func (*GitHubComment) OutputLink(core.NodeSpec) (string, core.Link, bool) {
-	return "url", core.Link{Label: "Comment", System: "github"}, true
+	return "url", core.Link{Label: "Comment", System: "github", Kind: core.LinkKindComment}, true
 }
 
 // Validate checks target, as and body.

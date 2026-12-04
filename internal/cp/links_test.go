@@ -22,7 +22,7 @@ func (subjectLinker) SubjectLink(subject string) (core.Link, bool) {
 	if !ok {
 		return core.Link{}, false
 	}
-	return core.Link{Label: ref, URL: "https://github.com/org/repo/issues/7", System: "github"}, true
+	return core.Link{Label: ref, URL: "https://github.com/org/repo/issues/7", System: "github", Kind: core.LinkKindIssue}, true
 }
 
 func TestAPILinks(t *testing.T) {
@@ -50,12 +50,12 @@ func TestAPILinks(t *testing.T) {
 
 	var d cp.InstanceDetail
 	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/"+url.PathEscape("d/1"), &d))
-	require.Equal(t, []core.Link{{Label: "org/repo#7", URL: "https://github.com/org/repo/issues/7", System: "github"}}, d.Instance.Links)
+	require.Equal(t, []core.Link{{Label: "org/repo#7", URL: "https://github.com/org/repo/issues/7", System: "github", Kind: core.LinkKindIssue}}, d.Instance.Links)
 	links := map[string][]core.Link{}
 	for _, r := range d.NodeRuns {
 		links[r.Node] = r.Links
 	}
-	require.Equal(t, []core.Link{{Label: "Pull request", URL: "https://github.com/org/repo/pull/9", System: "github"}}, links["pr"])
+	require.Equal(t, []core.Link{{Label: "Pull request", URL: "https://github.com/org/repo/pull/9", System: "github", Kind: core.LinkKindPullRequest}}, links["pr"])
 	require.Empty(t, links["other"], "unknown node type")
 	require.Empty(t, links["w"], "no linker or no url")
 
