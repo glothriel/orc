@@ -2,6 +2,7 @@ GO            ?= go
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $(HOME)/go/bin/golangci-lint)
 BUF           ?= $(shell command -v buf 2>/dev/null || echo $(HOME)/go/bin/buf)
 COVER_PROFILE ?= coverage.out
+VERSION       ?= dev
 
 .PHONY: generate build test test-integration cover lint dev demo stop clean
 
@@ -15,7 +16,7 @@ generate:
 ## the front embedded (tag embedfront; without it the binary serves no front)
 build:
 	cd web && npm ci && npm run build
-	$(GO) build -tags embedfront -o bin/orc ./cmd/orc
+	$(GO) build -tags embedfront -ldflags "-X main.version=$(VERSION)" -o bin/orc ./cmd/orc
 
 ## test: unit tests, no network, no external processes besides the shell
 test:

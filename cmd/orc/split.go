@@ -12,8 +12,9 @@ import (
 	grpctransport "orc/internal/transport/grpc"
 )
 
-// version is reported by edges when they register.
-const version = "v1"
+// version is the build's version (make build VERSION=..., set from the git
+// tag in releases); edges report it when they register.
+var version = "dev"
 
 // defaultGRPCListen is the gRPC address of the CP when listen.grpc is empty.
 const defaultGRPCListen = ":9090"

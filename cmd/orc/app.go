@@ -20,6 +20,7 @@ var errValidation = errors.New("validation failed")
 func newApp(stdout, stderr io.Writer) *cli.App {
 	return &cli.App{
 		Name:      "orc",
+		Version:   version,
 		Usage:     "durable workflow orchestrator for AI coding agents",
 		Writer:    stdout,
 		ErrWriter: stderr,
