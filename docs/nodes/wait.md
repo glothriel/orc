@@ -46,3 +46,7 @@ nodes:
   done: { type: end }
   bad: { type: end, status: failed }
 ```
+
+## Pattern: react to a merge conflict
+
+Wait for `pr.merged`, `pr.closed` and `pr.conflicted` together; on a conflict run `git.sync-base`, let an `agent` resolve, `check`, `git.push` and go back to the same wait. The loop passes through the wait, so only the agent/check cycle needs a `budget`; when it runs out, the instance ends `failed`. An approving review is not in the list, so it does not leave the wait. See [`examples/pr-wait.yaml`](../../examples/pr-wait.yaml).

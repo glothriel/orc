@@ -70,10 +70,12 @@ type PR struct {
 	Method   string
 	MergedBy User
 	Labels   []string
-	Updated  time.Time
-	reviews  []review
-	comments []comment
-	labeled  []labelEvent
+	// Mergeable is GitHub's mergeable_state ("" = not computed yet, null).
+	Mergeable string
+	Updated   time.Time
+	reviews   []review
+	comments  []comment
+	labeled   []labelEvent
 }
 
 // Issue is the state of an issue.
@@ -284,6 +286,16 @@ func (g *GitHub) SetHeadSHA(repo string, n int, sha string) {
 	p := g.prs[key(repo, n)]
 	p.HeadSHA = sha
 	g.touch(p)
+}
+
+// SetMergeableState sets the mergeable_state of a pull request ("dirty" =
+// conflicts, "clean", "blocked"...; "" or "unknown" = not computed yet,
+// served as null or "unknown"). A change of the base does not update the
+// pull request, so the update time stays.
+func (g *GitHub) SetMergeableState(repo string, n int, state string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.prs[key(repo, n)].Mergeable = state
 }
 
 // AddReview submits a review (state APPROVED, CHANGES_REQUESTED,

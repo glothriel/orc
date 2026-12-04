@@ -22,12 +22,15 @@ const cursorLag = 2 * time.Minute
 
 // prState is the snapshot of a pull request (EntitySnapshot.Data).
 type prState struct {
-	Repo     string   `json:"repo"`
-	Number   int      `json:"number"`
-	State    string   `json:"state"`
-	Merged   bool     `json:"merged"`
-	MergedBy actor    `json:"merged_by"`
-	Labels   []string `json:"labels"`
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+	State  string `json:"state"`
+	Merged bool   `json:"merged"`
+	// HeadSHA and MergeableState ("dirty" = conflicts; "unknown" when null).
+	HeadSHA        string   `json:"head_sha"`
+	MergeableState string   `json:"mergeable_state"`
+	MergedBy       actor    `json:"merged_by"`
+	Labels         []string `json:"labels"`
 	// LabeledBy is who added each label last (labelActors).
 	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
 	Reviews   []rev            `json:"reviews"`
@@ -91,7 +94,8 @@ func NewSource(c *Client, cfg Config, clock core.Clock) *Source {
 // Changed searches pull requests and issues updated since the cursor in
 // every configured repository (one search per organization for org/*) and
 // adds the open pull requests whose workflow runs changed since the
-// cursor (ciChanged), each once; the next cursor is the time of this pass
+// cursor (ciChanged) and those that are or may be conflicted with their
+// base (conflictChanged), each once; the next cursor is the time of this pass
 // minus 2 minutes (a zero cursor starts 2 minutes back).
 func (s *Source) Changed(ctx context.Context, since core.PollCursor) ([]core.EntityRef, core.PollCursor, error) {
 	now := s.clock.Now()
@@ -116,11 +120,24 @@ func (s *Source) Changed(ctx context.Context, since core.PollCursor) ([]core.Ent
 			}
 		}
 	}
-	ciRefs, err := s.ciChanged(ctx, from)
+	open, err := s.openPRs(ctx)
+	if err != nil {
+		return nil, since, err
+	}
+	ciRefs, err := s.ciChanged(ctx, open, from)
 	if err != nil {
 		return nil, since, err
 	}
 	for _, ref := range ciRefs {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	conflictRefs, err := s.conflictChanged(ctx, open)
+	if err != nil {
+		return nil, since, err
+	}
+	for _, ref := range conflictRefs {
 		if !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}
@@ -309,7 +326,11 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	st := prState{Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
+	mstate := "unknown"
+	if pr.MergeableState != nil && *pr.MergeableState != "" {
+		mstate = *pr.MergeableState
+	}
+	st := prState{HeadSHA: pr.Head.SHA, MergeableState: mstate, Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
 		Labels: labels, LabeledBy: by, Reviews: []rev{}, Comments: []comment{}, CI: checks}
 	byReview := map[int64][]revComment{}
 	for _, rc := range rcs {
