@@ -259,3 +259,13 @@ func (rt *eventsRuntime) Accepting(ctx context.Context, ev core.Event) (bool, er
 func (rt *eventsRuntime) Publish(ctx context.Context, ev core.Event) error {
 	return rt.reconcile.Publish(ctx, ev)
 }
+
+// githubRepoFiles returns the repository file boundary of the github
+// section (validate compares central manifests with repository files).
+func githubRepoFiles(g *githubConfig) (nodes.RepoFiles, error) {
+	c, _, _, err := githubClient(g, sys.NewClock())
+	if err != nil {
+		return nil, err
+	}
+	return github.NewRepoFiles(c), nil
+}
