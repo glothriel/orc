@@ -51,16 +51,18 @@ type StateView struct {
 
 // NodeRunView is one visit of a node.
 type NodeRunView struct {
-	Node       string         `json:"node"`
-	Visit      int            `json:"visit"`
-	Status     string         `json:"status"`
-	Port       string         `json:"port,omitempty"`
-	Output     map[string]any `json:"output,omitempty"`
-	JobID      string         `json:"job_id,omitempty"`
-	Edge       string         `json:"edge,omitempty"`
-	Error      string         `json:"error,omitempty"`
-	StartedAt  time.Time      `json:"started_at"`
-	FinishedAt *time.Time     `json:"finished_at,omitempty"`
+	Node   string         `json:"node"`
+	Visit  int            `json:"visit"`
+	Status string         `json:"status"`
+	Port   string         `json:"port,omitempty"`
+	Output map[string]any `json:"output,omitempty"`
+	JobID  string         `json:"job_id,omitempty"`
+	Edge   string         `json:"edge,omitempty"`
+	Error  string         `json:"error,omitempty"`
+	// Waiting says why the running node's job is not assigned to an edge yet.
+	Waiting    string     `json:"waiting,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 // MapView is the expansion of a map node.

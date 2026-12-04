@@ -222,7 +222,7 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 	}
 	mux := http.NewServeMux()
 	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Instances: s.db.Instances(), Definitions: s.db.Definitions(),
-		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Edges: s.registry,
+		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Edges: s.registry,
 		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
 		cp.APIConfig{Username: cfg.Auth.Username, Password: password})
 	// the API serves /api/ and the front (every other path), both behind HTTP Basic
