@@ -1,0 +1,68 @@
+# Reusable workflow: builds a Dockerfile into an orc guest artifact (an ext4
+# rootfs, no root needed) and pushes it to a registry. Example:
+#
+#   jobs:
+#     guest:
+#       permissions: {contents: read, packages: write}
+#       uses: glothriel/orc/.github/workflows/build-guest.yml@v1.2.3
+#       with:
+#         context: guest
+#         ref: ghcr.io/acme/orc-guest:latest
+#
+# The Dockerfile should start FROM ghcr.io/glothriel/orc/guest-base:<version>.
+name: build-guest
+on:
+  workflow_call:
+    inputs:
+      context:
+        description: Docker build context (directory with the Dockerfile) in the calling repository
+        type: string
+        default: .
+      ref:
+        description: Artifact reference to push, e.g. ghcr.io/acme/orc-guest:latest
+        type: string
+        required: true
+      orc-ref:
+        description: Ref of glothriel/orc whose build scripts to use (match the guest-base version)
+        type: string
+        default: master
+      registry:
+        description: Registry to log in to (ghcr.io logs in with the workflow token)
+        type: string
+        default: ghcr.io
+    secrets:
+      registry-username:
+        description: Registry user; defaults to the actor
+        required: false
+      registry-password:
+        description: Registry password; defaults to the workflow token
+        required: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/checkout@v4
+        with:
+          repository: glothriel/orc
+          ref: ${{ inputs.orc-ref }}
+          path: orc
+      - uses: oras-project/setup-oras@v1
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ secrets.registry-username || github.actor }}
+          password: ${{ secrets.registry-password || github.token }}
+      - name: build the runner image
+        run: docker build -t orc-fc-runner orc/images/firecracker/runner/
+      - name: build and push the guest
+        env:
+          CONTEXT: ${{ inputs.context }}
+          REF: ${{ inputs.ref }}
+        run: orc/images/firecracker/build-guest.sh --push "$REF" "src/$CONTEXT"

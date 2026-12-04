@@ -24,9 +24,10 @@ import (
 
 // Config is the driver's setup.
 type Config struct {
-	// Assets holds firecracker, vmlinux and rootfs.ext4 (the guest's root
-	// filesystem, built by images/firecracker/build.sh).
-	Assets string
+	// GuestDir holds rootfs.ext4, the guest's filesystem (a guest artifact).
+	GuestDir string
+	// InitDir holds vmlinux and initrd.cpio (an init artifact).
+	InitDir string
 	// Image is the runner container image (one container per VM).
 	Image string
 	// Root holds a directory per sandbox: its disk and config.
@@ -84,6 +85,7 @@ var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
 type vmConfig struct {
 	BootSource struct {
 		Kernel   string `json:"kernel_image_path"`
+		Initrd   string `json:"initrd_path"`
 		BootArgs string `json:"boot_args"`
 	} `json:"boot-source"`
 	Drives  []vmDrive `json:"drives"`
@@ -117,7 +119,8 @@ const diskName = "disk.ext4"
 const (
 	vmDir     = "/vm"
 	sockDir   = "/sock"
-	assetsDir = "/assets"
+	guestDir  = "/guest"
+	initDir   = "/init"
 	vsockName = "v.sock"
 	guestCID  = 3
 	// maxSocketPath is the longest unix socket path (sun_path, with NUL).
@@ -169,12 +172,14 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 		return nil, fmt.Errorf("firecracker: disk: %w", err)
 	}
 	var vc vmConfig
-	vc.BootSource.Kernel = assetsDir + "/vmlinux"
-	vc.BootSource.BootArgs = fmt.Sprintf("console=ttyS0 reboot=k panic=1 pci=off quiet init=/sbin/orc-init %s=%s %s=%d",
+	vc.BootSource.Kernel = initDir + "/vmlinux"
+	vc.BootSource.Initrd = initDir + "/initrd.cpio"
+	vc.BootSource.BootArgs = fmt.Sprintf("console=ttyS0 reboot=k panic=1 pci=off quiet %s=%s %s=%d",
 		paramForward, strings.Join(ports, ","), paramNow, time.Now().Unix())
-	// The template is vda (read-only, shared), the writable disk is vdb.
+	// The rootfs is vda (read-only, shared, not the root device: the initrd
+	// mounts it), the writable disk is vdb.
 	vc.Drives = append(vc.Drives,
-		vmDrive{ID: "rootfs", Path: assetsDir + "/rootfs.ext4", Root: true, ReadOnly: true},
+		vmDrive{ID: "rootfs", Path: guestDir + "/rootfs.ext4", ReadOnly: true},
 		vmDrive{ID: "disk", Path: vmDir + "/" + diskName})
 	vc.Machine.VCPUs, vc.Machine.MemMiB = d.cfg.VCPUs, d.cfg.MemoryMiB
 	vc.Network = append(vc.Network, struct {
@@ -190,13 +195,17 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), b, 0o600); err != nil {
 		return nil, fmt.Errorf("firecracker: %w", err)
 	}
-	assets, err := filepath.Abs(d.cfg.Assets)
+	guest, err := filepath.Abs(d.cfg.GuestDir)
+	if err != nil {
+		return nil, fmt.Errorf("firecracker: %w", err)
+	}
+	initd, err := filepath.Abs(d.cfg.InitDir)
 	if err != nil {
 		return nil, fmt.Errorf("firecracker: %w", err)
 	}
 	run := exec.CommandContext(ctx, d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
 		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN",
-		"-v", dir+":"+vmDir, "-v", socks+":"+sockDir, "-v", assets+":"+assetsDir+":ro", d.cfg.Image)
+		"-v", dir+":"+vmDir, "-v", socks+":"+sockDir, "-v", guest+":"+guestDir+":ro", "-v", initd+":"+initDir+":ro", d.cfg.Image)
 	if out, err := run.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("firecracker: docker run: %w: %s", err, out)
 	}
