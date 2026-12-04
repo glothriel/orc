@@ -214,9 +214,29 @@ func (s *system) startEvents(ctx context.Context, logger *slog.Logger) {
 	}
 }
 
+// apiConfig builds the API auth config: HTTP Basic needs password_env unless
+// auth.proxy is set, then Basic is off without it.
+func apiConfig(cfg cpConfig) (cp.APIConfig, error) {
+	var password string
+	var err error
+	if cfg.Auth.Proxy != nil {
+		password, err = optionalEnv("auth", "password_env", cfg.Auth.PasswordEnv)
+	} else {
+		password, err = env("auth", "password_env", cfg.Auth.PasswordEnv)
+	}
+	if err != nil {
+		return cp.APIConfig{}, err
+	}
+	ac := cp.APIConfig{Username: cfg.Auth.Username, Password: password}
+	if p := cfg.Auth.Proxy; p != nil {
+		ac.Proxy = &cp.ProxyAuth{EmailHeader: p.EmailHeader, GroupsHeader: p.GroupsHeader, Emails: p.Emails, Groups: p.Groups}
+	}
+	return ac, nil
+}
+
 // httpHandler is the HTTP API and the front (HTTP Basic), the webhooks and /healthz.
 func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, error) {
-	password, err := env("auth", "password_env", cfg.Auth.PasswordEnv)
+	apiCfg, err := apiConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +244,7 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Instances: s.db.Instances(), Definitions: s.db.Definitions(),
 		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Edges: s.registry,
 		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
-		cp.APIConfig{Username: cfg.Auth.Username, Password: password})
+		apiCfg)
 	// the API serves /api/ and the front (every other path), both behind HTTP Basic
 	mux.Handle("/", api)
 	mux.Handle("/hooks/", s.events.webhooks)

@@ -630,3 +630,45 @@ func TestAPIWaitingReason(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, waiting())
 }
+
+func TestAPIProxyAuth(t *testing.T) {
+	list := &cp.ProxyAuth{Emails: []string{"Alice@Example.com"}, Groups: []string{"Admins"}}
+	tests := []struct {
+		name   string
+		proxy  *cp.ProxyAuth
+		pass   string
+		header map[string]string
+		basic  bool
+		want   int
+	}{
+		{"email on list", list, "", map[string]string{"X-Forwarded-Email": "alice@example.com"}, false, 200},
+		{"group on list", list, "", map[string]string{"X-Forwarded-Email": "bob@x", "X-Forwarded-Groups": "dev, ADMINS"}, false, 200},
+		{"neither matches", list, "pw", map[string]string{"X-Forwarded-Email": "bob@x", "X-Forwarded-Groups": "dev"}, true, 403},
+		{"empty lists allow any", &cp.ProxyAuth{}, "", map[string]string{"X-Forwarded-Email": "bob@x"}, false, 200},
+		{"custom headers", &cp.ProxyAuth{EmailHeader: "X-E", GroupsHeader: "X-G", Groups: []string{"g"}}, "", map[string]string{"X-E": "a@b", "X-G": "g"}, false, 200},
+		{"default header ignored when custom", &cp.ProxyAuth{EmailHeader: "X-E"}, "", map[string]string{"X-Forwarded-Email": "a@b"}, false, 401},
+		{"no header, valid basic", list, "pw", nil, true, 200},
+		{"no header, no basic", list, "pw", nil, false, 401},
+		{"no header, basic unconfigured", list, "", nil, true, 401},
+		{"no proxy config, header ignored", nil, "", map[string]string{"X-Forwarded-Email": "a@b"}, false, 401},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			api := cp.NewAPI(cp.APIDeps{Edges: edgesFunc(func() []core.EdgeInfo { return nil })},
+				cp.APIConfig{Username: "admin", Password: tc.pass, Proxy: tc.proxy})
+			req := httptest.NewRequest(http.MethodGet, "/api/edges", nil)
+			for k, v := range tc.header {
+				req.Header.Set(k, v)
+			}
+			if tc.basic {
+				req.SetBasicAuth("admin", "pw")
+			}
+			rr := httptest.NewRecorder()
+			api.ServeHTTP(rr, req)
+			require.Equal(t, tc.want, rr.Code)
+			if tc.want == 401 {
+				require.Contains(t, rr.Header().Get("WWW-Authenticate"), "Basic")
+			}
+		})
+	}
+}
