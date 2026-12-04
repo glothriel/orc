@@ -124,7 +124,7 @@ func TestMessagesBothWays(t *testing.T) {
 	clock := sysmem.NewClock(time.Unix(0, 0))
 	srv, addr := serve(t, clock, rec)
 	job := core.Job{ID: "i/n/1", InstanceID: "i", Kind: "check", Edge: "e1", Params: json.RawMessage(`{"cmd":"true"}`),
-		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", From: "main"}}}, CreatedAt: time.Unix(5, 0).UTC()}
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", From: "main", Manifest: "base: x"}}}, CreatedAt: time.Unix(5, 0).UTC()}
 	rec.onConnect = func(ctx context.Context, info core.EdgeInfo) error {
 		return srv.SendTo(ctx, info.ID, core.CPMessage{Job: &job})
 	}
