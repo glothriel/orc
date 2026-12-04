@@ -27,6 +27,8 @@ type cpConfig struct {
 	Auth         struct {
 		Username    string `yaml:"username"`
 		PasswordEnv string `yaml:"password_env"`
+		// Proxy trusts the identity headers of an OAuth proxy in front of orc.
+		Proxy *proxyConfig `yaml:"proxy"`
 	} `yaml:"auth"`
 	Edges []struct {
 		ID       string `yaml:"id"`
@@ -215,4 +217,12 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 // when empty).
 func (c cpConfig) dbosPollInterval() (time.Duration, error) {
 	return pollInterval("dbos", c.DBOS.PollInterval, durabledbos.DefaultPollInterval)
+}
+
+// proxyConfig is auth.proxy; empty header names take the defaults of cp.ProxyAuth.
+type proxyConfig struct {
+	EmailHeader  string   `yaml:"email_header"`
+	GroupsHeader string   `yaml:"groups_header"`
+	Emails       []string `yaml:"emails"`
+	Groups       []string `yaml:"groups"`
 }

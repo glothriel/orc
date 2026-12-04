@@ -117,7 +117,8 @@ values. Relative paths are relative to the config file.
 listen: { http: ":8080", grpc: ":9090" }  # http: API, UI, /hooks/, /healthz
 data_dir: ./data                          # orc.db, dbos.db
 definitions_dir: ./examples               # *.yaml, prompts/, schemas/, lib/, projects.yaml
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
+auth: { username: admin, password_env: ORC_UI_PASSWORD }  # HTTP Basic; optional with proxy:
+  # proxy: { email_header: X-Forwarded-Email, groups_header: X-Forwarded-Groups, emails: [a@x.io], groups: [devs] }
 edges:                                    # orc cp only
   - { id: laptop, token_env: ORC_EDGE_LAPTOP_TOKEN }
 github:                                   # optional; enables github.* and repos.catalog
@@ -137,6 +138,12 @@ jira:                                     # optional; enables jira.comment
   jql: "project in (ABC)"
   poll_interval: 120s
 ```
+
+With `auth.proxy`, requests carrying the email header are authenticated by
+the proxy (allowed when the email or a group is listed; both lists empty
+allows any email), and `password_env` becomes optional (Basic is off without
+it). orc trusts these headers, so run it only behind the proxy, and pass
+`/hooks/` through the proxy unauthenticated (webhooks carry their own secrets).
 
 The GitHub webhook (JSON) sends the events `pull_request`,
 `pull_request_review`, `pull_request_review_comment`, `issues`,
