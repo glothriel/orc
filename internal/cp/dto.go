@@ -26,8 +26,8 @@ type InstanceView struct {
 	Error      string         `json:"error,omitempty"`
 	CreatedAt  time.Time      `json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`
-	// Node is the current node (list only).
-	Node string `json:"node,omitempty"`
+	// Attention is nil for an instance without state.
+	Attention *AttentionView `json:"attention,omitempty"`
 }
 
 // StateView is the interpreter state of an instance.
@@ -81,6 +81,8 @@ type MapItemView struct {
 	Attempt int            `json:"attempt,omitempty"`
 	Status  string         `json:"status"`
 	Output  map[string]any `json:"output,omitempty"`
+	// Attention is the child's while it runs.
+	Attention *AttentionView `json:"attention,omitempty"`
 }
 
 // DefinitionView is the graph of a definition: nodes with ports and the

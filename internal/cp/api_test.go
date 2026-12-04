@@ -49,6 +49,7 @@ type apiFixture struct {
 	maps      core.MapStore
 	jobEvents core.JobEventStore
 	jobs      core.JobStore
+	subs      core.SubscriptionStore
 	writer    core.InstanceWriter
 }
 
@@ -60,15 +61,17 @@ func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
 	f.maps = pub.Maps(memory.NewMaps())
 	f.jobEvents = pub.JobEvents(memory.NewJobEvents())
 	f.jobs = memory.NewJobs()
+	f.subs = memory.NewSubscriptions()
 	f.writer = pub.Instances(f.instances, f.instances)
 	f.api = cp.NewAPI(cp.APIDeps{
-		Starter:     starterFunc(func(context.Context, core.StartRequest) (string, error) { return "x/1", nil }),
-		Instances:   f.instances,
-		Definitions: f.defs,
-		NodeRuns:    f.runs,
-		Maps:        f.maps,
-		JobEvents:   f.jobEvents,
-		Jobs:        f.jobs,
+		Starter:       starterFunc(func(context.Context, core.StartRequest) (string, error) { return "x/1", nil }),
+		Instances:     f.instances,
+		Definitions:   f.defs,
+		NodeRuns:      f.runs,
+		Maps:          f.maps,
+		JobEvents:     f.jobEvents,
+		Jobs:          f.jobs,
+		Subscriptions: f.subs,
 		Edges: edgesFunc(func() []core.EdgeInfo {
 			return []core.EdgeInfo{{ID: "laptop", Version: "v1", Repos: []string{"org/api"}, Connected: true, ActiveJobs: 1, LastSeen: t0}, {ID: "old"}}
 		}),
@@ -250,7 +253,9 @@ func TestAPIListInstances(t *testing.T) {
 	}
 	var list []cp.InstanceView
 	f.get(t, "/api/instances?status=running", &list)
-	require.Equal(t, "fan", list[0].Node, "current node from the state")
+	require.Equal(t, cp.AttentionWorking, list[0].Attention.State)
+	require.Equal(t, "fan", list[0].Attention.Node)
+	require.Equal(t, t0.Add(2*time.Second), list[0].Attention.Since, "since the current node run started")
 	require.Equal(t, "ABC-1", list[0].Subject)
 	require.Equal(t, "running", list[0].Status)
 }
@@ -539,7 +544,7 @@ func TestAPIStreamJob(t *testing.T) {
 
 func TestAPIStoreErrors(t *testing.T) {
 	boom := errors.New("boom")
-	inst := core.Instance{ID: "x", DefinitionHash: "h"}
+	inst := core.Instance{ID: "x", DefinitionHash: "h", Status: core.InstanceRunning}
 	for _, tc := range []struct {
 		name, path string
 		setup      func(i *mocks.MockInstanceReader, d *mocks.MockDefinitionStore, r *mocks.MockNodeRunStore, m *mocks.MockMapStore, e *mocks.MockJobEventStore)
@@ -671,4 +676,90 @@ func TestAPIProxyAuth(t *testing.T) {
 			}
 		})
 	}
+}
+
+// attentionFixture: a root with a map of three running children, to
+// bubble and select the worst of.
+func (f *apiFixture) seedAttention(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	wait := core.NodeSpec{ID: "human", Type: "wait"}
+	work := core.NodeSpec{ID: "build", Type: "check"}
+	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
+	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{wait, work}}))
+	running := func(id, parent, key string) {
+		inst := core.Instance{ID: id, DefinitionName: "kid", DefinitionHash: "hk", ParentID: parent, Key: key, Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}
+		if parent == "" {
+			inst.DefinitionName, inst.DefinitionHash = "root", "hr"
+		}
+		require.NoError(t, f.writer.Create(ctx, inst))
+	}
+	// the stored state names the last finished node; the running node run is the current one
+	state := func(id, node string, failure *core.Failure) {
+		require.NoError(t, f.writer.SaveState(ctx, core.InstanceState{InstanceID: id, Node: "finished", Failure: failure}))
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: id, NodeID: node, Visit: 1, Status: core.NodeRunRunning, StartedAt: t0.Add(time.Hour)}))
+	}
+	running("r/1", "", "")
+	state("r/1", "fan", nil)
+	for _, k := range []string{"w", "x", "y"} {
+		running("r/1/fan/"+k, "r/1", k)
+	}
+	state("r/1/fan/w", "build", &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "ignored: not at a wait"})
+	state("r/1/fan/x", "human", nil)
+	state("r/1/fan/y", "human", &core.Failure{Node: "build", Visit: 3, Port: "exhausted", Budget: &core.FailureBudget{Name: "fix", Max: 2}, Error: "tests fail"})
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r/1/fan/x/human/1", InstanceID: "r/1/fan/x", Events: []core.EventFilter{{Type: "pr.merged"}}}))
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r/1/fan/y/human/1", InstanceID: "r/1/fan/y",
+		Events: []core.EventFilter{{Type: "issue.label_added", Match: map[string]any{"label": "orc:resume"}}, {Type: "pr.closed"}}}))
+	items := []core.MapItem{{Key: "w", ChildID: "r/1/fan/w", Status: core.MapItemRunning}, {Key: "x", ChildID: "r/1/fan/x", Status: core.MapItemRunning},
+		{Key: "y", ChildID: "r/1/fan/y", Status: core.MapItemRunning}, {Key: "z", Status: core.MapItemPending}}
+	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{InstanceID: "r/1", NodeID: "fan", Run: "kid", Items: items}))
+}
+
+func TestAPIAttention(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seedAttention(t)
+	var d cp.InstanceDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/r%2F1", &d))
+	require.Equal(t, &cp.AttentionView{
+		State:      cp.AttentionBlocked,
+		Reason:     "build#3 exhausted budget fix (max 2): tests fail",
+		WaitingFor: []string{`issue.label_added {"label":"orc:resume"}`, "pr.closed"},
+		Since:      t0.Add(time.Hour),
+		Node:       "human",
+		Path:       []cp.PathStep{{Instance: "r/1/fan/y", Node: "fan", Key: "y"}},
+	}, d.Instance.Attention, "the blocked child wins over waiting and working, with its path")
+
+	byKey := map[string]*cp.AttentionView{}
+	for _, it := range d.Maps[0].Items {
+		byKey[it.Key] = it.Attention
+	}
+	require.Equal(t, cp.AttentionWorking, byKey["w"].State, "a failure outside a wait does not block")
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionWaiting, WaitingFor: []string{"pr.merged"}, Since: t0.Add(time.Hour), Node: "human"}, byKey["x"])
+	require.Equal(t, cp.AttentionBlocked, byKey["y"].State)
+	require.Empty(t, byKey["y"].Path, "an item's own attention has no path")
+	require.Nil(t, byKey["z"], "a pending item has no child")
+
+	// without the blocked child the waiting one is the worst
+	require.NoError(t, f.writer.Finish(context.Background(), "r/1/fan/y", core.InstanceEnd{Status: core.InstanceSuccess, At: t0}))
+	require.NoError(t, f.maps.Upsert(context.Background(), core.MapExpansion{InstanceID: "r/1", NodeID: "fan", Run: "kid", Items: []core.MapItem{
+		{Key: "w", ChildID: "r/1/fan/w", Status: core.MapItemRunning}, {Key: "x", ChildID: "r/1/fan/x", Status: core.MapItemRunning},
+		{Key: "y", ChildID: "r/1/fan/y", Status: core.MapItemDone}}}))
+	var list []cp.InstanceView
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances", &list))
+	require.Len(t, list, 1, "roots only")
+	require.Equal(t, cp.AttentionWaiting, list[0].Attention.State)
+	require.Equal(t, []string{"pr.merged"}, list[0].Attention.WaitingFor)
+	require.Equal(t, "r/1/fan/x", list[0].Attention.Path[0].Instance)
+}
+
+// TestAPIAttentionEnded: ended instances take their attention from the
+// status, without being derived.
+func TestAPIAttentionEnded(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	var list []cp.InstanceView
+	f.get(t, "/api/instances?status=failed", &list)
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "boom", Since: t0.Add(2 * time.Minute)}, list[0].Attention)
+	f.get(t, "/api/instances?parent=demo%2F1", &list)
+	require.Equal(t, cp.AttentionDone, list[0].Attention.State)
 }
