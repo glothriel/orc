@@ -286,11 +286,17 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.Instance, st core.
 	if !isWait {
 		return v, nil
 	}
-	v.State = AttentionWaiting
 	if a.d.Subscriptions != nil {
 		subs, err := a.d.Subscriptions.ForInstance(ctx, inst.ID)
 		if err != nil {
 			return v, fmt.Errorf("subscriptions: %w", err)
+		}
+		// The wait has not subscribed yet (it is starting, or takes a
+		// pending event): it is working, not waiting or blocked. A wait
+		// that subscribed and holds no subscription any more has taken
+		// its event and is ending: it is still reported as waiting.
+		if len(subs) == 0 && (cur == nil || !cur.Subscribed) {
+			return v, nil
 		}
 		for _, s := range subs {
 			for _, f := range s.Events {
@@ -298,6 +304,7 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.Instance, st core.
 			}
 		}
 	}
+	v.State = AttentionWaiting
 	if f := st.Failure; f != nil {
 		v.State = AttentionBlocked
 		v.Reason = failureReason(f)

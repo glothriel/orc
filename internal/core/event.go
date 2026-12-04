@@ -79,8 +79,12 @@ func (s Subscription) Filter(typ string) (EventFilter, bool) {
 type WaitRequest struct {
 	SubscriptionID string
 	InstanceID     string
-	Prefix         string
-	Events         []EventFilter
+	// Node and Visit name the wait visit; its node run is marked
+	// Subscribed when the wait subscribes (when set).
+	Node   string
+	Visit  int
+	Prefix string
+	Events []EventFilter
 	// Since starts the window of the wait visit (see
 	// ExecContext.EventsSince); Exclude are the events the instance
 	// already consumed.

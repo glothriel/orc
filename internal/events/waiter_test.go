@@ -32,7 +32,7 @@ func newWaitFixture(t *testing.T) *waitFixture {
 	f := &waitFixture{clock: sysmem.NewClock(t0), subs: storemem.NewSubscriptions(), inbox: storemem.NewInbox(), results: make(chan core.WaitResult, 10)}
 	w := events.NewWaiter(f.subs, f.inbox, sender(func(ctx context.Context, id, topic string, msg any) error {
 		return f.host.Send(ctx, id, topic, msg)
-	}))
+	}), nil)
 	f.waiter = w
 	f.host = durablemem.NewHost(f.clock, func(ctx context.Context, d core.Durable, in core.RunInput) error {
 		req := core.WaitRequest{SubscriptionID: in.InstanceID + "/w/1", InstanceID: in.InstanceID, Prefix: "w#1",
@@ -137,7 +137,7 @@ func TestWaitCancel(t *testing.T) {
 func TestWaitInterrupted(t *testing.T) {
 	ctx := context.Background()
 	subs, inbox := storemem.NewSubscriptions(), storemem.NewInbox()
-	w := events.NewWaiter(subs, inbox, sender(func(context.Context, string, string, any) error { return nil }))
+	w := events.NewWaiter(subs, inbox, sender(func(context.Context, string, string, any) error { return nil }), nil)
 	res, err := w.Wait(ctx, interruptedDurable{}, core.WaitRequest{SubscriptionID: "i1/w/1", InstanceID: "i1", Prefix: "w#1",
 		Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0})
 	require.NoError(t, err)

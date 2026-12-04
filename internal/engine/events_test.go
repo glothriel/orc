@@ -28,7 +28,7 @@ func newEventsHarness(t *testing.T) *eventsHarness {
 	inbox, subs := storemem.NewInbox(), storemem.NewSubscriptions()
 	var h *harness
 	send := sender(func(ctx context.Context, id, topic string, msg any) error { return h.host.Send(ctx, id, topic, msg) })
-	h = newHarness(t, func(d *engine.Deps) { d.Events = events.NewWaiter(subs, inbox, send) })
+	h = newHarness(t, func(d *engine.Deps) { d.Events = events.NewWaiter(subs, inbox, send, nil) })
 	return &eventsHarness{harness: h, inbox: inbox, subs: subs,
 		router: events.NewRouter(events.RouterDeps{Subscriptions: subs, Host: h.host, Triggers: events.NewTriggerIndex(nil)})}
 }
