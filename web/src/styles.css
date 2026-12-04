@@ -684,3 +684,9 @@ tr.row-link:hover {
   stroke-dasharray: 5 4;
   opacity: 0.6;
 }
+
+.link-icon {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 6px;
+}

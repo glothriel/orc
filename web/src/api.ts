@@ -68,6 +68,7 @@ export type NodeRun = {
   error?: string
   started_at: string
   finished_at?: string
+  links?: InstanceLink[]
 }
 
 export type MapItem = {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { type Instance, formatTime, getJSON } from '../api'
 import { type AttentionFilter, attentionFilters, attentionOf, matchesFilter, summaryLine } from '../attention'
-import { Link, Status } from '../components'
+import { Link, LinkIcon, Status } from '../components'
 import { instancePath, navigate } from '../router'
 
 export function InstancesPage() {
@@ -64,7 +64,6 @@ export function InstancesPage() {
           <tbody>
             {shown.map((i) => {
               const a = attentionOf(i)
-              const link = i.links?.[0]
               return (
                 <tr key={i.id} className="row-link" onClick={() => navigate(instancePath(i.id))}>
                   <td>
@@ -73,18 +72,9 @@ export function InstancesPage() {
                   <td>{i.definition}</td>
                   <td>
                     {i.subject}
-                    {link && (
-                      <a
-                        className="ext"
-                        href={link.url}
-                        title={link.label}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        ↗
-                      </a>
-                    )}
+                    {i.links?.map((l) => (
+                      <LinkIcon key={l.url} link={l} stopPropagation />
+                    ))}
                   </td>
                   <td>
                     <Status status={a.state} /> <span className="muted small">{summaryLine(a)}</span>

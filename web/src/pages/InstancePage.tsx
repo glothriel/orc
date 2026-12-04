@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Background, Controls, ReactFlow, type Node } from '@xyflow/react'
 import { type Instance, type InstanceDetail, enc, formatTime, postJSON } from '../api'
-import { Link, Status } from '../components'
+import { Link, LinkIcon, Status } from '../components'
 import { buildGraph, nodeTypes } from '../graph/build'
 import { type Layout, layout, structureKey } from '../graph/layout'
 import type { ItemData } from '../graph/nodes'
@@ -63,9 +63,7 @@ export function InstancePage({ id }: { id: string }) {
           {inst.subject ? ` · ${inst.subject}` : ''} · started {formatTime(inst.created_at)}
         </span>
         {inst.links?.map((l) => (
-          <a key={l.url} className="ext" href={l.url} title={l.label} target="_blank" rel="noreferrer">
-            ↗
-          </a>
+          <LinkIcon key={l.url} link={l} />
         ))}
         <InstanceActions inst={inst} interrupting={!!detail.state?.interrupted} />
         {inst.parent_id && (
