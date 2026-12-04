@@ -1,17 +1,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 
 	"github.com/urfave/cli/v2"
 
 	"orc/internal/core"
 	"orc/internal/dsl"
 	"orc/internal/expr"
+	"orc/internal/manifests"
+	"orc/internal/nodes"
 )
 
 // errValidation is returned when definitions have problems.
@@ -54,10 +59,18 @@ func validateAction(c *cli.Context) error {
 		return fmt.Errorf("validate: %w", err)
 	}
 	d := newDeps()
+	manifestsName := "manifests"
+	var files func() (nodes.RepoFiles, error)
 	if path := c.String("config"); path != "" {
 		cfg, err := loadCPConfig(path)
 		if err != nil {
 			return err
+		}
+		if rel, err := filepath.Rel(cfg.DefinitionsDir, cfg.ManifestsDir); err == nil {
+			manifestsName = rel
+		}
+		if cfg.GitHub != nil {
+			files = func() (nodes.RepoFiles, error) { return githubRepoFiles(cfg.GitHub) }
 		}
 		if cfg.GitHub == nil {
 			d.github = nil
@@ -93,6 +106,12 @@ func validateAction(c *cli.Context) error {
 		p.File = filepath.Join(dir, p.File)
 		_, _ = fmt.Fprintln(c.App.ErrWriter, p.String())
 	}
+	if info.IsDir() {
+		for _, p := range validateManifests(c, filepath.Join(path, manifestsName), files) {
+			_, _ = fmt.Fprintln(c.App.ErrWriter, p.String())
+			probs = append(probs, p)
+		}
+	}
 	for _, d := range defs {
 		_, _ = fmt.Fprintf(c.App.Writer, "ok %s %s\n", d.Name, d.Hash[:12])
 	}
@@ -100,4 +119,61 @@ func validateAction(c *cli.Context) error {
 		return fmt.Errorf("%w: %d problem(s)", errValidation, len(probs))
 	}
 	return nil
+}
+
+var manifestLine = regexp.MustCompile(`\[(\d+):\d+\]`)
+
+// validateManifests checks the central manifests under dir (absent: none),
+// prints their problems and, with files, warns about repositories that
+// also carry .orc/repo.yaml (the repository file wins). It returns the
+// problems; warnings do not count.
+func validateManifests(c *cli.Context, dir string, newFiles func() (nodes.RepoFiles, error)) []core.Problem {
+	w := c.App.ErrWriter
+	md := manifests.NewDir(dir)
+	repos, err := md.List()
+	if err != nil {
+		return []core.Problem{{File: dir, Line: 1, Message: err.Error()}}
+	}
+	var probs []core.Problem
+	var valid []string
+	for _, repo := range repos {
+		file := filepath.Join(dir, repo+".yaml")
+		src, found, err := md.Read(context.Background(), repo)
+		if err != nil || !found {
+			msg := "cannot be read"
+			if err != nil {
+				msg = err.Error()
+			}
+			probs = append(probs, core.Problem{File: file, Line: 1, Message: msg})
+			continue
+		}
+		if _, err := dsl.ParseManifest(src); err != nil {
+			line := 1
+			if m := manifestLine.FindStringSubmatch(err.Error()); m != nil {
+				line, _ = strconv.Atoi(m[1])
+			}
+			probs = append(probs, core.Problem{File: file, Line: line, Message: err.Error()})
+			continue
+		}
+		valid = append(valid, repo)
+	}
+	if len(valid) == 0 || newFiles == nil {
+		return probs
+	}
+	files, filesErr := newFiles()
+	if filesErr != nil {
+		_, _ = fmt.Fprintf(w, "warning: repository manifests not compared with the repositories: %v\n", filesErr)
+		return probs
+	}
+	for _, repo := range valid {
+		_, err := files.Read(context.Background(), repo, "", nodes.ManifestPath)
+		switch {
+		case err == nil:
+			_, _ = fmt.Fprintf(w, "warning: %s has %s and a central manifest; the repository file is used\n", repo, nodes.ManifestPath)
+		case errors.Is(err, core.ErrNotFound):
+		default:
+			_, _ = fmt.Fprintf(w, "warning: %s: cannot read %s: %v\n", repo, nodes.ManifestPath, err)
+		}
+	}
+	return probs
 }
