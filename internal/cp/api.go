@@ -55,10 +55,64 @@ type EdgeLister interface {
 	Edges() []core.EdgeInfo
 }
 
-// APIConfig holds the HTTP Basic credentials of the API.
+// ProxyAuth authenticates requests by the identity headers of a trusted
+// reverse proxy (an OAuth proxy). A request with the email header is served
+// when the email or any group is on the lists (both lists empty: any), else
+// it gets 403. Matching is case-insensitive.
+type ProxyAuth struct {
+	// EmailHeader defaults to X-Forwarded-Email.
+	EmailHeader string
+	// GroupsHeader (comma-separated) defaults to X-Forwarded-Groups.
+	GroupsHeader string
+	Emails       []string
+	Groups       []string
+}
+
+func (p *ProxyAuth) emailHeader() string {
+	if p.EmailHeader == "" {
+		return "X-Forwarded-Email"
+	}
+	return p.EmailHeader
+}
+
+func (p *ProxyAuth) groupsHeader() string {
+	if p.GroupsHeader == "" {
+		return "X-Forwarded-Groups"
+	}
+	return p.GroupsHeader
+}
+
+func (p *ProxyAuth) allows(email string, groupHeaders []string) bool {
+	if len(p.Emails) == 0 && len(p.Groups) == 0 {
+		return true
+	}
+	for _, e := range p.Emails {
+		if strings.EqualFold(strings.TrimSpace(e), email) {
+			return true
+		}
+	}
+	for _, h := range groupHeaders {
+		for _, g := range strings.Split(h, ",") {
+			g = strings.TrimSpace(g)
+			if g == "" {
+				continue
+			}
+			for _, want := range p.Groups {
+				if strings.EqualFold(strings.TrimSpace(want), g) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// APIConfig holds the HTTP Basic credentials of the API and the optional
+// proxy header authentication.
 type APIConfig struct {
 	Username string
 	Password string
+	Proxy    *ProxyAuth
 }
 
 // APIDeps are the dependencies of the HTTP API. Front serves every path
@@ -129,15 +183,29 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 }
 
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	u, p, ok := r.BasicAuth()
-	if !ok || a.cfg.Password == "" ||
-		subtle.ConstantTimeCompare([]byte(u), []byte(a.cfg.Username)) != 1 ||
-		subtle.ConstantTimeCompare([]byte(p), []byte(a.cfg.Password)) != 1 {
+	if px := a.cfg.Proxy; px != nil {
+		if email := strings.TrimSpace(r.Header.Get(px.emailHeader())); email != "" {
+			if px.allows(email, r.Header.Values(px.groupsHeader())) {
+				a.mux.ServeHTTP(w, r)
+				return
+			}
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+	}
+	if !a.basicOK(r) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="orc"`)
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	a.mux.ServeHTTP(w, r)
+}
+
+func (a *API) basicOK(r *http.Request) bool {
+	u, p, ok := r.BasicAuth()
+	return ok && a.cfg.Password != "" &&
+		subtle.ConstantTimeCompare([]byte(u), []byte(a.cfg.Username)) == 1 &&
+		subtle.ConstantTimeCompare([]byte(p), []byte(a.cfg.Password)) == 1
 }
 
 // StartRequest is the body of POST /api/instances.
