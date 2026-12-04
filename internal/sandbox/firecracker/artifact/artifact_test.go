@@ -282,3 +282,33 @@ func TestAuthFromCredentialHelper(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "bob", reg.sawUser.Load())
 }
+
+// A 5xx is a registry outage: the recorded digest is used. A 4xx is an
+// answer and fails.
+func TestOfflineHTTPStatus(t *testing.T) {
+	reg := newRegistry(t)
+	d := reg.addManifest(t, "v1", TypeGuest, reg.addBlob(zst(t, []byte("data")), TypeGuest))
+	p := puller(t)
+	ref := reg.host() + "/o/g:v1"
+	_, err := p.Guest(t.Context(), ref)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		status int
+		ok     bool
+	}{{http.StatusServiceUnavailable, true}, {http.StatusNotFound, false}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+		}))
+		host := strings.TrimPrefix(srv.URL, "http://")
+		require.NoError(t, os.Link(p.Cache.refPath(ref), p.Cache.refPath(host+"/o/g:v1")))
+		dir, err := p.Guest(t.Context(), host+"/o/g:v1")
+		srv.Close()
+		if tc.ok {
+			require.NoError(t, err, "status %d", tc.status)
+			require.Equal(t, p.Cache.BlobDir(d), dir)
+		} else {
+			require.Error(t, err, "status %d", tc.status)
+		}
+	}
+}
