@@ -80,13 +80,18 @@ func TestIntegrationConfigErrors(t *testing.T) {
 		cfg  cpConfig
 		want string
 	}{
-		{"github token missing", cpConfig{GitHub: &githubConfig{}}, "github.token_env is required"},
+		{"github token missing", cpConfig{GitHub: &githubConfig{}}, "github needs a credential"},
 		{"github token unset", cpConfig{GitHub: &githubConfig{TokenEnv: "ORC_TEST_EMPTY"}}, "environment variable ORC_TEST_EMPTY is not set"},
 		{"github secret unset", cpConfig{GitHub: &githubConfig{TokenEnv: "ORC_TEST_SET", WebhookSecretEnv: "ORC_TEST_EMPTY"}}, "github.webhook_secret_env"},
 		{"github poll interval", cpConfig{GitHub: &githubConfig{TokenEnv: "ORC_TEST_SET", PollInterval: "soon"}}, "github.poll_interval"},
-		{"github app and token", cpConfig{GitHub: &githubConfig{TokenEnv: "ORC_TEST_SET", AppDir: "x"}}, "mutually exclusive"},
-		{"github app without repos", cpConfig{GitHub: &githubConfig{AppDir: "x"}}, "github.app_dir needs github.repos"},
-		{"github app dir missing", cpConfig{GitHub: &githubConfig{AppDir: t.TempDir(), Repos: []string{"o/r"}}}, "config.json"},
+		{"github app and token", cpConfig{GitHub: &githubConfig{TokenEnv: "ORC_TEST_SET", AppIDEnv: "ORC_TEST_SET", PrivateKeyEnv: "ORC_TEST_SET"}}, "mutually exclusive"},
+		{"github token and id only", cpConfig{GitHub: &githubConfig{TokenEnv: "ORC_TEST_SET", AppIDEnv: "ORC_TEST_SET"}}, "mutually exclusive"},
+		{"github id only", cpConfig{GitHub: &githubConfig{AppIDEnv: "ORC_TEST_SET"}}, "github.app_id_env and github.private_key_env must be set together"},
+		{"github key only", cpConfig{GitHub: &githubConfig{PrivateKeyEnv: "ORC_TEST_SET"}}, "must be set together"},
+		{"github app without repos", cpConfig{GitHub: &githubConfig{AppIDEnv: "ORC_TEST_SET", PrivateKeyEnv: "ORC_TEST_SET"}}, "github.app_id_env needs github.repos"},
+		{"github app id unset", cpConfig{GitHub: &githubConfig{AppIDEnv: "ORC_TEST_EMPTY", PrivateKeyEnv: "ORC_TEST_SET", Repos: []string{"o/r"}}}, "github.app_id_env: environment variable ORC_TEST_EMPTY"},
+		{"github app key unset", cpConfig{GitHub: &githubConfig{AppIDEnv: "ORC_TEST_SET", PrivateKeyEnv: "ORC_TEST_EMPTY", Repos: []string{"o/r"}}}, "github.private_key_env: environment variable ORC_TEST_EMPTY"},
+		{"github app id not numeric", cpConfig{GitHub: &githubConfig{AppIDEnv: "ORC_TEST_SET", PrivateKeyEnv: "ORC_TEST_SET", Repos: []string{"o/r"}}}, "github.app_id_env (ORC_TEST_SET)"},
 		{"jira url", cpConfig{Jira: &jiraConfig{}}, "jira.base_url is required"},
 		{"jira email", cpConfig{Jira: &jiraConfig{BaseURL: "x"}}, "jira.email_env is required"},
 		{"jira token", cpConfig{Jira: &jiraConfig{BaseURL: "x", EmailEnv: "ORC_TEST_SET"}}, "jira.token_env is required"},
@@ -192,6 +197,14 @@ func TestDBOSPollInterval(t *testing.T) {
 		_, err = load("dbos: {poll_interval: " + bad + "}\n")
 		require.ErrorContains(t, err, "dbos.poll_interval", bad)
 	}
+}
+
+func TestGitHubAppDirRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "orc.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\ngithub: {app_dir: gh-app, repos: [o/r]}\n"), 0o600))
+	_, err := loadCPConfig(path)
+	require.ErrorContains(t, err, "app_id_env")
+	require.ErrorContains(t, err, "private_key_env")
 }
 
 func TestManifestsDirConfig(t *testing.T) {

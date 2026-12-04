@@ -37,7 +37,7 @@ dbos: { poll_interval: 1s }
 | `auth.password_env` | required unless `auth.proxy` is set | Variable with the password. Without it, Basic is off. |
 | `auth.proxy` | none | Trust an authenticating proxy: `email_header` (e.g. `X-Forwarded-Email`), `groups_header`, `emails`, `groups`. A request carrying the email header is allowed when its email or a group is listed; both lists empty allows any email. orc trusts these headers, so run it only behind the proxy and pass `/hooks/` through unauthenticated (webhooks carry their own secrets). |
 | `edges[].id`, `edges[].token_env` | none | One entry per edge that may connect (`orc cp`): its id and the variable with its bearer token. Both required. |
-| `github.*` | section absent | See [GitHub](integrations/github.md): `api_url`, `token_env`, `app_dir`, `bot_login`, `webhook_secret_env`, `repos`, `poll_interval`. |
+| `github.*` | section absent | See [GitHub](integrations/github.md): `api_url`, `token_env`, `app_id_env`, `private_key_env`, `bot_login`, `webhook_secret_env`, `repos`, `poll_interval`. |
 | `jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email_env`, `token_env`, `bot_account_id`, `webhook_token_env`, `jql`, `poll_interval`. |
 | `egress.<service>.*` | none | Outside services edges reach through the CP; below. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
@@ -118,7 +118,8 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 | `auth.password_env` | CP | HTTP Basic password of the API and UI. Required unless `auth.proxy` is set. |
 | `edges[].token_env` | CP | Bearer token of an edge; must equal the value the edge has. |
 | `cp.token_env` | edge | The edge's token for connecting to the CP. |
-| `github.token_env` | CP | GitHub personal access token (or use `app_dir`, a directory, not a variable). |
+| `github.token_env` | CP | GitHub personal access token (or use `github.app_id_env` and `github.private_key_env`; they exclude `token_env`). |
+| `github.app_id_env`, `github.private_key_env` | CP | GitHub App ID and PEM private key, each in its own variable; set together, instead of `token_env`. |
 | `github.webhook_secret_env` | CP | HMAC secret of GitHub webhooks. |
 | `jira.email_env` | CP | E-mail of the Jira account. |
 | `jira.token_env` | CP | Jira API token. |
@@ -147,6 +148,6 @@ Only the CP holds GitHub, Jira and provider credentials; an edge holds only its 
 
 **A sandbox cannot reach a service**: the service is not in the edge's `sandbox.services`, or not in the CP's `egress` (an unknown service is an error at start). A model API answering 401 means the CP's key is wrong.
 
-**`github.app_dir needs github.repos`**: the installation is looked up through the first repository (or organization) of the list.
+**`github.app_id_env needs github.repos`**: the installation is looked up through the first repository (or organization) of the list.
 
 **Nothing starts for a pull request or issue**: the trigger's `match` does not hold, or the repository is not in `github.repos`; see [events](events.md). Run `orc validate <dir> --config orc.yaml` to check definitions.

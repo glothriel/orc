@@ -50,8 +50,11 @@ type cpConfig struct {
 type githubConfig struct {
 	APIURL   string `yaml:"api_url"`
 	TokenEnv string `yaml:"token_env"`
-	// AppDir authenticates as a GitHub App installation instead of
-	// token_env: config.json ({"app_id": ...}) and private-key.pem.
+	// AppIDEnv and PrivateKeyEnv name the variables of the GitHub App
+	// credential (numeric ID, PEM private key), instead of token_env.
+	AppIDEnv      string `yaml:"app_id_env"`
+	PrivateKeyEnv string `yaml:"private_key_env"`
+	// AppDir is the removed app_dir key, kept only to reject old configs.
 	AppDir           string   `yaml:"app_dir"`
 	BotLogin         string   `yaml:"bot_login"`
 	WebhookSecretEnv string   `yaml:"webhook_secret_env"`
@@ -159,7 +162,9 @@ func loadCPConfig(path string) (cpConfig, error) {
 	c.DataDir = resolvePath(path, c.DataDir)
 	c.DefinitionsDir = resolvePath(path, c.DefinitionsDir)
 	if c.GitHub != nil {
-		c.GitHub.AppDir = resolvePath(path, c.GitHub.AppDir)
+		if c.GitHub.AppDir != "" {
+			return c, fmt.Errorf("config %s: github.app_dir is removed: use github.app_id_env and github.private_key_env (variables holding the App ID and the PEM private key)", path)
+		}
 		if err := checkRepoPatterns(c.GitHub.Repos); err != nil {
 			return c, fmt.Errorf("config %s: github.repos: %w", path, err)
 		}
