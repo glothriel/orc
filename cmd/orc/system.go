@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"orc/internal/manifests"
 	"os"
 	"sort"
 	"sync"
@@ -106,7 +107,8 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	hub := cp.NewHub()
 	pub := cp.NewPublishing(hub, logger)
 	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
-	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
+	central := manifests.NewDir(cpCfg.ManifestsDir)
+	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
 	instances := pub.Instances(cp.NewReleasingInstances(db.Instances(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.Instances())
 	s.hub, s.registry, s.clock = hub, registry, clock
 
@@ -120,7 +122,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
-	types, err := newNodeTypes(deps{maps: maps, defs: db.Definitions(), contract: newContract(), github: ints.github, jira: ints.jira})
+	types, err := newNodeTypes(deps{maps: maps, defs: db.Definitions(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira})
 	if err != nil {
 		return nil, err
 	}

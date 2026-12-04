@@ -123,17 +123,33 @@ func prTarget(v any, wsRepo string) (string, int, error) {
 	return repo, n, nil
 }
 
-// manifest reads and parses the manifest of a repository; a missing
-// file is the empty manifest. An empty base is the repository's default
-// branch, an empty description the repository's description.
-func manifest(ctx context.Context, files RepoFiles, parse ManifestParser, repo string) (core.RepoManifest, error) {
-	src, err := files.Read(ctx, repo, "", ManifestPath)
+// manifest reads and parses the manifest of a repository: the central
+// manifest first (nil central: none), then the repository's file; a
+// missing file is the empty manifest. An empty base is the repository's
+// default branch, an empty description the repository's description.
+func manifest(ctx context.Context, files RepoFiles, central core.CentralManifests, parse ManifestParser, repo string) (core.RepoManifest, error) {
 	m := core.RepoManifest{}
-	switch {
-	case errors.Is(err, core.ErrNotFound):
-	case err != nil:
-		return m, fmt.Errorf("manifest of %s: %w", repo, err)
-	default:
+	var src []byte
+	found := false
+	if central != nil {
+		var err error
+		if src, found, err = central.Read(ctx, repo); err != nil {
+			return m, fmt.Errorf("central manifest of %s: %w", repo, err)
+		}
+	}
+	if !found {
+		var err error
+		src, err = files.Read(ctx, repo, "", ManifestPath)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+		case err != nil:
+			return m, fmt.Errorf("manifest of %s: %w", repo, err)
+		default:
+			found = true
+		}
+	}
+	if found {
+		var err error
 		if m, err = parse(src); err != nil {
 			return m, fmt.Errorf("manifest of %s: %w", repo, err)
 		}

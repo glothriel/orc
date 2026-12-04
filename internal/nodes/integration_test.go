@@ -77,7 +77,7 @@ func intCtx(t *testing.T, subject string, ws map[string]any) core.ExecContext {
 func TestGitHubPRExecute(t *testing.T) {
 	ctx := context.Background()
 	f := newIntFixture()
-	typ := nodes.NewGitHubPR(f.gh, f.gh, parseManifest)
+	typ := nodes.NewGitHubPR(f.gh, f.gh, nil, parseManifest)
 	ws := map[string]any{"repo": "org/api", "branch": "feature/ABC-1"}
 	out, err := typ.Execute(ctx, intCtx(t, "", ws), spec("github.pr", map[string]any{"title": "{{input.title}}", "body": "b", "labels": "orc"}))
 	require.NoError(t, err)
@@ -118,7 +118,7 @@ func TestGitHubPRExecute(t *testing.T) {
 	}
 	prs := nodemocks.NewMockPullRequests(gomock.NewController(t))
 	prs.EXPECT().Ensure(gomock.Any(), gomock.Any()).Return(core.PullRequest{}, errors.New("api down"))
-	_, err = nodes.NewGitHubPR(prs, f.gh, parseManifest).Execute(ctx, intCtx(t, "", ws), spec("github.pr", nil))
+	_, err = nodes.NewGitHubPR(prs, f.gh, nil, parseManifest).Execute(ctx, intCtx(t, "", ws), spec("github.pr", nil))
 	require.ErrorContains(t, err, "api down")
 }
 
@@ -127,7 +127,7 @@ func TestGitHubMergeExecute(t *testing.T) {
 	f := newIntFixture()
 	n := f.gh.AddPR("org/api", "h", "develop", "t")
 	m := f.gh.AddPR("org/web", "h", "master", "t")
-	typ := nodes.NewGitHubMerge(f.gh, f.gh, parseManifest)
+	typ := nodes.NewGitHubMerge(f.gh, f.gh, nil, parseManifest)
 	out, err := typ.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.merge", map[string]any{"pr": float64(n)}))
 	require.NoError(t, err)
 	require.Equal(t, "done", out.Port)
@@ -193,7 +193,7 @@ func TestCommentExecute(t *testing.T) {
 func TestReposCatalogExecute(t *testing.T) {
 	ctx := context.Background()
 	f := newIntFixture()
-	typ := nodes.NewReposCatalog(f.gh, parseManifest)
+	typ := nodes.NewReposCatalog(f.gh, nil, parseManifest)
 	out, err := typ.Execute(ctx, intCtx(t, "jira:ABC-12", nil), spec("repos.catalog", nil))
 	require.NoError(t, err)
 	require.Equal(t, "done", out.Port)
@@ -218,13 +218,52 @@ func TestReposCatalogExecute(t *testing.T) {
 	require.Error(t, err)
 	files := nodemocks.NewMockRepoFiles(gomock.NewController(t))
 	files.EXPECT().Read(gomock.Any(), "org/api", "", ".orc/repo.yaml").Return(nil, errors.New("api down"))
-	_, err = nodes.NewReposCatalog(files, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
+	_, err = nodes.NewReposCatalog(files, nil, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
 	require.ErrorContains(t, err, "api down")
 	files = nodemocks.NewMockRepoFiles(gomock.NewController(t))
 	files.EXPECT().Read(gomock.Any(), "org/api", "", ".orc/repo.yaml").Return(nil, core.ErrNotFound)
 	files.EXPECT().Repo(gomock.Any(), "org/api").Return(core.Repository{}, errors.New("repo down"))
-	_, err = nodes.NewReposCatalog(files, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
+	_, err = nodes.NewReposCatalog(files, nil, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
 	require.ErrorContains(t, err, "repo down")
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "{{nope.x}}"}))
 	require.Error(t, err)
+}
+
+type centralStub map[string]string
+
+func (c centralStub) Read(_ context.Context, repo string) ([]byte, bool, error) {
+	s, ok := c[repo]
+	return []byte(s), ok, nil
+}
+
+func TestCentralManifestFirst(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	central := centralStub{"org/api": "base: main\nmerge: merge\ndescription: Central\n", "org/bad": "bad: x\n"}
+
+	// the central manifest wins over the repository file
+	pr := nodes.NewGitHubPR(f.gh, f.gh, central, parseManifest)
+	out, err := pr.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api", "branch": "b"}), spec("github.pr", nil))
+	require.NoError(t, err)
+	require.Equal(t, "main", out.Output["base"])
+
+	n := f.gh.AddPR("org/api", "h", "main", "t")
+	_, err = nodes.NewGitHubMerge(f.gh, f.gh, central, parseManifest).Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.merge", map[string]any{"pr": float64(n)}))
+	require.NoError(t, err)
+	got, _ := f.gh.PR("org/api", n)
+	require.Equal(t, "merge", got.Method)
+
+	// without GitHub files: no read of the repository file is needed
+	cat := nodes.NewReposCatalog(f.gh, central, parseManifest)
+	out, err = cat.Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
+	require.NoError(t, err)
+	api := out.Output["repos"].([]any)[0].(map[string]any)
+	require.Equal(t, "main", api["base"])
+	require.Equal(t, "Central", api["description"])
+	web := out.Output["repos"].([]any)[1].(map[string]any)
+	require.Equal(t, "master", web["base"], "repositories without a central manifest behave as before")
+
+	// an invalid central file names the repository
+	_, err = cat.Execute(ctx, intCtx(t, "jira:BAD-1", nil), spec("repos.catalog", nil))
+	require.ErrorContains(t, err, "org/bad")
 }

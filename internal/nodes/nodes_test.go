@@ -125,7 +125,7 @@ func TestValidate(t *testing.T) {
 		{"check bad run", nodes.NewCheck(), spec("check", map[string]any{"run": "lint"}), []string{`node "n": run must be validate or setup, got "lint"`}},
 		{"declared unknown attr", nodes.NewGitPush(), spec("git.push", map[string]any{"msg": "x"}), []string{`node "n": unknown attribute "msg" for type git.push`}},
 		{"declared required", nodes.NewJiraComment(nil), spec("jira.comment", map[string]any{}), []string{`node "n": missing required attribute "body"`}},
-		{"declared list attr", nodes.NewGitHubPR(nil, nil, nil), spec("github.pr", map[string]any{"labels": []any{"a"}}), nil},
+		{"declared list attr", nodes.NewGitHubPR(nil, nil, nil, nil), spec("github.pr", map[string]any{"labels": []any{"a"}}), nil},
 		{"rebase ok", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": "feature/x", "message": "m"}), nil},
 		{"rebase missing", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": 1}), []string{`node "n": missing required attribute "message"`, `node "n": attribute "onto" must be a string`}},
 		{"push force", nodes.NewGitPush(), spec("git.push", map[string]any{"force": true}), nil},
@@ -142,12 +142,12 @@ func TestValidate(t *testing.T) {
 
 func TestWorkspaceOnlyOnEdgeTypes(t *testing.T) {
 	ws := map[string]any{"repo": "org/api"}
-	for _, typ := range []core.NodeType{nodes.NewEnd(), nodes.NewWait(), nodes.NewJiraComment(nil), nodes.NewReposCatalog(nil, nil), nodes.NewGitHubComment(nil), nodes.NewGitHubMerge(nil, nil, nil)} {
+	for _, typ := range []core.NodeType{nodes.NewEnd(), nodes.NewWait(), nodes.NewJiraComment(nil), nodes.NewReposCatalog(nil, nil, nil), nodes.NewGitHubComment(nil), nodes.NewGitHubMerge(nil, nil, nil, nil)} {
 		s := spec("x", map[string]any{"event": []any{map[string]any{"type": "e"}}, "body": "b", "target": "t", "pr": "1"})
 		s.Workspace = ws
 		require.Contains(t, messages(typ.Validate(s, vc(t))), `node "n": type x does not accept workspace`)
 	}
-	for _, typ := range []core.NodeType{nodes.NewGitPush(), nodes.NewGitSyncBase(), nodes.NewGitHubPR(nil, nil, nil)} {
+	for _, typ := range []core.NodeType{nodes.NewGitPush(), nodes.NewGitSyncBase(), nodes.NewGitHubPR(nil, nil, nil, nil)} {
 		s := spec("x", nil)
 		s.Workspace = ws
 		require.Empty(t, typ.Validate(s, vc(t)))
@@ -178,11 +178,11 @@ func TestPorts(t *testing.T) {
 		{"git.sync-base", nodes.NewGitSyncBase(), spec("x", nil), []string{"up-to-date", "merged", "conflict", "failed"}},
 		{"git.push", nodes.NewGitPush(), spec("x", nil), []string{"done", "failed"}},
 		{"git.rebase", nodes.NewGitRebase(), spec("x", nil), []string{"up-to-date", "rebased", "conflict", "failed"}},
-		{"github.pr", nodes.NewGitHubPR(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
+		{"github.pr", nodes.NewGitHubPR(nil, nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
 		{"github.comment", nodes.NewGitHubComment(nil), spec("x", nil), []string{"done", "failed"}},
-		{"github.merge", nodes.NewGitHubMerge(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
+		{"github.merge", nodes.NewGitHubMerge(nil, nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
 		{"jira.comment", nodes.NewJiraComment(nil), spec("x", nil), []string{"done", "failed"}},
-		{"repos.catalog", nodes.NewReposCatalog(nil, nil), spec("x", nil), []string{"done", "failed"}},
+		{"repos.catalog", nodes.NewReposCatalog(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
