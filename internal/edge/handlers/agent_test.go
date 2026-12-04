@@ -40,7 +40,7 @@ func TestAgentHandler(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "rules.md"), []byte("RULES"), 0o600))
-	ws := core.WorkspaceDir{Path: dir, Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: dir, ReadOnly: true, Manifest: core.RepoManifest{Rules: "rules.md"}}}}
+	ws := core.WorkspaceDir{Path: dir, Root: dir, Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: dir, ReadOnly: true, Manifest: core.RepoManifest{Rules: "rules.md"}}}}
 	job := core.Job{ID: "i/n/1", InstanceID: "i", Params: json.RawMessage(agentJobParams)}
 
 	t.Run("reminder then result", func(t *testing.T) {
@@ -48,7 +48,7 @@ func TestAgentHandler(t *testing.T) {
 		sbs := newFakeSandboxes()
 		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", core.ResultContract{Verdicts: []string{"approve"}}).Return(nil)
 		m.results.EXPECT().Forget("i/n/1")
-		m.runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: dir, Env: fakeGrant().Env, SessionID: "s-1", MCP: []core.MCPServer{fakeMCP()}}).Return(m.session, nil)
+		m.runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: dir, Env: map[string]string{"ANTHROPIC_API_KEY": "tok", "ORC_WORKSPACE": ws.Root}, SessionID: "s-1", MCP: []core.MCPServer{fakeMCP()}}).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), "ROLE\n\nRULES\n\nNODE\n\nCONTRACT", m.sink).Return(nil)
 		m.results.EXPECT().Take("i/n/1").Return(core.AgentResult{}, false)
 		m.session.EXPECT().Prompt(gomock.Any(), "REMIND", m.sink).Return(nil)

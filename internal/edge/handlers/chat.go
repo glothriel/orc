@@ -84,7 +84,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		return core.JobResult{}, fmt.Errorf("chat tools: %w", err)
 	}
 	defer c.tools.Forget(job.ID)
-	spec := core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: grant.Env, MCP: []core.MCPServer{orcMCP(grant)}}
+	spec := core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), MCP: []core.MCPServer{orcMCP(grant)}}
 	prompt := p.Text
 	if p.SessionID != "" {
 		spec.SessionID = p.SessionID
