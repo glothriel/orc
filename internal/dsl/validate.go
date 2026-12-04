@@ -67,6 +67,8 @@ func (v *validator) build(root *ynode) core.Definition {
 			def.Input = v.mapping(p, "input")
 		case "vars":
 			def.Vars = v.mapping(p, "vars")
+		case "labels":
+			def.Labels = v.labels(p)
 		case "budgets":
 			def.Budgets = v.budgets(p)
 		case "defaults":
@@ -144,6 +146,23 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 		v.add(p.line, "trigger.on is required")
 	}
 	return t
+}
+
+func (v *validator) labels(p ypair) []string {
+	if !p.val.isSeq {
+		v.add(p.line, "labels must be a list of strings")
+		return nil
+	}
+	out := make([]string, 0, len(p.val.items))
+	for _, it := range p.val.items {
+		s, ok := it.scalar.(string)
+		if !ok || it.isMap || it.isSeq || s == "" {
+			v.add(it.line, "labels entries must be non-empty strings")
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func (v *validator) budgets(p ypair) map[string]core.Budget {

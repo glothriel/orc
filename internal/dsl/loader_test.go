@@ -195,3 +195,21 @@ nodes:
 	require.Equal(t, 2, def.Budgets["b"].Max)
 	require.Equal(t, []string{"first"}, def.Budgets["b"].ResetOn)
 }
+
+func TestLabels(t *testing.T) {
+	body := "version: 1\nname: m\n%snodes:\n  done: { type: end }\n"
+	load := func(extra string) ([]string, []string) {
+		dir := writeDir(t, map[string]string{"m.yaml": strings.Replace(body, "%s", extra, 1)})
+		def, probs, err := loader(t).LoadFile(filepath.Join(dir, "m.yaml"))
+		require.NoError(t, err)
+		return def.Labels, strs(probs)
+	}
+	labels, probs := load("labels: [agent, resume]\n")
+	require.Empty(t, probs)
+	require.Equal(t, []string{"agent", "resume"}, labels)
+	labels, probs = load("")
+	require.Empty(t, probs)
+	require.Empty(t, labels)
+	_, probs = load("labels: agent\n")
+	require.Equal(t, []string{"m.yaml:3: labels must be a list of strings"}, probs)
+}

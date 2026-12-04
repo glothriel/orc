@@ -105,6 +105,12 @@ What matters for the design:
 - The expression scope is `input`, `vars`, `nodes.<id>`, `event`, `item`
   and `failure`; the last one lets workflows explain an escalation and
   resume from the last safe node.
+- A definition may list the GitHub labels it uses in a top-level `labels:`
+  key (a list of non-empty strings). When the control plane loads the
+  definitions it creates the union of these labels, with a colour derived
+  from the name, in the `github.repos` repositories (`org/*` expands to the
+  organization's repositories). Existing labels are left as they are; a
+  failure is logged as a warning and startup continues.
 - A repository's manifest is optional: a repository without it has the empty
   manifest, and a manifest that exists but does not parse is an error. It may
   instead live in the central config, as

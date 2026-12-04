@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/comments", g.createComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", g.updateComment)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/labels", g.addLabels)
+	mux.HandleFunc("POST /repos/{owner}/{repo}/labels", g.createLabel)
+	mux.HandleFunc("GET /orgs/{org}/repos", g.listOrgRepos)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", g.listRuns)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/commits/{sha}/pulls", g.commitPulls)
 	mux.HandleFunc("GET /repos/{owner}/{repo}", g.getRepo)
@@ -391,4 +394,61 @@ func (g *GitHub) getContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write([]byte(c))
+}
+
+func (g *GitHub) createLabel(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Name  string `json:"name"`
+		Color string `json:"color"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Name == "" {
+		writeErr(w, http.StatusUnprocessableEntity, "Validation Failed")
+		return
+	}
+	repo := repoOf(r)
+	if g.labelDenied[repo] {
+		writeErr(w, http.StatusForbidden, "Resource not accessible")
+		return
+	}
+	if _, ok := g.labels[repo][b.Name]; ok {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed",
+			"errors": []any{map[string]any{"resource": "Label", "code": "already_exists", "field": "name"}}})
+		return
+	}
+	if g.labels[repo] == nil {
+		g.labels[repo] = map[string]string{}
+	}
+	g.labels[repo][b.Name] = b.Color
+	writeJSON(w, http.StatusCreated, map[string]any{"name": b.Name, "color": b.Color})
+}
+
+// listOrgRepos lists the repositories of an organization the fake knows
+// of (configured, with pull requests, issues or labels).
+func (g *GitHub) listOrgRepos(w http.ResponseWriter, r *http.Request) {
+	prefix := r.PathValue("org") + "/"
+	set := map[string]bool{}
+	for repo := range g.repos {
+		set[repo] = true
+	}
+	for _, p := range g.prs {
+		set[p.Repo] = true
+	}
+	for _, is := range g.issues {
+		set[is.Repo] = true
+	}
+	for repo := range g.labels {
+		set[repo] = true
+	}
+	names := []string{}
+	for repo := range set {
+		if strings.HasPrefix(repo, prefix) {
+			names = append(names, repo)
+		}
+	}
+	sort.Strings(names)
+	out := []any{}
+	for _, n := range names {
+		out = append(out, map[string]any{"full_name": n})
+	}
+	writeJSON(w, http.StatusOK, page(r, out))
 }
