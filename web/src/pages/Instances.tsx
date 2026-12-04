@@ -26,6 +26,7 @@ function descMatch(i: Instance, f: AttentionFilter): boolean {
 
 export function InstancesPage() {
   const [filter, setFilter] = useState<AttentionFilter>('open')
+  const [archived, setArchived] = useState(false)
   const [list, setList] = useState<Instance[] | null>(null)
   const [error, setError] = useState('')
   // the user's choice per instance ID: true opened, false collapsed
@@ -34,7 +35,7 @@ export function InstancesPage() {
   useEffect(() => {
     const ctl = new AbortController()
     const load = () =>
-      getJSON<Instance[]>('/api/instances?tree=1', ctl.signal)
+      getJSON<Instance[]>('/api/instances?tree=1' + (archived ? '&archived=1' : ''), ctl.signal)
         .then((l) => {
           setList(l)
           setError('')
@@ -48,7 +49,7 @@ export function InstancesPage() {
       ctl.abort()
       window.clearInterval(timer)
     }
-  }, [])
+  }, [archived])
 
   const all = list ?? []
   const shown = all.filter((i) => anyMatch(i, filter))
@@ -82,6 +83,7 @@ export function InstancesPage() {
               {i.subject || i.id}
             </Link>
             <LinkIcons links={i.links} stopPropagation />
+            {i.archived && <span className="tag archived">archived</span>}
             {c && <span className="muted small counts">{c}</span>}
           </span>
           {i.title && <div className="muted small">{i.title}</div>}
@@ -112,6 +114,9 @@ export function InstancesPage() {
             {f.value === 'needs' && list !== null ? ` (${needs})` : ''}
           </button>
         ))}
+        <label className="archived-toggle">
+          <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived
+        </label>
       </div>
       {error && <p className="error">{error}</p>}
       {list === null ? (

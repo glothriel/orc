@@ -827,6 +827,65 @@ func TestAPIAttentionFailed(t *testing.T) {
 	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "failed items: b; blocked: none", Node: "implement", Visit: 1, Since: t0.Add(time.Minute)}, attention("m/1"))
 }
 
+// TestAPIArchive: archive and unarchive roots, the list filter and the
+// routes missing without an Archiver.
+func TestAPIArchive(t *testing.T) {
+	ctx := context.Background()
+	instances := memory.NewInstances()
+	require.NoError(t, instances.Create(ctx, core.Instance{ID: "a/1", DefinitionName: "d", Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, instances.Finish(ctx, "a/1", core.InstanceEnd{Status: core.InstanceSuccess, At: t0}))
+	require.NoError(t, instances.Create(ctx, core.Instance{ID: "a/1/m/k", DefinitionName: "t", ParentID: "a/1", ParentNode: "m", Key: "k", Status: core.InstanceRunning, CreatedAt: t0}))
+	require.NoError(t, instances.Finish(ctx, "a/1/m/k", core.InstanceEnd{Status: core.InstanceSuccess, At: t0}))
+	require.NoError(t, instances.Create(ctx, core.Instance{ID: "run/1", DefinitionName: "d", Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}))
+	cfg := cp.APIConfig{Username: "admin", Password: "pw"}
+	api := cp.NewAPI(cp.APIDeps{Instances: instances, Definitions: memory.NewDefinitions(), NodeRuns: memory.NewNodeRuns(), Maps: memory.NewMaps(), Jobs: memory.NewJobs(), Subscriptions: memory.NewSubscriptions(),
+		Archiver: cp.NewArchiveService(instances, instances)}, cfg)
+	call := func(h http.Handler, method, path string, out any) int {
+		req := httptest.NewRequest(method, path, nil)
+		req.SetBasicAuth("admin", "pw")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if out != nil && rr.Code == http.StatusOK {
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), out))
+		}
+		return rr.Code
+	}
+	ids := func(query string) []string {
+		var list []cp.InstanceView
+		require.Equal(t, http.StatusOK, call(api, http.MethodGet, "/api/instances"+query, &list))
+		out := []string{}
+		for _, i := range list {
+			out = append(out, i.ID)
+		}
+		return out
+	}
+
+	var v cp.InstanceView
+	require.Equal(t, http.StatusOK, call(api, http.MethodPost, "/api/instances/a%2F1/archive", &v))
+	require.True(t, v.Archived)
+	require.Equal(t, http.StatusConflict, call(api, http.MethodPost, "/api/instances/run%2F1/archive", nil))
+	require.Equal(t, http.StatusConflict, call(api, http.MethodPost, "/api/instances/"+url.PathEscape("a/1/m/k")+"/archive", nil))
+	require.Equal(t, http.StatusNotFound, call(api, http.MethodPost, "/api/instances/nope/archive", nil))
+
+	require.Equal(t, []string{"run/1"}, ids(""))
+	require.Equal(t, []string{"a/1"}, ids("?archived=1"))
+	require.Equal(t, []string{"run/1"}, ids("?tree=1"))
+	require.Equal(t, []string{"a/1"}, ids("?archived=1&tree=1"))
+	var d cp.InstanceDetail
+	require.Equal(t, http.StatusOK, call(api, http.MethodGet, "/api/instances/a%2F1", &d))
+	require.True(t, d.Instance.Archived)
+
+	require.Equal(t, http.StatusConflict, call(api, http.MethodPost, "/api/instances/"+url.PathEscape("a/1/m/k")+"/unarchive", nil))
+	v = cp.InstanceView{}
+	require.Equal(t, http.StatusOK, call(api, http.MethodPost, "/api/instances/a%2F1/unarchive", &v))
+	require.False(t, v.Archived)
+	require.Equal(t, []string{"a/1", "run/1"}, ids(""))
+	require.Empty(t, ids("?archived=1"))
+
+	bare := cp.NewAPI(cp.APIDeps{Instances: instances}, cfg)
+	require.NotEqual(t, http.StatusOK, call(bare, http.MethodPost, "/api/instances/a%2F1/archive", nil))
+}
+
 // TestAPIAttentionBeforeSubscribe: a wait that has not stored its
 // subscription yet is working, with no reason and nothing waited for.
 func TestAPIAttentionBeforeSubscribe(t *testing.T) {

@@ -71,6 +71,23 @@ func (s *Instances) Finish(_ context.Context, id string, end core.InstanceEnd) e
 	return nil
 }
 
+// SetArchived sets the archived flag of the instances, all or none.
+func (s *Instances) SetArchived(_ context.Context, ids []string, archived bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		if _, ok := s.instances[id]; !ok {
+			return fmt.Errorf("instance %s: %w", id, core.ErrNotFound)
+		}
+	}
+	for _, id := range ids {
+		inst := s.instances[id]
+		inst.Archived = archived
+		s.instances[id] = inst
+	}
+	return nil
+}
+
 // Get returns an instance by ID.
 func (s *Instances) Get(_ context.Context, id string) (core.Instance, error) {
 	s.mu.Lock()
