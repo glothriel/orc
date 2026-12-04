@@ -223,7 +223,8 @@ func TestRebase(t *testing.T) {
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/r", From: "feature/x"}}}
 	rebase := handlers.NewRebase(f.sbs)
 	push := handlers.NewPush(f.sbs)
-	job := jobWith(`{"onto":"feature/x","message":"R1: the task"}`)
+	// a message starting with "#" is not a comment ("#53 T2: ...")
+	job := jobWith(`{"onto":"feature/x","message":"#53 R1: the task"}`)
 	own := func(dir string) string { return gitRun(t, dir, "rev-list", "--count", "origin/feature/x..HEAD") }
 
 	ws, release := f.acquire(t, ref)
@@ -240,7 +241,7 @@ func TestRebase(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "rebased", res.Port)
 	require.Equal(t, "1", own(ws.Path))
-	require.Equal(t, "R1: the task", gitRun(t, ws.Path, "log", "-1", "--format=%B"))
+	require.Equal(t, "#53 R1: the task", gitRun(t, ws.Path, "log", "-1", "--format=%B"))
 	require.FileExists(t, filepath.Join(ws.Path, "c.txt"))
 	res, err = rebase.Handle(f.ctx, job, ws, f.sink)
 	require.NoError(t, err)
@@ -282,7 +283,7 @@ func TestRebase(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "rebased", res.Port)
 	require.Equal(t, "1", own(ws.Path))
-	require.Equal(t, "R1: the task", gitRun(t, ws.Path, "log", "-1", "--format=%B"))
+	require.Equal(t, "#53 R1: the task", gitRun(t, ws.Path, "log", "-1", "--format=%B"))
 	require.Equal(t, "resolved", gitRun(t, ws.Path, "show", "HEAD:a.txt"))
 
 	// force with lease: the remote branch moved since the fetch
