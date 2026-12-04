@@ -109,6 +109,73 @@ func (mr *MockCommentsMockRecorder) Upsert(ctx, spec any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Upsert", reflect.TypeOf((*MockComments)(nil).Upsert), ctx, spec)
 }
 
+// MockIssueLabels is a mock of IssueLabels interface.
+type MockIssueLabels struct {
+	ctrl     *gomock.Controller
+	recorder *MockIssueLabelsMockRecorder
+	isgomock struct{}
+}
+
+// MockIssueLabelsMockRecorder is the mock recorder for MockIssueLabels.
+type MockIssueLabelsMockRecorder struct {
+	mock *MockIssueLabels
+}
+
+// NewMockIssueLabels creates a new mock instance.
+func NewMockIssueLabels(ctrl *gomock.Controller) *MockIssueLabels {
+	mock := &MockIssueLabels{ctrl: ctrl}
+	mock.recorder = &MockIssueLabelsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockIssueLabels) EXPECT() *MockIssueLabelsMockRecorder {
+	return m.recorder
+}
+
+// Add mocks base method.
+func (m *MockIssueLabels) Add(ctx context.Context, repo string, number int, labels []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Add", ctx, repo, number, labels)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Add indicates an expected call of Add.
+func (mr *MockIssueLabelsMockRecorder) Add(ctx, repo, number, labels any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockIssueLabels)(nil).Add), ctx, repo, number, labels)
+}
+
+// List mocks base method.
+func (m *MockIssueLabels) List(ctx context.Context, repo string, number int) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "List", ctx, repo, number)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// List indicates an expected call of List.
+func (mr *MockIssueLabelsMockRecorder) List(ctx, repo, number any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockIssueLabels)(nil).List), ctx, repo, number)
+}
+
+// Remove mocks base method.
+func (m *MockIssueLabels) Remove(ctx context.Context, repo string, number int, labels []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Remove", ctx, repo, number, labels)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Remove indicates an expected call of Remove.
+func (mr *MockIssueLabelsMockRecorder) Remove(ctx, repo, number, labels any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Remove", reflect.TypeOf((*MockIssueLabels)(nil).Remove), ctx, repo, number, labels)
+}
+
 // MockRepoFiles is a mock of RepoFiles interface.
 type MockRepoFiles struct {
 	ctrl     *gomock.Controller

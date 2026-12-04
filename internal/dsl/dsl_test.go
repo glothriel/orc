@@ -24,7 +24,7 @@ func registry(t *testing.T) *core.Registry[core.NodeType] {
 		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
 		"map": nodes.NewMap(memory.NewMaps(), memory.NewDefinitions()), "agent": nodes.NewAgent(nil),
 		"check": nodes.NewCheck(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(),
-		"github.pr": nodes.NewGitHubPR(nil, nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil),
+		"github.pr": nodes.NewGitHubPR(nil, nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil), "github.labels": nodes.NewGitHubLabels(nil),
 		"github.merge": nodes.NewGitHubMerge(nil, nil, nil, nil), "jira.comment": nodes.NewJiraComment(nil),
 		"repos.catalog": nodes.NewReposCatalog(nil, nil, nil),
 	} {

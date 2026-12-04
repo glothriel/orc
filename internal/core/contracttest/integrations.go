@@ -21,6 +21,13 @@ type Comments interface {
 	Upsert(ctx context.Context, spec core.CommentSpec) (core.Comment, error)
 }
 
+// IssueLabels is the label boundary of issues and pull requests.
+type IssueLabels interface {
+	List(ctx context.Context, repo string, number int) ([]string, error)
+	Add(ctx context.Context, repo string, number int, labels []string) error
+	Remove(ctx context.Context, repo string, number int, labels []string) error
+}
+
 // RepoFiles is the repository file boundary.
 type RepoFiles interface {
 	Repo(ctx context.Context, repo string) (core.Repository, error)
@@ -77,6 +84,29 @@ func RunComments(t *testing.T, newComments func(t *testing.T) (Comments, string)
 	require.NoError(t, err)
 	require.NotEqual(t, first.ID, other.ID)
 	_, err = c.Upsert(ctx, core.CommentSpec{Target: unknownTarget, Marker: "m", Body: "x"})
+	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
+// RunIssueLabels runs the label battery; newLabels returns the boundary,
+// the repository and the number of an existing issue or pull request.
+func RunIssueLabels(t *testing.T, newLabels func(t *testing.T) (IssueLabels, string, int)) {
+	t.Helper()
+	ctx := context.Background()
+	l, repo, n := newLabels(t)
+	got, err := l.List(ctx, repo, n)
+	require.NoError(t, err)
+	require.Empty(t, got)
+	require.NoError(t, l.Add(ctx, repo, n, []string{"a", "orc:stage:x"}))
+	require.NoError(t, l.Add(ctx, repo, n, []string{"a"}), "adding a present label is not an error")
+	got, err = l.List(ctx, repo, n)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"a", "orc:stage:x"}, got)
+	require.NoError(t, l.Remove(ctx, repo, n, []string{"orc:stage:x"}))
+	require.NoError(t, l.Remove(ctx, repo, n, []string{"orc:stage:x", "never"}), "removing a missing label is not an error")
+	got, err = l.List(ctx, repo, n)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, got)
+	_, err = l.List(ctx, repo, 9999)
 	require.ErrorIs(t, err, core.ErrNotFound)
 }
 

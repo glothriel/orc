@@ -29,7 +29,7 @@ flowchart TB
     DUR[durable<br/>DBOS on SQLite]
     ST[(store<br/>orc.db)]
     DSP[cp dispatcher + registry<br/>jobs, edge affinity]
-    INT[integration nodes<br/>github.*, jira.comment, repos.catalog]
+    INT[integration nodes<br/>github.* (pr, comment, labels, merge), jira.comment, repos.catalog]
   end
 
   subgraph edge[Edge: orc edge]
