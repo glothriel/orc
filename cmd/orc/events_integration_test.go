@@ -132,7 +132,7 @@ func newEventsFixture(t *testing.T, botAccounts bool) *eventsFixture {
 
 	dev := newDevFixture(t, map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "final.yaml": finalDefinition, "projects.yaml": "ABC: [org/api]\n",
 		"parked.yaml": parkedDefinition, "fanout.yaml": fanoutDefinition, "slow.yaml": slowDefinition,
-		"interruptible.yaml": interruptibleDefinition}, "")
+		"interruptible.yaml": interruptibleDefinition, "stages.yaml": stagesDefinition}, "")
 	ghBot, jiraBot := "", ""
 	if botAccounts {
 		ghBot, jiraBot = "bot_login: my-bot, ", "bot_account_id: bot-id, "

@@ -27,6 +27,8 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/comments", g.createComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", g.updateComment)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/labels", g.addLabels)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/issues/{n}/labels", g.listLabels)
+	mux.HandleFunc("DELETE /repos/{owner}/{repo}/issues/{n}/labels/{name}", g.deleteLabel)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/issues/{n}/events", g.listIssueEvents)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/labels", g.createLabel)
 	mux.HandleFunc("GET /orgs/{org}/repos", g.listOrgRepos)
@@ -372,6 +374,32 @@ func (g *GitHub) addLabels(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&b)
 	g.addLabelsLocked(th, g.bot, b.Labels...)
+	writeJSON(w, http.StatusOK, []any{})
+}
+
+func (g *GitHub) listLabels(w http.ResponseWriter, r *http.Request) {
+	th, _, ok := g.threadOf(w, r)
+	if !ok {
+		return
+	}
+	out := []any{}
+	for _, l := range *th.labels {
+		out = append(out, map[string]any{"name": l})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// deleteLabel answers 404 for a label the thread does not carry, as
+// GitHub does.
+func (g *GitHub) deleteLabel(w http.ResponseWriter, r *http.Request) {
+	th, _, ok := g.threadOf(w, r)
+	if !ok {
+		return
+	}
+	if !removeLabelLocked(th, r.PathValue("name")) {
+		writeErr(w, http.StatusNotFound, "Label does not exist")
+		return
+	}
 	writeJSON(w, http.StatusOK, []any{})
 }
 
