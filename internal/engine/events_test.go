@@ -230,3 +230,36 @@ func TestPendingSurvivesCrash(t *testing.T) {
 		})
 	}
 }
+
+// TestPRWaitPattern: the shape of examples/pr-wait.yaml. A conflict loops
+// back to the wait, an approving review leaves it where it is, a merge ends.
+func TestPRWaitPattern(t *testing.T) {
+	h := newEventsHarness(t)
+	h.tick(time.Millisecond)
+	h.put(def("d",
+		waitFor("wait", map[string]string{"pr.merged": "done", "pr.conflicted": "fix"}, "pr.merged", "pr.conflicted"),
+		n("fix", "tick", on("done", "wait"), nil),
+		end("done")))
+	h.start("i", "d", nil)
+	h.idle()
+
+	h.clock.Advance(time.Second)
+	h.observe(humanEvent("pr.review_submitted", "approve", h.clock.Now()))
+	h.idle()
+	inst, err := h.inst.Get(h.ctx, "i")
+	require.NoError(t, err)
+	require.Equal(t, core.InstanceRunning, inst.Status)
+	require.Empty(t, h.state("i").Consumed, "an approving review is not accepted by the wait")
+
+	h.clock.Advance(time.Second)
+	h.observe(humanEvent("pr.conflicted", "c1", h.clock.Now()))
+	h.idle()
+	require.Equal(t, 1, h.state("i").Visits["wait"], "one finished visit: the conflict")
+	require.Equal(t, []string{"c1"}, h.state("i").Consumed)
+	require.Equal(t, 1, h.state("i").Visits["fix"])
+
+	h.clock.Advance(time.Second)
+	h.observe(humanEvent("pr.merged", "m1", h.clock.Now()))
+	inst = h.wait("i")
+	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+}
