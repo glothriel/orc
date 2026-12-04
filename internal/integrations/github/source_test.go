@@ -16,7 +16,7 @@ import (
 )
 
 func (e *env) source() *github.Source {
-	return github.NewSource(e.c, github.Config{Repos: []string{"org/api", "org/web"}, BotLogin: "my-bot"}, e.clock)
+	return github.NewSource(e.c, github.Config{Repos: []string{"org/api", "org/web"}, BotLogin: "my-bot", Trusted: github.Trusted{Logins: []string{"alice", "bob", "carol", "dave"}}}, e.clock)
 }
 
 func TestChanged(t *testing.T) {

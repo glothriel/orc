@@ -112,8 +112,10 @@ type GitHub struct {
 	labelDenied map[string]bool
 	// labelEventLag hides labeled events younger than it (DelayLabelEvents)
 	labelEventLag time.Duration
-	merger        Merger
-	app           *App
+	// roles of collaborators, "repo#login" (lower case) -> role (SetPermission)
+	roles  map[string]string
+	merger Merger
+	app    *App
 	// tokensIssued counts installation tokens (App)
 	tokensIssued int
 	// requests served, "METHOD /path" (Requests)
@@ -129,7 +131,7 @@ type GitHub struct {
 func New(clock core.Clock, bot, token string) *GitHub {
 	return &GitHub{clock: clock, token: token, bot: User{Login: bot, Bot: true}, nextID: 1000,
 		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, repos: map[string]core.Repository{},
-		runs: map[string][]*run{}, labels: map[string]map[string]string{}, labelDenied: map[string]bool{}}
+		runs: map[string][]*run{}, labels: map[string]map[string]string{}, labelDenied: map[string]bool{}, roles: map[string]string{}}
 }
 
 // SetMerger installs a hook run on every merge (tests move git branches
@@ -669,3 +671,13 @@ func (g *GitHub) Labels(repo string) map[string]string {
 	}
 	return out
 }
+
+// SetPermission sets the role of a login in a repository: read, triage,
+// write, maintain or admin; users never set are "none".
+func (g *GitHub) SetPermission(repo, login, role string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.roles[roleKey(repo, login)] = role
+}
+
+func roleKey(repo, login string) string { return repo + "#" + strings.ToLower(login) }

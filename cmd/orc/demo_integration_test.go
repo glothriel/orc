@@ -133,6 +133,7 @@ func newDemoFixture(t *testing.T, opts demoOptions) *demoFixture {
 		manifest := fmt.Sprintf("description: %s\nbase: main\nvalidate: [%s]\n", repo, validate)
 		makeRemote(t, f.remotes, repo, map[string]string{".orc/repo.yaml": manifest, "README.md": repo + "\n"})
 		f.gh.SetFile(repo, ".orc/repo.yaml", manifest)
+		f.gh.SetPermission(repo, "alice", "write")
 	}
 	f.scenario = demoScenario(t, f.dir, opts.slowAPI)
 

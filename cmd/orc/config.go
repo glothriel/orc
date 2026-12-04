@@ -11,6 +11,7 @@ import (
 
 	"orc/internal/core"
 	durabledbos "orc/internal/durable/dbos"
+	"orc/internal/integrations/github"
 )
 
 // cpConfig is orc.yaml.
@@ -61,6 +62,15 @@ type githubConfig struct {
 	Repos            []string `yaml:"repos"`
 	// PollInterval is a Go duration (default events.GitHubPollInterval).
 	PollInterval string `yaml:"poll_interval"`
+	// Trusted decides whose comments and reviews reach workflows.
+	Trusted githubTrusted `yaml:"trusted"`
+}
+
+// githubTrusted is github.trusted: listed logins, and anyone with at
+// least the given repository permission (default write).
+type githubTrusted struct {
+	Logins     []string `yaml:"logins"`
+	Permission string   `yaml:"permission"`
 }
 
 // jiraConfig is the optional jira section of orc.yaml.
@@ -167,6 +177,11 @@ func loadCPConfig(path string) (cpConfig, error) {
 		}
 		if err := checkRepoPatterns(c.GitHub.Repos); err != nil {
 			return c, fmt.Errorf("config %s: github.repos: %w", path, err)
+		}
+		if p := c.GitHub.Trusted.Permission; p != "" {
+			if _, ok := github.PermissionRank(p); !ok {
+				return c, fmt.Errorf("config %s: github.trusted.permission: %q is not one of read, triage, write, maintain, admin", path, p)
+			}
 		}
 	}
 	if c.DefinitionsDir == "" {

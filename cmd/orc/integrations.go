@@ -86,7 +86,8 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 		if err != nil {
 			return nil, err
 		}
-		gcfg := github.Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos}
+		gcfg := github.Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos,
+			Trusted: github.Trusted{Logins: g.Trusted.Logins, Permission: g.Trusted.Permission}}
 		ints.linkers = append(ints.linkers, github.SubjectLinks{})
 		ints.github = &githubDeps{prs: github.NewPullRequests(c), comments: github.NewComments(c), files: github.NewRepoFiles(c), labels: github.NewLabels(c, g.Repos), issueLabels: github.NewIssueLabels(c)}
 		if err := ints.add(github.SourceName, github.NewSource(c, gcfg, clock), github.NewDiffer(botLogin), poll); err != nil {
