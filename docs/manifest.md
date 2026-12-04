@@ -17,6 +17,24 @@ places. All keys are optional; an absent one gets its default.
 Any other key is an error. See [workflows](workflows.md) and the
 [nodes](nodes/README.md) that read it (`repos.catalog`, `check`, `github.merge`).
 
+## ORC_WORKSPACE
+
+Commands of `setup`, `validate` and a `check` node's `cmd`, and the agent
+process with the commands it runs, have the environment variable
+`ORC_WORKSPACE`: a directory holding **every** repository of the node's
+workspace as `<org>__<repo>`, whether or not the repository has a branch. The
+working directory of a command is still the repository's own worktree, so use
+the variable to reach a sibling repository:
+
+```yaml
+validate:
+  - go build ./...
+  - diff -r api/schema "$ORC_WORKSPACE/org__specs/schema"
+```
+
+A workspace of one repository has the variable too, with that one repository
+inside.
+
 ## In the repository
 
 `.orc/repo.yaml` on the default branch. This leaves a visible trace in the
