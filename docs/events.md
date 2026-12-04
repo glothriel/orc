@@ -75,6 +75,7 @@ when orc posts with a person's token.
 | `pr.closed` | closed without merging | none | none |
 | `pr.ci_failed` | CI turned to failure, or is failure for a new head commit | `sha`, `failed`: `[{workflow, conclusion, url}]` | bot |
 | `pr.ci_passed` | CI turned to success, or is success for a new head commit | `sha` | bot |
+| `pr.conflicted` | an open PR got a merge conflict with its base (`mergeable_state` `dirty`), once per head commit | `sha` | bot |
 
 CI means the latest GitHub Actions run of each workflow on the head commit.
 The state is `pending` while a run has not completed; a failure (failed, timed
