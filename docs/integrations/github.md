@@ -50,6 +50,9 @@ github:
   webhook_secret_env: GITHUB_WEBHOOK_SECRET
   repos: [acme/api, acme/web, acme/infra-*]  # see below
   poll_interval: 60s
+  trusted:
+    logins: [release-manager]       # always trusted
+    permission: write               # default
 ```
 
 Keys:
@@ -60,8 +63,25 @@ Keys:
 - `webhook_secret_env`: environment variable with the webhook secret. Without it every webhook delivery is rejected with 401 (polling still works).
 - `repos`: the repositories the event source covers, each `org/name` or `org/*`. Webhook deliveries for other repositories are ignored. It is also the default `repos` of an `egress` entry of `kind: git`.
 - `poll_interval`: Go duration, default `60s`.
+- `trusted`: whose comments and reviews reach workflows, see below.
 
 Export the variables before starting orc, for example `export GITHUB_TOKEN=...` (the CP fails to start with `environment variable X is not set` otherwise).
+
+### Trusted authors
+
+On a public repository anyone can comment, review or label. orc marks an
+event's actor **untrusted** unless the login is in `github.trusted.logins`
+(case-insensitive, no lookup) or has at least `github.trusted.permission` on
+the repository (`read`, `triage`, `write`, `maintain` or `admin`; default
+`write`, so collaborators with write access and above). Permissions are read
+from the API and cached for 5 minutes; a failed lookup counts as untrusted for
+that read. An invalid `permission` fails config load.
+
+An untrusted event is still stored, but `author: humans` does not match it, so
+it never wakes a `wait` or starts a workflow that filters that way. A filter
+with an explicit login list (`author: [mallory]`) still matches by login, so
+do not list people you do not trust. Without `author:` in `match`, untrusted
+events are accepted: on public repositories always filter on `author: humans`.
 
 ## 3. Webhook (optional, faster events)
 

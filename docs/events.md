@@ -128,7 +128,7 @@ list. It is a mapping; the event must satisfy **every** key.
 
 | Key | Compared with |
 | --- | --- |
-| `author` | `humans`: the actor is not a bot. Any other value: equals `actor.login`. |
+| `author` | `humans`: the actor is neither a bot nor untrusted (GitHub: see [trusted authors](integrations/github.md#trusted-authors)). Any other value: equals `actor.login`, even for an untrusted actor. |
 | `subject` | the event `subject` (e.g. `jira:ABC-1`). |
 | anything else | `data.<key>`. A key the event does not have **does not match**. |
 
