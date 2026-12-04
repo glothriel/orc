@@ -42,7 +42,7 @@ export type Attention = {
   path?: PathStep[]
 }
 
-export type InstanceLink = { label: string; url: string; system?: string }
+export type InstanceLink = { label: string; url: string; system?: string; kind?: string }
 
 export type State = {
   node: string
