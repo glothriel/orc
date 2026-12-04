@@ -90,7 +90,8 @@ func (g *Git) open(ctx context.Context, instanceID string) (*inst, func(), error
 // checkout of the manifest base (by default the remote's default branch)
 // at <instance>/base/<org__repo>. A single
 // repository is the job's working directory itself; several are linked
-// into <instance>/views/<key>/<org__repo>.
+// into <instance>/views/<key>/<org__repo>. Root is that view for
+// every size (a single repository's view holds one link).
 func (g *Git) Acquire(ctx context.Context, instanceID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, nil, fmt.Errorf("workspace without repositories")
@@ -123,16 +124,16 @@ func (g *Git) Acquire(ctx context.Context, instanceID string, ref core.Workspace
 		}
 		ws.Repos = append(ws.Repos, rd)
 	}
-	if len(ws.Repos) == 1 {
-		ws.Path = ws.Repos[0].Path
-		return ws, release, nil
-	}
 	view, err := w.linkView(ctx, dir, ws.Repos)
 	if err != nil {
 		release()
 		return core.WorkspaceDir{}, nil, err
 	}
+	ws.Root = view
 	ws.Path = view
+	if len(ws.Repos) == 1 {
+		ws.Path = ws.Repos[0].Path
+	}
 	return ws, release, nil
 }
 
@@ -211,6 +212,7 @@ func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref c
 		}
 		ws.Repos = append(ws.Repos, core.RepoDir{Repo: r.Repo, Branch: r.Branch, Path: wt, Manifest: m, ReadOnly: true})
 	}
+	ws.Root = dir
 	ws.Path = dir
 	if len(ws.Repos) == 1 {
 		ws.Path = ws.Repos[0].Path

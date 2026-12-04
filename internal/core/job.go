@@ -180,8 +180,10 @@ type RepoManifest struct {
 
 // WorkspaceDir is an acquired workspace on an edge. Path is the working
 // directory of the job: the worktree itself for a single repository, else
-// a directory holding every repository as <org>__<repo>.
+// a directory holding every repository as <org>__<repo>. Root always is
+// such a directory, a path valid inside the sandbox.
 type WorkspaceDir struct {
+	Root  string
 	Path  string
 	Repos []RepoDir
 }
