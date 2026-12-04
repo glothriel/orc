@@ -2,7 +2,7 @@
 // agent prompt and the live transcript of its job) and, for a map, its items.
 import { useState } from 'react'
 import { type ChatView, type DefNode, type InstanceDetail, enc, postJSON } from './api'
-import { attentionOf, currentRun, isFailed, recoveredIn } from './attention'
+import { attentionOf, currentRun, isFailed, itemState, recoveredIn } from './attention'
 import { JSONView, Link, Status, Time } from './components'
 import { chatPath, instancePath, navigate } from './router'
 import { formatTime } from './time'
@@ -85,7 +85,7 @@ export function NodePanel({ detail, node, onClose }: { detail: InstanceDetail; n
                 <tr key={it.key}>
                   <td>{it.child_id ? <Link to={instancePath(it.child_id)}>{it.key}</Link> : it.key}</td>
                   <td>
-                    <Status status={it.attention?.state ?? it.status} />
+                    <Status status={itemState(it)} />
                   </td>
                   <td className="small muted">{it.needs.length ? `needs ${it.needs.join(', ')}` : ''}</td>
                 </tr>

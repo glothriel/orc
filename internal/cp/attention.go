@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"orc/internal/core"
@@ -36,8 +37,10 @@ type AttentionView struct {
 	// entry per event type: the type, then the match as JSON.
 	WaitingFor []string  `json:"waiting_for,omitempty"`
 	Since      time.Time `json:"since"`
-	// Node is the node the state comes from (of the origin when bubbled).
-	Node string `json:"node,omitempty"`
+	// Node is the node the state comes from (of the origin when bubbled);
+	// Visit is its failed visit when the state comes from a failure.
+	Node  string `json:"node,omitempty"`
+	Visit int    `json:"visit,omitempty"`
 	// Path lists the instances from the parent down to the origin; empty
 	// when the attention is the instance's own.
 	Path []PathStep `json:"path,omitempty"`
@@ -83,11 +86,17 @@ func (a *attentionDeriver) of(ctx context.Context, inst core.Instance) (*Attenti
 func (a *attentionDeriver) derive(ctx context.Context, inst core.Instance) (*AttentionView, error) {
 	switch inst.Status {
 	case core.InstanceRunning:
+		return a.running(ctx, inst)
 	case core.InstanceFailed:
-		return &AttentionView{State: AttentionFailed, Reason: inst.Error, Since: inst.UpdatedAt}, nil
+		return a.failed(ctx, inst)
 	default: // success, or ended from the outside (terminated, interrupted)
 		return &AttentionView{State: AttentionDone, Since: inst.UpdatedAt}, nil
 	}
+}
+
+// running is the attention of a running instance: its own, or the worst
+// of its running map items' children when that one is worse.
+func (a *attentionDeriver) running(ctx context.Context, inst core.Instance) (*AttentionView, error) {
 	st, err := a.d.Instances.State(ctx, inst.ID)
 	if errors.Is(err, core.ErrNotFound) {
 		return nil, nil //nolint:nilnil // no state yet: no attention
@@ -105,36 +114,90 @@ func (a *attentionDeriver) derive(ctx context.Context, inst core.Instance) (*Att
 	}
 	for _, m := range maps {
 		for _, it := range m.Items {
-			if it.ChildID == "" || it.Status != core.MapItemRunning {
+			if it.Status != core.MapItemRunning {
 				continue
 			}
-			ca, err := a.child(ctx, it.ChildID)
+			ca, err := a.child(ctx, it, core.InstanceRunning)
 			if err != nil {
 				return nil, err
 			}
 			if ca == nil || attentionRank(ca.State) <= attentionRank(best.State) {
 				continue
 			}
-			b := *ca
-			b.Path = append([]PathStep{{Instance: it.ChildID, Node: m.NodeID, Key: it.Key}}, ca.Path...)
-			best = b
+			best = bubbled(m, it, ca)
 		}
 	}
 	return &best, nil
 }
 
-// child is the attention of a map item's child; nil when it is gone,
-// ended or has no state.
-func (a *attentionDeriver) child(ctx context.Context, id string) (*AttentionView, error) {
-	c, err := a.d.Instances.Get(ctx, id)
+// failed is the attention of a failed instance: its last failed visit,
+// or, when that visit is a map's, the first of its failed items'
+// children; the instance's error when it has no recorded failure.
+func (a *attentionDeriver) failed(ctx context.Context, inst core.Instance) (*AttentionView, error) {
+	v := AttentionView{State: AttentionFailed, Reason: inst.Error, Since: inst.UpdatedAt}
+	st, err := a.d.Instances.State(ctx, inst.ID)
+	if errors.Is(err, core.ErrNotFound) {
+		return &v, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("instance state: %w", err)
+	}
+	f := st.Failure
+	if f == nil {
+		return &v, nil
+	}
+	v.Node, v.Visit = f.Node, f.Visit
+	if why := failureWhy(f); why != "" {
+		v.Reason = why
+	}
+	maps, err := a.d.Maps.List(ctx, inst.ID)
+	if err != nil {
+		return nil, fmt.Errorf("maps: %w", err)
+	}
+	for _, m := range maps {
+		if m.NodeID != f.Node {
+			continue
+		}
+		for _, it := range m.Items {
+			if it.Status != core.MapItemFailed {
+				continue
+			}
+			ca, err := a.child(ctx, it, core.InstanceFailed)
+			if err != nil {
+				return nil, err
+			}
+			if ca != nil {
+				b := bubbled(m, it, ca)
+				return &b, nil
+			}
+		}
+	}
+	return &v, nil
+}
+
+// bubbled is the attention of a map item's child seen from the map's
+// instance: the child's, one step longer.
+func bubbled(m core.MapExpansion, it core.MapItem, ca *AttentionView) AttentionView {
+	b := *ca
+	b.Path = append([]PathStep{{Instance: it.ChildID, Node: m.NodeID, Key: it.Key}}, ca.Path...)
+	return b
+}
+
+// child is the attention of a map item's child when the child has the
+// status; nil when it has none, is gone, has another status or no state.
+func (a *attentionDeriver) child(ctx context.Context, it core.MapItem, status core.InstanceStatus) (*AttentionView, error) {
+	if it.ChildID == "" {
+		return nil, nil //nolint:nilnil // the item never started
+	}
+	c, err := a.d.Instances.Get(ctx, it.ChildID)
 	if errors.Is(err, core.ErrNotFound) {
 		return nil, nil //nolint:nilnil // the item's child is gone
 	}
 	if err != nil {
 		return nil, fmt.Errorf("child instance: %w", err)
 	}
-	if c.Status != core.InstanceRunning {
-		return nil, nil //nolint:nilnil // an ended child needs nobody
+	if c.Status != status {
+		return nil, nil //nolint:nilnil // not the child sought
 	}
 	return a.of(ctx, c)
 }
@@ -212,11 +275,24 @@ func filterString(f core.EventFilter) string {
 // failureReason is "node#visit exhausted budget ...: error".
 func failureReason(f *core.Failure) string {
 	s := fmt.Sprintf("%s#%d", f.Node, f.Visit)
-	if f.Budget != nil {
-		s += fmt.Sprintf(" exhausted budget %s (max %d)", f.Budget.Name, f.Budget.Max)
-	}
-	if f.Error != "" {
-		s += ": " + f.Error
+	if why := failureWhy(f); why != "" {
+		sep := ": "
+		if f.Budget != nil {
+			sep = " "
+		}
+		s += sep + why
 	}
 	return s
+}
+
+// failureWhy is "exhausted budget ...: error", either part when alone.
+func failureWhy(f *core.Failure) string {
+	var parts []string
+	if f.Budget != nil {
+		parts = append(parts, fmt.Sprintf("exhausted budget %s (max %d)", f.Budget.Name, f.Budget.Max))
+	}
+	if f.Error != "" {
+		parts = append(parts, f.Error)
+	}
+	return strings.Join(parts, ": ")
 }

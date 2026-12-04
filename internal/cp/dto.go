@@ -88,7 +88,7 @@ type MapItemView struct {
 	Attempt int            `json:"attempt,omitempty"`
 	Status  string         `json:"status"`
 	Output  map[string]any `json:"output,omitempty"`
-	// Attention is the child's while it runs.
+	// Attention is the child's while it runs or once it failed (why).
 	Attention *AttentionView `json:"attention,omitempty"`
 }
 

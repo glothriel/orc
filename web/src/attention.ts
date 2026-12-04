@@ -1,5 +1,5 @@
 // Client-side helpers for the derived attention of an instance.
-import type { Attention, AttentionState, Failure, Instance, InstanceDetail, NodeRun } from './api'
+import type { Attention, AttentionState, Failure, Instance, InstanceDetail, MapItem, NodeRun } from './api'
 
 export type AttentionFilter = 'open' | 'all' | 'needs' | 'blocked' | 'waiting' | 'working' | 'done' | 'failed'
 
@@ -34,6 +34,17 @@ export function matchesFilter(i: Instance, f: AttentionFilter): boolean {
     default:
       return s === f
   }
+}
+
+// itemState is the badge of a map item: its child's attention while it
+// runs, else its own status (a failed item's attention only says why).
+export function itemState(it: MapItem): string {
+  return (it.status === 'running' && it.attention?.state) || it.status
+}
+
+// nodeAt is the attention's node, with its visit when it is a failed one.
+export function nodeAt(a: Attention): string {
+  return a.visit ? `${a.node}#${a.visit}` : (a.node ?? '')
 }
 
 // currentRun is the node run an instance is at: the latest running one,

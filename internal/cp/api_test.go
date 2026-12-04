@@ -763,3 +763,66 @@ func TestAPIAttentionEnded(t *testing.T) {
 	f.get(t, "/api/instances?parent=demo%2F1", &list)
 	require.Equal(t, cp.AttentionDone, list[0].Attention.State)
 }
+
+// TestAPIAttentionFailed: a failed instance says why from its last failed
+// visit, following a failed map's failed items down to the child that
+// failed first; its error only when nothing better is stored.
+func TestAPIAttentionFailed(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	ctx := context.Background()
+	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "implement", Type: "map"}, {ID: "agent", Type: "agent"}}}))
+	failed := func(id, parent, key string, at time.Duration, failure *core.Failure) {
+		require.NoError(t, f.writer.Create(ctx, core.Instance{ID: id, DefinitionName: "d", DefinitionHash: "h", ParentID: parent, Key: key,
+			Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}))
+		if failure != nil {
+			require.NoError(t, f.writer.SaveState(ctx, core.InstanceState{InstanceID: id, Node: "bad", Failure: failure}))
+		}
+		require.NoError(t, f.writer.Finish(ctx, id, core.InstanceEnd{Status: core.InstanceFailed, Error: "failed", At: t0.Add(at)}))
+	}
+	mapFailure := &core.Failure{Node: "implement", Visit: 1, Port: "failed", Error: "failed items: b; blocked: none"}
+	expand := func(id string, items ...core.MapItem) {
+		require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{InstanceID: id, NodeID: "implement", Run: "d", Items: items}))
+	}
+	attention := func(id string) *cp.AttentionView {
+		var d cp.InstanceDetail
+		require.Equal(t, http.StatusOK, f.get(t, "/api/instances/"+url.PathEscape(id), &d))
+		return d.Instance.Attention
+	}
+
+	// a direct node failure
+	failed("direct", "", "", time.Minute, &core.Failure{Node: "agent", Visit: 2, Port: "failed", Error: "tests fail"})
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "tests fail", Node: "agent", Visit: 2, Since: t0.Add(time.Minute)}, attention("direct"))
+	failed("budget", "", "", time.Minute, &core.Failure{Node: "agent", Visit: 3, Port: "exhausted", Budget: &core.FailureBudget{Name: "fix", Max: 2}})
+	require.Equal(t, "exhausted budget fix (max 2)", attention("budget").Reason)
+
+	// no recorded failure: the instance's error
+	failed("bare", "", "", time.Minute, nil)
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "failed", Since: t0.Add(time.Minute)}, attention("bare"))
+
+	// a failed map: the first failed item whose child failed, with its path
+	failed("p/1/implement/b", "p/1", "b", time.Minute, &core.Failure{Node: "agent", Visit: 1, Port: "failed", Error: "agent crashed"})
+	failed("p/1", "", "", 2*time.Minute, mapFailure)
+	expand("p/1", core.MapItem{Key: "a", ChildID: "p/1/implement/a", Status: core.MapItemDone},
+		core.MapItem{Key: "b", ChildID: "p/1/implement/b", Status: core.MapItemFailed}, core.MapItem{Key: "c", Status: core.MapItemBlocked})
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "agent crashed", Node: "agent", Visit: 1, Since: t0.Add(time.Minute),
+		Path: []cp.PathStep{{Instance: "p/1/implement/b", Node: "implement", Key: "b"}}}, attention("p/1"))
+	var d cp.InstanceDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/p%2F1", &d))
+	require.Nil(t, d.Maps[0].Items[0].Attention, "a done item needs no why")
+	require.Equal(t, "agent crashed", d.Maps[0].Items[1].Attention.Reason, "a failed item says why its child failed")
+	require.Empty(t, d.Maps[0].Items[1].Attention.Path, "an item's own attention has no path")
+
+	// nested: the path goes down every failed map
+	failed("n/1/implement/x/implement/b", "n/1/implement/x", "b", time.Minute, &core.Failure{Node: "agent", Visit: 4, Port: "failed", Error: "deep"})
+	failed("n/1/implement/x", "n/1", "x", 2*time.Minute, mapFailure)
+	expand("n/1/implement/x", core.MapItem{Key: "b", ChildID: "n/1/implement/x/implement/b", Status: core.MapItemFailed})
+	failed("n/1", "", "", 3*time.Minute, mapFailure)
+	expand("n/1", core.MapItem{Key: "x", ChildID: "n/1/implement/x", Status: core.MapItemFailed})
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "deep", Node: "agent", Visit: 4, Since: t0.Add(time.Minute),
+		Path: []cp.PathStep{{Instance: "n/1/implement/x", Node: "implement", Key: "x"}, {Instance: "n/1/implement/x/implement/b", Node: "implement", Key: "b"}}}, attention("n/1"))
+
+	// a failed map whose failed items have no failed child: the map's own failure
+	failed("m/1", "", "", time.Minute, mapFailure)
+	expand("m/1", core.MapItem{Key: "b", Status: core.MapItemFailed})
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "failed items: b; blocked: none", Node: "implement", Visit: 1, Since: t0.Add(time.Minute)}, attention("m/1"))
+}

@@ -21,7 +21,12 @@ export function OneLine({ a }: { a: Attention }) {
     case 'done':
       return <span className="muted">finished</span>
     case 'failed':
-      return <>{a.reason || 'failed'}</>
+      return (
+        <>
+          <Via a={a} />
+          {a.reason || 'failed'}
+        </>
+      )
     case 'working':
       return (
         <>

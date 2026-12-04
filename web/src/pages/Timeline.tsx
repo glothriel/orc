@@ -1,7 +1,7 @@
 // The Timeline tab: the Now card of the current node (a map: its items)
 // and the finished node runs, newest first.
 import type { Attention, InstanceDetail, MapExpansion, MapItem, NodeRun } from '../api'
-import { attentionOf, blockedWhy, currentRun, isFailed, ownFailure, recoveredIn } from '../attention'
+import { attentionOf, blockedWhy, currentRun, isFailed, itemState, ownFailure, recoveredIn } from '../attention'
 import { OneLine } from '../AttentionLine'
 import { Filters, Link, LinkIcon, Since, Status, Time } from '../components'
 import { instancePath } from '../router'
@@ -9,12 +9,6 @@ import { took } from '../time'
 
 function Kind({ kind }: { kind?: string }) {
   return kind ? <span className="kind">{kind}</span> : null
-}
-
-// itemState is the badge of a map item: its child's attention while it
-// runs, else its own status.
-function itemState(it: MapItem): string {
-  return it.attention?.state ?? it.status
 }
 
 function ItemsTable({ map }: { map: MapExpansion }) {
@@ -109,6 +103,39 @@ function NowCard({ detail, run, a }: { detail: InstanceDetail; run: NodeRun; a: 
   )
 }
 
+// MapRunItems links the items of a finished map run to their children,
+// the failed ones first, each with why it failed.
+function MapRunItems({ map }: { map: MapExpansion }) {
+  const started = map.items.filter((it) => it.child_id)
+  const failed = started.filter((it) => it.status === 'failed')
+  const rest = started.filter((it) => it.status !== 'failed')
+  const link = (it: MapItem) => (
+    <Link to={instancePath(it.child_id!)} title={it.child_id}>
+      <b>{it.key}</b>
+    </Link>
+  )
+  return (
+    <div className="map-items">
+      {failed.map((it) => (
+        <div key={it.key}>
+          {link(it)} <Status status={it.status} /> {it.attention && <OneLine a={it.attention} />}
+        </div>
+      ))}
+      {rest.length > 0 && (
+        <div className="muted">
+          {failed.length ? 'other items: ' : 'items: '}
+          {rest.map((it, i) => (
+            <span key={it.key}>
+              {i > 0 && ', '}
+              {link(it)} ({it.status})
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function finished(r: NodeRun): boolean {
   return !!r.finished_at && !r.finished_at.startsWith('0001-')
 }
@@ -118,6 +145,9 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
   const cur = currentRun(detail)
   const fail = detail.instance.status === 'running' ? detail.state?.failure : undefined
   const kind = (n: string) => detail.definition.nodes.find((d) => d.id === n)?.type
+  // a map keeps the expansion of its last visit only
+  const lastVisit = (n: string) => Math.max(...runs.filter((r) => r.node === n).map((r) => r.visit))
+  const mapOf = (r: NodeRun) => (r.visit === lastVisit(r.node) ? detail.maps.find((m) => m.node === r.node) : undefined)
   // newest first; runs that started at the same time keep their order
   const history = runs
     .map((r, i) => ({ r, i }))
@@ -151,6 +181,7 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
             const failed = isFailed(r)
             const blocking = failed && !!fail && fail.node === r.node && fail.visit === r.visit
             const rec = failed && !blocking ? recoveredIn(runs, r) : undefined
+            const map = mapOf(r)
             const cls = ['hist', failed ? 'err' : '', rec !== undefined ? 'recovered' : '', blocking ? 'cause' : ''].filter(Boolean).join(' ')
             return (
               <tr key={`${r.node}#${r.visit}`} className={cls}>
@@ -170,6 +201,7 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
                 <td>{r.edge}</td>
                 <td>
                   {r.error && (blocking ? <b>{r.error}</b> : <span className="errtxt">{r.error}</span>)}
+                  {map && <MapRunItems map={map} />}
                   {r.links?.map((l) => (
                     <span key={l.url} className="act">
                       <LinkIcon link={l} />
