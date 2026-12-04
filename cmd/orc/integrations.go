@@ -39,6 +39,7 @@ type githubDeps struct {
 	prs      nodes.PullRequests
 	comments nodes.Comments
 	files    nodes.RepoFiles
+	labels   *github.Labels
 }
 
 type jiraDeps struct {
@@ -82,7 +83,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 			return nil, err
 		}
 		gcfg := github.Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos}
-		ints.github = &githubDeps{prs: github.NewPullRequests(c), comments: github.NewComments(c), files: github.NewRepoFiles(c)}
+		ints.github = &githubDeps{prs: github.NewPullRequests(c), comments: github.NewComments(c), files: github.NewRepoFiles(c), labels: github.NewLabels(c, g.Repos)}
 		if err := ints.add(github.SourceName, github.NewSource(c, gcfg, clock), github.NewDiffer(botLogin), poll); err != nil {
 			return nil, err
 		}

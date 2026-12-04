@@ -130,6 +130,14 @@ node; `interrupted` edges do not count, an instance takes one once), references 
 template and script, and that referenced files exist. Problems are printed
 as `file:line: message`.
 
+A definition may list the GitHub labels it uses in a top-level `labels:`
+key (a list of non-empty strings). When the control plane loads the
+definitions it creates the union of these labels, with a colour derived from
+the name, in the `github.repos` repositories (`org/*` expands to the
+organization's repositories). Existing labels are left as they are. A failure
+is logged as a warning and startup continues; without a `github` section or
+labels nothing is called.
+
 The expression scope is `input`, `vars`, `nodes.<id>` (each node's last
 output), `event` (the last event a `wait` took), `item` inside `map`, and
 `failure` (the last failure: node, port, budget, error), which workflows use

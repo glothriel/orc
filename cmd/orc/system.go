@@ -131,6 +131,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	if err != nil {
 		return nil, err
 	}
+	ensureLabels(ctx, ints, defs, logger)
 	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: instances, Reader: db.Instances(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
 		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
@@ -237,6 +238,39 @@ func loadDefinitions(ctx context.Context, dir string, types core.Lookup[core.Nod
 		}
 	}
 	return defs, nil
+}
+
+// labelEnsurer installs labels in repositories.
+type labelEnsurer interface {
+	Ensure(ctx context.Context, names []string) error
+}
+
+// ensureLabels installs the union of the labels of defs in the GitHub
+// repositories; a failure is a warning, startup continues.
+func ensureLabels(ctx context.Context, ints *integrations, defs []core.Definition, logger *slog.Logger) {
+	if ints.github == nil || ints.github.labels == nil {
+		return
+	}
+	ensureLabelsWith(ctx, ints.github.labels, defs, logger)
+}
+
+func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Definition, logger *slog.Logger) {
+	seen := map[string]bool{}
+	var names []string
+	for _, d := range defs {
+		for _, n := range d.Labels {
+			if !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	if err := l.Ensure(ctx, names); err != nil {
+		logger.Warn("installing labels failed", "err", err)
+	}
 }
 
 // newJobHandlers registers one handler per job kind; it returns the names
