@@ -182,15 +182,20 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 // repository.
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
 	var params struct {
-		Edge string `json:"edge"`
+		Edge   string `json:"edge"`
+		Runner string `json:"runner"`
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return "", fmt.Errorf("job params: %w", err)
 		}
 	}
+	runner := ""
+	if req.Kind == "agent" {
+		runner = params.Runner
+	}
 	if params.Edge != "" {
-		return params.Edge, nil
+		return params.Edge, s.checkRunner(params.Edge, runner)
 	}
 	// the worktrees on branches of the workspace must all live on one edge
 	found := ""
@@ -211,9 +216,21 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		found = edge
 	}
 	if found != "" {
-		return found, nil
+		return found, s.checkRunner(found, runner)
 	}
-	return s.d.Registry.choose(req.Workspace), nil
+	return s.d.Registry.choose(req.Workspace, runner), nil
+}
+
+// checkRunner fails when the edge is connected and lacks the runner; an
+// edge that is not connected is not checked (its runners are unknown).
+func (s *Dispatcher) checkRunner(edge, runner string) error {
+	if runner == "" {
+		return nil
+	}
+	if has, known := s.d.Registry.hasRunner(edge, runner); known && !has {
+		return fmt.Errorf("edge %s has no runner %s", edge, runner)
+	}
+	return nil
 }
 
 // send delivers a job to its edge when that edge is connected; otherwise
