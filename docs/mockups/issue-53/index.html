@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>orc #53 mockup: status visibility</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg:#fff; --fg:#1d1f23; --muted:#6b7079; --line:#e2e4e8; --panel:#f7f8fa; --link:#1f5fbf;
+  --none:#9aa0a8; --none-bg:#f1f2f4;
+  --working:#2f6fdf; --working-bg:#e6efff;
+  --waiting:#c27c0e; --waiting-bg:#fff3dc;
+  --done:#1f8a4c; --done-bg:#e3f6ea;
+  --failed:#c93434; --failed-bg:#fde8e8;
+  --blocked:#7a5c99; --blocked-bg:#f1eaf8;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size:14px; line-height:1.4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#15171a; --fg:#e4e6ea; --muted:#8c929c; --line:#2b2f35; --panel:#1c1f23; --link:#7fb0ff;
+    --none:#6d737c; --none-bg:#23262b;
+    --working:#6a9cff; --working-bg:#1a2741;
+    --waiting:#e3a63e; --waiting-bg:#352a14;
+    --done:#4cc27f; --done-bg:#16301f;
+    --failed:#ff7070; --failed-bg:#3a1c1c;
+    --blocked:#b597d6; --blocked-bg:#2b2236;
+  }
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--fg) }
+a { color:var(--link); text-decoration:none; cursor:pointer } a:hover { text-decoration:underline }
+code, .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size:12.5px }
+.muted { color:var(--muted) }
+header.top { display:flex; gap:20px; align-items:center; padding:10px 20px; border-bottom:1px solid var(--line); background:var(--panel) }
+header.top b { font-size:16px }
+header.top .spacer { flex:1 }
+main { padding:16px 20px 120px }
+h1 { font-size:20px; margin:0 0 4px }
+table { border-collapse:collapse; width:100% }
+th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top }
+th { font-size:12px; color:var(--muted); font-weight:600 }
+tr.row { cursor:pointer }
+tr.row:hover td { background:var(--panel) }
+tr.row:hover td:first-child { box-shadow: inset 3px 0 0 var(--link) }
+.badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap }
+.b-working { color:var(--working); background:var(--working-bg) }
+.b-waiting { color:var(--waiting); background:var(--waiting-bg) }
+.b-blocked { color:var(--blocked); background:var(--blocked-bg) }
+.b-done { color:var(--done); background:var(--done-bg) }
+.b-failed { color:var(--failed); background:var(--failed-bg) }
+.b-none { color:var(--none); background:var(--none-bg) }
+.pill { display:inline-block; padding:0 6px; border-radius:4px; font-size:12px; border:1px solid var(--line) }
+.p-ok { color:var(--done) } .p-err { color:var(--failed); border-color:var(--failed) }
+.chips { display:flex; gap:6px; margin:10px 0 }
+.chip { padding:3px 10px; border:1px solid var(--line); border-radius:14px; cursor:pointer; background:var(--bg); color:var(--fg); font:inherit }
+.chip.on { background:var(--fg); color:var(--bg) }
+.oneline { }
+.ext { display:inline-flex; vertical-align:-2px; margin-left:6px; color:var(--muted); padding:2px; border-radius:4px }
+.ext:hover { color:var(--fg); background:var(--line) }
+.ext svg { width:15px; height:15px; fill:currentColor }
+.since { white-space:nowrap }
+.banner { border-radius:8px; padding:12px 16px; margin:12px 0; border-left:5px solid }
+.banner.blocked { background:var(--blocked-bg); border-color:var(--blocked) }
+.banner.waiting { background:var(--waiting-bg); border-color:var(--waiting) }
+.banner.working { background:var(--working-bg); border-color:var(--working) }
+.banner.done { background:var(--done-bg); border-color:var(--done) }
+.banner.failed { background:var(--failed-bg); border-color:var(--failed) }
+.banner .head { font-weight:700; font-size:15px; margin-bottom:4px }
+.banner .row { margin:3px 0 }
+.banner .lbl { color:var(--muted); display:inline-block; min-width:110px }
+.crumbs { font-size:13px; margin-bottom:6px }
+.meta { display:flex; gap:16px; flex-wrap:wrap; color:var(--muted); font-size:13px }
+.budgets { display:flex; gap:8px; margin-top:6px }
+.budget { font-size:12px; padding:1px 8px; border-radius:4px; background:var(--panel); border:1px solid var(--line) }
+.budget.full { border-color:var(--failed); color:var(--failed) }
+.tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); margin-top:14px }
+.tab { padding:7px 14px; cursor:pointer; border:1px solid transparent; border-bottom:0; border-radius:6px 6px 0 0; color:var(--muted) }
+.tab.on { border-color:var(--line); background:var(--bg); color:var(--fg); margin-bottom:-1px; font-weight:600 }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:18px 0 8px }
+.now { display:flex; flex-direction:column; gap:10px }
+.card { border:1px solid var(--line); border-radius:8px; padding:10px 14px; border-left:5px solid var(--line) }
+.card.working { border-left-color:var(--working) } .card.waiting { border-left-color:var(--waiting) } .card.blocked { border-left-color:var(--blocked) }
+.card .t { display:flex; gap:10px; align-items:center; font-weight:600 }
+.card table { margin-top:8px }
+tr.hist.err td { background:color-mix(in srgb, var(--failed-bg) 60%, transparent) }
+tr.hist.cause td { background:var(--failed-bg) }
+tr.hist.cause td:first-child { box-shadow: inset 4px 0 0 var(--failed) }
+tr.hist.recovered .errtxt { color:var(--muted); text-decoration: line-through }
+.tag { font-size:11px; padding:0 6px; border-radius:3px; margin-left:6px; font-weight:600 }
+.tag.rec { background:var(--done-bg); color:var(--done) }
+.tag.now { background:var(--failed); color:#fff }
+.kind { color:var(--muted); font-size:11px; margin-left:6px }
+.opts { display:flex; gap:14px; align-items:center; font-size:13px; color:var(--muted) }
+.graphwrap { display:flex; gap:16px; align-items:flex-start }
+.graphwrap svg { border:1px solid var(--line); border-radius:8px; background:var(--panel); flex:none }
+.side { flex:1; min-width:260px; border:1px solid var(--line); border-radius:8px; padding:10px 14px }
+.legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:8px 0 }
+.legend span i { display:inline-block; width:14px; height:10px; border-radius:2px; margin-right:4px; vertical-align:middle; border:2px solid }
+svg text { font-family: system-ui, sans-serif; font-size:12px; fill:var(--fg) }
+svg .n rect { stroke-width:1.5 }
+svg .n { cursor:pointer }
+svg .dim { opacity:.3 }
+@keyframes pulse { 0%{stroke-opacity:1} 50%{stroke-opacity:.25} 100%{stroke-opacity:1} }
+svg .pulse { animation:pulse 1.6s infinite }
+.mock { position:fixed; right:14px; bottom:14px; width:330px; background:var(--panel); border:1px dashed var(--muted); border-radius:8px; padding:10px 12px; font-size:12.5px; box-shadow:0 4px 18px rgba(0,0,0,.15) }
+.mock b { display:block; margin-bottom:4px }
+.mock ol { margin:4px 0 6px; padding-left:18px } .mock li { margin:3px 0 }
+.mock.min ol, .mock.min .acts { display:none }
+.toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:8px 16px; border-radius:6px; font-size:13px; display:none }
+dialog { border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--fg); max-width:520px }
+dialog::backdrop { background:rgba(0,0,0,.35) }
+dialog .acts { display:flex; gap:8px; justify-content:flex-end; margin-top:14px }
+dialog button { font:inherit; padding:5px 14px; border-radius:5px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer }
+</style>
+</head>
+<body>
+<header class="top">
+  <b>orc</b>
+  <a href="#/">Instances</a><a class="muted">Chats</a><a class="muted">Edges</a>
+  <span class="spacer"></span>
+</header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+
+<div class="mock" id="mock">
+  <b>Mockup: #53 cases <a style="float:right" onclick="this.closest('.mock').classList.toggle('min')">–</a></b>
+  <ol>
+    <li><a href="#/">List</a>: roots only, badge + one line; blocked child bubbles up to #8</li>
+    <li><a href="#/i/i-8">#8 parent</a>: map runs T2 (working) + R1 (blocked) at once</li>
+    <li><a href="#/i/t-8-r1">R1 timeline</a>: blocked banner, failed-now vs recovered</li>
+    <li><a href="#/i/t-8-r1/graph">R1 graph</a>: unvisited dimmed, blocker highlighted</li>
+    <li><a href="#/i/i-44">#44</a>: plain waiting (plan PR review)</li>
+    <li><a href="#/i/i-46">#46</a>: blocked on its own node (no map)</li>
+  </ol>
+  <div class="acts"><a onclick="reset()">↺ reset data</a> · now = 09:30</div>
+</div>
+
+<script>
+// ---------- time helpers ----------
+const T = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m }
+let NOW = T('09:30')
+const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+const dur = m => m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60 ? (m % 60) + 'm' : '')
+const ago = m => hhmm(m) + ' <span class="muted">(' + dur(NOW - m) + ')</span>'
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+// ---------- definitions (graph layout) ----------
+const DEFS = {
+  task: {
+    nodes: {
+      'start': [0, 0, 'script'], 'base-sync': [0, 1, 'git.sync-base'], 'implement': [0, 2, 'agent'], 'verify': [0, 3, 'check'],
+      'push': [0, 4, 'git.push'], 'task-pr': [0, 5, 'github.pr'], 'review': [0, 6, 'agent'], 'approved': [0, 7, 'github.comment'],
+      'pre-merge': [0, 8, 'script'], 'merge-task': [0, 9, 'github.merge'], 'done': [0, 10, 'end'],
+      'base-resolve': [1, 1, 'agent'], 'base-check': [2, 1, 'check'], 'fix': [1, 3, 'agent'],
+      'post-review': [1, 6, 'github.comment'], 'address': [2, 6, 'agent'], 'verify-again': [2, 7, 'check'], 'rereview': [1, 7, 'agent'],
+      'resync': [1, 8, 'script'],
+      'escalate': [3, 3, 'github.comment'], 'resume': [3, 4, 'wait'], 'resume-route': [3, 5, 'script'], 'stop': [3, 6, 'end'],
+    },
+    edges: [
+      ['start', 'base-sync'], ['base-sync', 'implement'], ['base-sync', 'base-resolve'], ['base-resolve', 'base-check'],
+      ['base-check', 'base-resolve'], ['base-check', 'implement'], ['implement', 'verify'], ['verify', 'fix'], ['fix', 'verify'],
+      ['verify', 'push'], ['push', 'task-pr'], ['task-pr', 'review'], ['review', 'approved'], ['review', 'post-review'],
+      ['post-review', 'address'], ['address', 'verify-again'], ['verify-again', 'rereview'], ['rereview', 'approved'],
+      ['approved', 'pre-merge'], ['pre-merge', 'merge-task'], ['pre-merge', 'resync'], ['resync', 'base-sync'],
+      ['merge-task', 'done'], ['base-check', 'escalate'], ['escalate', 'resume'], ['resume', 'resume-route'],
+      ['resume-route', 'base-resolve'], ['resume-route', 'stop'],
+    ],
+  },
+  issue: {
+    nodes: {
+      'start': [0, 0, 'script'], 'intent': [0, 1, 'agent'], 'ask': [1, 1, 'github.comment'], 'wait-answer': [2, 1, 'wait'],
+      'record-intent': [0, 2, 'github.comment'], 'plan': [0, 3, 'agent'], 'check-plan': [0, 4, 'script'], 'fix-plan': [1, 4, 'agent'],
+      'review-plan': [0, 5, 'agent'], 'push-plan': [0, 6, 'git.push'], 'plan-pr': [0, 7, 'github.pr'],
+      'wait-plan-review': [0, 8, 'wait'], 'plan-verdict': [0, 9, 'script'], 'replan': [1, 9, 'agent'],
+      'merge-plan': [0, 10, 'github.merge'], 'plan-closed': [1, 10, 'github.comment'], 'cancelled': [1, 11, 'end'],
+      'build': [0, 11, 'map'], 'final-pr': [0, 12, 'github.pr'], 'wait-final': [0, 13, 'wait'], 'done': [0, 14, 'end'],
+      'escalate': [3, 4, 'github.comment'], 'wait-resume': [3, 5, 'wait'], 'resume-route': [3, 6, 'script'], 'stop': [3, 7, 'end'],
+    },
+    edges: [
+      ['start', 'intent'], ['intent', 'ask'], ['ask', 'wait-answer'], ['wait-answer', 'intent'], ['intent', 'record-intent'],
+      ['record-intent', 'plan'], ['plan', 'check-plan'], ['check-plan', 'fix-plan'], ['fix-plan', 'check-plan'],
+      ['check-plan', 'review-plan'], ['review-plan', 'push-plan'], ['push-plan', 'plan-pr'], ['plan-pr', 'wait-plan-review'],
+      ['wait-plan-review', 'plan-verdict'], ['plan-verdict', 'replan'], ['replan', 'push-plan'], ['plan-verdict', 'merge-plan'],
+      ['plan-verdict', 'build'], ['plan-verdict', 'plan-closed'], ['plan-closed', 'cancelled'], ['merge-plan', 'build'],
+      ['build', 'final-pr'], ['final-pr', 'wait-final'], ['wait-final', 'done'], ['check-plan', 'escalate'],
+      ['escalate', 'wait-resume'], ['wait-resume', 'resume-route'], ['resume-route', 'fix-plan'], ['resume-route', 'stop'],
+    ],
+  },
+}
+const kindOf = (def, node) => (DEFS[def].nodes[node] || [0, 0, '?'])[2]
+
+// ---------- data ----------
+const R = (node, visit, start, end, port, x = {}) => ({ node, visit, start: T(start), end: end ? T(end) : null, port, ...x })
+const GH = (n, kind = 'issues') => ({ label: (kind === 'pull' ? 'PR #' : 'glothriel/orc#') + n, url: `https://github.com/glothriel/orc/${kind}/${n}`, system: 'github' })
+const PR = n => GH(n, 'pull')
+// one icon per system; the label goes to the tooltip
+const ICONS = {
+  github: '<svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>',
+  jira: '<svg viewBox="0 0 16 16"><path d="M15.4 7.4 8.6.6 8 0 2.9 5.1.6 7.4a.8.8 0 0 0 0 1.2l4.7 4.7L8 16l5.1-5.1.1-.1 2.2-2.2a.8.8 0 0 0 0-1.2zM8 10.2 5.8 8 8 5.8 10.2 8z"/></svg>',
+}
+const extLinks = ls => (ls || []).map(l => `<a class="ext" href="${esc(l.url)}" target="_blank" title="${esc(l.label)}" onclick="event.stopPropagation()">${ICONS[l.system] || '↗'}</a>`).join('')
+// what the subscription stores: resolved filters, shown raw (no per-event-type formatting)
+const waitText = evs => evs.map(e => `<code>${esc(e)}</code>`).join(' <span class="muted">or</span> ')
+const W = (...events) => ({ events, get text() { return waitText(this.events) } })
+const W_RESUME = n => W(`issue.label_added {issue: glothriel/orc#${n}, label: orc:resume, author: [glothriel]}`)
+const W_PR = pr => W(...['pr.review_submitted', 'pr.comment_added', 'pr.merged', 'pr.closed'].map(t => `${t} {pr: glothriel/orc#${pr}, author: [glothriel]}`), 'chat.feedback')
+
+function seed() {
+  return {
+    'i-8': {
+      id: 'i-8', def: 'issue', subject: 'glothriel/orc#8', links: [GH(8)], title: 'Instance interrupt / terminate', status: 'running',
+      budgets: { question_round: '0/5', plan_fix: '1/3', plan_round: '0/3', human_round: '1/10' },
+      runs: [
+        R('start', 1, '06:55', '06:55', 'next'),
+        R('intent', 1, '06:55', '06:58', 'done', { edge: 'nas' }),
+        R('record-intent', 1, '06:58', '06:58', 'next'),
+        R('plan', 1, '06:58', '07:14', 'done', { edge: 'nas' }),
+        R('check-plan', 1, '07:14', '07:14', 'fail', { error: 'tasks.yaml: T3 depends on unknown task T9' }),
+        R('fix-plan', 1, '07:14', '07:19', 'done', { edge: 'nas' }),
+        R('check-plan', 2, '07:19', '07:19', 'ok'),
+        R('review-plan', 1, '07:19', '07:27', 'approve', { edge: 'nas' }),
+        R('push-plan', 1, '07:27', '07:27', 'ok'),
+        R('plan-pr', 1, '07:27', '07:28', 'created', { note: 'PR #41', links: [PR(41)] }),
+        R('wait-plan-review', 1, '07:28', '08:02', 'pr.merged', { wait: W_PR(41), note: 'merged by glothriel' }),
+        R('plan-verdict', 1, '08:02', '08:02', 'merged'),
+        R('build', 1, '08:02', null, null, {
+          items: [
+            { key: 'T1', title: 'proto + CP: Interrupt RPC', child: 't-8-t1' },
+            { key: 'R1', title: 'review fixes on the stack', child: 't-8-r1' },
+            { key: 'T2', title: 'engine: interrupt port', child: 't-8-t2' },
+            { key: 'T3', title: 'UI: interrupt / terminate buttons', child: null, pending: 'after T2' },
+          ],
+        }),
+      ],
+    },
+    't-8-t1': {
+      id: 't-8-t1', def: 'task', subject: 'glothriel/orc#8 · T1', links: [GH(8), PR(42)], title: 'proto + CP: Interrupt RPC', status: 'success', parent: ['i-8', 'build', 'T1'],
+      budgets: { fix: '0/3', merge_fix: '0/3', review_round: '1/3' },
+      runs: [
+        R('start', 1, '08:02', '08:02', 'next'), R('base-sync', 1, '08:02', '08:02', 'ok'),
+        R('implement', 1, '08:02', '08:21', 'done', { edge: 'nas' }), R('verify', 1, '08:21', '08:24', 'ok', { edge: 'nas' }),
+        R('push', 1, '08:24', '08:24', 'ok'), R('task-pr', 1, '08:24', '08:25', 'created', { note: 'PR #42', links: [PR(42)] }),
+        R('review', 1, '08:25', '08:33', 'approve', { edge: 'nas' }), R('approved', 1, '08:33', '08:33', 'ok'),
+        R('pre-merge', 1, '08:33', '08:33', 'ok'), R('merge-task', 1, '08:33', '08:34', 'merged'), R('done', 1, '08:34', '08:34', 'end'),
+      ],
+    },
+    't-8-r1': {
+      id: 't-8-r1', def: 'task', subject: 'glothriel/orc#8 · R1', links: [GH(8), PR(43)], title: 'review fixes on the stack', status: 'running', parent: ['i-8', 'build', 'R1'],
+      budgets: { fix: '1/3', merge_fix: '3/3', review_round: '1/3' },
+      runs: [
+        R('start', 1, '08:02', '08:02', 'next'), R('base-sync', 1, '08:02', '08:02', 'ok'),
+        R('implement', 1, '08:02', '08:15', 'done', { edge: 'nas' }),
+        R('verify', 1, '08:15', '08:17', 'fail', { edge: 'nas', error: 'go test ./internal/engine: TestInterruptPort: want port interrupted, got failed' }),
+        R('fix', 1, '08:17', '08:22', 'done', { edge: 'nas' }),
+        R('verify', 2, '08:22', '08:25', 'ok', { edge: 'nas' }),
+        R('push', 1, '08:25', '08:25', 'ok'), R('task-pr', 1, '08:25', '08:26', 'created', { note: 'PR #43', links: [PR(43)] }),
+        R('review', 1, '08:26', '08:34', 'approve', { edge: 'nas' }), R('approved', 1, '08:34', '08:34', 'ok'),
+        R('pre-merge', 1, '08:34', '08:34', 'behind', { note: 'base moved: T1 merged' }), R('resync', 1, '08:34', '08:34', 'next'),
+        R('base-sync', 2, '08:34', '08:35', 'conflict', { note: 'internal/cp/api.go' }),
+        R('base-resolve', 1, '08:35', '08:38', 'done', { edge: 'nas' }),
+        R('base-check', 1, '08:38', '08:39', 'fail', { edge: 'nas', error: 'go build: api.go:212: undefined: InterruptRequest' }),
+        R('base-resolve', 2, '08:39', '08:42', 'done', { edge: 'nas' }),
+        R('base-check', 2, '08:42', '08:43', 'fail', { edge: 'nas', error: 'go vet: api.go:230: unreachable code' }),
+        R('base-resolve', 3, '08:43', '08:46', 'done', { edge: 'nas' }),
+        R('base-check', 3, '08:46', '08:47', 'fail', { edge: 'nas', error: 'go test ./internal/cp: TestInterrupt: 409 != 202', exhausted: 'budget exhausted: merge_fix (3/3) at base-resolve' }),
+        R('escalate', 1, '08:47', '08:48', 'ok', { note: 'comment on #8: “R1: could not resolve the conflict with T1 in 3 attempts…”' }),
+        R('resume', 1, '08:48', null, null, { wait: W_RESUME(8) }),
+      ],
+    },
+    't-8-t2': {
+      id: 't-8-t2', def: 'task', subject: 'glothriel/orc#8 · T2', links: [GH(8)], title: 'engine: interrupt port', status: 'running', parent: ['i-8', 'build', 'T2'],
+      budgets: { fix: '0/3', merge_fix: '0/3', review_round: '0/3' },
+      runs: [
+        R('start', 1, '08:34', '08:34', 'next'), R('base-sync', 1, '08:34', '08:35', 'ok'),
+        R('implement', 1, '08:35', '09:04', 'done', { edge: 'nas' }),
+        R('verify', 1, '09:04', '09:07', 'fail', { edge: 'nas', error: 'golangci-lint: engine.go:88: ineffectual assignment to err' }),
+        R('fix', 1, '09:07', null, null, { edge: 'nas' }),
+      ],
+    },
+    'i-44': {
+      id: 'i-44', def: 'issue', subject: 'glothriel/orc#44', links: [GH(44), PR(45)], title: 'Chat with a running agent', status: 'running',
+      budgets: { question_round: '1/5', plan_fix: '0/3', plan_round: '0/3', human_round: '0/10' },
+      runs: [
+        R('start', 1, '08:20', '08:20', 'next'), R('intent', 1, '08:20', '08:24', 'questions', { edge: 'nas' }),
+        R('ask', 1, '08:24', '08:24', 'ok', { note: '2 questions on #44' }),
+        R('wait-answer', 1, '08:24', '08:39', 'issue.comment_added', { wait: W('issue.comment_added {issue: glothriel/orc#44, author: [glothriel]}') }),
+        R('intent', 2, '08:39', '08:42', 'done', { edge: 'nas' }), R('record-intent', 1, '08:42', '08:42', 'next'),
+        R('plan', 1, '08:42', '08:59', 'done', { edge: 'nas' }), R('check-plan', 1, '08:59', '08:59', 'ok'),
+        R('review-plan', 1, '08:59', '09:04', 'approve', { edge: 'nas' }), R('push-plan', 1, '09:04', '09:04', 'ok'),
+        R('plan-pr', 1, '09:04', '09:05', 'created', { note: 'PR #45', links: [PR(45)] }),
+        R('wait-plan-review', 1, '09:05', null, null, { wait: W_PR(45) }),
+      ],
+    },
+    'i-46': {
+      id: 'i-46', def: 'issue', subject: 'glothriel/orc#46', links: [GH(46)], title: 'Trusted authors', status: 'running',
+      budgets: { question_round: '0/5', plan_fix: '3/3', plan_round: '0/3', human_round: '0/10' },
+      runs: [
+        R('start', 1, '05:40', '05:40', 'next'), R('intent', 1, '05:40', '05:43', 'done', { edge: 'nas' }),
+        R('record-intent', 1, '05:43', '05:43', 'next'), R('plan', 1, '05:43', '05:55', 'done', { edge: 'nas' }),
+        R('check-plan', 1, '05:55', '05:55', 'fail', { error: 'spec.md: missing section "Acceptance"' }),
+        R('fix-plan', 1, '05:55', '05:59', 'done', { edge: 'nas' }),
+        R('check-plan', 2, '05:59', '05:59', 'fail', { error: 'tasks.yaml: T2.files: path outside the repo: ../orc-config/orc.yaml' }),
+        R('fix-plan', 2, '05:59', '06:03', 'done', { edge: 'nas' }),
+        R('check-plan', 3, '06:03', '06:03', 'fail', { error: 'tasks.yaml: T2.files: path outside the repo: ../orc-config/orc.yaml' }),
+        R('fix-plan', 3, '06:03', '06:08', 'done', { edge: 'nas' }),
+        R('check-plan', 4, '06:08', '06:08', 'fail', { error: 'tasks.yaml: T2.files: path outside the repo: ../orc-config/orc.yaml', exhausted: 'budget exhausted: plan_fix (3/3) at fix-plan' }),
+        R('escalate', 1, '06:08', '06:09', 'ok', { note: 'comment on #46' }),
+        R('wait-resume', 1, '06:10', null, null, { wait: W_RESUME(46) }),
+      ],
+    },
+    'i-54': {
+      id: 'i-54', def: 'issue', subject: 'glothriel/orc#54', links: [GH(54)], title: 'github.labels node', status: 'running',
+      budgets: { question_round: '0/5', plan_fix: '0/3', plan_round: '0/3', human_round: '0/10' },
+      runs: [R('start', 1, '09:26', '09:26', 'next'), R('intent', 1, '09:26', null, null, { edge: 'nas' })],
+    },
+    'j-1234': {
+      id: 'j-1234', def: 'issue', subject: 'PPRO-1234', links: [{ label: 'PPRO-1234', url: 'https://example.atlassian.net/browse/PPRO-1234', system: 'jira' }], title: 'Export sessions to BigQuery', status: 'running',
+      budgets: { question_round: '0/5', plan_fix: '0/3', plan_round: '0/3', human_round: '0/10' },
+      runs: [R('start', 1, '09:01', '09:01', 'next'), R('intent', 1, '09:01', '09:04', 'done', { edge: 'nas' }), R('record-intent', 1, '09:04', '09:04', 'next'),
+        R('plan', 1, '09:04', null, null, { edge: 'nas' })],
+    },
+    'i-17': {
+      id: 'i-17', def: 'issue', subject: 'glothriel/orc#17', links: [GH(17)], title: 'Dispatch by runner', status: 'success',
+      budgets: {},
+      runs: [R('start', 1, '02:10', '02:10', 'next'), R('intent', 1, '02:10', '02:13', 'done', { edge: 'nas' }), R('record-intent', 1, '02:13', '02:13', 'next'),
+        R('plan', 1, '02:13', '02:30', 'done', { edge: 'nas' }), R('check-plan', 1, '02:30', '02:30', 'ok'), R('review-plan', 1, '02:30', '02:36', 'approve', { edge: 'nas' }),
+        R('push-plan', 1, '02:36', '02:36', 'ok'), R('plan-pr', 1, '02:36', '02:37', 'created'), R('wait-plan-review', 1, '02:37', '03:10', 'pr.merged', { wait: W_PR(18) }),
+        R('plan-verdict', 1, '03:10', '03:10', 'merged'), R('build', 1, '03:10', '04:40', 'done', { items: [] }), R('final-pr', 1, '04:40', '04:41', 'created'),
+        R('wait-final', 1, '04:41', '05:12', 'pr.merged', { wait: W_PR(30) }), R('done', 1, '05:12', '05:12', 'end')],
+    },
+    'i-19': {
+      id: 'i-19', def: 'issue', subject: 'glothriel/orc#19', links: [GH(19)], title: 'Runner choice design', status: 'failed',
+      budgets: {},
+      runs: [R('start', 1, '01:00', '01:00', 'next'), R('intent', 1, '01:00', '01:03', 'done', { edge: 'nas' }), R('record-intent', 1, '01:03', '01:03', 'next'),
+        R('plan', 1, '01:03', '01:20', 'done', { edge: 'nas' }), R('check-plan', 1, '01:20', '01:20', 'ok'), R('review-plan', 1, '01:20', '01:25', 'approve', { edge: 'nas' }),
+        R('push-plan', 1, '01:25', '01:25', 'ok'), R('plan-pr', 1, '01:25', '01:26', 'created'), R('wait-plan-review', 1, '01:26', '02:00', 'pr.closed', { wait: W_PR(20) }),
+        R('plan-verdict', 1, '02:00', '02:00', 'closed'), R('plan-closed', 1, '02:00', '02:00', 'ok'),
+        R('cancelled', 1, '02:00', '02:00', 'end', { error: 'plan PR #20 closed without merging' })],
+    },
+  }
+}
+let DB = seed()
+const ORDER = ['i-46', 'i-8', 'i-44', 'i-54', 'j-1234', 'i-17', 'i-19']
+
+// ---------- attention (what the CP would derive) ----------
+const RANK = { blocked: 3, waiting: 2, working: 1 }
+function cause(inst, waitIdx) {
+  // the run right before the wait escalated / failed -> walk back to the failure
+  const prev = inst.runs[waitIdx - 1]
+  if (!prev || !(prev.node === 'escalate' || prev.error)) return null
+  for (let i = waitIdx - 1; i >= 0; i--) if (inst.runs[i].error) return inst.runs[i]
+  return null
+}
+function attention(id) {
+  const inst = DB[id]
+  if (inst.status === 'success') return { state: 'done', since: inst.runs.at(-1).end, parts: [] }
+  if (inst.status === 'failed') { const e = inst.runs.findLast(r => r.error); return { state: 'failed', since: inst.runs.at(-1).end, reason: e?.error, parts: [] } }
+  const parts = []
+  inst.runs.forEach((r, i) => {
+    if (r.end != null) return
+    const kind = kindOf(inst.def, r.node)
+    if (kind === 'map') {
+      const items = r.items.map(it => ({ ...it, att: it.child ? attention(it.child) : { state: 'pending', parts: [] } }))
+      const active = items.filter(it => RANK[it.att.state])
+      const worst = active.sort((a, b) => RANK[b.att.state] - RANK[a.att.state] || a.att.since - b.att.since)[0]
+      parts.push({ run: r, state: worst ? worst.att.state : 'working', since: worst ? worst.att.since : r.start, via: worst, items })
+    } else if (kind === 'wait') {
+      const c = cause(inst, i)
+      parts.push({ run: r, state: c ? 'blocked' : 'waiting', since: r.start, cause: c, wait: r.wait, inst: id })
+    } else {
+      parts.push({ run: r, state: 'working', since: r.start, edge: r.edge })
+    }
+  })
+  parts.sort((a, b) => RANK[b.state] - RANK[a.state] || a.since - b.since)
+  const top = parts[0]
+  return { state: top ? top.state : 'working', since: top?.since, top, parts }
+}
+// origin of a bubbled state: follow map -> child until a leaf part
+function origin(id, att = attention(id), path = []) {
+  const top = att.top
+  if (top?.via && top.via.child) return origin(top.via.child, top.via.att, [...path, { inst: id, node: top.run.node, key: top.via.key }])
+  return { inst: id, part: top, path }
+}
+function oneLine(id) {
+  const att = attention(id)
+  if (att.state === 'done') return '<span class="muted">finished</span>'
+  if (att.state === 'failed') return esc(att.reason || 'failed')
+  const o = origin(id, att)
+  const pre = o.path.map(p => `<b>${esc(p.key)}</b> <span class="muted">(${esc(p.node)})</span> — `).join('')
+  const p = o.part
+  if (!p) return ''
+  if (p.state === 'working') return pre + `<code>${esc(p.run.node)}#${p.run.visit}</code> on edge <b>${esc(p.edge || 'cp')}</b>`
+  if (p.state === 'waiting') return pre + 'waiting for ' + p.wait.text
+  return pre + `<b>${esc(p.cause.exhausted || p.cause.error)}</b>; waiting for ${p.wait.text}`
+}
+const badge = s => `<span class="badge b-${s === 'pending' ? 'none' : s}">${s}</span>`
+const needsYou = () => ORDER.filter(id => ['blocked', 'waiting'].includes(attention(id).state)).length
+
+// ---------- views ----------
+let listFilter = 'active', selNode = null
+function renderList() {
+  const rows = []
+  const filt = id => {
+    const s = attention(id).state
+    return listFilter === 'all' || (listFilter === 'active' && s !== 'done') || (listFilter === 'attention' ? ['blocked', 'waiting'].includes(s) : listFilter === s)
+  }
+  for (const id of ORDER.filter(filt)) {
+    rows.push(rowHTML(id))
+  }
+  const chip = (k, l) => `<button class="chip ${listFilter === k ? 'on' : ''}" onclick="listFilter='${k}';render()">${l}</button>`
+  return `<h1>Instances</h1>
+  <div class="chips">${chip('active', 'not done')}${chip('all', 'all')}${chip('attention', 'needs you (' + needsYou() + ')')}${chip('blocked', 'blocked')}${chip('waiting', 'waiting')}${chip('working', 'working')}${chip('done', 'done')}${chip('failed', 'failed')}</div>
+  <table><thead><tr><th>Subject</th><th>Definition</th><th>Attention</th><th></th><th>Since</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+  <p class="muted" style="margin-top:14px;font-size:12.5px">Roots only: map children are on the parent's page. Filters run on the client.</p>`
+}
+function rowHTML(id) {
+  const i = DB[id], att = attention(id)
+  return `<tr class="row" onclick="location.hash='#/i/${id}'">
+    <td><b>${esc(i.subject)}</b>${extLinks(i.links)}<div class="muted" style="font-size:12px">${esc(i.title)}</div></td>
+    <td>${i.def}</td>
+    <td>${badge(att.state)}</td>
+    <td class="oneline">${oneLine(id)}</td>
+    <td class="since">${att.since != null ? ago(att.since) : ''}</td></tr>`
+}
+
+function banner(id) {
+  const i = DB[id], att = attention(id), o = origin(id, att), p = o.part
+  if (att.state === 'done') return `<div class="banner done"><div class="head">Done</div><div class="row">finished ${ago(att.since)}</div></div>`
+  if (att.state === 'failed') return `<div class="banner failed"><div class="head">Failed</div><div class="row">${esc(att.reason)}</div></div>`
+  const via = o.path.length ? `<div class="row"><span class="lbl">via</span>${o.path.map(x => `<a href="#/i/${x.inst}">${esc(DB[x.inst].subject)}</a> ▸ <code>${esc(x.node)}[${esc(x.key)}]</code>`).join(' ▸ ')} ▸ <a href="#/i/${o.inst}">${esc(DB[o.inst].subject)}</a> <code>${esc(p.run.node)}#${p.run.visit}</code></div>` : ''
+  if (p.state === 'working') return `<div class="banner working"><div class="head">Working</div>${via}
+    <div class="row"><span class="lbl">node</span><code>${esc(p.run.node)}#${p.run.visit}</code> on edge <b>${esc(p.edge || 'cp')}</b>, since ${ago(p.since)}</div></div>`
+  if (p.state === 'waiting') return `<div class="banner waiting"><div class="head">Waiting for a human</div>${via}
+    <div class="row"><span class="lbl">node</span><code>${esc(p.run.node)}#${p.run.visit}</code> since ${ago(p.since)}</div>
+    <div class="row"><span class="lbl">waiting for</span>${p.wait.text}</div></div>`
+  return `<div class="banner blocked"><div class="head">Blocked — needs you</div>${via}
+    <div class="row"><span class="lbl">why</span><b>${esc(p.cause.exhausted || p.cause.error)}</b></div>
+    <div class="row"><span class="lbl">last error</span><code>${esc(p.cause.node)}#${p.cause.visit}</code>: ${esc(p.cause.error)}</div>
+    <div class="row"><span class="lbl">since</span>${ago(p.since)}</div>
+    <div class="row"><span class="lbl">unblocks when</span>${p.wait.text}</div>
+    <div class="row"><span class="lbl">act on</span>${extLinks(DB[o.inst].links)}</div></div>`
+}
+
+function renderInstance(id, tab) {
+  const i = DB[id]
+  if (!i) return '<p>not found</p>'
+  const crumbs = i.parent ? `<div class="crumbs"><a href="#/i/${i.parent[0]}">${esc(DB[i.parent[0]].subject)}</a> ▸ <code>${i.parent[1]}[${i.parent[2]}]</code> ▸ this task</div>` : ''
+  const budgets = Object.entries(i.budgets || {}).map(([k, v]) => { const [a, b] = v.split('/'); return `<span class="budget ${a === b ? 'full' : ''}">${k} ${v}</span>` }).join('')
+  return `${crumbs}<h1>${esc(i.subject)}${extLinks(i.links)} <span class="muted" style="font-weight:400">${esc(i.title)}</span></h1>
+  <div class="meta"><span>id <code>${id}</code></span><span>definition <b>${i.def}</b></span><span>status ${i.status}</span><span>started ${hhmm(i.runs[0].start)}</span></div>
+  <div class="budgets">${budgets}</div>
+  ${banner(id)}
+  <div class="tabs"><a class="tab ${tab !== 'graph' ? 'on' : ''}" href="#/i/${id}">Timeline</a><a class="tab ${tab === 'graph' ? 'on' : ''}" href="#/i/${id}/graph">Graph</a><span class="tab muted">Transcript · Chats</span></div>
+  ${tab === 'graph' ? graph(id) : timeline(id)}`
+}
+
+function timeline(id) {
+  const i = DB[id], att = attention(id)
+  const now = att.parts.map(p => {
+    const r = p.run
+    let body = ''
+    if (p.items) body = `<table><thead><tr><th>item</th><th>child</th><th>attention</th><th></th><th>since</th></tr></thead><tbody>${p.items.map(it => `<tr>
+        <td><b>${esc(it.key)}</b> <span class="muted">${esc(it.title)}</span></td>
+        <td>${it.child ? `<a href="#/i/${it.child}">${it.child}</a>` : '<span class="muted">—</span>'}</td>
+        <td>${badge(it.child ? it.att.state : 'pending')}</td>
+        <td class="oneline">${it.child ? oneLine(it.child) : `<span class="muted">not started (${esc(it.pending)})</span>`}</td>
+        <td class="since">${it.child && it.att.since != null ? ago(it.att.since) : ''}</td></tr>`).join('')}</tbody></table>`
+    else if (p.state === 'working') body = `<div>on edge <b>${esc(p.edge || 'cp')}</b> · <a>open transcript</a> · <a>chat</a></div>`
+    else if (p.state === 'waiting') body = `<div>waiting for ${p.wait.text}</div>`
+    else body = `<div><b>${esc(p.cause.exhausted || p.cause.error)}</b></div><div>unblocks when ${p.wait.text}</div>`
+    return `<div class="card ${p.state}"><div class="t"><code>${esc(r.node)}#${r.visit}</code><span class="kind">${kindOf(i.def, r.node)}</span>${badge(p.state)}<span class="muted" style="font-weight:400">since ${ago(p.since)}</span></div>${body}</div>`
+  }).join('')
+  const blockCause = att.top?.cause
+  const rows = i.runs.filter(r => r.end != null).map((r, idx) => ({ r, idx })).reverse()
+    .map(({ r }) => {
+      const recovered = r.error && i.runs.some(x => x.node === r.node && x.visit > r.visit && x.end != null && !x.error)
+      const isCause = r === blockCause
+      const cls = ['hist', r.error ? 'err' : '', recovered ? 'recovered' : '', isCause ? 'cause' : ''].join(' ')
+      const tag = isCause ? '<span class="tag now">blocking now</span>' : recovered ? `<span class="tag rec">recovered in #${i.runs.find(x => x.node === r.node && x.visit > r.visit && !x.error).visit}</span>` : ''
+      const det = [r.exhausted ? `<b>${esc(r.exhausted)}</b>` : '', r.error ? `<span class="errtxt">${esc(r.error)}</span>` : '', r.note ? esc(r.note) + extLinks(r.links) : '', r.wait && r.end ? `<span class="muted">waited for ${r.wait.text}</span>` : ''].filter(Boolean).join('<br>')
+      return `<tr class="${cls}"><td class="since">${hhmm(r.start)}</td>
+        <td><code>${esc(r.node)}#${r.visit}</code><span class="kind">${kindOf(i.def, r.node)}</span>${tag}</td>
+        <td><span class="pill ${r.error ? 'p-err' : 'p-ok'}">${esc(r.port)}</span></td>
+        <td class="since">${dur(r.end - r.start)}</td><td>${r.edge ? esc(r.edge) : '<span class="muted">cp</span>'}</td><td>${det}</td></tr>`
+    }).join('')
+  return `${now ? `<h2>Now</h2><div class="now">${now}</div>` : ''}
+  <h2>History</h2>
+  <table><thead><tr><th>start</th><th>node#visit</th><th>port</th><th>took</th><th>edge</th><th>details</th></tr></thead><tbody>${rows}</tbody></table>`
+}
+
+function graph(id) {
+  const i = DB[id], def = DEFS[i.def], att = attention(id)
+  const W = 132, H = 30, CX = 175, CY = 50, PX = 20, PY = 20
+  const pos = n => { const [x, y] = def.nodes[n]; return [PX + x * CX, PY + y * CY] }
+  const maxX = Math.max(...Object.values(def.nodes).map(v => v[0])), maxY = Math.max(...Object.values(def.nodes).map(v => v[1]))
+  const done = i.runs.filter(r => r.end != null)
+  const trav = new Set()
+  for (let k = 1; k < i.runs.length; k++) trav.add(i.runs[k - 1].node + '>' + i.runs[k].node)
+  const blockCause = att.top?.cause
+  const nodeState = n => {
+    const vs = i.runs.filter(r => r.node === n)
+    const running = att.parts.find(p => p.run.node === n)
+    if (running) return { st: running.state, vs }
+    if (!vs.length) return { st: 'none', vs }
+    const last = vs.at(-1)
+    if (blockCause && last === blockCause) return { st: 'failnow', vs }
+    if (last.error && i.status === 'failed') return { st: 'failnow', vs }
+    return { st: 'ok', vs, fails: vs.filter(v => v.error).length }
+  }
+  const col = { working: 'var(--working)', waiting: 'var(--waiting)', blocked: 'var(--blocked)', failnow: 'var(--failed)', ok: 'var(--done)', none: 'var(--none)' }
+  const bg = { working: 'var(--working-bg)', waiting: 'var(--waiting-bg)', blocked: 'var(--blocked-bg)', failnow: 'var(--failed-bg)', ok: 'var(--bg)', none: 'var(--bg)' }
+  const edges = def.edges.map(([a, b]) => {
+    const [ax, ay] = pos(a), [bx, by] = pos(b), t = trav.has(a + '>' + b)
+    let d
+    if (ay === by) d = bx > ax ? `M${ax + W},${ay + H / 2} L${bx},${by + H / 2}` : `M${ax},${ay + H / 2 + 6} C${ax - 20},${ay + 40} ${bx + W + 20},${by + 40} ${bx + W},${by + H / 2 + 6}`
+    else if (by > ay) d = `M${ax + W / 2},${ay + H} C${ax + W / 2},${ay + H + 20} ${bx + W / 2},${by - 20} ${bx + W / 2},${by}`
+    else d = `M${ax + W / 2 + 20},${ay} C${ax + W / 2 + 60},${ay - 30} ${bx + W / 2 + 60},${by + H + 30} ${bx + W / 2 + 20},${by + H}`
+    return `<path d="${d}" fill="none" stroke="${t ? 'var(--muted)' : 'var(--line)'}" stroke-width="${t ? 1.6 : 1}" ${t ? '' : 'stroke-dasharray="4 3"'} marker-end="url(#ar${t ? '1' : '0'})"/>`
+  }).join('')
+  const nodes = Object.keys(def.nodes).map(n => {
+    const [x, y] = pos(n), s = nodeState(n)
+    const cls = ['n', s.st === 'none' ? 'dim' : ''].join(' ')
+    const pulse = ['blocked', 'working', 'waiting'].includes(s.st) ? 'pulse' : ''
+    const sw = ['blocked', 'failnow'].includes(s.st) ? 3 : 1.5
+    const visits = s.vs.length > 1 ? `<text x="${x + W - 6}" y="${y + 19}" text-anchor="end" style="fill:var(--muted);font-size:11px">×${s.vs.length}</text>` : ''
+    const fails = s.fails ? `<g><circle cx="${x + W}" cy="${y}" r="8" fill="var(--failed-bg)" stroke="var(--failed)"/><text x="${x + W}" y="${y + 4}" text-anchor="middle" style="fill:var(--failed);font-size:10px;font-weight:700">${s.fails}</text></g>` : ''
+    const sel = selNode === n ? `<rect x="${x - 4}" y="${y - 4}" width="${W + 8}" height="${H + 8}" rx="8" fill="none" stroke="var(--link)" stroke-dasharray="3 2"/>` : ''
+    return `<g class="${cls}" onclick="selNode='${n}';render()">${sel}<rect class="${pulse}" x="${x}" y="${y}" width="${W}" height="${H}" rx="6" fill="${bg[s.st]}" stroke="${col[s.st]}" stroke-width="${sw}"/>
+      <text x="${x + 8}" y="${y + 19}" style="${s.st === 'none' ? '' : 'font-weight:600'}">${n}</text>${visits}${fails}</g>`
+  }).join('')
+  const w = PX * 2 + maxX * CX + W + 30, h = PY * 2 + maxY * CY + H
+  const sv = selNode && def.nodes[selNode] ? i.runs.filter(r => r.node === selNode) : null
+  const side = sv ? `<b><code>${selNode}</code></b> <span class="kind">${kindOf(i.def, selNode)}</span>
+    ${sv.length ? `<table style="margin-top:6px">${sv.map(r => `<tr><td><code>#${r.visit}</code></td><td>${hhmm(r.start)}</td><td>${r.end == null ? badge(att.parts.find(p => p.run === r)?.state || 'working') : `<span class="pill ${r.error ? 'p-err' : 'p-ok'}">${esc(r.port)}</span>`}</td><td style="font-size:12px">${esc(r.exhausted || r.error || r.note || '')}</td></tr>`).join('')}</table>` : '<p class="muted">never visited in this instance</p>'}`
+    : '<span class="muted">click a node to see its visits</span>'
+  return `<div class="legend">
+    <span><i style="border-color:var(--blocked);background:var(--blocked-bg)"></i>blocked now</span>
+    <span><i style="border-color:var(--waiting);background:var(--waiting-bg)"></i>waiting now</span>
+    <span><i style="border-color:var(--working);background:var(--working-bg)"></i>running now</span>
+    <span><i style="border-color:var(--failed);background:var(--failed-bg)"></i>failed — the cause of the block</span>
+    <span><i style="border-color:var(--done)"></i>visited, last visit ok (red dot = earlier failed visits, recovered)</span>
+    <span><i style="border-color:var(--none);opacity:.4"></i>never visited</span>
+    <span>×N = visits · solid edge = taken</span></div>
+  <div class="graphwrap"><svg width="${w}" height="${h}">
+    <defs>${[0, 1].map(k => `<marker id="ar${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${k ? 'var(--muted)' : 'var(--line)'}"/></marker>`).join('')}</defs>
+    ${edges}${nodes}</svg><div class="side">${side}</div></div>`
+}
+
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2600) }
+function reset() { DB = seed(); render(); toast('data reset') }
+
+// ---------- router ----------
+let lastId = null
+function render() {
+  const h = location.hash.replace(/^#/, '') || '/'
+  const m = h.match(/^\/i\/([^/]+)(?:\/(graph))?/)
+  if (m && m[1] !== lastId) { selNode = null; lastId = m[1] }
+  document.getElementById('app').innerHTML = m ? renderInstance(m[1], m[2]) : renderList()
+}
+window.addEventListener('hashchange', render)
+render()
+</script>
+</body>
+</html>
