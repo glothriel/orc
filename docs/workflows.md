@@ -321,7 +321,9 @@ Rules:
 - A node that names repositories (`repo` or `repos`) **replaces** the
   definition's set; other keys (such as `mode`) are merged.
 - With one repository the agent works in the worktree itself; with several, in
-  a directory holding each as `<org>__<repo>`.
+  a directory holding each as `<org>__<repo>`. In both cases `ORC_WORKSPACE`
+  names a directory with every repository as `<org>__<repo>`, for the agent
+  and for `check` commands (see [manifest](manifest.md#orc_workspace)).
 - After an agent turn with a valid result, every writable repository with
   changes is committed and pushed. The rules file of each repository on a
   branch (`rules` of its [manifest](manifest.md)) goes into the prompt.
