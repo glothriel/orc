@@ -17,6 +17,8 @@ export type Instance = {
   created_at: string
   updated_at: string
   attention?: Attention
+  // a finished root hidden from the default list (POST /api/instances/{id}/archive)
+  archived?: boolean
   links?: InstanceLink[]
   // tree mode (GET /api/instances?tree=1): map descendants, each with its own attention
   children?: Instance[]
