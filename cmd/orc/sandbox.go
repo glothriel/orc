@@ -56,7 +56,7 @@ func sandboxDriver(cfg edgeConfig) (core.SandboxDriver, error) {
 		if f.Image == "" {
 			f.Image = "orc-fc-runner"
 		}
-		return firecracker.New(firecracker.Config{Assets: f.Assets, Image: f.Image, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB}), nil
+		return firecracker.New(firecracker.Config{GuestDir: f.Assets, InitDir: f.Assets, Image: f.Image, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}

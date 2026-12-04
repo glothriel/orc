@@ -40,7 +40,7 @@ fi
 `
 	require.NoError(t, os.WriteFile(docker, []byte(script), 0o700)) //nolint:gosec // test script
 	d := firecracker.New(firecracker.Config{
-		Assets: filepath.Join(dir, "assets"), Root: filepath.Join(dir, "root"), Sockets: filepath.Join(dir, "socks"),
+		GuestDir: filepath.Join(dir, "guest"), InitDir: filepath.Join(dir, "init"), Root: filepath.Join(dir, "root"), Sockets: filepath.Join(dir, "socks"),
 		Docker: docker, DiskSizeGiB: 1, BootTimeout: time.Second,
 	})
 	_, err := d.Create(context.Background(), core.SandboxSpec{ID: "inst-a"})
@@ -49,6 +49,11 @@ fi
 	b, err := os.ReadFile(filepath.Join(out, "config.json"))
 	require.NoError(t, err)
 	var vc struct {
+		BootSource struct {
+			Kernel   string `json:"kernel_image_path"`
+			Initrd   string `json:"initrd_path"`
+			BootArgs string `json:"boot_args"`
+		} `json:"boot-source"`
 		Drives []struct {
 			ID       string `json:"drive_id"`
 			Path     string `json:"path_on_host"`
@@ -58,8 +63,12 @@ fi
 	}
 	require.NoError(t, json.Unmarshal(b, &vc))
 	require.Len(t, vc.Drives, 2)
-	require.Equal(t, "/assets/rootfs.ext4", vc.Drives[0].Path)
-	require.True(t, vc.Drives[0].Root)
+	require.Equal(t, "/init/vmlinux", vc.BootSource.Kernel)
+	require.Equal(t, "/init/initrd.cpio", vc.BootSource.Initrd)
+	require.NotContains(t, vc.BootSource.BootArgs, "init=")
+	require.NotContains(t, vc.BootSource.BootArgs, "root=")
+	require.Equal(t, "/guest/rootfs.ext4", vc.Drives[0].Path)
+	require.False(t, vc.Drives[0].Root)
 	require.True(t, vc.Drives[0].ReadOnly)
 	require.Equal(t, "/vm/disk.ext4", vc.Drives[1].Path)
 	require.False(t, vc.Drives[1].Root)
