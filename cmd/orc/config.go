@@ -27,6 +27,8 @@ type cpConfig struct {
 	Auth         struct {
 		Username    string `yaml:"username"`
 		PasswordEnv string `yaml:"password_env"`
+		// Proxy trusts the identity headers of an OAuth proxy in front of orc.
+		Proxy *proxyConfig `yaml:"proxy"`
 	} `yaml:"auth"`
 	Edges []struct {
 		ID       string `yaml:"id"`
@@ -169,7 +171,7 @@ func loadCPConfig(path string) (cpConfig, error) {
 		c.ManifestsDir = "manifests"
 	}
 	if filepath.IsAbs(c.ManifestsDir) || !filepath.IsLocal(c.ManifestsDir) {
-		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under definitions_dir without ..", path, c.ManifestsDir)
+		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under definitions_dir, without \"..\"", path, c.ManifestsDir)
 	}
 	c.ManifestsDir = filepath.Join(c.DefinitionsDir, c.ManifestsDir)
 	if _, err := c.dbosPollInterval(); err != nil {
@@ -215,4 +217,12 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 // when empty).
 func (c cpConfig) dbosPollInterval() (time.Duration, error) {
 	return pollInterval("dbos", c.DBOS.PollInterval, durabledbos.DefaultPollInterval)
+}
+
+// proxyConfig is auth.proxy; empty header names take the defaults of cp.ProxyAuth.
+type proxyConfig struct {
+	EmailHeader  string   `yaml:"email_header"`
+	GroupsHeader string   `yaml:"groups_header"`
+	Emails       []string `yaml:"emails"`
+	Groups       []string `yaml:"groups"`
 }

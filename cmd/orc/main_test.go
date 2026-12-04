@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/urfave/cli/v2"
-	"orc/internal/core"
-	"orc/internal/nodes"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/urfave/cli/v2"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/nodes"
 
 	"github.com/stretchr/testify/require"
 )
@@ -301,4 +304,28 @@ func TestValidateManifests(t *testing.T) {
 		validateManifests(ctx, filepath.Join(dir, "manifests"), func() (nodes.RepoFiles, error) { return nil, errors.New("no token") })
 		require.Contains(t, errOut.String(), "warning: repository manifests not compared")
 	})
+}
+
+func TestAPIConfigProxy(t *testing.T) {
+	t.Setenv("ORC_TEST_PW", "secret")
+	_, err := apiConfig(cpConfig{})
+	require.ErrorContains(t, err, "auth.password_env is required")
+
+	var cfg cpConfig
+	cfg.Auth.Proxy = &proxyConfig{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}
+	ac, err := apiConfig(cfg)
+	require.NoError(t, err)
+	require.Empty(t, ac.Password)
+	require.Equal(t, &cp.ProxyAuth{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}, ac.Proxy)
+
+	cfg.Auth.PasswordEnv = "ORC_TEST_PW"
+	ac, err = apiConfig(cfg)
+	require.NoError(t, err)
+	require.Equal(t, "secret", ac.Password)
+
+	path := filepath.Join(t.TempDir(), "orc.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\nauth:\n  proxy: {email_header: X-E, groups_header: X-G, emails: [a@x.io], groups: [g]}\n"), 0o600))
+	loaded, err := loadCPConfig(path)
+	require.NoError(t, err)
+	require.Equal(t, &proxyConfig{EmailHeader: "X-E", GroupsHeader: "X-G", Emails: []string{"a@x.io"}, Groups: []string{"g"}}, loaded.Auth.Proxy)
 }
