@@ -63,6 +63,7 @@ flowchart TB
 | `nodes` | node types (`agent`, `check`, `map`, `wait`, `git.*`, `github.*`, ...) |
 | `durable/dbos`, `durable/memory` | durable execution (production / tests) |
 | `store/sqlite`, `store/memory` | instances, node runs, maps, jobs, events |
+| `manifests` | central manifests read from the definitions directory |
 | `events` | pollers, webhooks, snapshot diffing, routing to triggers and waits |
 | `integrations/github`, `integrations/jira` | REST clients, sources, differs, fakes |
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
@@ -148,6 +149,16 @@ from a manifest gets the same default:
   `rules`: none, `merge`: the node's default (squash).
 
 A manifest that exists but does not parse is an error.
+
+The manifest may instead live in the central config, as
+`<definitions_dir>/<manifests_dir>/<org>/<repo>.yaml` (`manifests_dir`
+defaults to `manifests`), so the repository shows no trace of orc. It
+replaces `.orc/repo.yaml` entirely (no merge). The CP reads it live (package
+`manifests`, port `core.CentralManifests`) for `repos.catalog`, `github.pr`
+and `github.merge`, and `cp.Dispatcher` resolves it once per job and sends
+its text in `RepoRef.Manifest`; the edge parses that instead of reading the
+repository. `rules` still points inside the repository. `orc validate`
+checks central manifests. See docs/manifest.md.
 
 ### Workspaces
 
