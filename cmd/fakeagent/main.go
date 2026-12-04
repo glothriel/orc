@@ -187,7 +187,13 @@ func (a *agent) withState(fn func(*State)) error {
 	if err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
-	if err := os.WriteFile(a.statePath, b, 0o600); err != nil {
+	// write and rename: readers without the lock (tests) never see a
+	// half-written file
+	tmp := a.statePath + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return fmt.Errorf("state: %w", err)
+	}
+	if err := os.Rename(tmp, a.statePath); err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
 	return nil
