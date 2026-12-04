@@ -34,6 +34,7 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("GET /orgs/{org}/repos", g.listOrgRepos)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", g.listRuns)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/commits/{sha}/pulls", g.commitPulls)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/collaborators/{login}/permission", g.getPermission)
 	mux.HandleFunc("GET /repos/{owner}/{repo}", g.getRepo)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/contents/{path...}", g.getContent)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", g.getInstallation)
@@ -507,4 +508,21 @@ func (g *GitHub) listOrgRepos(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"full_name": n})
 	}
 	writeJSON(w, http.StatusOK, page(r, out))
+}
+
+// getPermission answers as GitHub does: permission is only one of
+// admin, write, read or none; role_name is the exact role.
+func (g *GitHub) getPermission(w http.ResponseWriter, r *http.Request) {
+	role := g.roles[roleKey(repoOf(r), r.PathValue("login"))]
+	if role == "" {
+		role = "none"
+	}
+	perm := role
+	switch role {
+	case "maintain":
+		perm = "write"
+	case "triage":
+		perm = "read"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"permission": perm, "role_name": role, "user": map[string]any{"login": r.PathValue("login")}})
 }

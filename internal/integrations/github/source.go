@@ -41,6 +41,8 @@ type prState struct {
 type actor struct {
 	Login string `json:"login"`
 	Bot   bool   `json:"bot"`
+	// Untrusted is set on a human without enough repository permission.
+	Untrusted bool `json:"untrusted,omitempty"`
 }
 
 type rev struct {
@@ -66,8 +68,15 @@ type comment struct {
 	Orc    bool   `json:"orc,omitempty"`
 }
 
-func toComment(c issueComment) comment {
-	return comment{ID: c.ID, Body: c.Body, Author: toActor(&c.User), Orc: hasMarkerTag(c.Body)}
+func (s *Source) toComment(ctx context.Context, repo string, c issueComment) comment {
+	cm := comment{ID: c.ID, Body: c.Body, Orc: hasMarkerTag(c.Body)}
+	// A comment written by orc is a bot's whatever the account; no lookup.
+	if cm.Orc {
+		cm.Author = toActor(&c.User)
+	} else {
+		cm.Author = s.actorOf(ctx, repo, &c.User)
+	}
+	return cm
 }
 
 func toActor(u *user) actor {
@@ -77,6 +86,15 @@ func toActor(u *user) actor {
 	return actor{Login: u.Login, Bot: u.Type == "Bot"}
 }
 
+// actorOf is toActor with the trust of a human resolved in repo.
+func (s *Source) actorOf(ctx context.Context, repo string, u *user) actor {
+	a := toActor(u)
+	if u != nil && !a.Bot && a.Login != "" && !isBot(a.Login, s.cfg.BotLogin) {
+		a.Untrusted = !s.trust.trusted(ctx, repo, a.Login)
+	}
+	return a
+}
+
 // Source is the GitHub core.Source of pull requests and issues in the
 // configured repositories.
 type Source struct {
@@ -84,11 +102,12 @@ type Source struct {
 	cfg    Config
 	clock  core.Clock
 	secret []byte
+	trust  *trust
 }
 
 // NewSource returns the source.
 func NewSource(c *Client, cfg Config, clock core.Clock) *Source {
-	return &Source{c: c, cfg: cfg, clock: clock, secret: []byte(cfg.WebhookSecret)}
+	return &Source{c: c, cfg: cfg, clock: clock, secret: []byte(cfg.WebhookSecret), trust: newTrust(c, clock, cfg.Trusted)}
 }
 
 // Changed searches pull requests and issues updated since the cursor in
@@ -330,7 +349,7 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 	if pr.MergeableState != nil && *pr.MergeableState != "" {
 		mstate = *pr.MergeableState
 	}
-	st := prState{HeadSHA: pr.Head.SHA, MergeableState: mstate, Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
+	st := prState{HeadSHA: pr.Head.SHA, MergeableState: mstate, Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: s.actorOf(ctx, repo, pr.MergedBy),
 		Labels: labels, LabeledBy: by, Reviews: []rev{}, Comments: []comment{}, CI: checks}
 	byReview := map[int64][]revComment{}
 	for _, rc := range rcs {
@@ -348,10 +367,10 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 		if cs == nil {
 			cs = []revComment{}
 		}
-		st.Reviews = append(st.Reviews, rev{ID: r.ID, State: r.State, Body: r.Body, Author: toActor(&r.User), Comments: cs})
+		st.Reviews = append(st.Reviews, rev{ID: r.ID, State: r.State, Body: r.Body, Author: s.actorOf(ctx, repo, &r.User), Comments: cs})
 	}
 	for _, c := range ics {
-		st.Comments = append(st.Comments, toComment(c))
+		st.Comments = append(st.Comments, s.toComment(ctx, repo, c))
 	}
 	data, err := toMap(st)
 	if err != nil {
@@ -399,7 +418,7 @@ func (s *Source) labelActors(ctx context.Context, repo string, n int, ls []label
 		}
 		for _, e := range events {
 			if e.Event == "labeled" && e.Label != nil {
-				last[e.Label.Name] = toActor(e.Actor)
+				last[e.Label.Name] = s.actorOf(ctx, repo, e.Actor)
 			}
 		}
 		missing := slices.ContainsFunc(ls, func(l label) bool { _, ok := last[l.Name]; return !ok })
@@ -436,7 +455,7 @@ func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string
 	}
 	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: labels, LabeledBy: by, Comments: []comment{}}
 	for _, c := range ics {
-		st.Comments = append(st.Comments, toComment(c))
+		st.Comments = append(st.Comments, s.toComment(ctx, repo, c))
 	}
 	data, err := toMap(st)
 	if err != nil {
