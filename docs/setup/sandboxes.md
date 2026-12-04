@@ -60,22 +60,84 @@ sandbox:
   driver: firecracker
   services: [anthropic, git]
   firecracker:
-    assets: ~/.orc/firecracker   # default
-    image: orc-fc-runner         # default
+    guest_image: ghcr.io/glothriel/orc/guest:v1.2.3       # default: the release's own
+    init_image: ghcr.io/glothriel/orc/guest-init:v1.2.3   # default: the release's own
+    image: ghcr.io/glothriel/orc/fc-runner:v1.2.3         # runner image, default: the release's own
+    cache: ~/.orc/artifacts                               # default
     vcpus: 2                     # optional
     memory_mib: 2048             # optional
 ```
 
-Build the assets once (needs `docker` and `go`, no root):
+A release binary needs no build step: at start the edge pulls the guest and
+init artifacts (an ext4 rootfs, and the kernel plus initrd) from the registry
+into the cache, by digest, and reuses them while the digest is unchanged. The
+runner image (with the `firecracker` binary) is pulled by docker. The
+artifacts are OCI artifacts, so any registry works.
 
-```sh
-images/firecracker/build.sh [ASSETS_DIR]
+A `dev` build (from source) uses `local:guest`, `local:guest-init` and the
+runner `orc-fc-runner`, which `images/firecracker/build.sh [CACHE_DIR]` builds
+into the cache (needs `docker` and `go`, no root; dev only).
+
+### Your own guest image
+
+The guest is the filesystem the agents run in. To add tools, write a
+Dockerfile `FROM ghcr.io/glothriel/orc/guest-base:<version>` (the same version
+as the orc binary) and publish it with the reusable workflow:
+
+```yaml
+# .github/workflows/guest.yml in your repository
+on: {push: {branches: [main]}}
+jobs:
+  guest:
+    permissions: {contents: read, packages: write}
+    uses: glothriel/orc/.github/workflows/build-guest.yml@v1.2.3
+    with:
+      context: guest                      # directory with the Dockerfile
+      ref: ghcr.io/acme/orc-guest:latest  # artifact to push
 ```
 
-It puts `firecracker` (`FC_VERSION`, default v1.18.0, x86_64) and the guest
-kernel `vmlinux` into the assets directory, builds the Docker images
-`orc-fc-runner` and `orc-fc-guest`, and writes the guest root filesystem
-`rootfs.ext4` (`ROOTFS_SIZE`, default 6G). Re-run it to rebuild the rootfs.
+Inputs: `context`, `ref`, `orc-ref` (the orc ref whose scripts are used; match
+the version), `registry`. The secrets `registry-username` and
+`registry-password` default to the actor and the workflow token (ghcr.io).
+Then point the edge at it: `guest_image: ghcr.io/acme/orc-guest:latest`.
+
+Without GitHub Actions, run the script yourself (needs `docker`, no root):
+
+```sh
+images/firecracker/build-guest.sh --push ghcr.io/acme/orc-guest:latest guest/
+images/firecracker/build-guest.sh --local mine guest/   # into the cache as local:mine
+```
+
+### Registry credentials
+
+Pulls use the docker config (`$DOCKER_CONFIG/config.json`, default
+`~/.docker/config.json`) of the edge's user: `auths` entries from `docker
+login` and credential helpers. For a private registry:
+
+```json
+{
+  "auths": {"ghcr.io": {"auth": "<base64 of user:token>"}},
+  "credHelpers": {"123456789.dkr.ecr.eu-west-1.amazonaws.com": "ecr-login"}
+}
+```
+
+The token needs read access (`read:packages` for ghcr.io). The edge has no
+credential keys of its own.
+
+### Mirroring and `orc sandbox pull`
+
+`orc sandbox pull --config edge.yaml` pulls both artifacts into the cache and
+prints the cache directory and the two digests. Run it to warm the cache or to
+check access before starting the edge. To run without access to ghcr.io,
+mirror the images to your own registry:
+
+1. Copy the artifacts, for example `oras copy
+   ghcr.io/glothriel/orc/guest:v1.2.3 registry.corp/orc/guest:v1.2.3` (likewise
+   `guest-init`), and the runner with `docker pull`, `docker tag`, `docker push`
+   (`fc-runner`).
+2. Set `guest_image`, `init_image` and `image` to the mirrored references.
+
+The `host` driver ignores these keys and logs a warning when they are set.
 
 Each sandbox is a Firecracker microVM inside a `docker run` of the runner
 image with `--device /dev/kvm`, `--device /dev/net/tun` and `--cap-add
@@ -87,12 +149,12 @@ sockets) and with them workspaces; the next job clones again.
 
 Host requirements:
 
-- OS: Linux, x86_64 (the build script fetches x86_64 binaries).
+- OS: Linux, x86_64.
 - `/dev/kvm` readable and writable by the user running the edge (KVM enabled;
   inside a VM, nested virtualization). `/dev/net/tun` present.
 - `docker` and the user in the `docker` group; no root, no user namespaces.
-- To build the assets: `go`, `curl`, `docker`.
-- Disk: the rootfs (6G sparse by default, copied per sandbox with reflinks when
+- To build your own guest: `docker` (a dev build also needs `go`).
+- Disk: the cache plus the rootfs (6G sparse by default, copied per sandbox with reflinks when
   the filesystem supports it) plus the worktrees under `root`.
 - Memory and CPUs: `memory_mib` and `vcpus` per concurrent sandbox
   (`max_jobs` of the edge bounds the parallelism).
