@@ -1,80 +1,63 @@
-// Graph layout with elkjs (layered, DOWN). Expanded map nodes are nested
-// graphs laid out inside their group.
-import ELK, { type ElkNode, type ElkExtendedEdge } from 'elkjs/lib/elk.bundled.js'
-import type { Definition, MapExpansion } from '../api'
+// Graph layout with elkjs: layered top-down in definition order (an edge
+// back to an earlier node is a loop), spline edges, parallel edges between
+// two nodes merged into one.
+import ELK, { type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk.bundled.js'
+import type { Definition } from '../api'
 
-export const NODE_W = 190
-export const NODE_H = 62
-export const ITEM_W = 140
-export const ITEM_H = 44
-export const GROUP_HEADER = 40
+export const NODE_H = 30
 
-export type Box = { x: number; y: number; width: number; height: number }
-
-// Layout maps a React Flow node id to its box (relative to its parent).
-export type Layout = Record<string, Box>
-
-export const itemId = (mapNode: string, key: string) => `${mapNode}::${key}`
+export type Point = { x: number; y: number }
+export type NodeBox = { id: string; x: number; y: number; width: number; height: number }
+// LaidEdge joins two nodes through every port in ports. points are the
+// start, then cubic Bézier control points and ends in threes.
+export type LaidEdge = { id: string; from: string; to: string; ports: string[]; points: Point[] }
+export type Layout = { width: number; height: number; nodes: NodeBox[]; edges: LaidEdge[] }
 
 const elk = new ELK()
 
-const layered = {
-  'elk.algorithm': 'layered',
-  'elk.direction': 'DOWN',
-  'elk.layered.spacing.nodeNodeBetweenLayers': '60',
-  'elk.spacing.nodeNode': '40',
-  'elk.edgeLabels.inline': 'true',
+// nodeWidth fits the id and the ×N visit count at 12px.
+export function nodeWidth(id: string): number {
+  return Math.max(120, Math.round(id.length * 7.4) + 44)
 }
 
-// structureKey changes only when the shape of the graph changes, so the
-// layout is not recomputed on status updates.
-export function structureKey(def: Definition, maps: MapExpansion[]): string {
-  return JSON.stringify([
-    def.hash,
-    def.edges,
-    maps.map((m) => [m.node, m.items.map((i) => [i.key, i.needs, i.group ?? ''])]),
-  ])
+// layoutKey changes only when the shape of the graph does.
+export function layoutKey(def: Definition): string {
+  return JSON.stringify([def.hash, def.nodes.map((n) => n.id), def.edges])
 }
 
-export async function layout(def: Definition, maps: MapExpansion[]): Promise<Layout> {
-  const expanded = new Map(maps.filter((m) => m.items.length > 0).map((m) => [m.node, m]))
-  const children: ElkNode[] = def.nodes.map((n) => {
-    const m = expanded.get(n.id)
-    if (!m) return { id: n.id, width: NODE_W, height: NODE_H }
-    const keys = new Set(m.items.map((i) => i.key))
-    return {
-      id: n.id,
-      layoutOptions: { ...layered, 'elk.padding': `[top=${GROUP_HEADER},left=16,bottom=16,right=16]` },
-      children: m.items.map((i) => ({ id: itemId(n.id, i.key), width: ITEM_W, height: ITEM_H })),
-      edges: m.items.flatMap((i) =>
-        i.needs
-          .filter((k) => keys.has(k))
-          .map((k): ElkExtendedEdge => ({ id: `${n.id}::${k}->${i.key}`, sources: [itemId(n.id, k)], targets: [itemId(n.id, i.key)] })),
-      ),
-    }
-  })
+export async function layout(def: Definition): Promise<Layout> {
   const ids = new Set(def.nodes.map((n) => n.id))
-  const edges: ElkExtendedEdge[] = def.edges
-    .filter((e) => ids.has(e.from) && ids.has(e.to))
-    .map((e) => ({
-      id: `${e.from}:${e.port}`,
-      sources: [e.from],
-      targets: [e.to],
-      labels: [{ text: e.port, width: e.port.length * 7 + 8, height: 16 }],
-    }))
-  const root = await elk.layout({
-    id: 'root',
-    layoutOptions: { ...layered, 'elk.hierarchyHandling': 'SEPARATE_CHILDREN' },
-    children,
-    edges,
-  })
-  const out: Layout = {}
-  const walk = (n: ElkNode) => {
-    for (const c of n.children ?? []) {
-      out[c.id] = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? NODE_W, height: c.height ?? NODE_H }
-      walk(c)
-    }
+  const merged = new Map<string, LaidEdge>()
+  for (const e of def.edges) {
+    if (!ids.has(e.from) || !ids.has(e.to)) continue
+    const id = `${e.from}->${e.to}`
+    const m = merged.get(id)
+    if (m) m.ports.push(e.port)
+    else merged.set(id, { id, from: e.from, to: e.to, ports: [e.port], points: [] })
   }
-  walk(root)
-  return out
+  const root: ElkNode = await elk.layout({
+    id: 'root',
+    layoutOptions: {
+      'elk.algorithm': 'layered',
+      'elk.direction': 'DOWN',
+      'elk.edgeRouting': 'SPLINES',
+      'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER',
+      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+      'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '26',
+      'elk.spacing.nodeNode': '28',
+      'elk.spacing.edgeNode': '14',
+      'elk.spacing.edgeEdge': '8',
+      'elk.padding': '[top=16,left=16,bottom=16,right=16]',
+    },
+    children: def.nodes.map((n): ElkNode => ({ id: n.id, width: nodeWidth(n.id), height: NODE_H })),
+    edges: [...merged.values()].map((e): ElkExtendedEdge => ({ id: e.id, sources: [e.from], targets: [e.to] })),
+  })
+  const nodes = (root.children ?? []).map((c) => ({ id: c.id, x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? NODE_H }))
+  for (const e of root.edges ?? []) {
+    const m = merged.get(e.id)
+    const s = e.sections?.[0]
+    if (m && s) m.points = [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]
+  }
+  return { width: root.width ?? 0, height: root.height ?? 0, nodes, edges: [...merged.values()] }
 }

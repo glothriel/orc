@@ -5,6 +5,7 @@
 # comment and the merge.
 version: 1
 name: demo-task
+title: "{{input.task.id}}: {{input.task.title}}"
 input:
   type: object
   required: [issue, task]

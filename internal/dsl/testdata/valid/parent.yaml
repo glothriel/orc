@@ -3,6 +3,7 @@
 # an interrupt is handled by cleanup (defaults), except in merged.
 version: 1
 name: parent
+title: "{{input.subject}}"
 trigger:
   on: jira.label_added
   match: { label: agent }

@@ -1,39 +1,47 @@
-// What happened in an instance, derived for the graph: visited nodes, taken
-// edges, failure counts and the node that blocks now.
-import type { InstanceDetail } from '../api'
-import { attentionOf } from '../attention'
+// What happened in an instance, for the graph: the state of every node
+// and the edges taken.
+import type { InstanceDetail, NodeRun } from '../api'
+import { attentionOf, currentRun, isFailed } from '../attention'
+
+// NodeState: the attention state of the current node, failnow for the
+// failure that blocks (or failed the instance), ok when visited, none when
+// never visited.
+export type NodeState = 'working' | 'waiting' | 'blocked' | 'failnow' | 'ok' | 'none'
+
+export type NodeInfo = { state: NodeState; visits: number; fails: number; current: boolean }
 
 export type VisitInfo = {
-  visited: Set<string>
-  // "from:port" of every edge a visit left through
+  nodes: Map<string, NodeInfo>
+  // "from:port" of every port a finished visit left through
   taken: Set<string>
-  // failed visits per node, not counting the one blocking now
-  recovered: Map<string, number>
-  // the node of state.failure while it blocks
-  failed?: string
-  // attention state of the current node, when the instance is running
-  attention?: string
 }
 
 export function visitInfo(d: InstanceDetail): VisitInfo {
-  const visited = new Set<string>()
+  const runs = new Map<string, NodeRun[]>()
   const taken = new Set<string>()
-  const recovered = new Map<string, number>()
-  const f = d.state?.failure ?? undefined
-  for (const r of d.node_runs) {
-    visited.add(r.node)
+  for (const r of [...d.node_runs].sort((a, b) => a.visit - b.visit)) {
+    runs.set(r.node, [...(runs.get(r.node) ?? []), r])
     if (r.port) taken.add(`${r.node}:${r.port}`)
-    if (r.status === 'failed' && !(f && f.node === r.node && f.visit === r.visit)) {
-      recovered.set(r.node, (recovered.get(r.node) ?? 0) + 1)
-    }
   }
-  if (d.state?.node) visited.add(d.state.node)
   const running = d.instance.status === 'running'
-  return {
-    visited,
-    taken,
-    recovered,
-    failed: running ? f?.node : undefined,
-    attention: running ? attentionOf(d.instance).state : undefined,
+  const cur = currentRun(d)
+  const f = running ? d.state?.failure : undefined
+  const a = attentionOf(d.instance)
+  const nodes = new Map<string, NodeInfo>()
+  for (const n of d.definition.nodes) {
+    const vs = runs.get(n.id) ?? []
+    const last = vs[vs.length - 1]
+    const info: NodeInfo = { state: 'none', visits: vs.length, fails: 0, current: false }
+    if (cur && cur.node === n.id && a.state !== 'done' && a.state !== 'failed') {
+      info.state = a.state
+      info.current = true
+    } else if (last && ((f && f.node === n.id && f.visit === last.visit) || (d.instance.status === 'failed' && isFailed(last)))) {
+      info.state = 'failnow'
+    } else if (last) {
+      info.state = 'ok'
+      info.fails = vs.filter(isFailed).length
+    }
+    nodes.set(n.id, info)
   }
+  return { nodes, taken }
 }

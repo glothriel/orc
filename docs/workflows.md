@@ -43,6 +43,7 @@ instance to a new version, start a new one.
 ```yaml
 version: 1
 name: task                   # equals the file name (task.yaml)
+title: "{{input.event.data.summary}}"
 trigger:
   on: jira.label_added
   match: { label: agent, author: humans }
@@ -67,6 +68,7 @@ starts; every node must be reachable from it.
 | --- | --- | --- | --- |
 | `version` | number | yes | Must be `1`. |
 | `name` | string | yes | Must equal the file name without `.yaml`/`.yml`. |
+| `title` | string | no | Template of the instance title shown in the UI next to the subject, e.g. `"{{input.event.data.title}}"`. Only `input` is in scope; rendered by the control plane whenever it serves an instance. Empty when absent or when it does not render. |
 | `trigger` | mapping | no | Starts instances from events, see below. |
 | `input` | mapping | no | JSON schema of the instance input, inline or `{ $ref: schemas/x.json }` (the file must exist). Without it any input is accepted. |
 | `vars` | mapping | no | Initial instance variables (`vars.<name>` in expressions); changed by `set` and by `script` results. |
@@ -211,7 +213,7 @@ label: "round {{vars.round}} of {{vars.max}}"  # mixed: the result is a string
 | `failure` | The last failure, `null` when there is none: `node`, `visit`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
 | `item` | Only inside the keys of a `map` node that are rendered per item (`key`, `needs`, `group`, `with`). |
 
-In `trigger.match` only `event` is in scope.
+In `trigger.match` only `event` is in scope, in `title` only `input`.
 
 Built-in helpers: `unique(list)`, `values(object)`, `keys(object)` plus
 everything in your `lib/`. Evaluations are deterministic and limited: no

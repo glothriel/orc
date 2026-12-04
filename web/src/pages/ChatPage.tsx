@@ -2,7 +2,8 @@
 // answer and tool calls, e.g. send_to_workflow) and a box for the next
 // message. Live through /api/chats/{id}/stream.
 import { type FormEvent, useEffect, useState } from 'react'
-import { type ChatDetail, enc, formatTime, getJSON, postJSON } from '../api'
+import { type ChatDetail, enc, getJSON, postJSON } from '../api'
+import { formatTime } from '../time'
 import { Link, Status } from '../components'
 import { instancePath } from '../router'
 import { Transcript } from '../Transcript'

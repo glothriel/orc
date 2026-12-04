@@ -1,126 +1,91 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Background, Controls, ReactFlow, type Node } from '@xyflow/react'
-import { type Instance, type InstanceDetail, enc, formatTime, postJSON } from '../api'
-import { Link, LinkIcon, Status } from '../components'
-import { buildGraph, nodeTypes } from '../graph/build'
-import { type Layout, layout, structureKey } from '../graph/layout'
-import type { ItemData } from '../graph/nodes'
-import { NodePanel } from '../NodePanel'
-import { instancePath, navigate } from '../router'
+import { useEffect, useState } from 'react'
+import { type Instance, type InstanceDetail, enc, getJSON, postJSON } from '../api'
+import { Link, LinkIcons, Status, Time } from '../components'
+import { GraphView } from '../graph/Graph'
+import { type InstanceTab, instancePath } from '../router'
 import { useChats } from '../useChats'
 import { useInstance } from '../useInstance'
 import { ChatTable } from './Chats'
 import { Banner } from './Banner'
 import { Timeline } from './Timeline'
 
-export function InstancePage({ id }: { id: string }) {
+export function InstancePage({ id, tab }: { id: string; tab: InstanceTab }) {
   const { detail, error, live } = useInstance(id)
-  const [tab, setTab] = useState<'timeline' | 'graph'>('timeline')
-  const [selected, setSelected] = useState<string | null>(null)
-  const [lay, setLay] = useState<{ key: string; layout: Layout } | null>(null)
-
-  // the layout is computed once per graph shape, not on status changes
-  const key = detail ? structureKey(detail.definition, detail.maps) : ''
-  useEffect(() => {
-    if (!detail || lay?.key === key) return
-    let cancelled = false
-    layout(detail.definition, detail.maps).then((l) => {
-      if (!cancelled) setLay({ key, layout: l })
-    })
-    return () => {
-      cancelled = true
-    }
-    // detail changes on every update; key captures what the layout uses
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-
-  const graph = useMemo(
-    () => (detail && lay ? buildGraph(detail, lay.layout, selected) : null),
-    [detail, lay, selected],
-  )
 
   if (error && !detail) return <main className="page error">{error}</main>
   if (!detail) return <main className="page muted">Loading…</main>
 
   const inst = detail.instance
-  const node = selected ? detail.definition.nodes.find((n) => n.id === selected) : undefined
-  const onNodeClick = (_: unknown, n: Node) => {
-    if (n.type === 'item') {
-      const child = (n.data as ItemData).child
-      if (child) navigate(instancePath(child))
-      return
-    }
-    setSelected(n.id)
-  }
-
   return (
-    <main className="instance">
-      <header className="instance-head">
-        <h1>{inst.id}</h1>
-        <Status status={inst.status} />
-        <span className="muted">
-          {inst.definition}
-          {inst.subject ? ` · ${inst.subject}` : ''} · started {formatTime(inst.created_at)}
+    <main className="page">
+      {inst.parent_id && <Crumbs inst={inst} />}
+      <h1>
+        {inst.subject || inst.id}
+        <LinkIcons links={inst.links} />
+        {inst.title && <span className="title"> {inst.title}</span>}
+      </h1>
+      <div className="meta">
+        <span>
+          id <code>{inst.id}</code>
         </span>
-        {inst.links?.map((l) => (
-          <LinkIcon key={l.url} link={l} />
-        ))}
+        <span>
+          definition <b>{inst.definition}</b>
+        </span>
+        <span>
+          status <Status status={inst.status} />
+        </span>
+        <span>
+          started <Time at={inst.created_at} />
+        </span>
         <InstanceActions inst={inst} interrupting={!!detail.state?.interrupted} />
-        {inst.parent_id && (
-          <span className="breadcrumb">
-            <Link to={instancePath(inst.parent_id)}>{inst.parent_id}</Link>
-            {inst.parent_node ? ` › ${inst.parent_node}${inst.key ? ' [' + inst.key + ']' : ''}` : ''} › {inst.id}
-          </span>
-        )}
-        <Budgets detail={detail} />
         <span className={'live ' + (live ? 'on' : 'off')} title="live updates">
           {live ? '● live' : '○ reconnecting'}
         </span>
-      </header>
+      </div>
+      <Budgets detail={detail} />
       <Banner detail={detail} />
       <InstanceChats id={id} />
       <nav className="tabs">
-        <button className={tab === 'timeline' ? 'active' : ''} onClick={() => setTab('timeline')}>
+        <Link to={instancePath(id)} className={'tab' + (tab === 'timeline' ? ' on' : '')}>
           Timeline
-        </button>
-        <button className={tab === 'graph' ? 'active' : ''} onClick={() => setTab('graph')}>
+        </Link>
+        <Link to={instancePath(id, 'graph')} className={'tab' + (tab === 'graph' ? ' on' : '')}>
           Graph
-        </button>
+        </Link>
       </nav>
-      {tab === 'timeline' && (
-        <div className="instance-body">
-          <div className="timeline-pane">
-            <Timeline detail={detail} />
-          </div>
-        </div>
-      )}
-      {tab === 'graph' && (
-      <div className="instance-body">
-        <div className="graph">
-          {graph && (
-            <ReactFlow
-              key={id}
-              nodes={graph.nodes}
-              edges={graph.edges}
-              nodeTypes={nodeTypes}
-              onNodeClick={onNodeClick}
-              onPaneClick={() => setSelected(null)}
-              nodesDraggable={false}
-              nodesConnectable={false}
-              fitView
-              minZoom={0.2}
-              proOptions={{ hideAttribution: true }}
-            >
-              <Background />
-              <Controls showInteractive={false} />
-            </ReactFlow>
-          )}
-        </div>
-        {node && <NodePanel key={node.id} detail={detail} node={node} onClose={() => setSelected(null)} />}
-      </div>
-      )}
+      {tab === 'graph' ? <GraphView detail={detail} /> : <Timeline detail={detail} />}
     </main>
   )
+}
+
+// Crumbs lead from a map child to its item in the parent.
+function Crumbs({ inst }: { inst: Instance }) {
+  const parent = useSubject(inst.parent_id as string)
+  return (
+    <div className="crumbs">
+      <Link to={instancePath(inst.parent_id as string)} title={inst.parent_id}>
+        {parent || inst.parent_id}
+      </Link>
+      {' ▸ '}
+      <code>
+        {inst.parent_node}[{inst.key}]
+      </code>
+      {' ▸ '}this {inst.definition}
+    </div>
+  )
+}
+
+// useSubject is the subject of another instance, "" until loaded.
+function useSubject(id: string): string {
+  const [subject, setSubject] = useState('')
+  useEffect(() => {
+    const ctl = new AbortController()
+    getJSON<InstanceDetail>(`/api/instances/${enc(id)}`, ctl.signal)
+      .then((d) => setSubject(d.instance.subject))
+      .catch(() => {})
+    return () => ctl.abort()
+  }, [id])
+  return subject
 }
 
 // Budgets shows each budget as name used/max, red when full.
@@ -132,7 +97,7 @@ function Budgets({ detail }: { detail: InstanceDetail }) {
     .filter((b, i, all) => all.findIndex((x) => x.name === b.name) === i)
   if (items.length === 0) return null
   return (
-    <span className="budgets">
+    <div className="budgets">
       {items.map((b) => {
         const u = used[b.name] ?? 0
         return (
@@ -141,7 +106,7 @@ function Budgets({ detail }: { detail: InstanceDetail }) {
           </span>
         )
       })}
-    </span>
+    </div>
   )
 }
 

@@ -139,8 +139,10 @@ type APIDeps struct {
 	// node runs; both optional.
 	SubjectLinkers []core.SubjectLinker
 	NodeTypes      NodeTypeGetter
-	Edges          EdgeLister
-	Broadcaster    Broadcaster
+	// Eval renders the instance titles; nil: no titles.
+	Eval        core.Evaluator
+	Edges       EdgeLister
+	Broadcaster Broadcaster
 	// Chats serves the side chats; nil: no chat endpoints.
 	Chats  *ChatService
 	Clock  core.Clock
@@ -278,7 +280,7 @@ func (a *API) stopInstance(what string, stop func(ctx context.Context, id string
 			a.internal(w, "get instance", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, a.instanceView(inst))
+		writeJSON(w, http.StatusOK, a.newViewer().instanceView(ctx, inst))
 	}
 }
 
@@ -296,8 +298,9 @@ func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
 	out := make([]InstanceView, 0, len(list))
 	att := newAttentionDeriver(a.d)
+	views := a.newViewer()
 	for _, inst := range list {
-		v := a.instanceView(inst)
+		v := views.instanceView(r.Context(), inst)
 		if v.Attention, err = att.of(r.Context(), inst); err != nil {
 			a.internal(w, "attention", err)
 			return
@@ -318,7 +321,7 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "get instance", err)
 		return
 	}
-	detail := InstanceDetail{Instance: a.instanceView(inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
+	detail := InstanceDetail{Instance: a.newViewer().instanceView(ctx, inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
 	st, err := a.d.Instances.State(ctx, id)
 	switch {
 	case err == nil:
@@ -454,15 +457,62 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// instanceView adds the subject link to the plain view.
-func (a *API) instanceView(inst core.Instance) InstanceView {
+// viewer builds the instance views of one request; it keeps the
+// definitions it read.
+type viewer struct {
+	a    *API
+	defs map[string]*core.Definition
+}
+
+func (a *API) newViewer() *viewer {
+	return &viewer{a: a, defs: map[string]*core.Definition{}}
+}
+
+// instanceView adds the subject links and the title to the plain view.
+func (vw *viewer) instanceView(ctx context.Context, inst core.Instance) InstanceView {
 	v := instanceView(inst)
-	for _, l := range a.d.SubjectLinkers {
+	for _, l := range vw.a.d.SubjectLinkers {
 		if link, ok := l.SubjectLink(inst.Subject); ok {
 			v.Links = append(v.Links, link)
 		}
 	}
+	v.Title = vw.title(ctx, inst)
 	return v
+}
+
+// title renders the definition's title template with the instance input
+// (only input is in scope); "" when there is none or it does not render.
+func (vw *viewer) title(ctx context.Context, inst core.Instance) string {
+	if vw.a.d.Eval == nil || vw.a.d.Definitions == nil {
+		return ""
+	}
+	def, ok := vw.defs[inst.DefinitionHash]
+	if !ok {
+		d, err := vw.a.d.Definitions.Get(ctx, inst.DefinitionHash)
+		if err == nil {
+			def = &d
+		} else if !errors.Is(err, core.ErrNotFound) {
+			vw.a.d.Logger.Warn("title: definition", "instance", inst.ID, "err", err)
+		}
+		vw.defs[inst.DefinitionHash] = def
+	}
+	if def == nil || def.Title == "" {
+		return ""
+	}
+	out, err := vw.a.d.Eval.Render(ctx, core.EvalEnv{Scope: map[string]any{"input": inst.Input}}, def.Title)
+	if err != nil {
+		vw.a.d.Logger.Debug("title: render", "instance", inst.ID, "err", err)
+		return ""
+	}
+	switch t := out.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	default:
+		b, _ := json.Marshal(t)
+		return string(b)
+	}
 }
 
 // outputLinks returns the link of the output its node type declares as

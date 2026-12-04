@@ -7,6 +7,7 @@
 # request in one of the repositories.
 version: 1
 name: demo
+title: "{{input.event.data.summary}}"
 trigger:
   on: jira.label_added
   match: { label: agent, author: humans }

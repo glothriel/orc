@@ -38,6 +38,7 @@ type system struct {
 	chats    *cp.ChatService
 	types    *core.Registry[core.NodeType]
 	linkers  []core.SubjectLinker
+	eval     core.Evaluator
 	clock    core.Clock
 	events   *eventsRuntime
 	cpCfg    cpConfig
@@ -113,7 +114,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	central := manifests.NewDir(cpCfg.ManifestsDir)
 	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
 	instances := pub.Instances(cp.NewReleasingInstances(db.Instances(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.Instances())
-	s.hub, s.registry, s.clock = hub, registry, clock
+	s.hub, s.registry, s.clock, s.eval = hub, registry, clock, eval
 
 	ints, err := newIntegrations(cpCfg, clock)
 	if err != nil {

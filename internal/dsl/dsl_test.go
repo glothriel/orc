@@ -56,6 +56,9 @@ func TestValidTestdata(t *testing.T) {
 		require.Len(t, d.Hash, 64)
 		require.NotEmpty(t, d.Files["lib/plan.js"])
 		require.Equal(t, []string{"org/api", "org/web"}, d.Projects["ABC"])
+		if d.Name == "parent" {
+			require.Equal(t, "{{input.subject}}", d.Title)
+		}
 	}
 	sort.Strings(names)
 	require.Equal(t, []string{"child", "parent"}, names)

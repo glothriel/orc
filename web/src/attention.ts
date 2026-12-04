@@ -1,5 +1,5 @@
 // Client-side helpers for the derived attention of an instance.
-import type { Attention, AttentionState, Instance } from './api'
+import type { Attention, AttentionState, Failure, Instance, InstanceDetail, NodeRun } from './api'
 
 export type AttentionFilter = 'open' | 'all' | 'needs' | 'blocked' | 'waiting' | 'working' | 'done' | 'failed'
 
@@ -36,24 +36,45 @@ export function matchesFilter(i: Instance, f: AttentionFilter): boolean {
   }
 }
 
-// waitingFor writes the stored filters for a summary line.
-function waitingFor(a: Attention): string {
-  return (a.waiting_for ?? []).join(', ')
+// currentRun is the node run an instance is at: the latest running one,
+// else the last visit of the state's node. undefined when it ended.
+export function currentRun(d: InstanceDetail): NodeRun | undefined {
+  if (d.instance.status !== 'running') return undefined
+  let cur: NodeRun | undefined
+  for (const r of d.node_runs) {
+    if (r.status === 'running' && (!cur || r.started_at >= cur.started_at)) cur = r
+  }
+  if (cur) return cur
+  for (const r of d.node_runs) {
+    if (r.node === d.state?.node && (!cur || r.visit >= cur.visit)) cur = r
+  }
+  return cur
 }
 
-// summaryLine is one line saying why the instance is in its state.
-export function summaryLine(a: Attention): string {
-  const via = a.path && a.path.length > 0 ? 'via ' + a.path.map((p) => `${p.node}[${p.key}]`).join(' → ') + ': ' : ''
-  switch (a.state) {
-    case 'blocked':
-      return via + (a.reason || 'blocked') + (a.waiting_for?.length ? ` — resume on ${waitingFor(a)}` : '')
-    case 'waiting':
-      return via + (a.waiting_for?.length ? `waiting for ${waitingFor(a)}` : `waiting at ${a.node ?? 'a wait'}`)
-    case 'working':
-      return via + (a.node ? `running ${a.node}` : 'running')
-    case 'failed':
-      return a.reason || 'failed'
-    default:
-      return ''
+// isFailed: the run left through a failure (or ended the instance failed).
+export function isFailed(r: NodeRun): boolean {
+  return r.status === 'failed' || !!r.error
+}
+
+// recoveredIn is the visit of the same node that succeeded after a failed
+// run, if any.
+export function recoveredIn(runs: NodeRun[], r: NodeRun): number | undefined {
+  let v: number | undefined
+  for (const x of runs) {
+    if (x.node === r.node && x.visit > r.visit && x.status === 'done' && !x.error && (v === undefined || x.visit < v)) v = x.visit
   }
+  return v
+}
+
+// ownFailure is the failure that blocks the instance itself (not bubbled
+// from a child).
+export function ownFailure(d: InstanceDetail, a: Attention): Failure | undefined {
+  return a.state === 'blocked' && !a.path?.length ? (d.state?.failure ?? undefined) : undefined
+}
+
+// blockedWhy says why a blocked instance is blocked: the exhausted budget
+// at its node, the failure's error, else the CP's reason.
+export function blockedWhy(f: Failure | undefined, a: Attention): string {
+  if (f?.budget) return `${f.error || 'budget exhausted: ' + f.budget.name} at ${f.node}`
+  return f?.error || a.reason || 'blocked'
 }

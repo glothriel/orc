@@ -1,5 +1,6 @@
 version: 1
 name: rule9-compile
+title: "Task {{ input.task.id + }}"
 defaults:
   on: { failed: done }
 nodes:

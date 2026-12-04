@@ -402,7 +402,7 @@ schema), terminates and interrupts them. Server-sent events push changes: `insta
 | Endpoint | What |
 | --- | --- |
 | `POST /api/instances` | start an instance `{definition, input, subject}` |
-| `GET /api/instances[?status=&definition=&parent=]`, `GET /api/instances/{id}` | instances, one with state, node runs, maps, definition |
+| `GET /api/instances[?status=&definition=&parent=]`, `GET /api/instances/{id}` | instances (with attention, links and the title rendered from the definition's `title`), one with state, node runs, maps, definition |
 | `POST /api/instances/{id}/terminate` | stop a running instance for good (section 3); the instance, 409 when it already ended |
 | `POST /api/instances/{id}/interrupt` | stop a running instance through its `interrupted` route (section 3); the instance, 409 when it already ended |
 | `GET /api/instances/{id}/stream` | SSE: `node_run`, `state`, `map`, `instance`, `chat` |
@@ -415,7 +415,7 @@ schema), terminates and interrupts them. Server-sent events push changes: `insta
 | `GET /api/chats/stream`, `GET /api/chats/{id}/stream` | SSE `chat` on every chat change |
 
 The UI
-(React, React Flow, ELK layout) is built by Vite into `cmd/orc/dist` and
+(React; the graph is laid out by ELK and drawn as SVG) is built by Vite into `cmd/orc/dist` and
 embedded only with the `embedfront` build tag (`make build`), so plain Go
 builds and tests never need Node.
 

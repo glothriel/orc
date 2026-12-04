@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { type Instance, formatTime, getJSON } from '../api'
-import { type AttentionFilter, attentionFilters, attentionOf, matchesFilter, summaryLine } from '../attention'
-import { Link, LinkIcon, Status } from '../components'
+import { type Instance, getJSON } from '../api'
+import { type AttentionFilter, attentionFilters, attentionOf, matchesFilter } from '../attention'
+import { OneLine } from '../AttentionLine'
+import { Link, LinkIcons, Since, Status } from '../components'
 import { instancePath, navigate } from '../router'
 
 export function InstancesPage() {
@@ -28,22 +29,20 @@ export function InstancesPage() {
     }
   }, [])
 
-  const shown = list === null ? [] : list.filter((i) => matchesFilter(i, filter))
+  const all = list ?? []
+  const shown = all.filter((i) => matchesFilter(i, filter))
+  const needs = all.filter((i) => matchesFilter(i, 'needs')).length
 
   return (
     <main className="page">
-      <div className="toolbar">
-        <h1>Instances</h1>
-        <label>
-          Show{' '}
-          <select value={filter} onChange={(e) => setFilter(e.target.value as AttentionFilter)}>
-            {attentionFilters.map((f) => (
-              <option key={f.value} value={f.value}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      <h1>Instances</h1>
+      <div className="chips">
+        {attentionFilters.map((f) => (
+          <button key={f.value} className={'chip' + (f.value === filter ? ' on' : '')} onClick={() => setFilter(f.value)}>
+            {f.label}
+            {f.value === 'needs' && list !== null ? ` (${needs})` : ''}
+          </button>
+        ))}
       </div>
       {error && <p className="error">{error}</p>}
       {list === null ? (
@@ -54,10 +53,10 @@ export function InstancesPage() {
         <table>
           <thead>
             <tr>
-              <th>ID</th>
-              <th>Definition</th>
               <th>Subject</th>
-              <th>State</th>
+              <th>Definition</th>
+              <th>Attention</th>
+              <th className="grow"></th>
               <th>Since</th>
             </tr>
           </thead>
@@ -67,25 +66,31 @@ export function InstancesPage() {
               return (
                 <tr key={i.id} className="row-link" onClick={() => navigate(instancePath(i.id))}>
                   <td>
-                    <Link to={instancePath(i.id)}>{i.id}</Link>
+                    <span className="nowrap">
+                      <Link to={instancePath(i.id)} className="subject" title={i.id}>
+                        {i.subject || i.id}
+                      </Link>
+                      <LinkIcons links={i.links} stopPropagation />
+                    </span>
+                    {i.title && <div className="muted small">{i.title}</div>}
                   </td>
                   <td>{i.definition}</td>
                   <td>
-                    {i.subject}
-                    {i.links?.map((l) => (
-                      <LinkIcon key={l.url} link={l} stopPropagation />
-                    ))}
+                    <Status status={a.state} />
                   </td>
                   <td>
-                    <Status status={a.state} /> <span className="muted small">{summaryLine(a)}</span>
+                    <OneLine a={a} />
                   </td>
-                  <td>{formatTime(a.since)}</td>
+                  <td>
+                    <Since at={a.since} />
+                  </td>
                 </tr>
               )
             })}
           </tbody>
         </table>
       )}
+      <p className="muted small footnote">Roots only: map children are on their parent's page.</p>
     </main>
   )
 }
