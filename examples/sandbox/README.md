@@ -7,7 +7,8 @@ tunnel → CP (real credentials) → GitHub / Anthropic / OpenAI.
 
 ```sh
 make -C .. build              # or: go build -o bin/orc ./cmd/orc
-images/firecracker/build.sh   # runner image + ~/.orc/firecracker (driver: firecracker only)
+images/firecracker/build.sh   # dev build only: runner image + guest artifacts in ~/.orc/artifacts
+                              # (driver: firecracker; a release binary pulls them, see docs/setup/sandboxes.md)
 
 export ORC_EDGE_TOKEN=$(head -c16 /dev/urandom | xxd -p) ORC_UI_PASSWORD=x
 GITHUB_TOKEN=$(gh auth token) ANTHROPIC_API_KEY=... OPENAI_API_KEY=... \
