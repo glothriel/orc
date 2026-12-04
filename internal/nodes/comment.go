@@ -16,6 +16,11 @@ func NewGitHubComment(comments Comments) *GitHubComment { return &GitHubComment{
 // Ports returns done and failed.
 func (*GitHubComment) Ports(core.NodeSpec) []string { return []string{PortDone, PortFailed} }
 
+// OutputLink names the url output as the comment link.
+func (*GitHubComment) OutputLink(core.NodeSpec) (string, core.Link, bool) {
+	return "url", core.Link{Label: "Comment", System: "github"}, true
+}
+
 // Validate checks target, as and body.
 func (*GitHubComment) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "target", kind: kindAny, required: true}, {name: "as", kind: kindString}, {name: "body", kind: kindString, required: true}})

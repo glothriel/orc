@@ -23,6 +23,11 @@ func NewGitHubPR(prs PullRequests, files RepoFiles, central core.CentralManifest
 // Ports returns done and failed.
 func (*GitHubPR) Ports(core.NodeSpec) []string { return []string{PortDone, PortFailed} }
 
+// OutputLink names the url output as the pull request link.
+func (*GitHubPR) OutputLink(core.NodeSpec) (string, core.Link, bool) {
+	return "url", core.Link{Label: "Pull request", System: "github"}, true
+}
+
 // Validate checks the attributes; workspace is accepted.
 func (*GitHubPR) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	return checkAttrs(spec, []attr{{name: "title", kind: kindString}, {name: "body", kind: kindString}, {name: "labels", kind: kindAny},

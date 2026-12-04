@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"orc/internal/core"
@@ -130,4 +131,24 @@ func (f *RepoFiles) Read(ctx context.Context, repo, ref, path string) ([]byte, e
 		p += "?ref=" + url.QueryEscape(ref)
 	}
 	return f.c.raw(ctx, http.MethodGet, p, nil, "application/vnd.github.raw+json")
+}
+
+// SubjectLinks links github:org/repo#N subjects to their issue page (it
+// redirects for pull requests).
+type SubjectLinks struct{}
+
+// SubjectLink returns the link of a github subject.
+func (SubjectLinks) SubjectLink(subject string) (core.Link, bool) {
+	ref, ok := strings.CutPrefix(subject, SourceName+":")
+	if !ok {
+		return core.Link{}, false
+	}
+	repo, num, ok := strings.Cut(ref, "#")
+	if !ok || strings.Count(repo, "/") != 1 || strings.HasPrefix(repo, "/") || strings.HasSuffix(repo, "/") {
+		return core.Link{}, false
+	}
+	if n, err := strconv.Atoi(num); err != nil || n <= 0 {
+		return core.Link{}, false
+	}
+	return core.Link{Label: repo + "#" + num, URL: "https://github.com/" + repo + "/issues/" + num, System: "github"}, true
 }

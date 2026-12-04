@@ -23,6 +23,28 @@ type NodeType interface {
 	Execute(ctx context.Context, x ExecContext, spec NodeSpec) (Outcome, error)
 }
 
+// Link points to an external system: a pull request, an issue.
+type Link struct {
+	Label  string `json:"label"`
+	URL    string `json:"url"`
+	System string `json:"system"`
+}
+
+// OutputLinker is optionally implemented by node types whose output holds
+// a link.
+type OutputLinker interface {
+	// OutputLink names the output key holding the URL, its label and system.
+	OutputLink(spec NodeSpec) (key string, link Link, ok bool)
+}
+
+// SubjectLinker is implemented by the integration owning a kind of
+// subjects.
+type SubjectLinker interface {
+	// SubjectLink returns the link of a subject; ok is false for subjects
+	// the integration does not own.
+	SubjectLink(subject string) (Link, bool)
+}
+
 // ValidationContext gives node types access to the definition being
 // validated and its surroundings.
 type ValidationContext interface {
