@@ -60,6 +60,21 @@ func TestCommentsContract(t *testing.T) {
 	})
 }
 
+func TestIssueLabelsContract(t *testing.T) {
+	t.Run("fake", func(t *testing.T) {
+		contracttest.RunIssueLabels(t, func(*testing.T) (contracttest.IssueLabels, string, int) {
+			gh := fake.New(sysmem.NewClock(t0()), "bot", "")
+			return gh, "org/api", gh.AddPR("org/api", "h", "main", "t")
+		})
+	})
+	t.Run("rest", func(t *testing.T) {
+		contracttest.RunIssueLabels(t, func(t *testing.T) (contracttest.IssueLabels, string, int) {
+			e := newEnv(t)
+			return github.NewIssueLabels(e.c), "org/api", e.gh.AddPR("org/api", "h", "main", "t")
+		})
+	})
+}
+
 func TestRepoFilesContract(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		contracttest.RunRepoFiles(t, func(*testing.T) contracttest.RepoFiles {

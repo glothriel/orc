@@ -353,14 +353,22 @@ func (g *GitHub) RemoveLabel(repo string, n int, label string) {
 	if err != nil {
 		panic(err)
 	}
+	removeLabelLocked(th, label)
+}
+
+// removeLabelLocked removes a label from the thread and reports whether
+// it was there.
+func removeLabelLocked(th thread, label string) bool {
 	var keep []string
 	for _, l := range *th.labels {
 		if l != label {
 			keep = append(keep, l)
 		}
 	}
+	found := len(keep) != len(*th.labels)
 	*th.labels = append([]string{}, keep...)
 	th.touch()
+	return found
 }
 
 // addLabelsLocked adds the labels missing on the thread as u, each with
@@ -470,6 +478,43 @@ func (g *GitHub) Ensure(_ context.Context, spec core.PullRequestSpec) (core.Pull
 	th, _ := g.threadLocked(p.Repo, p.Number)
 	g.addLabelsLocked(th, g.bot, spec.Labels...)
 	return core.PullRequest{Repo: p.Repo, Number: p.Number, URL: htmlURL(p.Repo, p.Number)}, nil
+}
+
+// List returns the label names of an issue or a pull request.
+func (g *GitHub) List(_ context.Context, repo string, n int) ([]string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{}, *th.labels...), nil
+}
+
+// Add adds labels as the bot.
+func (g *GitHub) Add(_ context.Context, repo string, n int, labels []string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		return err
+	}
+	g.addLabelsLocked(th, g.bot, labels...)
+	return nil
+}
+
+// Remove removes labels; a missing one is ignored.
+func (g *GitHub) Remove(_ context.Context, repo string, n int, labels []string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		return err
+	}
+	for _, l := range labels {
+		removeLabelLocked(th, l)
+	}
+	return nil
 }
 
 func (g *GitHub) ensureLocked(repo, head, base, title, body string) *PR {
