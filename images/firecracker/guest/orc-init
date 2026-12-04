@@ -5,13 +5,38 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+# Root: the read-only template (vda) is the lower layer of an overlayfs
+# whose upper layer lives on the blank writable disk (vdb), formatted here.
+# The root device is read-only, so the staging directories live on a tmpfs.
+fail() { echo "orc-init: $*"; reboot -f; }
+mount -t tmpfs tmpfs /run || fail "no tmpfs"
+mkdir -p /run/ro /run/data /run/newroot
+mkfs.ext4 -F -q -E lazy_itable_init=1,nodiscard /dev/vdb || fail "mkfs.ext4 /dev/vdb failed"
+mount /dev/vdb /run/data || fail "cannot mount /dev/vdb"
+mount -o ro /dev/vda /run/ro || fail "cannot mount the template"
+mkdir -p /run/data/upper /run/data/work /run/data/docker /run/data/root
+mount -t overlay overlay \
+  -o lowerdir=/run/ro,upperdir=/run/data/upper,workdir=/run/data/work \
+  /run/newroot || fail "cannot mount the overlay root"
+# docker and the work dir bypass the overlay: they live on vdb directly.
+cp -a /run/ro/root/. /run/data/root/ 2>/dev/null
+mount --bind /run/data/docker /run/newroot/var/lib/docker || fail "docker mount failed"
+mount --bind /run/data/root /run/newroot/root || fail "work dir mount failed"
+mkdir -p /run/newroot/oldroot
+cd /run/newroot && pivot_root . oldroot || fail "pivot_root failed"
+cd /
+umount -l /oldroot
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
 mkdir -p /dev/pts /dev/shm /run /tmp
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
 mount -t tmpfs tmpfs /run
 mount -t tmpfs tmpfs /tmp
 mount -t cgroup2 cgroup2 /sys/fs/cgroup
-mount -o remount,rw /
 
 # No RTC: the host passes the time on the kernel command line.
 for arg in $(cat /proc/cmdline); do
