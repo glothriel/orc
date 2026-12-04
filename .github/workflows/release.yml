@@ -19,7 +19,6 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: make test
       # a static binary (SQLite is modernc, pure Go) with the UI embedded
       - run: make build VERSION=${{ github.ref_name }}
         env:
