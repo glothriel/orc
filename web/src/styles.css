@@ -191,7 +191,8 @@ button {
   color: var(--none);
 }
 
-.status-running {
+.status-running,
+.status-working {
   background: var(--running-bg);
   color: var(--running);
 }
@@ -553,4 +554,22 @@ button.danger {
 
 .instance-chats summary {
   cursor: pointer;
+}
+
+tr.row-link {
+  cursor: pointer;
+}
+
+tr.row-link:hover {
+  background: var(--panel);
+}
+
+.row-link a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.row-link a.ext {
+  color: var(--muted);
+  margin-left: 6px;
 }

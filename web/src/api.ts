@@ -14,8 +14,25 @@ export type Instance = {
   error?: string
   created_at: string
   updated_at: string
-  node?: string
+  attention?: Attention
+  links?: InstanceLink[]
 }
+
+export type AttentionState = 'working' | 'waiting' | 'blocked' | 'done' | 'failed'
+
+export type PathStep = { instance: string; node: string; key: string }
+
+// Derived by the CP (internal/cp/attention.go).
+export type Attention = {
+  state: AttentionState
+  reason?: string
+  waiting_for?: string[]
+  since?: string
+  node?: string
+  path?: PathStep[]
+}
+
+export type InstanceLink = { label: string; url: string; system?: string }
 
 export type State = {
   node: string
@@ -51,6 +68,7 @@ export type MapItem = {
   attempt?: number
   status: string
   output?: Record<string, unknown>
+  attention?: Attention
 }
 
 export type MapExpansion = { node: string; run: string; items: MapItem[] }
