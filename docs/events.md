@@ -1,0 +1,180 @@
+# Events
+
+Events are how the outside world (GitHub, Jira, a human in a side chat) moves
+workflows. An event can **start an instance** (`trigger` in the
+[definition](workflows.md#trigger)) or **wake a `wait` node**
+([nodes/wait.md](nodes/wait.md)). Internals: [../ARCHITECTURE.md](../ARCHITECTURE.md).
+
+## Sources: webhooks and pollers
+
+```
+webhook ─┐
+         ├─> reconcile queue -> fetch the entity -> diff with the last snapshot -> events -> router
+poller ──┘
+```
+
+- A **webhook** only says "this pull request / issue changed". The CP then
+  fetches the entity and **diffs** it against its last snapshot. Events are
+  computed from the diff, not taken from the webhook payload, so they look
+  the same from a webhook or a poller.
+- A **poller** reads the configured repositories and Jira projects every
+  `poll_interval` and queues what changed. Without any webhook everything
+  still works, only slower; a dropped webhook loses nothing.
+- Setup: [integrations/github.md](integrations/github.md) and
+  [integrations/jira.md](integrations/jira.md) (webhooks, `bot_login`,
+  `repos`, JQL); `poll_interval` is in [configuration.md](configuration.md).
+
+Consequences of diffing:
+
+- The **first read** of an entity is a baseline: no review, comment, state or
+  CI events, except that **labels present then count as added**. Everything
+  that already existed is not replayed.
+- Several changes between two reads give several events at once.
+- Each event has a **dedupe key** (comment or review id, label plus snapshot
+  time, head commit, ...), so one change is delivered once.
+- Labels carry **no actor** (snapshots do not say who added them): an empty
+  login, not a bot, so `author: humans` accepts them. Only added labels
+  produce events (GitHub: `pr.label_added`, `issue.label_added`; Jira has
+  `jira.label_removed` too).
+
+## The event
+
+In a `wait` output and in the `event` scope variable an event is:
+
+| Field | Meaning |
+| --- | --- |
+| `type` | One of the types below. |
+| `subject` | The entity: `github:org/repo#12`, `jira:ABC-1`. |
+| `actor` | `{ login, bot }`, who caused it. |
+| `data` | Type-specific payload (below). |
+| `dedupe_key` | Unique per change. |
+| `at` | When orc saw it (snapshot time). |
+| `instance` | Only on directed events (`chat.feedback`). |
+
+A **bot** actor is an account that is a bot: GitHub type `Bot`, the
+configured `bot_login`, or Jira's `bot_account_id`; **and** every comment that
+carries orc's own marker, so orc's comments never wake a wait for humans even
+when orc posts with a person's token.
+
+## Event types
+
+### GitHub pull requests
+
+`subject` is `github:<repo>#<number>`. Every one has `data.repo` (`org/name`),
+`data.number` and `data.pr` (`org/name#12`) besides what is listed.
+
+| Type | When | Extra `data` | Actor |
+| --- | --- | --- | --- |
+| `pr.label_added` | a label appears | `label` | none |
+| `pr.review_submitted` | a non-pending review is submitted | `review_id`, `state` (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, ...), `body`, `comments`: `[{path, line, body}]` | the reviewer |
+| `pr.comment_added` | a new comment | `comment_id`, `body` | the author (bot if orc wrote it) |
+| `pr.merged` | merged | none | who merged it |
+| `pr.closed` | closed without merging | none | none |
+| `pr.ci_failed` | CI turned to failure, or is failure for a new head commit | `sha`, `failed`: `[{workflow, conclusion, url}]` | bot |
+| `pr.ci_passed` | CI turned to success, or is success for a new head commit | `sha` | bot |
+
+CI means the latest GitHub Actions run of each workflow on the head commit.
+The state is `pending` while a run has not completed; a failure (failed, timed
+out, failed to start) is reported only once **every** run has finished;
+cancelled, skipped and neutral runs are not failures. The first read of CI is
+a baseline. The poller also checks Actions runs of open pull requests (the
+token needs `actions: read`); on a large `org/*` scope prefer webhooks.
+
+### GitHub issues
+
+`subject` is `github:<repo>#<number>`. `data` always has `repo`, `number`,
+`issue` (`org/name#3`), `title` and `description` (the issue body).
+
+| Type | Extra `data` | Actor |
+| --- | --- | --- |
+| `issue.label_added` | `label` | none |
+| `issue.comment_added` | `comment_id`, `body` | the author |
+
+### Jira
+
+`subject` is `jira:<KEY>`. `data` always has `issue` (the key), `summary` and
+`description`.
+
+| Type | Extra `data` | Actor |
+| --- | --- | --- |
+| `jira.label_added` | `label` | none |
+| `jira.label_removed` | `label` | none |
+| `jira.status_changed` | `from`, `to` (status names) | none |
+| `jira.comment_added` | `comment_id`, `body` | the author (bot if `bot_account_id` or orc's comment) |
+
+### `chat.feedback`
+
+Raised inside orc when a human agreed feedback text with the agent of a
+[side chat](workflows.md#side-chats) and the agent sent it. It is a
+**directed** event: it carries the `instance`, only that instance's waits can
+take it, and it starts no instance through a `trigger`. `data`: `text`,
+`chat_id`, `node`, `visit`; actor: the human who opened the chat. If no
+`wait` of the instance accepts it when sent, the chat agent gets an error and
+nothing is stored.
+
+## `match`
+
+`match` appears in `trigger.match` and in each entry of a `wait`'s `event`
+list. It is a mapping; the event must satisfy **every** key.
+
+| Key | Compared with |
+| --- | --- |
+| `author` | `humans`: the actor is not a bot. Any other value: equals `actor.login`. |
+| `subject` | the event `subject` (e.g. `jira:ABC-1`). |
+| anything else | `data.<key>`. A key the event does not have **does not match**. |
+
+- A **list** accepts any of its elements:
+  `match: { label: [agent, bot], repo: ["org/api", "org/web"] }`.
+- Values are compared by their JSON form (`12` equals `12.0`; `"12"` is not
+  `12`).
+- Values may be templates: in `wait` with the full scope (`vars`, `nodes`,
+  ...), in `trigger.match` with only `event`.
+- There is no negation or regular expression; filter further in a `script`
+  node after the `wait`.
+
+```yaml
+trigger:
+  on: jira.label_added
+  match: { label: agent, author: humans }
+```
+
+## Events and `wait`
+
+`wait` subscribes to a list of types, each with its own `match`, takes **one**
+event and leaves through the port named after the event's type (or `timeout`,
+or `interrupted`). The event becomes `event` in later expressions and
+`nodes.<wait>` (the same fields, e.g. `nodes.w.data.pr`).
+
+```yaml
+wait-review:
+  type: wait
+  event:
+    - { type: pr.review_submitted, match: { pr: "{{vars.pr}}", author: humans } }
+    - { type: pr.merged, match: { pr: "{{vars.pr}}" } }
+    - { type: chat.feedback }
+  timeout: 14d
+  on: { pr.review_submitted: verdict, pr.merged: done, chat.feedback: replan, timeout: remind }
+```
+
+Which events a `wait` sees:
+
+- **Window.** A wait accepts events observed since the start of its own
+  window. On its **first visit** that is the start of the *previous node*, so
+  a human who reacts quickly is not missed. On a **later visit of the same
+  wait** it is the end of that node's previous visit: an event that arrived
+  while the instance was busy between two visits is still taken; one the
+  previous visit did not accept is not. A different wait's window is not
+  inherited: events from before are not taken by a first visit.
+- **Once.** An event an instance already consumed is never delivered to it
+  again, and the event that triggered an instance counts as consumed.
+- **Pending events.** A wait takes one event. Others its subscription
+  accepted meanwhile (several in one poll, queued while orc was down) are not
+  dropped: they stay **pending** for the instance, and the next waits take
+  the earliest pending event they accept before subscribing. Pending events
+  go when taken or when the instance ends. An event no wait accepted (a label
+  added while the instance waited for something else) is *not* pending; only a
+  later visit whose window includes it can take it. Example: a pull request
+  approved and merged in one poll: the wait takes the approval, a script
+  ignores it, the wait runs again and takes the pending merge.
+- **Directed events** (`chat.feedback`) reach only their instance.
+- A type may appear once per `wait`, and `timeout` cannot be a type.
