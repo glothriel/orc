@@ -1,0 +1,13 @@
+# orc's manifest for orc itself (glothriel/orc-config runs the workflows).
+description: >-
+  orc: a durable workflow orchestrator for coding agents. One Go binary:
+  control plane (DBOS on SQLite), edges (git worktrees, checks, agents over
+  ACP, sandboxes), GitHub and Jira integrations, a React UI in web/.
+  ARCHITECTURE.md describes the components and the workflow DSL.
+base: master
+merge: squash
+setup: ["go mod download"]
+validate:
+  - go build ./...
+  - go vet ./...
+  - go test ./...
