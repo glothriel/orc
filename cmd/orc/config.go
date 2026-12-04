@@ -215,10 +215,9 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 		c.Root = "~/.orc"
 	}
 	c.Root = resolvePath(path, c.Root)
-	if c.Sandbox.Firecracker.Assets == "" {
-		c.Sandbox.Firecracker.Assets = "~/.orc/firecracker"
-	}
-	c.Sandbox.Firecracker.Assets = resolvePath(path, c.Sandbox.Firecracker.Assets)
+	// empty stays empty: the defaults depend on the version and the host
+	// driver warning on what was set (sandboxDriver)
+	c.Sandbox.Firecracker.Cache = resolvePath(path, c.Sandbox.Firecracker.Cache)
 	if c.GitURL == "" {
 		c.GitURL = "https://github.com/{repo}.git"
 	}
