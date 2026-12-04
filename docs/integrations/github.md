@@ -1,0 +1,81 @@
+# GitHub integration
+
+The `github` section of `orc.yaml` (control plane) gives orc a GitHub client for the `github.*` nodes, the event source (pull requests, issues, comments, reviews, CI) and, with an `egress` entry of `kind: git`, the token that sandboxes use for git. Without the section none of this is registered. All of it runs on the CP; edges never hold the token (see [configuration](../configuration.md)).
+
+## 1. Choose the credential
+
+`token_env` and `app_dir` are mutually exclusive.
+
+| | Personal access token | GitHub App |
+|---|---|---|
+| Key | `token_env`: name of the environment variable holding the token | `app_dir`: directory with `config.json` and `private-key.pem` |
+| Acts as | the token's user | the App installation (short-lived tokens, refreshed by orc) |
+| `bot_login` | set it to the token user's login | optional; defaults to `<app slug>[bot]` (looked up at start) |
+| `repos` | optional but recommended | required: the installation is found through the first entry |
+
+Permissions (token scopes or App repository permissions):
+
+- Contents: read and write (push branches, read `.orc/repo.yaml`).
+- Pull requests: read and write (open, update, merge, review reading).
+- Issues: read and write (issue comments, labels, search).
+- Actions: read (workflow runs, to see CI results).
+
+For a fine-grained token select the repositories orc works on; for a classic token the `repo` scope covers the first three.
+
+### App setup
+
+1. Create an App (Settings, Developer settings, GitHub Apps) with the permissions above; for webhooks also subscribe it to the events below (or use a repository webhook, step 3).
+2. Generate a private key and install the App on the repositories.
+3. Create the directory and point `app_dir` at it (relative to `orc.yaml`, or `~/`):
+
+```
+secrets/github-app/config.json       {"app_id": 123456}
+secrets/github-app/private-key.pem
+```
+
+`app_id` is a number. Keep the directory out of git.
+
+## 2. Configure orc.yaml
+
+```yaml
+github:
+  token_env: GITHUB_TOKEN          # or: app_dir: secrets/github-app
+  bot_login: orc-bot
+  webhook_secret_env: GITHUB_WEBHOOK_SECRET
+  repos: [acme/api, acme/web, acme/infra-*]  # see below
+  poll_interval: 60s
+```
+
+Keys:
+
+- `api_url`: API base URL; empty means `https://api.github.com`. Set it for GitHub Enterprise Server (`https://ghe.example.com/api/v3`).
+- `token_env`, `app_dir`: the credential (step 1).
+- `bot_login`: the account orc writes as. Events from it are marked as a bot's, so a workflow's `wait` does not wake on orc's own comments and reviews. A wrong value makes orc react to itself.
+- `webhook_secret_env`: environment variable with the webhook secret. Without it every webhook delivery is rejected with 401 (polling still works).
+- `repos`: the repositories the event source covers, each `org/name` or `org/*`. Webhook deliveries for other repositories are ignored. It is also the default `repos` of an `egress` entry of `kind: git`.
+- `poll_interval`: Go duration, default `60s`.
+
+Export the variables before starting orc, for example `export GITHUB_TOKEN=...` (the CP fails to start with `environment variable X is not set` otherwise).
+
+## 3. Webhook (optional, faster events)
+
+In the repository or organization settings, Webhooks, add:
+
+- Payload URL: `https://<your-orc-host>/hooks/github`. The CP serves it on `listen.http`; GitHub must reach that address (a reverse proxy with TLS in front of it, or a tunnel for tests). The `/hooks/` path is not behind HTTP Basic; the signature protects it.
+- Content type: `application/json`.
+- Secret: the value of the `webhook_secret_env` variable.
+- Events: Pull requests, Pull request reviews, Pull request review comments, Issue comments, Issues, Workflow runs.
+
+A delivery is answered `202` and queued; `401` means a bad or missing signature, or no `webhook_secret_env`.
+
+## 4. What the poller covers without webhooks
+
+Every `poll_interval` the CP searches the `repos` (`org:` or `repo:` qualifiers) for pull requests and issues updated since the last pass and lists recent workflow runs, then compares the changes with the stored state. So without any webhook orc sees new and changed pull requests, issues, comments, reviews, labels and CI results, up to one interval late. Webhooks only lower that delay; a missed delivery is caught by the next poll. A lower `poll_interval` costs API rate limit (the search endpoint allows few requests per minute).
+
+## 5. Check it
+
+```
+bin/orc validate definitions/ --config orc.yaml
+```
+
+reads the repositories' manifests through the client and warns when a client or read fails. See [events](../events.md) for what `wait` and triggers receive and [troubleshooting](../configuration.md#troubleshooting) when nothing arrives.

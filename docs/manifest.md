@@ -1,8 +1,21 @@
 # Repository manifests
 
-A manifest sets the per-repository defaults orc uses (`description`, `base`,
-`validate`, `setup`, `merge`, `rules`, `interfaces`). It lives in one of two
-places.
+A manifest sets the per-repository defaults orc uses. It lives in one of two
+places. All keys are optional; an absent one gets its default.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `description` | string | What the repository is, shown by `repos.catalog`; default: the repository's GitHub description. |
+| `base` | string | Branch work is based on and merged into; default: the repository's default branch. |
+| `merge` | string | Method of `github.merge` when the node sets no `method`: `merge`, `squash` or `rebase`; default `squash`. Not checked when the manifest is parsed; GitHub rejects other values at merge time. |
+| `rules` | string | Path of a rules file inside the repository (for example `AGENTS.md`) read from the branch and given to the `agent` node. |
+| `setup` | list of strings | Commands run in a new worktree before work (for example `go mod download`); also what `check` runs with `run: setup`. |
+| `validate` | list of strings | Commands the `check` node runs with `run: validate` (when it has no `cmd`). |
+| `interfaces` | list of strings | Files or paths describing the repository's interfaces, listed by `repos.catalog`. |
+| `edge` | any | Reserved: accepted so a file can carry edge hints, but ignored (the value is not read). |
+
+Any other key is an error. See [workflows](workflows.md) and the
+[nodes](nodes/README.md) that read it (`repos.catalog`, `check`, `github.merge`).
 
 ## In the repository
 
