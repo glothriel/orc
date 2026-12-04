@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 jobs:
@@ -17,6 +17,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # make generate runs buf lint + generate (go generate needs only go tool)
+      - run: go install github.com/bufbuild/buf/cmd/buf@v1.75.0
       - name: generate (must be a no-op)
         run: |
           make generate
