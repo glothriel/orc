@@ -132,6 +132,24 @@ func RunSubscriptionStore(t *testing.T, newStore func(t *testing.T) core.Subscri
 		require.NoError(t, err)
 		require.Empty(t, got)
 	})
+	t.Run("for instance", func(t *testing.T) {
+		s := newStore(t)
+		filters := []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}, {Type: "pr.closed"}}
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/2", InstanceID: "i1", Events: filters, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", InstanceID: "i2", Events: []core.EventFilter{{Type: "x"}}, Since: at}))
+		got, err := s.ForInstance(ctx, "i1")
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, "i1/w/2", got[0].ID)
+		require.Equal(t, filters, got[0].Events)
+		got, err = s.ForInstance(ctx, "none")
+		require.NoError(t, err)
+		require.Empty(t, got)
+		require.NoError(t, s.Remove(ctx, "i1/w/2"))
+		got, err = s.ForInstance(ctx, "i1")
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
 	t.Run("add is idempotent", func(t *testing.T) {
 		s := newStore(t)
 		sub := core.Subscription{ID: "i1/w/1", InstanceID: "i1", Events: []core.EventFilter{{Type: "pr.merged"}}, Since: at}
