@@ -8,6 +8,8 @@ export type Instance = {
   parent_node?: string
   key?: string
   subject: string
+  // rendered from the definition's title template; absent without one
+  title?: string
   input?: Record<string, unknown>
   status: string
   output?: Record<string, unknown>
@@ -66,6 +68,8 @@ export type NodeRun = {
   job_id?: string
   edge?: string
   error?: string
+  // why the running node's job is not assigned to an edge yet
+  waiting?: string
   started_at: string
   finished_at?: string
   links?: InstanceLink[]
@@ -176,9 +180,4 @@ export async function postJSON<T>(path: string, body: unknown): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as T & { error?: string }
   if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`)
   return data
-}
-
-export function formatTime(t?: string): string {
-  if (!t || t.startsWith('0001-')) return ''
-  return new Date(t).toLocaleString()
 }

@@ -1,17 +1,20 @@
-// The Timeline tab: a Now card and the node runs, newest first (R8).
-import type { InstanceDetail, MapExpansion, NodeRun } from '../api'
-import { formatTime } from '../api'
-import { summaryLine } from '../attention'
-import { Link, LinkIcon, Status } from '../components'
+// The Timeline tab: the Now card of the current node (a map: its items)
+// and the finished node runs, newest first.
+import type { Attention, InstanceDetail, MapExpansion, MapItem, NodeRun } from '../api'
+import { attentionOf, blockedWhy, currentRun, isFailed, ownFailure, recoveredIn } from '../attention'
+import { OneLine } from '../AttentionLine'
+import { Filters, Link, LinkIcon, Since, Status, Time } from '../components'
 import { instancePath } from '../router'
+import { took } from '../time'
 
-function duration(r: NodeRun): string {
-  if (!r.finished_at || r.finished_at.startsWith('0001-')) return ''
-  const ms = new Date(r.finished_at).getTime() - new Date(r.started_at).getTime()
-  if (!(ms >= 0)) return ''
-  if (ms < 1000) return `${ms}ms`
-  const s = Math.round(ms / 1000)
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+function Kind({ kind }: { kind?: string }) {
+  return kind ? <span className="kind">{kind}</span> : null
+}
+
+// itemState is the badge of a map item: its child's attention while it
+// runs, else its own status.
+function itemState(it: MapItem): string {
+  return it.attention?.state ?? it.status
 }
 
 function ItemsTable({ map }: { map: MapExpansion }) {
@@ -19,31 +22,40 @@ function ItemsTable({ map }: { map: MapExpansion }) {
     <table>
       <thead>
         <tr>
-          <th>Key</th>
-          <th>Child</th>
-          <th>Status</th>
+          <th>Item</th>
           <th>Attention</th>
+          <th className="grow"></th>
           <th>Since</th>
         </tr>
       </thead>
       <tbody>
         {map.items.map((it) => (
           <tr key={it.key}>
-            <td>{it.key}</td>
-            <td>{it.child_id ? <Link to={instancePath(it.child_id)}>{it.child_id}</Link> : <span className="muted">—</span>}</td>
             <td>
-              <Status status={it.status} />
+              {it.child_id ? (
+                <Link to={instancePath(it.child_id)} title={it.child_id}>
+                  <b>{it.key}</b>
+                </Link>
+              ) : (
+                <b>{it.key}</b>
+              )}
+              {it.attempt && it.attempt > 1 ? <span className="muted"> attempt {it.attempt}</span> : null}
+            </td>
+            <td>
+              <Status status={itemState(it)} />
             </td>
             <td>
               {it.attention ? (
-                <>
-                  <Status status={it.attention.state} /> <span className="muted">{summaryLine(it.attention)}</span>
-                </>
-              ) : it.needs.length > 0 && !it.child_id ? (
-                <span className="muted">needs {it.needs.join(', ')}</span>
-              ) : null}
+                <OneLine a={it.attention} />
+              ) : !it.child_id ? (
+                <span className="muted">not started{it.needs.length ? ` (needs ${it.needs.join(', ')})` : ''}</span>
+              ) : (
+                <span className="muted">{it.status === 'done' ? 'finished' : it.status}</span>
+              )}
             </td>
-            <td>{formatTime(it.attention?.since)}</td>
+            <td>
+              <Since at={it.attention?.since} />
+            </td>
           </tr>
         ))}
       </tbody>
@@ -51,102 +63,121 @@ function ItemsTable({ map }: { map: MapExpansion }) {
   )
 }
 
-function NowCard({ detail }: { detail: InstanceDetail }) {
-  const inst = detail.instance
-  const cur = detail.state?.node
-  if (inst.status !== 'running') {
-    return (
-      <section className="now-card">
-        <h3>Now</h3>
-        <p>
-          <Status status={inst.status} /> {inst.error && <span className="error">{inst.error}</span>}
-        </p>
-      </section>
-    )
-  }
-  const map = detail.maps.find((m) => m.node === cur)
-  const def = detail.definition.nodes.find((n) => n.id === cur)
+// NowCard is the current node: a map's items, else what it does or waits for.
+function NowCard({ detail, run, a }: { detail: InstanceDetail; run: NodeRun; a: Attention }) {
+  const kind = detail.definition.nodes.find((n) => n.id === run.node)?.type
+  const map = kind === 'map' ? detail.maps.find((m) => m.node === run.node) : undefined
+  const own = !a.path?.length
+  // a map shows the worst of its items; any other node its own state
+  const state = map || own ? a.state : 'working'
+  const since = map || own ? a.since : run.started_at
   return (
-    <section className="now-card">
-      <h3>Now</h3>
-      <p>
-        {cur ? (
-          <>
-            <strong>{cur}</strong>
-            {def ? <span className="muted"> ({def.type})</span> : null}
-          </>
-        ) : (
-          <span className="muted">no current node</span>
-        )}
-        {inst.attention && (
-          <>
-            {' '}
-            <Status status={inst.attention.state} /> <span className="muted">{summaryLine(inst.attention)}</span>
-          </>
-        )}
-      </p>
-      {map && <ItemsTable map={map} />}
-    </section>
+    <div className={'card ' + state}>
+      <div className="t">
+        <code>
+          {run.node}#{run.visit}
+        </code>
+        <Kind kind={kind} />
+        <Status status={state} />
+        <span className="muted normal">
+          since <Since at={since} />
+        </span>
+      </div>
+      {map ? (
+        <ItemsTable map={map} />
+      ) : state === 'blocked' ? (
+        <>
+          <div>
+            <b>{blockedWhy(ownFailure(detail, a), a)}</b>
+          </div>
+          <div>
+            unblocks when <Filters list={a.waiting_for} />
+          </div>
+        </>
+      ) : state === 'waiting' ? (
+        <div>
+          waiting for <Filters list={a.waiting_for} />
+        </div>
+      ) : run.edge ? (
+        <div>
+          on edge <b>{run.edge}</b>
+        </div>
+      ) : run.waiting ? (
+        <div className="muted">{run.waiting}</div>
+      ) : null}
+    </div>
   )
 }
 
+function finished(r: NodeRun): boolean {
+  return !!r.finished_at && !r.finished_at.startsWith('0001-')
+}
+
 export function Timeline({ detail }: { detail: InstanceDetail }) {
-  const chrono = [...detail.node_runs].sort((a, b) => a.started_at.localeCompare(b.started_at))
-  const num = new Map(chrono.map((r, i) => [`${r.node}#${r.visit}`, i + 1]))
-  const fail = detail.state?.failure
-  const kind = (n: string) => detail.definition.nodes.find((d) => d.id === n)?.type ?? ''
-  const runs = [...chrono].reverse()
+  const runs = detail.node_runs
+  const cur = currentRun(detail)
+  const fail = detail.instance.status === 'running' ? detail.state?.failure : undefined
+  const kind = (n: string) => detail.definition.nodes.find((d) => d.id === n)?.type
+  // newest first; runs that started at the same time keep their order
+  const history = runs
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => finished(r))
+    .sort((a, b) => b.r.started_at.localeCompare(a.r.started_at) || b.i - a.i)
+    .map(({ r }) => r)
   return (
     <div className="timeline">
-      <NowCard detail={detail} />
+      {cur && !finished(cur) && (
+        <>
+          <h2>Now</h2>
+          <div className="now-list">
+            <NowCard detail={detail} run={cur} a={attentionOf(detail.instance)} />
+          </div>
+        </>
+      )}
+      <h2>History</h2>
       <table>
         <thead>
           <tr>
-            <th>#</th>
-            <th>Started</th>
-            <th>Node</th>
-            <th>Kind</th>
-            <th>Status</th>
+            <th>Start</th>
+            <th>Node#visit</th>
             <th>Port</th>
-            <th>Duration</th>
+            <th>Took</th>
             <th>Edge</th>
-            <th>Details</th>
+            <th className="grow">Details</th>
           </tr>
         </thead>
         <tbody>
-          {runs.map((r) => {
-            const n = num.get(`${r.node}#${r.visit}`) ?? 0
-            const failed = r.status === 'failed' || !!r.error
-            const blocking = !!fail && fail.node === r.node && fail.visit === r.visit
-            const next = failed && !blocking ? chrono[n] : undefined
+          {history.map((r) => {
+            const failed = isFailed(r)
+            const blocking = failed && !!fail && fail.node === r.node && fail.visit === r.visit
+            const rec = failed && !blocking ? recoveredIn(runs, r) : undefined
+            const cls = ['hist', failed ? 'err' : '', rec !== undefined ? 'recovered' : '', blocking ? 'cause' : ''].filter(Boolean).join(' ')
             return (
-              <tr key={`${r.node}#${r.visit}`} className={blocking ? 'run-blocking' : failed ? 'run-failed' : ''}>
-                <td>{n}</td>
-                <td>{formatTime(r.started_at)}</td>
+              <tr key={`${r.node}#${r.visit}`} className={cls}>
                 <td>
-                  {r.node}#{r.visit}
+                  <Time at={r.started_at} />
                 </td>
-                <td>{kind(r.node)}</td>
                 <td>
-                  <Status status={r.status} />
+                  <code>
+                    {r.node}#{r.visit}
+                  </code>
+                  <Kind kind={kind(r.node)} />
+                  {blocking && <span className="tag now">blocking now</span>}
+                  {rec !== undefined && <span className="tag rec">recovered in #{rec}</span>}
                 </td>
-                <td>{r.port}</td>
-                <td>{duration(r)}</td>
+                <td>{r.port && <span className={'pill ' + (failed ? 'p-err' : 'p-ok')}>{r.port}</span>}</td>
+                <td className="since">{took(r.started_at, r.finished_at)}</td>
                 <td>{r.edge}</td>
                 <td>
+                  {r.error && (blocking ? <b>{r.error}</b> : <span className="errtxt">{r.error}</span>)}
                   {r.links?.map((l) => (
-                    <LinkIcon key={l.url} link={l} />
+                    <span key={l.url} className="act">
+                      <LinkIcon link={l} />
+                      <a href={l.url} target="_blank" rel="noreferrer">
+                        {l.label}
+                      </a>
+                    </span>
                   ))}
-                  {failed && (
-                    <>
-                      {blocking ? (
-                        <span className="run-mark blocking">blocking now</span>
-                      ) : next ? (
-                        <span className="run-mark recovered">recovered in #{n + 1}</span>
-                      ) : null}{' '}
-                      {r.error && <s className="error">{r.error}</s>}
-                    </>
-                  )}
                 </td>
               </tr>
             )

@@ -23,7 +23,9 @@ export function apply(d: InstanceDetail, c: Change): InstanceDetail {
       return { ...d, maps: [...maps, c.data] }
     }
     case 'instance':
-      return { ...d, instance: c.data }
+      // the stream carries the stored instance; keep what the CP derives
+      // when it serves one (attention, links, title)
+      return { ...d, instance: { ...d.instance, ...c.data } }
   }
 }
 

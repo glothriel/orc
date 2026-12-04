@@ -19,7 +19,7 @@ export function App() {
         <Link to="/edges">Edges</Link>
       </nav>
       {route.page === 'instances' && <InstancesPage />}
-      {route.page === 'instance' && <InstancePage key={route.id} id={route.id} />}
+      {route.page === 'instance' && <InstancePage key={route.id} id={route.id} tab={route.tab} />}
       {route.page === 'edges' && <EdgesPage />}
       {route.page === 'chats' && <ChatsPage />}
       {route.page === 'chat' && <ChatPage key={route.id} id={route.id} />}

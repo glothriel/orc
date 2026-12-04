@@ -9,8 +9,11 @@ type Definition struct {
 	Hash    string
 	Version int
 	Trigger *Trigger
-	Input   map[string]any
-	Vars    map[string]any
+	// Title is a template of the instance title, rendered with the input
+	// when the API serves an instance; "" when the definition has none.
+	Title string
+	Input map[string]any
+	Vars  map[string]any
 	// Labels are the labels a repository must have for the workflow to work.
 	Labels    []string
 	Budgets   map[string]Budget

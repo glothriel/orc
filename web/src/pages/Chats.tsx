@@ -1,5 +1,6 @@
 // Side chats: every chat (newest change first), live.
-import { type ChatView, formatTime } from '../api'
+import type { ChatView } from '../api'
+import { formatTime } from '../time'
 import { Link, Status } from '../components'
 import { chatPath, instancePath } from '../router'
 import { useChats } from '../useChats'

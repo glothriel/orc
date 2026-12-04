@@ -61,6 +61,8 @@ func (v *validator) build(root *ynode) core.Definition {
 			def.Version = 1
 		case "name":
 			def.Name = v.str(p, "name")
+		case "title":
+			def.Title = v.str(p, "title")
 		case "trigger":
 			def.Trigger = v.trigger(p)
 		case "input":
@@ -461,9 +463,25 @@ func (v *validator) checkTemplates(def *core.Definition) {
 		v.walk(n.Lines["workspace"], fmt.Sprintf("node %q: workspace", n.ID), toAnyMap(n.Workspace))
 	}
 	v.walk(v.top["output"], "output", toAnyMap(def.Output))
+	v.checkTitle(def.Title)
 	v.walk(v.top["workspace"], "workspace", toAnyMap(def.Workspace))
 	if def.Trigger != nil {
 		v.walk(v.top["trigger"], "trigger.match", toAnyMap(def.Trigger.Match))
+	}
+}
+
+// checkTitle compiles the title template; only input is in its scope.
+func (v *validator) checkTitle(title string) {
+	if !strings.Contains(title, "{{") {
+		return
+	}
+	info, err := v.l.analyzer.CheckTemplate(title)
+	if err != nil {
+		v.add(v.top["title"], "title: %v", err)
+		return
+	}
+	if len(info.NodeRefs) > 0 {
+		v.add(v.top["title"], "title: only input is in scope, not nodes")
 	}
 }
 

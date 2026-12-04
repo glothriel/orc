@@ -13,19 +13,22 @@ import (
 
 // InstanceView is an instance in the API.
 type InstanceView struct {
-	ID         string         `json:"id"`
-	Definition string         `json:"definition"`
-	Hash       string         `json:"definition_hash"`
-	ParentID   string         `json:"parent_id,omitempty"`
-	ParentNode string         `json:"parent_node,omitempty"`
-	Key        string         `json:"key,omitempty"`
-	Subject    string         `json:"subject"`
-	Input      map[string]any `json:"input,omitempty"`
-	Status     string         `json:"status"`
-	Output     map[string]any `json:"output,omitempty"`
-	Error      string         `json:"error,omitempty"`
-	CreatedAt  time.Time      `json:"created_at"`
-	UpdatedAt  time.Time      `json:"updated_at"`
+	ID         string `json:"id"`
+	Definition string `json:"definition"`
+	Hash       string `json:"definition_hash"`
+	ParentID   string `json:"parent_id,omitempty"`
+	ParentNode string `json:"parent_node,omitempty"`
+	Key        string `json:"key,omitempty"`
+	Subject    string `json:"subject"`
+	// Title is the definition's title template rendered with the input;
+	// empty when the definition has none.
+	Title     string         `json:"title,omitempty"`
+	Input     map[string]any `json:"input,omitempty"`
+	Status    string         `json:"status"`
+	Output    map[string]any `json:"output,omitempty"`
+	Error     string         `json:"error,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 	// Attention is nil for an instance without state.
 	Attention *AttentionView `json:"attention,omitempty"`
 	// Links point to external systems (the subject).

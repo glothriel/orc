@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { type EdgeInfo, formatTime, getJSON } from '../api'
+import { type EdgeInfo, getJSON } from '../api'
+import { formatTime } from '../time'
 
 export function EdgesPage() {
   const [edges, setEdges] = useState<EdgeInfo[] | null>(null)

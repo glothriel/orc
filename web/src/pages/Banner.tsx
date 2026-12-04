@@ -1,64 +1,154 @@
-// The banner of an instance page: what blocks, since when and what a human
-// must do, by attention state (R7).
-import type { Attention, InstanceDetail, PathStep } from '../api'
-import { formatTime } from '../api'
-import { summaryLine } from '../attention'
-import { Link, LinkIcon } from '../components'
+// The banner of an instance page by attention state: what blocks, since
+// when and what a human must do; the path when it bubbled from a child.
+import type { ReactNode } from 'react'
+import type { Attention, InstanceDetail, NodeRun } from '../api'
+import { attentionOf, blockedWhy, currentRun, isFailed, ownFailure, recoveredIn } from '../attention'
+import { Filters, Link, LinkIcon, Since } from '../components'
 import { instancePath } from '../router'
 
-// PathLinks lists the bubbled path from the parent down to the origin child.
-function PathLinks({ path }: { path: PathStep[] }) {
+function Row({ label, children }: { label?: string; children: ReactNode }) {
   return (
-    <span className="path">
-      {path.map((p, i) => (
-        <span key={i}>
-          {i > 0 && ' → '}
-          <Link to={instancePath(p.instance)}>{p.instance}</Link>
-          {` (${p.node}[${p.key}])`}
+    <div className="row">
+      {label && <span className="lbl">{label}</span>}
+      <span>{children}</span>
+    </div>
+  )
+}
+
+// Via is the path from this instance's map items down to the origin's node.
+function Via({ a }: { a: Attention }) {
+  if (!a.path?.length) return null
+  return (
+    <Row label="via">
+      {a.path.map((p) => (
+        <span key={p.instance}>
+          <Link to={instancePath(p.instance)} title={p.instance}>
+            <code>
+              {p.node}[{p.key}]
+            </code>
+          </Link>
+          {' ▸ '}
         </span>
       ))}
-    </span>
+      <code>{a.node}</code>
+    </Row>
   )
+}
+
+// NodeAt is node#visit of the instance's own current run, else the node.
+function NodeAt({ a, run }: { a: Attention; run?: NodeRun }) {
+  return run ? (
+    <code>
+      {run.node}#{run.visit}
+    </code>
+  ) : (
+    <code>{a.node}</code>
+  )
+}
+
+// lastError is the latest failed run that no later visit recovered,
+// leaving out the run named by skip (node#visit).
+function lastError(runs: NodeRun[], skip: string): NodeRun | undefined {
+  let last: NodeRun | undefined
+  for (const r of runs) {
+    if (!isFailed(r) || `${r.node}#${r.visit}` === skip || recoveredIn(runs, r) !== undefined) continue
+    if (!last || r.started_at >= last.started_at) last = r
+  }
+  return last
 }
 
 export function Banner({ detail }: { detail: InstanceDetail }) {
   const inst = detail.instance
-  const a: Attention | undefined = inst.attention
-  if (inst.status !== 'running' || !a || (a.state !== 'blocked' && a.state !== 'waiting')) {
-    return inst.error ? <p className="error banner">{inst.error}</p> : null
+  const a = attentionOf(inst)
+  const bubbled = !!a.path?.length
+  const run = bubbled ? undefined : currentRun(detail)
+  switch (a.state) {
+    case 'done':
+      return (
+        <section className="banner done">
+          <div className="head">Done</div>
+          <Row>
+            finished <Since at={a.since} />
+          </Row>
+        </section>
+      )
+    case 'failed':
+      return (
+        <section className="banner failed">
+          <div className="head">Failed</div>
+          <Row>{a.reason || inst.error || inst.status}</Row>
+        </section>
+      )
+    case 'working':
+      return (
+        <section className="banner working">
+          <div className="head">Working</div>
+          <Via a={a} />
+          <Row label="node">
+            <NodeAt a={a} run={run} />
+            {run?.edge && (
+              <>
+                {' '}
+                on edge <b>{run.edge}</b>
+              </>
+            )}
+            {run?.waiting && <span className="muted"> ({run.waiting})</span>}, since <Since at={a.since} />
+          </Row>
+        </section>
+      )
+    case 'waiting':
+      return (
+        <section className="banner waiting">
+          <div className="head">Waiting for a human</div>
+          <Via a={a} />
+          <Row label="node">
+            <NodeAt a={a} run={run} /> since <Since at={a.since} />
+          </Row>
+          <Row label="waiting for">
+            <Filters list={a.waiting_for} />
+          </Row>
+        </section>
+      )
+    case 'blocked': {
+      const f = ownFailure(detail, a)
+      // the error behind an exhausted budget is the last failure not recovered
+      const last = f && lastError(detail.node_runs, f.budget ? `${f.node}#${f.visit}` : '')
+      const why = blockedWhy(f, a)
+      return (
+        <section className="banner blocked">
+          <div className="head">Blocked — needs you</div>
+          <Via a={a} />
+          <Row label="why">
+            <b>{why}</b>
+          </Row>
+          {last && (
+            <Row label="last error">
+              <code>
+                {last.node}#{last.visit}
+              </code>
+              {last.error && last.error !== why ? `: ${last.error}` : ''}
+            </Row>
+          )}
+          <Row label="since">
+            <Since at={a.since} />
+          </Row>
+          <Row label="unblocks when">
+            <Filters list={a.waiting_for} />
+          </Row>
+          {inst.links?.length ? (
+            <Row label="act on">
+              {inst.links.map((l) => (
+                <span key={l.url} className="act">
+                  <LinkIcon link={l} />
+                  <a href={l.url} target="_blank" rel="noreferrer">
+                    {l.label || l.url}
+                  </a>
+                </span>
+              ))}
+            </Row>
+          ) : null}
+        </section>
+      )
+    }
   }
-  const failure = detail.state?.failure
-  const bubbled = !!a.path && a.path.length > 0
-  const origin = bubbled ? a.path![a.path!.length - 1] : undefined
-  const act = inst.links?.[0]
-  return (
-    <section className={'attention-banner attention-' + a.state}>
-      <div>
-        <strong>{a.state === 'blocked' ? 'Blocked' : 'Waiting'}</strong>
-        {bubbled && origin ? ` in child ${origin.instance}` : ''}: {summaryLine(a)}
-        {a.since && <span className="muted"> · since {formatTime(a.since)}</span>}
-      </div>
-      {bubbled && (
-        <div>
-          Path: <PathLinks path={a.path!} />
-        </div>
-      )}
-      {!bubbled && failure && (
-        <div>
-          Last error: {failure.node}#{failure.visit}
-          {failure.error ? ` — ${failure.error}` : ''}
-          {failure.budget ? ` (budget ${failure.budget.name} of ${failure.budget.max} exhausted)` : ''}
-        </div>
-      )}
-      {a.waiting_for && a.waiting_for.length > 0 && (
-        <div>Unblocks when: {a.waiting_for.join(', ')}</div>
-      )}
-      {act && (
-        <div>
-          Act on:{' '}
-          <LinkIcon link={act} /> {act.label || act.url}
-        </div>
-      )}
-    </section>
-  )
 }

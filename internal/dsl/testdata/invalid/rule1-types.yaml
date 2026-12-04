@@ -1,5 +1,6 @@
 version: 1
 name: rule1-types
+title: { from: input }
 budgets:
   b: { max: 0, reset: [] }
 defaults:
