@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -104,6 +105,50 @@ func (cs *Comments) Upsert(ctx context.Context, spec core.CommentSpec) (core.Com
 		return core.Comment{}, err
 	}
 	return core.Comment{ID: fmt.Sprint(out.ID), URL: out.HTMLURL}, nil
+}
+
+// IssueLabels lists, adds and removes the labels of an issue or a pull
+// request.
+type IssueLabels struct{ c *Client }
+
+// NewIssueLabels returns the issue label boundary.
+func NewIssueLabels(c *Client) *IssueLabels { return &IssueLabels{c: c} }
+
+type labelItem struct {
+	Name string `json:"name"`
+}
+
+// List returns the label names; an unknown target wraps core.ErrNotFound.
+func (l *IssueLabels) List(ctx context.Context, repo string, number int) ([]string, error) {
+	items, err := list[labelItem](ctx, l.c, fmt.Sprintf("/repos/%s/issues/%d/labels", repo, number))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.Name)
+	}
+	return out, nil
+}
+
+// Add adds the labels; labels already present stay.
+func (l *IssueLabels) Add(ctx context.Context, repo string, number int, labels []string) error {
+	if len(labels) == 0 {
+		return nil
+	}
+	return l.c.do(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/labels", repo, number), map[string]any{"labels": labels}, nil)
+}
+
+// Remove removes the labels one by one; GitHub answers 404 for a label
+// the target does not carry, which is ignored.
+func (l *IssueLabels) Remove(ctx context.Context, repo string, number int, labels []string) error {
+	for _, name := range labels {
+		err := l.c.do(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/issues/%d/labels/%s", repo, number, url.PathEscape(name)), nil, nil)
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 // RepoFiles reads repositories and their files.

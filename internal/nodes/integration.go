@@ -27,6 +27,18 @@ type Comments interface {
 	Upsert(ctx context.Context, spec core.CommentSpec) (core.Comment, error)
 }
 
+// IssueLabels lists, adds and removes the labels of an issue or a pull
+// request (github.labels).
+type IssueLabels interface {
+	// List returns the label names; an unknown target wraps
+	// core.ErrNotFound.
+	List(ctx context.Context, repo string, number int) ([]string, error)
+	// Add adds labels; a label already present is not an error.
+	Add(ctx context.Context, repo string, number int, labels []string) error
+	// Remove removes labels; a label not present is not an error.
+	Remove(ctx context.Context, repo string, number int, labels []string) error
+}
+
 // RepoFiles reads repositories and their files (manifests).
 type RepoFiles interface {
 	// Repo returns the repository's default branch and description; an
