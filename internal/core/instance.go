@@ -150,6 +150,10 @@ type NodeRun struct {
 	Error      string
 	StartedAt  time.Time
 	FinishedAt time.Time
+	// Subscribed is set on a wait visit once it subscribed to events (it
+	// stays set after the subscription is removed), telling a wait that
+	// is starting from one that is ending.
+	Subscribed bool `json:",omitempty"`
 }
 
 // MapItemStatus is the closed set of map item statuses.

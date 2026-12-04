@@ -17,12 +17,14 @@ type Waiter struct {
 	subs  core.SubscriptionStore
 	inbox core.Inbox
 	host  Sender
+	runs  core.NodeRunStore
 }
 
 // NewWaiter returns the event waiter; host delivers the cancellation of a
-// subscription to its instance.
-func NewWaiter(subs core.SubscriptionStore, inbox core.Inbox, host Sender) *Waiter {
-	return &Waiter{subs: subs, inbox: inbox, host: host}
+// subscription to its instance; runs (optional) is where a wait visit's
+// node run is marked Subscribed.
+func NewWaiter(subs core.SubscriptionStore, inbox core.Inbox, host Sender, runs core.NodeRunStore) *Waiter {
+	return &Waiter{subs: subs, inbox: inbox, host: host, runs: runs}
 }
 
 // delivery is a message on a subscription's topic: an event (the router)
@@ -61,6 +63,9 @@ func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest)
 	if err := d.Step(ctx, req.Prefix+"/subscribe", func(ctx context.Context) (any, error) {
 		if err := w.subs.Add(ctx, sub); err != nil {
 			return nil, fmt.Errorf("subscribe: %w", err)
+		}
+		if err := w.markSubscribed(ctx, req); err != nil {
+			return nil, err
 		}
 		evs, err := w.inbox.Since(ctx, req.Since)
 		if err != nil {
@@ -115,6 +120,29 @@ func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest)
 		return core.WaitResult{}, fmt.Errorf("wait %s: %w", req.SubscriptionID, err)
 	}
 	return res, nil
+}
+
+// markSubscribed sets Subscribed on the visit's node run, so a reader can
+// tell a wait that has subscribed (and may be ending) from one that is
+// starting.
+func (w *Waiter) markSubscribed(ctx context.Context, req core.WaitRequest) error {
+	if w.runs == nil || req.Node == "" {
+		return nil
+	}
+	runs, err := w.runs.List(ctx, req.InstanceID)
+	if err != nil {
+		return fmt.Errorf("subscribe: node runs: %w", err)
+	}
+	for _, r := range runs {
+		if r.NodeID == req.Node && r.Visit == req.Visit {
+			r.Subscribed = true
+			if err := w.runs.Upsert(ctx, r); err != nil {
+				return fmt.Errorf("subscribe: mark node run: %w", err)
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // Cancel removes a subscription (its instance was terminated or

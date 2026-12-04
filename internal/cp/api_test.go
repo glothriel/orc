@@ -826,3 +826,45 @@ func TestAPIAttentionFailed(t *testing.T) {
 	expand("m/1", core.MapItem{Key: "b", Status: core.MapItemFailed})
 	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "failed items: b; blocked: none", Node: "implement", Visit: 1, Since: t0.Add(time.Minute)}, attention("m/1"))
 }
+
+// TestAPIAttentionBeforeSubscribe: a wait that has not stored its
+// subscription yet is working, with no reason and nothing waited for.
+func TestAPIAttentionBeforeSubscribe(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	ctx := context.Background()
+	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
+	require.NoError(t, f.writer.Create(ctx, core.Instance{ID: "i/1", DefinitionName: "kid", DefinitionHash: "hk", Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, f.writer.SaveState(ctx, core.InstanceState{InstanceID: "i/1", Node: "build",
+		Failure: &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "boom"}}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "i/1", NodeID: "human", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0}))
+
+	var d cp.InstanceDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/i%2F1", &d))
+	require.Equal(t, cp.AttentionWorking, d.Instance.Attention.State)
+	require.Empty(t, d.Instance.Attention.Reason)
+	require.Empty(t, d.Instance.Attention.WaitingFor)
+
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i/1/human/1", InstanceID: "i/1", Events: []core.EventFilter{{Type: "pr.merged"}}}))
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/i%2F1", &d))
+	require.Equal(t, cp.AttentionBlocked, d.Instance.Attention.State)
+	require.Equal(t, "build#1: boom", d.Instance.Attention.Reason)
+	require.Equal(t, []string{"pr.merged"}, d.Instance.Attention.WaitingFor)
+}
+
+// TestAPIAttentionAfterSubscription: a wait that subscribed and whose
+// subscription was removed (it took its event and is ending) is still
+// reported as waiting or blocked, not working.
+func TestAPIAttentionAfterSubscription(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	ctx := context.Background()
+	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
+	require.NoError(t, f.writer.Create(ctx, core.Instance{ID: "i/1", DefinitionName: "kid", DefinitionHash: "hk", Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, f.writer.SaveState(ctx, core.InstanceState{InstanceID: "i/1", Node: "build",
+		Failure: &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "boom"}}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "i/1", NodeID: "human", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0, Subscribed: true}))
+
+	var d cp.InstanceDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/i%2F1", &d))
+	require.Equal(t, cp.AttentionBlocked, d.Instance.Attention.State)
+	require.Empty(t, d.Instance.Attention.WaitingFor)
+}
