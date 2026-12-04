@@ -112,6 +112,14 @@ func pullJSON(p *PR) map[string]any {
 	out := map[string]any{"number": p.Number, "html_url": htmlURL(p.Repo, p.Number), "state": p.State, "merged": p.Merged,
 		"title": p.Title, "body": p.Body, "labels": labels, "head": map[string]any{"ref": p.Head, "sha": p.HeadSHA}, "base": map[string]any{"ref": p.Base},
 		"user": userJSON(User{Login: "author"}), "merged_by": nil, "updated_at": p.Updated.UTC().Format(time.RFC3339)}
+	switch p.Mergeable {
+	case "":
+		out["mergeable_state"], out["mergeable"] = nil, nil
+	case "unknown":
+		out["mergeable_state"], out["mergeable"] = "unknown", nil
+	default:
+		out["mergeable_state"], out["mergeable"] = p.Mergeable, p.Mergeable != "dirty"
+	}
 	if p.Merged {
 		out["merged_by"] = userJSON(p.MergedBy)
 	}

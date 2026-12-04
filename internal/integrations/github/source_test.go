@@ -413,3 +413,48 @@ func TestFakeWorkflowRunWebhook(t *testing.T) {
 	after, _ := e.gh.PR("org/api", n)
 	require.True(t, after.Updated.Equal(pr.Updated), "runs do not update the pull request")
 }
+
+// TestConflictedEvent: pr.conflicted on the first read of a dirty PR and on
+// a transition to dirty; never for unknown or dirty to dirty.
+func TestConflictedEvent(t *testing.T) {
+	e := newEnv(t)
+	d := github.NewDiffer("my-bot")
+	n := e.gh.AddPR("org/api", "f", "main", "t")
+	diff := func(prev *core.EntitySnapshot) (core.EntitySnapshot, []core.Event) {
+		cur := fetch(t, e, "org/api#1")
+		evs, err := d.Diff(prev, cur)
+		require.NoError(t, err)
+		return cur, evs
+	}
+	a, evs := diff(nil)
+	require.Equal(t, "unknown", a.Data["mergeable_state"], "null is stored as unknown")
+	require.NotEmpty(t, a.Data["head_sha"])
+	require.Empty(t, evs)
+
+	e.gh.SetMergeableState("org/api", n, "clean")
+	b, evs := diff(&a)
+	require.Empty(t, evs)
+	e.gh.SetMergeableState("org/api", n, "dirty")
+	c, evs := diff(&b)
+	require.Equal(t, []string{"pr.conflicted"}, types(evs))
+	require.Equal(t, core.Actor{Login: "", Bot: true}, evs[0].Actor)
+	require.Equal(t, c.Data["head_sha"], evs[0].Data["sha"])
+	key := evs[0].DedupeKey
+	_, evs = diff(&c)
+	require.Empty(t, evs, "dirty to dirty")
+
+	e.gh.SetMergeableState("org/api", n, "unknown")
+	u, evs := diff(&c)
+	require.Empty(t, evs)
+	e.gh.SetMergeableState("org/api", n, "dirty")
+	_, evs = diff(&u)
+	require.Equal(t, key, evs[0].DedupeKey, "same SHA, same key")
+
+	// first read of a dirty PR
+	m := e.gh.AddPR("org/api", "g", "main", "t")
+	e.gh.SetMergeableState("org/api", m, "dirty")
+	cur := fetch(t, e, "org/api#2")
+	evs, err := d.Diff(nil, cur)
+	require.NoError(t, err)
+	require.Equal(t, []string{"pr.conflicted"}, types(evs))
+}
