@@ -4,9 +4,11 @@ package cp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -82,7 +84,7 @@ func (r *Registry) Connected(ctx context.Context, info core.EdgeInfo) error {
 		return fmt.Errorf("unassigned jobs: %w", err)
 	}
 	for _, job := range unassigned {
-		if !serves(info, job.Workspace) {
+		if !serves(info, job.Workspace) || !edgeRunners(info, jobRunner(job.Kind, job.Params)) {
 			continue
 		}
 		job.Edge = info.ID
@@ -210,9 +212,42 @@ func (r *Registry) Edges() []core.EdgeInfo {
 	return out
 }
 
-// choose picks a connected edge serving the workspace with the fewest
-// active jobs (ties: first by ID), or "" when none is connected.
-func (r *Registry) choose(ws core.WorkspaceRef) string {
+// jobRunner is the runner an agent job needs: params.runner of kind agent;
+// "" for other kinds, without a runner or with unreadable params.
+func jobRunner(kind string, params json.RawMessage) string {
+	if kind != "agent" || len(params) == 0 {
+		return ""
+	}
+	var p struct {
+		Runner string `json:"runner"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return ""
+	}
+	return p.Runner
+}
+
+// edgeRunners reports whether an edge has the runner ("" is always had).
+func edgeRunners(info core.EdgeInfo, runner string) bool {
+	return runner == "" || slices.Contains(info.Runners, runner)
+}
+
+// hasRunner reports whether the edge is connected and whether it has the
+// runner. Edges that are not connected are unknown: known is false.
+func (r *Registry) hasRunner(edgeID, runner string) (has, known bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.edges[edgeID]
+	if !ok || !st.connected {
+		return false, false
+	}
+	return edgeRunners(st.info, runner), true
+}
+
+// choose picks a connected edge serving the workspace and having the
+// runner ("": any) with the fewest active jobs (ties: first by ID), or ""
+// when none is connected.
+func (r *Registry) choose(ws core.WorkspaceRef, runner string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	best := ""
@@ -224,7 +259,7 @@ func (r *Registry) choose(ws core.WorkspaceRef) string {
 	sort.Strings(ids)
 	for _, id := range ids {
 		st := r.edges[id]
-		if !st.connected || !serves(st.info, ws) {
+		if !st.connected || !serves(st.info, ws) || !edgeRunners(st.info, runner) {
 			continue
 		}
 		if best == "" || st.info.ActiveJobs < bestActive {

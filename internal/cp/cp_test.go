@@ -80,6 +80,23 @@ func (f *fixture) edge(t *testing.T, id string, repos ...string) *inproc.Client 
 	return c
 }
 
+func (f *fixture) runnerEdge(t *testing.T, id string, runners ...string) *inproc.Client {
+	t.Helper()
+	c := f.hub.Client()
+	require.NoError(t, c.Connect(f.ctx, core.EdgeInfo{ID: id, Repos: []string{"org/api"}, Runners: runners}))
+	return c
+}
+
+func agentReq(id, runner string, extra map[string]any) core.JobRequest {
+	p := map[string]any{"runner": runner}
+	for k, v := range extra {
+		p[k] = v
+	}
+	b, _ := json.Marshal(p)
+	return core.JobRequest{ID: id, InstanceID: "i" + id, Kind: "agent", Params: b,
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}}
+}
+
 func (f *fixture) start(t *testing.T, instance string, req core.JobRequest) {
 	t.Helper()
 	require.NoError(t, f.host.Start(f.ctx, core.RunInput{InstanceID: instance, Input: map[string]any{"req": req}}))
@@ -456,4 +473,53 @@ func TestDispatchStoresManifest(t *testing.T) {
 	require.Equal(t, "base: main\n", stored.Workspace.Repos[0].Manifest)
 	require.Empty(t, stored.Workspace.Repos[1].Manifest)
 	require.Equal(t, "stale", req.Workspace.Repos[1].Manifest, "the request is not modified")
+}
+
+func TestAgentRunnerChoice(t *testing.T) {
+	f := newFixture(t)
+	both := f.runnerEdge(t, "a-both", "claude", "codex")
+	only := f.runnerEdge(t, "b-claude", "claude")
+	f.start(t, "1", agentReq("c1", "codex", nil))
+	require.Equal(t, "a-both", recvJob(t, both).Edge)
+	// a-both has one more active job reported: claude goes to the idle edge
+	require.NoError(t, both.Send(f.ctx, core.EdgeMessage{Heartbeat: &core.Heartbeat{ActiveJobs: 1}}))
+	require.Eventually(t, func() bool {
+		for _, e := range f.registry.Edges() {
+			if e.ID == "a-both" && e.ActiveJobs == 1 {
+				return true
+			}
+		}
+		return false
+	}, time.Second, time.Millisecond)
+	f.start(t, "2", agentReq("c2", "claude", nil))
+	require.Equal(t, "b-claude", recvJob(t, only).Edge)
+}
+
+func TestAgentRunnerMissingWaitsForEdge(t *testing.T) {
+	f := newFixture(t)
+	only := f.runnerEdge(t, "claude-only", "claude")
+	f.start(t, "1", agentReq("c1", "codex", nil))
+	require.NoError(t, f.host.WaitIdle(f.ctx))
+	unassigned, err := f.jobs.Unfinished(f.ctx, "")
+	require.NoError(t, err)
+	require.Len(t, unassigned, 1)
+	_ = only
+	codex := f.runnerEdge(t, "codex", "codex")
+	require.Equal(t, "codex", recvJob(t, codex).Edge)
+}
+
+func TestAgentRunnerRequestedEdgeLacksRunner(t *testing.T) {
+	f := newFixture(t)
+	f.runnerEdge(t, "e", "claude")
+	f.start(t, "1", agentReq("c1", "codex", map[string]any{"edge": "e"}))
+	require.ErrorContains(t, <-f.errs, "edge e has no runner codex")
+}
+
+func TestRunnerIgnoredForOtherKinds(t *testing.T) {
+	f := newFixture(t)
+	e := f.runnerEdge(t, "e", "claude")
+	req := agentReq("c1", "codex", nil)
+	req.Kind = "check"
+	f.start(t, "1", req)
+	require.Equal(t, "e", recvJob(t, e).Edge)
 }
