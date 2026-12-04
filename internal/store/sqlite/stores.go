@@ -2,6 +2,9 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -99,6 +102,40 @@ func (s *Instances) Finish(ctx context.Context, id string, end core.InstanceEnd)
 		return err
 	}
 	return s.d.exec(ctx, "finish instance", `UPDATE instances SET status = ?, data = ? WHERE id = ?`, string(inst.Status), data, id)
+}
+
+// SetArchived sets the archived flag of the instances in one transaction.
+func (s *Instances) SetArchived(ctx context.Context, ids []string, archived bool) error {
+	tx, err := s.d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("archive instances: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, id := range ids {
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `SELECT data FROM instances WHERE id = ?`, id).Scan(&raw); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("instance %s: %w", id, core.ErrNotFound)
+			}
+			return fmt.Errorf("archive instances: %w", err)
+		}
+		var inst core.Instance
+		if err := json.Unmarshal(raw, &inst); err != nil {
+			return fmt.Errorf("archive instances: decode %s: %w", id, err)
+		}
+		inst.Archived = archived
+		data, err := encode(inst)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE instances SET data = ? WHERE id = ?`, data, id); err != nil {
+			return fmt.Errorf("archive instances: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("archive instances: %w", err)
+	}
+	return nil
 }
 
 // Get returns an instance.

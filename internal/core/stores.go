@@ -22,6 +22,13 @@ type InstanceWriter interface {
 	Finish(ctx context.Context, id string, end InstanceEnd) error
 }
 
+// InstanceArchiveWriter sets the archived flag of instances.
+type InstanceArchiveWriter interface {
+	// SetArchived sets the flag on all ids in one transaction, keeping
+	// UpdatedAt. An unknown ID returns ErrNotFound and changes nothing.
+	SetArchived(ctx context.Context, ids []string, archived bool) error
+}
+
 // InstanceReader reads instances and their state.
 type InstanceReader interface {
 	Get(ctx context.Context, id string) (Instance, error)

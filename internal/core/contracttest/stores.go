@@ -14,6 +14,7 @@ import (
 type InstanceStore interface {
 	core.InstanceReader
 	core.InstanceWriter
+	core.InstanceArchiveWriter
 }
 
 // RunDefinitionStore runs the DefinitionStore battery.
@@ -48,6 +49,27 @@ func RunInstanceStore(t *testing.T, newStore func(t *testing.T) InstanceStore) {
 	t.Helper()
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	t.Run("set archived", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, s.Create(ctx, core.Instance{ID: "a", Status: core.InstanceSuccess, CreatedAt: at}))
+		require.NoError(t, s.Create(ctx, core.Instance{ID: "b", Status: core.InstanceSuccess, CreatedAt: at}))
+		got, err := s.Get(ctx, "a")
+		require.NoError(t, err)
+		require.False(t, got.Archived)
+		require.ErrorIs(t, s.SetArchived(ctx, []string{"a", "nope"}, true), core.ErrNotFound)
+		got, _ = s.Get(ctx, "a")
+		require.False(t, got.Archived, "all or none")
+		require.NoError(t, s.SetArchived(ctx, []string{"a", "b"}, true))
+		for _, id := range []string{"a", "b"} {
+			got, err = s.Get(ctx, id)
+			require.NoError(t, err)
+			require.True(t, got.Archived)
+			require.True(t, got.UpdatedAt.Equal(at), "UpdatedAt kept")
+		}
+		require.NoError(t, s.SetArchived(ctx, []string{"a"}, false))
+		got, _ = s.Get(ctx, "a")
+		require.False(t, got.Archived)
+	})
 	t.Run("create is idempotent", func(t *testing.T) {
 		s := newStore(t)
 		inst := core.Instance{ID: "i1", DefinitionName: "d", Status: core.InstanceRunning, Subject: "s", CreatedAt: at}
