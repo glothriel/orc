@@ -37,3 +37,40 @@ jobs:
         run: >
           gh release create "${{ github.ref_name }}" --verify-tag --generate-notes
           orc-${{ github.ref_name }}-linux-amd64.tar.gz orc-${{ github.ref_name }}-linux-amd64.tar.gz.sha256
+
+  # Firecracker sandbox images, tagged with the release version (R11).
+  images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/glothriel/orc
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: oras-project/setup-oras@v1
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: runner and guest-base images
+        working-directory: images/firecracker
+        run: |
+          # the runner (firecracker binary) is also what build-guest.sh/build-init.sh run in
+          docker build -t orc-fc-runner runner/
+          docker tag orc-fc-runner "$REGISTRY/fc-runner:$VERSION"
+          docker build -t orc-fc-guest-base guest/
+          docker tag orc-fc-guest-base "$REGISTRY/guest-base:$VERSION"
+          docker push "$REGISTRY/fc-runner:$VERSION"
+          docker push "$REGISTRY/guest-base:$VERSION"
+      - name: guest artifact
+        working-directory: images/firecracker
+        run: ./build-guest.sh --push "$REGISTRY/guest:$VERSION" guest/
+      - name: guest-init artifact
+        working-directory: images/firecracker
+        run: ./build-init.sh --push "$REGISTRY/guest-init:$VERSION"
