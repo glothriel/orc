@@ -40,6 +40,8 @@ type firecrackerConfig struct {
 	Image     string `yaml:"image"`
 	VCPUs     int    `yaml:"vcpus"`
 	MemoryMiB int    `yaml:"memory_mib"`
+	// DiskSizeGiB is the writable disk per sandbox (default 20).
+	DiskSizeGiB int `yaml:"disk_size_gib"`
 }
 
 // sandboxDriver returns the configured driver; its state lives under
@@ -54,7 +56,7 @@ func sandboxDriver(cfg edgeConfig) (core.SandboxDriver, error) {
 		if f.Image == "" {
 			f.Image = "orc-fc-runner"
 		}
-		return firecracker.New(firecracker.Config{Assets: f.Assets, Image: f.Image, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB}), nil
+		return firecracker.New(firecracker.Config{Assets: f.Assets, Image: f.Image, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}

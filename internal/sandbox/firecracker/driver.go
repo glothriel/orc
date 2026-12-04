@@ -37,6 +37,9 @@ type Config struct {
 	Sockets   string
 	VCPUs     int
 	MemoryMiB int
+	// DiskSizeGiB is the size of each sandbox's sparse writable disk
+	// (default 20).
+	DiskSizeGiB int
 	// BootTimeout bounds the wait for the guest to serve commands.
 	BootTimeout time.Duration
 	// Docker is the docker command (default "docker").
@@ -55,6 +58,9 @@ func New(cfg Config) *Driver {
 	}
 	if cfg.MemoryMiB == 0 {
 		cfg.MemoryMiB = 2048
+	}
+	if cfg.DiskSizeGiB == 0 {
+		cfg.DiskSizeGiB = 20
 	}
 	if cfg.BootTimeout == 0 {
 		cfg.BootTimeout = 60 * time.Second
@@ -80,12 +86,7 @@ type vmConfig struct {
 		Kernel   string `json:"kernel_image_path"`
 		BootArgs string `json:"boot_args"`
 	} `json:"boot-source"`
-	Drives []struct {
-		ID       string `json:"drive_id"`
-		Path     string `json:"path_on_host"`
-		Root     bool   `json:"is_root_device"`
-		ReadOnly bool   `json:"is_read_only"`
-	} `json:"drives"`
+	Drives  []vmDrive `json:"drives"`
 	Machine struct {
 		VCPUs  int `json:"vcpu_count"`
 		MemMiB int `json:"mem_size_mib"`
@@ -101,6 +102,16 @@ type vmConfig struct {
 	} `json:"vsock"`
 	Entropy struct{} `json:"entropy"`
 }
+
+type vmDrive struct {
+	ID       string `json:"drive_id"`
+	Path     string `json:"path_on_host"`
+	Root     bool   `json:"is_root_device"`
+	ReadOnly bool   `json:"is_read_only"`
+}
+
+// diskName is the sandbox's writable disk in its directory.
+const diskName = "disk.ext4"
 
 // Paths inside the runner container (see images/firecracker/runner).
 const (
@@ -153,19 +164,18 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 		s.ports[svc], s.listeners[svc] = p, lis
 		ports = append(ports, strconv.Itoa(int(p)))
 	}
-	if out, err := exec.CommandContext(ctx, "cp", "--reflink=auto", "--sparse=always", filepath.Join(d.cfg.Assets, "rootfs.ext4"), filepath.Join(dir, "rootfs.ext4")).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("firecracker: disk: %w: %s", err, out)
+	// The writable disk is sparse and unformatted: the guest formats it.
+	if err := createSparse(filepath.Join(dir, diskName), int64(d.cfg.DiskSizeGiB)<<30); err != nil {
+		return nil, fmt.Errorf("firecracker: disk: %w", err)
 	}
 	var vc vmConfig
 	vc.BootSource.Kernel = assetsDir + "/vmlinux"
 	vc.BootSource.BootArgs = fmt.Sprintf("console=ttyS0 reboot=k panic=1 pci=off quiet init=/sbin/orc-init %s=%s %s=%d",
 		paramForward, strings.Join(ports, ","), paramNow, time.Now().Unix())
-	vc.Drives = append(vc.Drives, struct {
-		ID       string `json:"drive_id"`
-		Path     string `json:"path_on_host"`
-		Root     bool   `json:"is_root_device"`
-		ReadOnly bool   `json:"is_read_only"`
-	}{ID: "rootfs", Path: vmDir + "/rootfs.ext4", Root: true})
+	// The template is vda (read-only, shared), the writable disk is vdb.
+	vc.Drives = append(vc.Drives,
+		vmDrive{ID: "rootfs", Path: assetsDir + "/rootfs.ext4", Root: true, ReadOnly: true},
+		vmDrive{ID: "disk", Path: vmDir + "/" + diskName})
 	vc.Machine.VCPUs, vc.Machine.MemMiB = d.cfg.VCPUs, d.cfg.MemoryMiB
 	vc.Network = append(vc.Network, struct {
 		ID  string `json:"iface_id"`
@@ -195,6 +205,19 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	}
 	ok = true
 	return s, nil
+}
+
+// createSparse makes a file of size bytes without allocating blocks.
+func createSparse(path string, size int64) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // path in the sandbox directory
+	if err != nil {
+		return err //nolint:wrapcheck // wrapped by the caller
+	}
+	if err := f.Truncate(size); err != nil {
+		_ = f.Close()
+		return err //nolint:wrapcheck // wrapped by the caller
+	}
+	return f.Close() //nolint:wrapcheck // wrapped by the caller
 }
 
 type sandbox struct {
