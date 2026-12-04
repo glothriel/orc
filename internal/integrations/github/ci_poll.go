@@ -18,13 +18,9 @@ const runLookback = 6 * time.Hour
 
 // ciChanged returns the open pull requests of the configured repositories
 // whose GitHub Actions runs changed since from. A run does not update its
-// pull request, so the search for updated pull requests misses it; only
-// repositories with an open pull request are asked for their runs.
-func (s *Source) ciChanged(ctx context.Context, from time.Time) ([]core.EntityRef, error) {
-	open, err := s.openPRs(ctx)
-	if err != nil {
-		return nil, err
-	}
+// pull request, so the search for updated pull requests misses it; open is
+// the result of openPRs, and only repositories with an open pull request are asked for their runs.
+func (s *Source) ciChanged(ctx context.Context, open map[string]map[int]bool, from time.Time) ([]core.EntityRef, error) {
 	repos := make([]string, 0, len(open))
 	for repo := range open {
 		repos = append(repos, repo)

@@ -94,7 +94,8 @@ func NewSource(c *Client, cfg Config, clock core.Clock) *Source {
 // Changed searches pull requests and issues updated since the cursor in
 // every configured repository (one search per organization for org/*) and
 // adds the open pull requests whose workflow runs changed since the
-// cursor (ciChanged), each once; the next cursor is the time of this pass
+// cursor (ciChanged) and those that are or may be conflicted with their
+// base (conflictChanged), each once; the next cursor is the time of this pass
 // minus 2 minutes (a zero cursor starts 2 minutes back).
 func (s *Source) Changed(ctx context.Context, since core.PollCursor) ([]core.EntityRef, core.PollCursor, error) {
 	now := s.clock.Now()
@@ -119,11 +120,24 @@ func (s *Source) Changed(ctx context.Context, since core.PollCursor) ([]core.Ent
 			}
 		}
 	}
-	ciRefs, err := s.ciChanged(ctx, from)
+	open, err := s.openPRs(ctx)
+	if err != nil {
+		return nil, since, err
+	}
+	ciRefs, err := s.ciChanged(ctx, open, from)
 	if err != nil {
 		return nil, since, err
 	}
 	for _, ref := range ciRefs {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	conflictRefs, err := s.conflictChanged(ctx, open)
+	if err != nil {
+		return nil, since, err
+	}
+	for _, ref := range conflictRefs {
 		if !slices.Contains(refs, ref) {
 			refs = append(refs, ref)
 		}

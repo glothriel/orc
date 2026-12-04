@@ -23,6 +23,7 @@ func TestChanged(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	n := e.gh.AddPR("org/api", "a", "main", "old")
+	e.gh.SetMergeableState("org/api", n, "clean")
 	refs, cur, err := e.source().Changed(ctx, core.PollCursor{Name: "poll:github"})
 	require.NoError(t, err)
 	require.Equal(t, []core.EntityRef{{Source: "github", Kind: "pr", ID: "org/api#1"}}, refs, "a zero cursor looks 2 minutes back")
@@ -30,7 +31,7 @@ func TestChanged(t *testing.T) {
 	require.Equal(t, "poll:github", cur.Name)
 
 	e.clock.Advance(10 * time.Minute)
-	e.gh.AddPR("org/web", "b", "main", "new")
+	e.gh.SetMergeableState("org/web", e.gh.AddPR("org/web", "b", "main", "new"), "clean")
 	refs, cur, err = e.source().Changed(ctx, cur)
 	require.NoError(t, err)
 	require.Len(t, refs, 2, "the cursor overlaps by 2 minutes")
@@ -224,6 +225,8 @@ func TestChangedCI(t *testing.T) {
 	closed := e.gh.AddPR("org/api", "b", "main", "t")
 	e.gh.ClosePR("org/api", closed)
 	web := e.gh.AddPR("org/web", "c", "main", "t")
+	e.gh.SetMergeableState("org/api", api, "clean")
+	e.gh.SetMergeableState("org/web", web, "clean")
 	e.gh.ClosePR("org/idle", e.gh.AddPR("org/idle", "d", "main", "t"))
 	sha := func(repo string, n int) string { p, _ := e.gh.PR(repo, n); return p.HeadSHA }
 	old := e.gh.AddRun("org/api", fake.Run{HeadSHA: sha("org/api", api), WorkflowID: 1, Name: "test", Status: "in_progress"})
@@ -269,6 +272,8 @@ func TestChangedCIOrgPattern(t *testing.T) {
 	api := e.gh.AddPR("org/api", "a", "main", "t")
 	x := e.gh.AddPR("other/x", "b", "main", "t")
 	third := e.gh.AddPR("third/y", "c", "main", "t")
+	e.gh.SetMergeableState("org/api", api, "clean")
+	e.gh.SetMergeableState("other/x", x, "clean")
 	e.clock.Advance(time.Hour)
 	cursor := core.PollCursor{At: e.clock.Now()}
 	for _, pr := range []struct {
@@ -457,4 +462,57 @@ func TestConflictedEvent(t *testing.T) {
 	evs, err := d.Diff(nil, cur)
 	require.NoError(t, err)
 	require.Equal(t, []string{"pr.conflicted"}, types(evs))
+}
+
+// TestChangedConflict: a base push makes a stale open PR dirty without
+// touching it; Changed returns it until resolved and the differ emits
+// pr.conflicted once. Unknown PRs are returned until computed, clean ones
+// cost one GET and no snapshot read; a failing GET fails the pass.
+func TestChangedConflict(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	src, d := e.source(), github.NewDiffer("my-bot")
+	n := e.gh.AddPR("org/api", "a", "main", "t")
+	other := e.gh.AddPR("org/api", "b", "main", "t")
+	closed := e.gh.AddPR("org/api", "c", "main", "t")
+	e.gh.ClosePR("org/api", closed)
+	e.gh.SetMergeableState("org/api", n, "clean")
+	e.gh.SetMergeableState("org/api", other, "clean")
+	ref := core.EntityRef{Source: "github", Kind: "pr", ID: "org/api#1"}
+
+	e.clock.Advance(time.Hour)
+	cur := core.PollCursor{At: e.clock.Now()}
+	refs, _, err := src.Changed(ctx, cur)
+	require.NoError(t, err)
+	require.Empty(t, refs, "clean PRs cause no snapshot reads")
+	require.Equal(t, 2, count(e, "GET /repos/org/api/pulls/1")+count(e, "GET /repos/org/api/pulls/2"), "one GET per open PR")
+	require.Zero(t, count(e, "GET /repos/org/api/pulls/3"))
+
+	last := fetch(t, e, "org/api#1")
+	e.gh.SetMergeableState("org/api", n, "dirty") // a base push
+	var all []string
+	for range 2 {
+		refs, _, err = src.Changed(ctx, cur)
+		require.NoError(t, err)
+		require.Equal(t, []core.EntityRef{ref}, refs)
+		snap := fetch(t, e, "org/api#1")
+		evs, err := d.Diff(&last, snap)
+		require.NoError(t, err)
+		all = append(all, types(evs)...)
+		last = snap
+	}
+	require.Equal(t, []string{"pr.conflicted"}, all, "emitted once")
+
+	e.gh.SetMergeableState("org/api", n, "unknown")
+	refs, _, err = src.Changed(ctx, cur)
+	require.NoError(t, err)
+	require.Equal(t, []core.EntityRef{ref}, refs, "unknown is re-read")
+	e.gh.SetMergeableState("org/api", n, "clean")
+	refs, _, err = src.Changed(ctx, cur)
+	require.NoError(t, err)
+	require.Empty(t, refs)
+
+	broken := github.NewSource(github.NewClient(e.gh.Server().URL, "bad", nil), github.Config{Repos: []string{"org/api"}}, e.clock)
+	_, _, err = broken.Changed(ctx, cur)
+	require.Error(t, err)
 }

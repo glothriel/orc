@@ -83,6 +83,11 @@ cancelled, skipped and neutral runs are not failures. The first read of CI is
 a baseline. The poller also checks Actions runs of open pull requests (the
 token needs `actions: read`); on a large `org/*` scope prefer webhooks.
 
+A push to the base branch does not update a pull request, so the poller also
+reads every open pull request once per pass (one `GET /pulls/{n}` each, which
+counts against the rate limit) and re-reads those whose mergeable state is
+`dirty` or `unknown` until resolved; clean ones cause no further reads.
+
 ### GitHub issues
 
 `subject` is `github:<repo>#<number>`. `data` always has `repo`, `number`,
