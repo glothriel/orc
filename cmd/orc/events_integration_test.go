@@ -127,6 +127,7 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 	t.Cleanup(f.jira.Close)
 	f.gh.SetFile("org/api", ".orc/repo.yaml", "base: main\n")
 	f.gh.SetPermission("org/api", "carol", "write")
+	f.gh.SetPermission("org/api", "alice", "write")
 	f.jira.AddIssue("ABC-1", "To Do", "agent")
 	for k, v := range map[string]string{"ORC_UI_PASSWORD": "pw", "GH_TOKEN": "gh-tok", "GH_SECRET": "s3", "JIRA_EMAIL": "me@x", "JIRA_TOKEN": "jt", "JIRA_HOOK": "hook"} {
 		t.Setenv(k, v)
