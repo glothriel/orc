@@ -764,3 +764,43 @@ func (mr *MockExecMockRecorder) Run(ctx, spec any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockExec)(nil).Run), ctx, spec)
 }
+
+// MockCentralManifests is a mock of CentralManifests interface.
+type MockCentralManifests struct {
+	ctrl     *gomock.Controller
+	recorder *MockCentralManifestsMockRecorder
+	isgomock struct{}
+}
+
+// MockCentralManifestsMockRecorder is the mock recorder for MockCentralManifests.
+type MockCentralManifestsMockRecorder struct {
+	mock *MockCentralManifests
+}
+
+// NewMockCentralManifests creates a new mock instance.
+func NewMockCentralManifests(ctrl *gomock.Controller) *MockCentralManifests {
+	mock := &MockCentralManifests{ctrl: ctrl}
+	mock.recorder = &MockCentralManifestsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCentralManifests) EXPECT() *MockCentralManifestsMockRecorder {
+	return m.recorder
+}
+
+// Read mocks base method.
+func (m *MockCentralManifests) Read(ctx context.Context, repo string) ([]byte, bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Read", ctx, repo)
+	ret0, _ := ret[0].([]byte)
+	ret1, _ := ret[1].(bool)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Read indicates an expected call of Read.
+func (mr *MockCentralManifestsMockRecorder) Read(ctx, repo any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Read", reflect.TypeOf((*MockCentralManifests)(nil).Read), ctx, repo)
+}

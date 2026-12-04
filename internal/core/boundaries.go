@@ -138,3 +138,11 @@ type IDGen interface {
 type Exec interface {
 	Run(ctx context.Context, spec ExecSpec) (ExecResult, error)
 }
+
+// CentralManifests holds repository manifests kept in the central config
+// (for repositories that do not carry .orc/repo.yaml).
+type CentralManifests interface {
+	// Read returns the manifest text of repo (org/name); found is false
+	// when there is none. A repo that is not org/name is an error.
+	Read(ctx context.Context, repo string) (src []byte, found bool, err error)
+}
