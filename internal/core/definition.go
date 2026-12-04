@@ -5,12 +5,14 @@ import "fmt"
 // Definition is a parsed and validated workflow together with its prompts,
 // schemas and JS library. It is immutable and identified by Hash.
 type Definition struct {
-	Name      string
-	Hash      string
-	Version   int
-	Trigger   *Trigger
-	Input     map[string]any
-	Vars      map[string]any
+	Name    string
+	Hash    string
+	Version int
+	Trigger *Trigger
+	Input   map[string]any
+	Vars    map[string]any
+	// Labels are the labels a repository must have for the workflow to work.
+	Labels    []string
 	Budgets   map[string]Budget
 	Defaults  Defaults
 	Workspace map[string]any
