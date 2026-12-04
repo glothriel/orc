@@ -5,7 +5,7 @@ runs it as a graph of **nodes**: each node does one thing (an agent turn, a
 check, a GitHub call, a wait for an event, ...) and leaves through a **port**;
 `on` maps ports to the next node. This page documents the file. The node
 types are in [nodes/](nodes/README.md), events in [events.md](events.md), the
-internals in [../ARCHITECTURE.md](../ARCHITECTURE.md).
+internals in [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md).
 
 Check a definition (or a whole directory) without running anything:
 

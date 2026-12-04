@@ -1,0 +1,18 @@
+# The documentation portal (GitHub Pages): mdBook renders docs/ as is.
+# Navigation is docs/SUMMARY.md; a page not listed there is not published.
+# Build: make docs (output in book/).
+[book]
+title = "orc"
+src = "docs"
+
+[build]
+build-dir = "book"
+# without the index preprocessor nodes/README.md stays nodes/README.html,
+# which is where the pages' relative links to it point
+use-default-preprocessors = false
+
+[preprocessor.links]
+
+[output.html]
+git-repository-url = "https://github.com/glothriel/orc"
+edit-url-template = "https://github.com/glothriel/orc/edit/master/{path}"

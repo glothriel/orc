@@ -3,7 +3,7 @@
 Agents, checks and git steps run in a sandbox: one per workflow instance,
 created at its first agent or chat job and destroyed when the instance ends.
 `sandbox.driver` in `edge.yaml` chooses where it lives. Internals:
-[`../../ARCHITECTURE.md`](../../ARCHITECTURE.md) (sandboxes).
+[`ARCHITECTURE.md`](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md) (sandboxes).
 
 | Driver | Isolation | Use |
 |---|---|---|

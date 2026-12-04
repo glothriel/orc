@@ -3,7 +3,7 @@
 Events are how the outside world (GitHub, Jira, a human in a side chat) moves
 workflows. An event can **start an instance** (`trigger` in the
 [definition](workflows.md#trigger)) or **wake a `wait` node**
-([nodes/wait.md](nodes/wait.md)). Internals: [../ARCHITECTURE.md](../ARCHITECTURE.md).
+([nodes/wait.md](nodes/wait.md)). Internals: [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md).
 
 ## Sources: webhooks and pollers
 

@@ -1,0 +1,51 @@
+name: docs
+on:
+  push:
+    branches: [master]
+    paths: [docs/**, book.toml, .github/workflows/docs.yml]
+  pull_request:
+    paths: [docs/**, book.toml, .github/workflows/docs.yml]
+
+# one deployment at a time; a newer push waits instead of cancelling a deploy
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MDBOOK_VERSION: v0.5.4
+  MDBOOK_SHA256: 5222beabd3e37dc5be0d18ff99b79058469354db5c220153a1b92db5ba12be89
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # the released static binary, checked against a pinned checksum
+      - name: install mdbook
+        run: |
+          tarball=mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfLO https://github.com/rust-lang/mdBook/releases/download/${MDBOOK_VERSION}/${tarball}
+          echo "${MDBOOK_SHA256}  ${tarball}" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin" && tar -xzf "${tarball}" -C "$HOME/.local/bin" mdbook
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: make docs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: book
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

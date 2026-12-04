@@ -1,10 +1,11 @@
 GO            ?= go
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $(HOME)/go/bin/golangci-lint)
 BUF           ?= $(shell command -v buf 2>/dev/null || echo $(HOME)/go/bin/buf)
+MDBOOK        ?= mdbook
 COVER_PROFILE ?= coverage.out
 VERSION       ?= dev
 
-.PHONY: generate build test test-integration cover lint dev demo stop clean
+.PHONY: generate build test test-integration cover lint docs dev demo stop clean
 
 ## generate: regenerate mocks and protobuf code; idempotent
 generate:
@@ -38,6 +39,11 @@ lint:
 	$(GOLANGCI_LINT) run --build-tags integration ./...
 	cd web && ([ -d node_modules ] || npm ci) && npm run lint
 
+## docs: the documentation portal (docs/ -> book/, mdBook; navigation in
+## docs/SUMMARY.md); `mdbook serve` for a live preview
+docs:
+	$(MDBOOK) build
+
 ## dev: the demo (examples/demo.yaml) in orc dev against fake GitHub and Jira
 ## (cmd/fakeservices, which also plays the humans) with the fake agent and
 ## local repositories; UI on http://localhost:8080 (admin / $$ORC_UI_PASSWORD,
@@ -62,4 +68,4 @@ stop:
 
 ## clean: stop, then remove build outputs and the dev/demo state (data, repos, worktrees)
 clean: stop
-	rm -rf bin cmd/orc/dist examples/.work data $(COVER_PROFILE)
+	rm -rf bin book cmd/orc/dist examples/.work data $(COVER_PROFILE)

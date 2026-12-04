@@ -58,6 +58,10 @@ outputs and the dev state (`bin/`, the embedded front, `examples/.work/`).
 
 ## Documentation
 
+Also published at <https://glothriel.github.io/orc/> (built from `docs/` with
+`make docs`, [mdBook](https://rust-lang.github.io/mdBook/); navigation in
+[`docs/SUMMARY.md`](docs/SUMMARY.md)).
+
 - [Quick start](docs/quickstart.md): from a build to a first workflow run.
 - Setup: [`orc dev`](docs/setup/dev.md), [control plane and edges](docs/setup/cp-and-edges.md),
   [sandboxes](docs/setup/sandboxes.md).

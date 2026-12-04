@@ -2,7 +2,7 @@
 
 A workflow is a graph of nodes. Each page below describes one node type: what it does and where it runs, its keys, its ports, its output and its pitfalls, with an example that passes `orc validate`.
 
-Where a node runs matters: **CP** nodes run in the control plane, **edge** nodes send a job to an edge and run in the instance's workspace (a git worktree, in a sandbox). See [ARCHITECTURE.md](../../ARCHITECTURE.md) for the internals.
+Where a node runs matters: **CP** nodes run in the control plane, **edge** nodes send a job to an edge and run in the instance's workspace (a git worktree, in a sandbox). See [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md) for the internals.
 
 | Type | Runs on | Ports | What it does |
 |---|---|---|---|
