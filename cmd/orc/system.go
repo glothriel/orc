@@ -137,7 +137,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	ensureLabels(ctx, ints, defs, logger)
 	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: instances, Reader: db.Instances(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
-		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results), Clock: clock, Logger: logger})
+		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results, pub.NodeRuns(db.NodeRuns())), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
 		return nil, err
