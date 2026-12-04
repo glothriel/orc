@@ -13,8 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -59,31 +58,18 @@ type AppCredentials struct {
 	Key *rsa.PrivateKey
 }
 
-// LoadAppDir reads <dir>/config.json ({"app_id": ...}) and
-// <dir>/private-key.pem (PKCS#1 or PKCS#8).
-func LoadAppDir(dir string) (AppCredentials, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
-	if err != nil {
-		return AppCredentials{}, fmt.Errorf("github app: %w", err)
-	}
-	var cfg struct {
-		AppID json.Number `json:"app_id"`
-	}
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		return AppCredentials{}, fmt.Errorf("github app config.json: %w", err)
-	}
-	if cfg.AppID == "" {
-		return AppCredentials{}, errors.New("github app config.json: app_id is missing")
-	}
-	pemBytes, err := os.ReadFile(filepath.Join(dir, "private-key.pem"))
-	if err != nil {
-		return AppCredentials{}, fmt.Errorf("github app: %w", err)
+// ParseAppCredentials validates the app ID (a positive decimal integer)
+// and parses the PEM private key (PKCS#1 or PKCS#8).
+func ParseAppCredentials(id string, pemBytes []byte) (AppCredentials, error) {
+	n, err := strconv.ParseUint(id, 10, 63)
+	if err != nil || n == 0 {
+		return AppCredentials{}, fmt.Errorf("github app id %q is not a positive integer", id)
 	}
 	key, err := ParsePrivateKey(pemBytes)
 	if err != nil {
 		return AppCredentials{}, err
 	}
-	return AppCredentials{ID: cfg.AppID.String(), Key: key}, nil
+	return AppCredentials{ID: id, Key: key}, nil
 }
 
 // ParsePrivateKey parses a PEM RSA private key (PKCS#1 or PKCS#8).
