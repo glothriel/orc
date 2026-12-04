@@ -175,7 +175,7 @@ func newEdgeProcess(ctx context.Context, edgeCfg edgeConfig, client core.CPClien
 // the CP's egress through egress, and runs it in the background.
 func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CPClient, egress core.EgressTunnel, logger *slog.Logger) error {
 	collector := result.NewCollector(logger)
-	driver, err := sandboxDriver(edgeCfg)
+	driver, err := sandboxDriver(ctx, edgeCfg, logger)
 	if err != nil {
 		return err
 	}

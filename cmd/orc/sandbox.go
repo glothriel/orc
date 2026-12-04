@@ -17,6 +17,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/edge"
 	"orc/internal/sandbox/firecracker"
+	"orc/internal/sandbox/firecracker/artifact"
 	"orc/internal/sandbox/host"
 	grpctransport "orc/internal/transport/grpc"
 )
@@ -33,10 +34,17 @@ type sandboxConfig struct {
 
 // firecrackerConfig is the firecracker driver's setup.
 type firecrackerConfig struct {
-	// Assets holds firecracker, vmlinux and rootfs.ext4
-	// (images/firecracker/build.sh; default ~/.orc/firecracker).
-	Assets string `yaml:"assets"`
-	// Image is the runner image (default orc-fc-runner).
+	// GuestImage is the guest rootfs artifact: a registry reference or
+	// local:<name> (default ghcr.io/glothriel/orc/guest:<version>, local:guest
+	// for a dev build).
+	GuestImage string `yaml:"guest_image"`
+	// InitImage is the kernel and initrd artifact (default
+	// ghcr.io/glothriel/orc/guest-init:<version>, local:guest-init for dev).
+	InitImage string `yaml:"init_image"`
+	// Cache is the artifact cache (default ~/.orc/artifacts).
+	Cache string `yaml:"cache"`
+	// Image is the runner image (default ghcr.io/glothriel/orc/fc-runner:<version>,
+	// orc-fc-runner for a dev build).
 	Image     string `yaml:"image"`
 	VCPUs     int    `yaml:"vcpus"`
 	MemoryMiB int    `yaml:"memory_mib"`
@@ -44,19 +52,62 @@ type firecrackerConfig struct {
 	DiskSizeGiB int `yaml:"disk_size_gib"`
 }
 
+const registryPrefix = "ghcr.io/glothriel/orc/"
+
+// withDefaults fills the empty keys: registry references of the release
+// version, or local entries and the local runner image for a dev build.
+func (f firecrackerConfig) withDefaults(version string) firecrackerConfig {
+	dev := version == "dev"
+	def := func(v *string, release, local string) {
+		if *v != "" {
+			return
+		}
+		if dev {
+			*v = local
+		} else {
+			*v = release
+		}
+	}
+	def(&f.GuestImage, registryPrefix+"guest:"+version, "local:guest")
+	def(&f.InitImage, registryPrefix+"guest-init:"+version, "local:guest-init")
+	def(&f.Image, registryPrefix+"fc-runner:"+version, "orc-fc-runner")
+	if f.Cache == "" {
+		f.Cache = resolvePath("", "~/.orc/artifacts")
+	}
+	return f
+}
+
+// pullArtifacts resolves both artifacts into the cache and returns their
+// directories.
+func pullArtifacts(ctx context.Context, f firecrackerConfig, logger *slog.Logger) (guestDir, initDir string, err error) {
+	p := &artifact.Puller{Cache: artifact.Cache{Dir: f.Cache}, Logger: logger}
+	if guestDir, err = p.Guest(ctx, f.GuestImage); err != nil {
+		return "", "", fmt.Errorf("sandbox.firecracker.guest_image: %w", err)
+	}
+	if initDir, err = p.Init(ctx, f.InitImage); err != nil {
+		return "", "", fmt.Errorf("sandbox.firecracker.init_image: %w", err)
+	}
+	return guestDir, initDir, nil
+}
+
 // sandboxDriver returns the configured driver; its state lives under
-// <root>/sandboxes.
-func sandboxDriver(cfg edgeConfig) (core.SandboxDriver, error) {
+// <root>/sandboxes. The firecracker driver's artifacts are pulled here.
+func sandboxDriver(ctx context.Context, cfg edgeConfig, logger *slog.Logger) (core.SandboxDriver, error) {
 	root := filepath.Join(cfg.Root, "sandboxes")
 	switch cfg.Sandbox.Driver {
 	case "", "host":
+		f := cfg.Sandbox.Firecracker
+		if f.GuestImage != "" || f.InitImage != "" {
+			logger.Warn("sandbox.firecracker.guest_image and init_image are ignored by the host driver")
+		}
 		return host.Driver{Root: root}, nil
 	case "firecracker":
-		f := cfg.Sandbox.Firecracker
-		if f.Image == "" {
-			f.Image = "orc-fc-runner"
+		f := cfg.Sandbox.Firecracker.withDefaults(version)
+		guestDir, initDir, err := pullArtifacts(ctx, f, logger)
+		if err != nil {
+			return nil, err
 		}
-		return firecracker.New(firecracker.Config{GuestDir: f.Assets, InitDir: f.Assets, Image: f.Image, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB}), nil
+		return firecracker.New(firecracker.Config{GuestDir: guestDir, InitDir: initDir, Image: f.Image, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}
@@ -67,6 +118,14 @@ func sandboxCommand() *cli.Command {
 		Name:  "sandbox",
 		Usage: "sandboxes of an edge",
 		Subcommands: []*cli.Command{{
+			Name:  "pull",
+			Usage: "resolve and pull the firecracker guest and init artifacts into the cache and print the cache directory and digests",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "config", Value: "edge.yaml"},
+				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
+			},
+			Action: sandboxPullAction,
+		}, {
 			Name:      "run",
 			Usage:     "run a command in a new sandbox of the edge's driver, with the egress services served through the CP; the sandbox is destroyed afterwards",
 			ArgsUsage: "-- <command> [args...]",
@@ -77,6 +136,23 @@ func sandboxCommand() *cli.Command {
 			Action: sandboxRunAction,
 		}},
 	}
+}
+
+func sandboxPullAction(c *cli.Context) error {
+	cfg, err := loadEdgeConfig(c.String("config"))
+	if err != nil {
+		return err
+	}
+	if cfg.Sandbox.Driver != "firecracker" {
+		return fmt.Errorf("sandbox pull: sandbox.driver is %q, not firecracker", cfg.Sandbox.Driver)
+	}
+	f := cfg.Sandbox.Firecracker.withDefaults(version)
+	guestDir, initDir, err := pullArtifacts(c.Context, f, newLogger(c))
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(c.App.Writer, "cache: %s\nguest: %s\ninit: %s\n", f.Cache, filepath.Base(guestDir), filepath.Base(initDir))
+	return nil
 }
 
 func sandboxRunAction(c *cli.Context) error {
@@ -94,7 +170,7 @@ func sandboxRunAction(c *cli.Context) error {
 	if token == "" {
 		return fmt.Errorf("config: environment variable %s is not set", cfg.CP.TokenEnv)
 	}
-	driver, err := sandboxDriver(cfg)
+	driver, err := sandboxDriver(c.Context, cfg, newLogger(c))
 	if err != nil {
 		return err
 	}
