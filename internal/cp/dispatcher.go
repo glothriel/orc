@@ -21,12 +21,15 @@ const (
 
 // DispatcherDeps are the dependencies of the job dispatcher.
 type DispatcherDeps struct {
-	Registry *Registry
-	Jobs     core.JobStore
-	Affinity core.AffinityStore
-	Server   core.EdgeServer
-	Clock    core.Clock
-	Logger   *slog.Logger
+	// Manifests are the central repository manifests (optional): their
+	// source is stored in the job's workspace refs.
+	Manifests core.CentralManifests
+	Registry  *Registry
+	Jobs      core.JobStore
+	Affinity  core.AffinityStore
+	Server    core.EdgeServer
+	Clock     core.Clock
+	Logger    *slog.Logger
 }
 
 // Dispatcher runs jobs on edges from a workflow (core.JobRunner).
@@ -129,6 +132,9 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 	} else if !errors.Is(err, core.ErrNotFound) {
 		return core.Job{}, fmt.Errorf("load job: %w", err)
 	}
+	if err := s.fillManifests(ctx, &req); err != nil {
+		return core.Job{}, err
+	}
 	edge, err := s.pick(ctx, req)
 	if err != nil {
 		return core.Job{}, err
@@ -146,6 +152,28 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 		}
 	}
 	return job, s.send(ctx, job)
+}
+
+// fillManifests sets RepoRef.Manifest of every repository that has a
+// central manifest and clears it for the others.
+func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) error {
+	repos := make([]core.RepoRef, len(req.Workspace.Repos))
+	copy(repos, req.Workspace.Repos)
+	for i := range repos {
+		repos[i].Manifest = ""
+		if s.d.Manifests == nil {
+			continue
+		}
+		src, found, err := s.d.Manifests.Read(ctx, repos[i].Repo)
+		if err != nil {
+			return fmt.Errorf("central manifest of %s: %w", repos[i].Repo, err)
+		}
+		if found {
+			repos[i].Manifest = string(src)
+		}
+	}
+	req.Workspace.Repos = repos
+	return nil
 }
 
 // pick chooses the edge: the edge requested by the job (session

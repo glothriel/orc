@@ -11,13 +11,14 @@ import (
 // ReposCatalog lists the repositories of a project (projects.yaml) with
 // their manifests.
 type ReposCatalog struct {
-	files RepoFiles
-	parse ManifestParser
+	files   RepoFiles
+	central core.CentralManifests
+	parse   ManifestParser
 }
 
 // NewReposCatalog returns the repos.catalog node type.
-func NewReposCatalog(files RepoFiles, parse ManifestParser) *ReposCatalog {
-	return &ReposCatalog{files: files, parse: parse}
+func NewReposCatalog(files RepoFiles, central core.CentralManifests, parse ManifestParser) *ReposCatalog {
+	return &ReposCatalog{files: files, central: central, parse: parse}
 }
 
 // Ports returns done and failed.
@@ -48,7 +49,7 @@ func (n *ReposCatalog) Execute(ctx context.Context, x core.ExecContext, spec cor
 	out, err := effect(ctx, x, spec, "catalog", func(ctx context.Context) (any, error) {
 		list := make([]any, 0, len(repos))
 		for _, repo := range repos {
-			m, err := manifest(ctx, n.files, n.parse, repo)
+			m, err := manifest(ctx, n.files, n.central, n.parse, repo)
 			if err != nil {
 				return nil, err
 			}

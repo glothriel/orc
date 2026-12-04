@@ -9,14 +9,15 @@ import (
 
 // GitHubMerge merges a pull request.
 type GitHubMerge struct {
-	prs   PullRequests
-	files RepoFiles
-	parse ManifestParser
+	prs     PullRequests
+	files   RepoFiles
+	central core.CentralManifests
+	parse   ManifestParser
 }
 
 // NewGitHubMerge returns the github.merge node type.
-func NewGitHubMerge(prs PullRequests, files RepoFiles, parse ManifestParser) *GitHubMerge {
-	return &GitHubMerge{prs: prs, files: files, parse: parse}
+func NewGitHubMerge(prs PullRequests, files RepoFiles, central core.CentralManifests, parse ManifestParser) *GitHubMerge {
+	return &GitHubMerge{prs: prs, files: files, central: central, parse: parse}
 }
 
 // Ports returns done and failed.
@@ -42,7 +43,7 @@ func (n *GitHubMerge) Execute(ctx context.Context, x core.ExecContext, spec core
 	method := str(attrs, "method")
 	out, err := effect(ctx, x, spec, "merge", func(ctx context.Context) (any, error) {
 		if method == "" {
-			m, err := manifest(ctx, n.files, n.parse, repo)
+			m, err := manifest(ctx, n.files, n.central, n.parse, repo)
 			if err != nil {
 				return nil, err
 			}

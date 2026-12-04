@@ -9,14 +9,15 @@ import (
 
 // GitHubPR creates or updates the pull request of a branch.
 type GitHubPR struct {
-	prs   PullRequests
-	files RepoFiles
-	parse ManifestParser
+	prs     PullRequests
+	files   RepoFiles
+	central core.CentralManifests
+	parse   ManifestParser
 }
 
 // NewGitHubPR returns the github.pr node type.
-func NewGitHubPR(prs PullRequests, files RepoFiles, parse ManifestParser) *GitHubPR {
-	return &GitHubPR{prs: prs, files: files, parse: parse}
+func NewGitHubPR(prs PullRequests, files RepoFiles, central core.CentralManifests, parse ManifestParser) *GitHubPR {
+	return &GitHubPR{prs: prs, files: files, central: central, parse: parse}
 }
 
 // Ports returns done and failed.
@@ -50,7 +51,7 @@ func (n *GitHubPR) Execute(ctx context.Context, x core.ExecContext, spec core.No
 	}
 	out, err := effect(ctx, x, spec, "pr", func(ctx context.Context) (any, error) {
 		if pr.Base == "" {
-			m, err := manifest(ctx, n.files, n.parse, pr.Repo)
+			m, err := manifest(ctx, n.files, n.central, n.parse, pr.Repo)
 			if err != nil {
 				return nil, err
 			}
