@@ -95,6 +95,8 @@ message RepoRef {
   string branch = 2;
   string from = 3;
   bool read_only = 4;
+  // manifest, when set, replaces the repository's .orc/repo.yaml.
+  string manifest = 5;
 }
 
 message Job {

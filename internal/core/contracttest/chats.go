@@ -24,7 +24,7 @@ func RunChatStore(t *testing.T, newStore func(t *testing.T) core.ChatStore) {
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	a := core.Chat{ID: "a", InstanceID: "i", Node: "plan", Visit: 2, SourceJobID: "i/plan/2", SnapshotSessionID: "snap",
 		Edge: "e", Runner: "claude", CreatedBy: "admin", CreatedAt: at, UpdatedAt: at,
-		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", ReadOnly: true}}}}
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", ReadOnly: true, Manifest: "base: x"}}}}
 	b := core.Chat{ID: "b", InstanceID: "j", Node: "dev", Visit: 1, CreatedAt: at, UpdatedAt: at.Add(time.Minute)}
 	require.NoError(t, s.Put(ctx, a))
 	require.NoError(t, s.Put(ctx, b))

@@ -39,6 +39,9 @@ type RepoRef struct {
 	Branch   string
 	From     string
 	ReadOnly bool
+	// Manifest, when set, is the manifest source (YAML) used instead of
+	// the repository's .orc/repo.yaml.
+	Manifest string
 }
 
 // RepoNames returns the repositories of the workspace in order.
