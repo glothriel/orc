@@ -1,0 +1,413 @@
+# Writing workflows
+
+A **workflow definition** is one YAML file in the definitions directory. orc
+runs it as a graph of **nodes**: each node does one thing (an agent turn, a
+check, a GitHub call, a wait for an event, ...) and leaves through a **port**;
+`on` maps ports to the next node. This page documents the file. The node
+types are in [nodes/](nodes/README.md), events in [events.md](events.md), the
+internals in [../ARCHITECTURE.md](../ARCHITECTURE.md).
+
+Check a definition (or a whole directory) without running anything:
+
+```sh
+orc validate path/to/definitions        # every definition in the directory
+orc validate path/to/definitions/task.yaml
+```
+
+Problems are printed as `file:line: message`.
+
+## The definitions directory
+
+```
+definitions/
+  task.yaml          one definition per file; the name equals the file name
+  prompts/           text files (referenced by templates and nodes)
+  schemas/           JSON schemas (input, agent results)
+  lib/               JavaScript helpers, available in templates and scripts
+  projects.yaml      Jira project -> repositories (not a definition)
+```
+
+`projects.yaml` maps a Jira project key to a list of repositories
+(`DEMO: [org/api, org/web]`); `repos.catalog` reads it.
+
+### Hash pinning
+
+The hash of a definition covers its YAML **and every file** under
+`prompts/`, `schemas/`, `lib/` plus `projects.yaml`. When you change any of
+them, new instances start with the new hash; **a running instance stays
+pinned to the hash it started with** and never sees the change. To move an
+instance to a new version, start a new one.
+
+## The file
+
+```yaml
+version: 1
+name: task                   # equals the file name (task.yaml)
+trigger:
+  on: jira.label_added
+  match: { label: agent, author: humans }
+input: { type: object, required: [subject, event] }
+vars: { round: 1 }
+budgets: { fix: { max: 2 } }
+defaults: { on: { failed: bad, exhausted: bad } }
+workspace: { repo: "{{input.event.data.repo}}", branch: "bot/{{input.subject}}" }
+output: { summary: "{{nodes.develop.summary}}" }
+nodes:
+  develop: { type: agent, prompt: "Implement it", on: { done: done } }
+  done: { type: end }
+  bad: { type: end, status: failed }
+```
+
+Unknown keys are errors. The **first node** in `nodes` is where the instance
+starts; every node must be reachable from it.
+
+### Top-level keys
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `version` | number | yes | Must be `1`. |
+| `name` | string | yes | Must equal the file name without `.yaml`/`.yml`. |
+| `trigger` | mapping | no | Starts instances from events, see below. |
+| `input` | mapping | no | JSON schema of the instance input, inline or `{ $ref: schemas/x.json }` (the file must exist). Without it any input is accepted. |
+| `vars` | mapping | no | Initial instance variables (`vars.<name>` in expressions); changed by `set` and by `script` results. |
+| `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
+| `defaults` | mapping | no | Only `on` is allowed: ports every node falls back to. |
+| `workspace` | mapping | no | Default workspace of edge nodes, see [Workspace](#workspace). |
+| `output` | mapping | no | Templates rendered when the instance ends; the result of the instance. |
+| `nodes` | mapping | yes | Non-empty mapping of node id to node. |
+
+### `trigger`
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `on` | string | yes | An [event type](events.md#event-types). |
+| `match` | mapping | no | Filter on the event, see [match syntax](events.md#match). Values may be templates; `event` is the only name in scope. |
+
+When a matching event arrives and the definition has **no running instance
+for the same subject** (e.g. `jira:ABC-1`), orc starts one. The instance
+`input` is `{ subject, event }`: `input.subject` is the event subject and
+`input.event` the whole [event](events.md#the-event) (`input.event.data.*`).
+An input that the `input` schema rejects starts nothing (it is logged). The
+instance id is deterministic per event, so a redelivered event does not start
+a second instance. The event that started an instance counts as consumed:
+no `wait` of that instance takes it.
+
+Instances can also be started with `POST /api/instances` or the UI, with an
+input of your own; such definitions may omit `trigger`.
+
+### Node ids
+
+Ids match `^[a-z][a-z0-9-]*$` (lowercase, digits, dashes).
+
+### Common node keys
+
+Every node has these keys; the rest depend on the `type`.
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `type` | string | yes | A registered [node type](nodes/README.md). |
+| `on` | mapping port -> node id | per type | Where each port leads. A port the node type has and `on` and `defaults.on` both omit is an error. |
+| `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
+| `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
+| `workspace` | mapping | no | Overrides the definition's workspace for this node (edge nodes only; other types reject it). |
+
+### Ports
+
+A node leaves through exactly one port: `done`, `pass`/`fail`, a verdict, the
+type of an event, `failed`, `exhausted`, ... Each node page lists its ports.
+Two ports are special:
+
+- `failed` / `exhausted` record the `failure` value (below). A later success
+  of the same node clears it.
+- `interrupted` exists on **every node except `end`** but is optional: when
+  `orc interrupt` (or the API) stops an instance gracefully, the node in
+  progress leaves through `interrupted`. With no route, the instance ends
+  `interrupted`; with one, the route runs as ordinary nodes (any node, no
+  timeout) and whatever end it reaches, the instance ends `interrupted`.
+  `orc terminate` stops an instance for good and takes no route.
+
+### `defaults.on`
+
+`defaults: { on: { failed: bad, exhausted: bad, interrupted: bad } }` gives
+every node the same route for a port it does not map itself. A node's own
+`on` wins. The targets must exist. Use it so each node does not repeat the
+failure route.
+
+### Budgets
+
+```yaml
+budgets:
+  fix: { max: 2, reset_on: [next-task] }
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `max` | integer >= 1 | yes | Visits allowed. |
+| `reset_on` | list of node ids | no | Visiting one of these nodes sets the counter back to zero. |
+
+A node with `budget: fix` counts a visit each time it runs. When the counter
+has reached `max`, the node does **not run**: it leaves through the
+`exhausted` port instead (which must be connected, directly or through
+`defaults.on`) and `failure.budget` says which budget it was. Several nodes
+may share one budget.
+
+### `set`
+
+```yaml
+check:
+  type: check
+  run: validate
+  set: { last_check: "{{nodes.check.output}}" }
+  on: { pass: done, fail: fix }
+```
+
+`set` is a mapping of `vars` name to a template. It is rendered **after the
+node ran and its output is recorded**, so `nodes.<this node>` is already the
+new output, and then merged into `vars` (replacing the named variables). It
+applies whichever port the node left through. If rendering fails, the node
+leaves through `failed`. A `script` node can also return `vars`, applied the
+same way before `set`.
+
+### Cycles
+
+A cycle (a loop back to an earlier node) must pass through **a `wait` node
+or a node with a `budget`**, otherwise validation fails with
+`cycle without a budget or wait node`. `interrupted` edges do not count as
+cycle edges (an instance takes one at most once). A loop such as
+`develop -> check -> fix -> check` is typically bounded by a budget on `fix`.
+
+## Expressions and templates
+
+Any string value that contains `{{ ... }}` is a **template**. Between the
+braces is a JavaScript expression (ES5 plus most ES6: arrow functions,
+`map`, `filter`, template-free string concatenation, ...).
+
+```yaml
+prompt: "Implement {{input.event.data.issue}}: {{input.event.data.summary}}"
+items: "{{vars.tasks}}"                       # the whole value: keeps its type
+label: "round {{vars.round}} of {{vars.max}}"  # mixed: the result is a string
+```
+
+- A string that is **exactly one** `{{...}}` keeps the type of the value (a
+  list stays a list, a number a number, an object an object). Mixed with
+  other text, every expression is converted to a string (objects as JSON).
+- Templates work inside lists and mappings recursively, e.g. in
+  `trigger.match`, `workspace`, `output`, `set` and any node key marked
+  *templated* on its node page.
+- Which keys are templated is per node type; see the Keys table of each page.
+  Keys that are not templated are literal, braces and all.
+- A template is checked while validating (it compiles, and `nodes.X`
+  references name existing nodes). Whether it evaluates correctly depends on
+  the data and shows up when the instance runs.
+
+### Scope
+
+| Name | Value |
+| --- | --- |
+| `input` | The instance input (for a triggered instance `{ subject, event }`). |
+| `vars` | The instance variables: `vars` defaults, `set`, `script` results. |
+| `nodes.<id>` | The **last output** of each node that has run (see the node page for its fields). A node not run yet has no entry (`undefined`). For an id with a dash use `nodes["check-plan"]`: `nodes.check-plan` is a subtraction in JavaScript. |
+| `event` | The last event a `wait` took (`type`, `subject`, `actor`, `data`, ...), `null` before that. See [the event](events.md#the-event). |
+| `failure` | The last failure, `null` when there is none: `node`, `visit`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
+| `item` | Only inside the keys of a `map` node that are rendered per item (`key`, `needs`, `group`, `with`). |
+
+In `trigger.match` only `event` is in scope.
+
+Built-in helpers: `unique(list)`, `values(object)`, `keys(object)` plus
+everything in your `lib/`. Evaluations are deterministic and limited: no
+`Date.now`, `Math.random` or `eval` (they throw) and a 2 second timeout.
+
+### YAML quoting
+
+`{` starts a YAML mapping, so **quote** every template that begins with
+`{{`:
+
+```yaml
+items: "{{vars.tasks}}"      # right
+items: {{vars.tasks}}        # wrong: YAML reads a mapping, validation fails
+```
+
+Quote templates containing `: ` or `#` too. Use a block scalar (`|`) for
+multi-line prompts; inside `|` blocks quotes are not needed.
+
+### Scripts vs templates
+
+Use a template for a single value. Use a **`script` node** when you need
+statements, branching on several ports or returning several vars:
+
+```yaml
+check-plan:
+  type: script
+  code: |
+    var bad = nodes.plan.tasks.filter(t => !t.repo);
+    if (bad.length) return { port: "invalid", output: { bad: bad } };
+    return { port: "ok", vars: { tasks: nodes.plan.tasks } };
+  on: { ok: develop, invalid: bad }
+```
+
+`code` is the body of a function (it needs `return`) with the same scope. It
+returns `{ port, vars?, output? }`: `port` must be a key of the node's `on`,
+`vars` are merged into `vars`, `output` is `nodes.<id>.output`. It runs on the
+CP in a durable step. See [nodes/script.md](nodes/script.md).
+
+### `lib/`
+
+Every `.js` file under `lib/` is loaded before each evaluation, in file name
+order, so its functions are available by name in templates and scripts
+(`validatePlan(...)`, `renderResults(...)` in `examples/lib/demo.js`). Libraries
+must compile (`orc validate` checks) and are subject to the same limits as
+expressions. They are part of the hash.
+
+## What runs where
+
+- **Control plane (CP):** templates and scripts are always evaluated on the
+  CP, and the `script`, `wait`, `map`, `end`, `github.*`, `jira.comment` and
+  `repos.catalog` nodes run there. The CP holds the integration credentials.
+- **Edge:** `agent`, `check`, `git.sync-base`, `git.rebase` and `git.push`
+  run on an edge, in the workspace. The CP renders their templates first and
+  sends the finished values, so an edge never sees your expressions or
+  `lib/`.
+
+A node is a durable step: after a crash or restart the instance continues at
+the node it was in.
+
+## Workspace
+
+An edge node runs in a **workspace**: one or more repositories, each either
+writable on a branch or read-only. The definition sets a default; a node may
+override it. All values are templates.
+
+```yaml
+# one repository on a branch (created from `from`, else the repository base,
+# when the branch does not exist yet)
+workspace: { repo: "{{input.event.data.repo}}", branch: "bot/{{input.subject}}", from: main }
+
+# several: a plain name is a read-only checkout of the base; a mapping may be
+# writable on a branch
+workspace:
+  repos:
+    - { repo: org/specs, branch: "spec/{{vars.key}}" }
+    - org/api
+    - { repo: org/web, mode: read-only }
+
+# the whole list from a template
+workspace:
+  repos: "{{vars.catalog.map(r => r.repo)}}"
+  mode: read-only
+```
+
+| Key | Meaning |
+| --- | --- |
+| `repo` | `org/name` of the single repository. |
+| `branch` | Branch to work on (writable). |
+| `from` | Starting point when the branch does not exist yet; default the manifest `base`. |
+| `repos` | A list of entries, or a template producing one. |
+| `mode` | Only `read-only`: nothing is committed. |
+
+An entry of `repos` is a repository string (read-only at its base) or a mapping
+with these keys:
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `repo` | yes | `org/name`. |
+| `branch` | one of `branch`, `mode` | Writable on this branch (read-only if `mode: read-only` is also given). |
+| `from` | no | Start point of a new branch. |
+| `mode` | one of `branch`, `mode` | Only `read-only`. |
+
+Rules:
+
+- A node that names repositories (`repo` or `repos`) **replaces** the
+  definition's set; other keys (such as `mode`) are merged.
+- With one repository the agent works in the worktree itself; with several, in
+  a directory holding each as `<org>__<repo>`.
+- After an agent turn with a valid result, every writable repository with
+  changes is committed and pushed. The rules file of each repository on a
+  branch (`rules` of its [manifest](manifest.md)) goes into the prompt.
+- `check`, `git.push`, `git.sync-base` and `git.rebase` work on **one**
+  repository: the only writable one (or the only one). With several writable
+  repositories, give such a node its own `workspace` naming one.
+- A branch worktree is shared by every node of the instance, whatever
+  workspace it appears in.
+
+## Side chats
+
+A **side chat** is a one-off conversation with the agent of a node run ("why
+did you plan it like this?"). It is not a node: the workflow does not wait for
+it and never sees it unless a human sends feedback.
+
+- **When one opens.** In the UI, on a finished `agent` node run of a
+  **running** instance. It works only when the agent supports forking sessions
+  (the run's output then has `chat_session_id`) and the edge that ran it is
+  connected. When the instance ends, its chats become read-only history.
+- **What the agent sees.** A fork of the session as it was right after that
+  run (even if the workflow continued the session later), and a **read-only
+  snapshot** of the run's repositories at the instance's branches as they are on
+  the edge. Nothing it changes is committed or pushed. Its first prompt says it
+  is a side chat and tells it about the one tool it has,
+  `send_to_workflow(text)`.
+- **How feedback reaches the workflow.** The agent agrees the exact text with
+  the human, waits for an explicit OK, then calls `send_to_workflow`. The CP
+  raises a directed [`chat.feedback`](events.md#chatfeedback) event for that
+  instance. A workflow takes it by listing it in a `wait`:
+
+  ```yaml
+  wait-review:
+    type: wait
+    event:
+      - { type: pr.merged, match: { pr: "{{vars.pr}}" } }
+      - { type: chat.feedback }
+    timeout: 14d
+    on: { pr.merged: done, chat.feedback: replan, timeout: bad }
+  replan:
+    type: agent
+    prompt: "A human says: {{event.data.text}}\nRevise the plan."
+    on: { done: wait-review }
+  ```
+
+  If no `wait` of the instance accepts the event when it is sent, the tool
+  returns an error to the agent (which tells the human) and nothing is stored.
+  The text is `event.data.text`; `data.chat_id`, `data.node` and `data.visit`
+  say where it came from.
+
+## A complete example
+
+```yaml
+version: 1
+name: fix
+trigger: { on: issue.label_added, match: { label: bot, author: humans } }
+input: { type: object, required: [subject, event] }
+vars: { round: 0 }
+budgets: { fix: { max: 2 } }
+defaults: { on: { failed: bad, exhausted: bad } }
+workspace:
+  repo: "{{input.event.data.repo}}"
+  branch: "bot/issue-{{input.event.data.number}}"
+output: { pr: "{{nodes.pr.url}}" }
+nodes:
+  develop:
+    type: agent
+    prompt: |
+      Fix {{input.event.data.issue}}: {{input.event.data.title}}
+      {{input.event.data.description}}
+    on: { done: check }
+  check:
+    type: check
+    run: validate
+    on: { pass: push, fail: fix }
+  fix:
+    type: agent
+    session: continue(develop)
+    budget: fix
+    set: { round: "{{vars.round + 1}}" }
+    prompt: "The checks failed (round {{vars.round + 1}}): {{nodes.check.output}}"
+    on: { done: check }
+  push:
+    type: git.push
+    on: { done: pr }
+  pr:
+    type: github.pr
+    title: "Fix {{input.event.data.title}}"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }
+```
