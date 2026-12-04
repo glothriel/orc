@@ -78,7 +78,10 @@ flow on one repository). A deployment needs:
    merge: rebase                    # github.merge method; default: squash
    ```
 
-   A manifest that does not parse is an error.
+   A manifest that does not parse is an error. To leave no file in the
+   repository, keep the manifest in the definitions directory instead, as
+   `manifests/<org>/<repo>.yaml`; it replaces `.orc/repo.yaml`. See
+   [docs/manifest.md](docs/manifest.md).
 
 3. `orc.yaml` with `definitions_dir`, the `github` and/or `jira` sections and
    their webhooks (`/hooks/github`, `/hooks/jira/<token>`); pollers catch
