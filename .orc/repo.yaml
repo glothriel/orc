@@ -3,7 +3,7 @@ description: >-
   orc: a durable workflow orchestrator for coding agents. One Go binary:
   control plane (DBOS on SQLite), edges (git worktrees, checks, agents over
   ACP, sandboxes), GitHub and Jira integrations, a React UI in web/.
-  ARCHITECTURE.md describes the components and the workflow DSL.
+  ARCHITECTURE.md describes the components; docs/ the usage and the workflow reference.
 base: master
 merge: squash
 setup: ["go mod download"]
