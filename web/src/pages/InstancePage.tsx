@@ -23,6 +23,7 @@ export function InstancePage({ id, tab }: { id: string; tab: InstanceTab }) {
         {inst.subject || inst.id}
         <LinkIcons links={inst.links} />
         {inst.title && <span className="title"> {inst.title}</span>}
+        {inst.archived && <span className="tag archived">archived</span>}
       </h1>
       <div className="meta">
         <span>
@@ -131,7 +132,7 @@ const stopActions = {
 function InstanceActions({ inst, interrupting }: { inst: Instance; interrupting: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  if (inst.status !== 'running') return null
+  if (inst.status !== 'running') return inst.parent_id ? null : <ArchiveAction inst={inst} />
   const stop = (action: keyof typeof stopActions) => {
     if (!window.confirm(stopActions[action].confirm)) return
     setBusy(true)
@@ -153,6 +154,35 @@ function InstanceActions({ inst, interrupting }: { inst: Instance; interrupting:
       )}
       <button className="danger" onClick={() => stop('terminate')} disabled={busy} title="stop at once, with no handler">
         {stopActions.terminate.label}
+      </button>
+      {error && <span className="error small">{error}</span>}
+    </span>
+  )
+}
+
+// ArchiveAction archives or unarchives a finished root (POST
+// /api/instances/{id}/archive and /unarchive), confirmed first. The result
+// is kept locally: archiving emits no live update.
+function ArchiveAction({ inst }: { inst: Instance }) {
+  // the result of our own call, until the instance itself says otherwise
+  const [own, setOwn] = useState<{ from: boolean; to: boolean } | null>(null)
+  const archived = own && own.from === !!inst.archived ? own.to : !!inst.archived
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const act = (action: 'archive' | 'unarchive') => {
+    if (action === 'archive' && !window.confirm('Archive this instance? It leaves the instance list until you unarchive it.')) return
+    setBusy(true)
+    setError('')
+    postJSON<Instance>(`/api/instances/${enc(inst.id)}/${action}`, {})
+      .then((i) => setOwn({ from: !!inst.archived, to: !!i.archived }))
+      .catch((e: Error) => setError(`${action === 'archive' ? 'Archive' : 'Unarchive'}: ${e.message}`))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <span className="instance-actions">
+      {archived && <span className="tag archived">archived</span>}
+      <button onClick={() => act(archived ? 'unarchive' : 'archive')} disabled={busy}>
+        {archived ? 'Unarchive' : 'Archive'}
       </button>
       {error && <span className="error small">{error}</span>}
     </span>
