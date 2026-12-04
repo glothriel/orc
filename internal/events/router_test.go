@@ -179,3 +179,15 @@ func TestAccepting(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 }
+
+func TestRouteUntrustedCommentWakesNoWaiter(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterFixture(t)
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i1/w/1", InstanceID: "i1", Since: t0,
+		Events: []core.EventFilter{{Type: "pr.comment_added", Match: map[string]any{"author": "humans"}}}}))
+	e := core.Event{Type: "pr.comment_added", Actor: core.Actor{Login: "mallory", Untrusted: true}, At: t0}
+	require.NoError(t, f.router.Route(ctx, e)) // no Send expected
+	ok, err := f.router.Accepting(ctx, e)
+	require.NoError(t, err)
+	require.False(t, ok)
+}

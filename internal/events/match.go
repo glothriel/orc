@@ -16,7 +16,7 @@ const (
 )
 
 // Matches reports whether an event satisfies every key of match:
-// author: humans means a non-bot actor (any other author value is
+// author: humans means a non-bot, trusted actor (any other author value is
 // compared with the actor login), subject is compared with the event
 // subject and every other key with event.data[key] (a missing key does
 // not match); a list in match accepts any of its elements.
@@ -26,7 +26,7 @@ func Matches(match map[string]any, ev core.Event) bool {
 		switch k {
 		case matchAuthor:
 			if want == authorHumans {
-				if ev.Actor.Bot {
+				if ev.Actor.Bot || ev.Actor.Untrusted {
 					return false
 				}
 				continue

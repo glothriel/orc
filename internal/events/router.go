@@ -50,6 +50,9 @@ func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 	if err != nil {
 		return fmt.Errorf("subscriptions: %w", err)
 	}
+	if ev.Actor.Untrusted {
+		r.d.Logger.Debug("untrusted actor", "login", ev.Actor.Login, "type", ev.Type, "key", ev.DedupeKey)
+	}
 	for _, sub := range subs {
 		if !Accepts(sub, ev) {
 			continue
