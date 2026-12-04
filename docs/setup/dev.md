@@ -1,0 +1,41 @@
+# Setup: `orc dev`
+
+`orc dev` runs the control plane (CP) and one edge in one process, wired
+in-process (no gRPC between them). It is the laptop and evaluation setup; the
+first run is in [`../quickstart.md`](../quickstart.md).
+
+## What runs where
+
+One process, `orc dev --config orc.yaml --edge edge.yaml`:
+
+| Part | Does | Config |
+|---|---|---|
+| CP | interprets workflows durably (SQLite in `data_dir`), HTTP API, UI, webhooks `/hooks/`, `/healthz`, pollers | `orc.yaml` |
+| edge | git worktrees under `root`, checks, agents (the runner process), sandboxes | `edge.yaml` |
+
+- Ports: `listen.http` of `orc.yaml` (UI, API, webhooks). `listen.grpc` and
+  `edges:` are not used; `cp:` in `edge.yaml` is ignored.
+- No edge token: the transport is in-process.
+- The sandbox driver is `host` unless `edge.yaml` says otherwise: commands run
+  as your user, with your environment and git credentials, so `git_url` can be
+  an SSH URL, a local path or a `file://` URL. See [`sandboxes.md`](sandboxes.md).
+- Start an instance from the command line with `--start <definition>
+  [--input k=v] [--exit]`, or later with `orc start` against the API.
+- `make dev` runs the demo (fake GitHub and Jira, fake agent) with nothing
+  external; see the README.
+
+## Host requirements
+
+- OS: Linux or macOS (the `firecracker` driver: Linux only).
+- To build: Go (version in `go.mod`), Node 24 (the UI), `make`. A plain
+  `go build ./cmd/orc` works but serves no UI. Not needed to run a built binary.
+- `git` on `PATH`, with push access to the repositories as the user running orc.
+- The agent runner on `PATH` (or a path in `edge.yaml`), for Claude
+  `claude-agent-acp`, logged in or with its API key in `runners.<name>.env`.
+- Disk: bare clones and one worktree per instance under `root` (default
+  `~/.orc`); size them by your repositories.
+- Root: not needed. Docker, the docker group, `/dev/kvm` and user namespaces:
+  not needed with the `host` driver.
+- Network: outbound HTTPS to `api.github.com` and the model API; inbound only
+  if GitHub or Jira webhooks must reach `listen.http` (otherwise pollers catch
+  events with a delay; see [`../integrations/github.md`](../integrations/github.md)).
