@@ -25,6 +25,7 @@ import (
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
+	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -132,7 +133,7 @@ func (p *Puller) resolve(ctx context.Context, ref, marker string, pull pullFunc)
 // offline serves a recorded digest when the registry cannot be reached.
 func (p *Puller) offline(ref, marker string, cause error) (string, error) {
 	var herr *errcode.ErrorResponse
-	if errors.As(cause, &herr) { // the registry answered: not an outage
+	if errors.Is(cause, errdef.ErrNotFound) || (errors.As(cause, &herr) && herr.StatusCode < 500) { // the registry answered (4xx); a 5xx is an outage
 		return "", fmt.Errorf("resolve %s: %w", ref, cause)
 	}
 	d, err := readDigest(p.Cache.refPath(ref))

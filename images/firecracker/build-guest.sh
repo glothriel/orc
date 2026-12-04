@@ -33,7 +33,7 @@ docker export "$cid" | docker run --rm -i -v "$work:/out" --entrypoint bash "$RU
   e2fsck -fy /out/rootfs.ext4 >/dev/null || [ \$? -lt 4 ]
   resize2fs -M /out/rootfs.ext4 >/dev/null
   if [ $compress = 1 ]; then zstd -3 -q -T0 /out/rootfs.ext4 -o /out/rootfs.ext4.zst; fi
-  chown -R $(id -u):$(id -g) /out"
+  chmod -R a+rw /out"  # not chown: rootless docker maps uids
 
 if [[ -n $PUSH ]]; then
   (cd "$work" && push_artifact "$PUSH" "$ROOTFS_TYPE" "rootfs.ext4.zst:$ROOTFS_TYPE")

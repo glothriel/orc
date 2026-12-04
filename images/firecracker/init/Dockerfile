@@ -6,7 +6,9 @@ RUN apk add --no-cache busybox-static
 RUN mkdir -p /rootfs/bin /rootfs/orc /rootfs/proc /rootfs/sys /rootfs/dev \
       /rootfs/tmp /rootfs/ro /rootfs/data /rootfs/newroot \
     && cp /bin/busybox.static /rootfs/bin/busybox \
-    && /rootfs/bin/busybox --install -s /rootfs/bin
+    && for a in $(/rootfs/bin/busybox --list); do ln -sf busybox "/rootfs/bin/$a"; done
+# The applet links are relative: `busybox --install -s` would make them absolute
+# (/rootfs/bin/busybox), a path the initrd does not have.
 COPY init /rootfs/init
 COPY stage2 /rootfs/orc/stage2
 COPY orc-guest /rootfs/orc/orc-guest
