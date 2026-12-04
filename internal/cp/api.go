@@ -71,6 +71,8 @@ type APIDeps struct {
 	NodeRuns    NodeRunLister
 	Maps        MapLister
 	JobEvents   JobEventReader
+	// Jobs explains why a job waits; nil: no waiting reasons.
+	Jobs        core.JobStore
 	Edges       EdgeLister
 	Broadcaster Broadcaster
 	// Chats serves the side chats; nil: no chat endpoints.
@@ -265,7 +267,11 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, run := range runs {
-		detail.NodeRuns = append(detail.NodeRuns, nodeRunView(run))
+		v := nodeRunView(run)
+		if run.Status == core.NodeRunRunning && a.d.Jobs != nil {
+			v.Waiting = a.waitingReason(ctx, v.JobID)
+		}
+		detail.NodeRuns = append(detail.NodeRuns, v)
 	}
 	maps, err := a.d.Maps.List(ctx, id)
 	if err != nil {
@@ -276,6 +282,31 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 		detail.Maps = append(detail.Maps, mapView(m))
 	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+// waitingReason says what an unassigned, unfinished job waits for; "" when
+// the job is unknown, assigned or finished.
+func (a *API) waitingReason(ctx context.Context, jobID string) string {
+	job, err := a.d.Jobs.Get(ctx, jobID)
+	if err != nil || job.Edge != "" || job.Result != nil {
+		return ""
+	}
+	var params struct {
+		Runner string `json:"runner"`
+	}
+	_ = json.Unmarshal(job.Params, &params)
+	repos := make([]string, 0, len(job.Workspace.Repos))
+	for _, r := range job.Workspace.Repos {
+		repos = append(repos, r.Repo)
+	}
+	msg := "waiting for a connected edge"
+	if job.Kind == "agent" && params.Runner != "" {
+		msg += " with runner " + params.Runner
+	}
+	if len(repos) > 0 {
+		msg += " serving " + strings.Join(repos, ", ")
+	}
+	return msg
 }
 
 func (a *API) jobEvents(w http.ResponseWriter, r *http.Request) {

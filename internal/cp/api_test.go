@@ -48,6 +48,7 @@ type apiFixture struct {
 	runs      core.NodeRunStore
 	maps      core.MapStore
 	jobEvents core.JobEventStore
+	jobs      core.JobStore
 	writer    core.InstanceWriter
 }
 
@@ -58,6 +59,7 @@ func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
 	f.runs = pub.NodeRuns(memory.NewNodeRuns())
 	f.maps = pub.Maps(memory.NewMaps())
 	f.jobEvents = pub.JobEvents(memory.NewJobEvents())
+	f.jobs = memory.NewJobs()
 	f.writer = pub.Instances(f.instances, f.instances)
 	f.api = cp.NewAPI(cp.APIDeps{
 		Starter:     starterFunc(func(context.Context, core.StartRequest) (string, error) { return "x/1", nil }),
@@ -66,6 +68,7 @@ func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
 		NodeRuns:    f.runs,
 		Maps:        f.maps,
 		JobEvents:   f.jobEvents,
+		Jobs:        f.jobs,
 		Edges: edgesFunc(func() []core.EdgeInfo {
 			return []core.EdgeInfo{{ID: "laptop", Version: "v1", Repos: []string{"org/api"}, Connected: true, ActiveJobs: 1, LastSeen: t0}, {ID: "old"}}
 		}),
@@ -594,4 +597,36 @@ func TestAPIStoreErrors(t *testing.T) {
 			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 		})
 	}
+}
+
+func TestAPIWaitingReason(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	ctx := context.Background()
+	f.seed(t)
+	job := core.Job{ID: "demo/1/fan/1", InstanceID: "demo/1", Kind: "agent", Params: json.RawMessage(`{"runner":"codex"}`),
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api"}, {Repo: "org/web"}}}, CreatedAt: t0}
+	require.NoError(t, f.jobs.Put(ctx, job))
+	waiting := func() string {
+		var d cp.InstanceDetail
+		require.Equal(t, http.StatusOK, f.get(t, "/api/instances/"+url.PathEscape("demo/1"), &d))
+		for _, r := range d.NodeRuns {
+			if r.Node == "fan" {
+				return r.Waiting
+			}
+		}
+		t.Fatal("no fan run")
+		return ""
+	}
+	require.Equal(t, "waiting for a connected edge with runner codex serving org/api, org/web", waiting())
+
+	job.Edge = "laptop"
+	require.NoError(t, f.jobs.Put(ctx, job))
+	require.Empty(t, waiting())
+
+	job.Edge = ""
+	require.NoError(t, f.jobs.Put(ctx, job))
+	require.NotEmpty(t, waiting())
+	_, err := f.jobs.SetResult(ctx, job.ID, core.JobResult{Status: core.JobOK})
+	require.NoError(t, err)
+	require.Empty(t, waiting())
 }
