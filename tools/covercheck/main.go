@@ -27,7 +27,10 @@ func threshold(pkg string) float64 {
 }
 
 func excluded(pkg string) bool {
-	return !strings.HasPrefix(pkg, module+"internal/") || strings.HasSuffix(pkg, "/mocks")
+	// internal/sandbox/firecracker needs KVM and docker to run for real: its
+	// integration tests skip on CI, so it has no threshold
+	return !strings.HasPrefix(pkg, module+"internal/") || strings.HasSuffix(pkg, "/mocks") ||
+		pkg == module+"internal/sandbox/firecracker"
 }
 
 type block struct {
