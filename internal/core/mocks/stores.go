@@ -152,6 +152,44 @@ func (mr *MockInstanceWriterMockRecorder) SaveState(ctx, st any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveState", reflect.TypeOf((*MockInstanceWriter)(nil).SaveState), ctx, st)
 }
 
+// MockInstanceArchiveWriter is a mock of InstanceArchiveWriter interface.
+type MockInstanceArchiveWriter struct {
+	ctrl     *gomock.Controller
+	recorder *MockInstanceArchiveWriterMockRecorder
+	isgomock struct{}
+}
+
+// MockInstanceArchiveWriterMockRecorder is the mock recorder for MockInstanceArchiveWriter.
+type MockInstanceArchiveWriterMockRecorder struct {
+	mock *MockInstanceArchiveWriter
+}
+
+// NewMockInstanceArchiveWriter creates a new mock instance.
+func NewMockInstanceArchiveWriter(ctrl *gomock.Controller) *MockInstanceArchiveWriter {
+	mock := &MockInstanceArchiveWriter{ctrl: ctrl}
+	mock.recorder = &MockInstanceArchiveWriterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockInstanceArchiveWriter) EXPECT() *MockInstanceArchiveWriterMockRecorder {
+	return m.recorder
+}
+
+// SetArchived mocks base method.
+func (m *MockInstanceArchiveWriter) SetArchived(ctx context.Context, ids []string, archived bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetArchived", ctx, ids, archived)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetArchived indicates an expected call of SetArchived.
+func (mr *MockInstanceArchiveWriterMockRecorder) SetArchived(ctx, ids, archived any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetArchived", reflect.TypeOf((*MockInstanceArchiveWriter)(nil).SetArchived), ctx, ids, archived)
+}
+
 // MockInstanceReader is a mock of InstanceReader interface.
 type MockInstanceReader struct {
 	ctrl     *gomock.Controller

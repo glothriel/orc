@@ -47,8 +47,11 @@ type Instance struct {
 	Status         InstanceStatus
 	Output         map[string]any
 	Error          string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// Archived hides a finished root (and its descendants) from the default
+	// list; it is set by the archive service.
+	Archived  bool `json:",omitempty"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // InstanceEnd describes how an instance finished.

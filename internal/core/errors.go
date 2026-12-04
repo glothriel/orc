@@ -16,6 +16,9 @@ var (
 	ErrStepLimit = errors.New("step limit exceeded")
 	// ErrNotFound means a requested entity does not exist.
 	ErrNotFound = errors.New("not found")
+	// ErrNotArchivable means the instance cannot be archived or unarchived:
+	// it is still running or it is not a root.
+	ErrNotArchivable = errors.New("not archivable")
 	// ErrAlreadyExists means an entity with the same identity is already registered.
 	ErrAlreadyExists = errors.New("already exists")
 	// ErrInstanceEnded means the instance already ended (terminate,
