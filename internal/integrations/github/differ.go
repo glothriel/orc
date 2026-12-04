@@ -16,6 +16,7 @@ const (
 	EventLabelAdded      = "pr.label_added"
 	EventCIFailed        = "pr.ci_failed"
 	EventCIPassed        = "pr.ci_passed"
+	EventConflicted      = "pr.conflicted"
 )
 
 // Event types of issues.
@@ -65,6 +66,12 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	var out []core.Event
 	for _, l := range newLabels(p.Labels, c.Labels) {
 		out = append(out, newEvent(EventLabelAdded, l+"@"+taken, c.LabeledBy[l], map[string]any{"label": l}))
+	}
+	// Conflicts: dirty on the first read or turned dirty from a known state;
+	// unknown is never the event itself; the dedupe key keeps dirty, unknown, dirty on one commit to one event. The dedupe key
+	// is the head SHA: one event per commit.
+	if c.State == "open" && c.MergeableState == "dirty" && c.HeadSHA != "" && (prev == nil || p.MergeableState != "dirty") {
+		out = append(out, newEvent(EventConflicted, c.HeadSHA, actor{Bot: true}, map[string]any{"sha": c.HeadSHA}))
 	}
 	if prev == nil {
 		return out, nil

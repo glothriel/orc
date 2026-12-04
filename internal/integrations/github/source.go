@@ -22,12 +22,15 @@ const cursorLag = 2 * time.Minute
 
 // prState is the snapshot of a pull request (EntitySnapshot.Data).
 type prState struct {
-	Repo     string   `json:"repo"`
-	Number   int      `json:"number"`
-	State    string   `json:"state"`
-	Merged   bool     `json:"merged"`
-	MergedBy actor    `json:"merged_by"`
-	Labels   []string `json:"labels"`
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+	State  string `json:"state"`
+	Merged bool   `json:"merged"`
+	// HeadSHA and MergeableState ("dirty" = conflicts; "unknown" when null).
+	HeadSHA        string   `json:"head_sha"`
+	MergeableState string   `json:"mergeable_state"`
+	MergedBy       actor    `json:"merged_by"`
+	Labels         []string `json:"labels"`
 	// LabeledBy is who added each label last (labelActors).
 	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
 	Reviews   []rev            `json:"reviews"`
@@ -309,7 +312,11 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	st := prState{Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
+	mstate := "unknown"
+	if pr.MergeableState != nil && *pr.MergeableState != "" {
+		mstate = *pr.MergeableState
+	}
+	st := prState{HeadSHA: pr.Head.SHA, MergeableState: mstate, Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: toActor(pr.MergedBy),
 		Labels: labels, LabeledBy: by, Reviews: []rev{}, Comments: []comment{}, CI: checks}
 	byReview := map[int64][]revComment{}
 	for _, rc := range rcs {

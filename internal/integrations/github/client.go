@@ -178,7 +178,9 @@ type pull struct {
 	Labels    []label   `json:"labels"`
 	User      user      `json:"user"`
 	UpdatedAt time.Time `json:"updated_at"`
-	Head      struct {
+	// MergeableState is null while GitHub computes it.
+	MergeableState *string `json:"mergeable_state"`
+	Head           struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
 }
