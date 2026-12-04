@@ -130,6 +130,9 @@ func (s *Instances) List(ctx context.Context, f core.InstanceFilter) ([]core.Ins
 	if f.RootsOnly {
 		q += ` AND parent_id = ''`
 	}
+	if f.ChildrenOnly {
+		q += ` AND parent_id != ''`
+	}
 	q += ` ORDER BY id`
 	rows, err := s.d.db.QueryContext(ctx, q, args...)
 	return many[core.Instance](rows, err)

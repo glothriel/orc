@@ -66,6 +66,8 @@ type InstanceFilter struct {
 	ParentID   string
 	// RootsOnly limits the result to instances without a parent.
 	RootsOnly bool
+	// ChildrenOnly limits the result to instances with a parent.
+	ChildrenOnly bool
 }
 
 // InstanceState is the interpreter state, derived from the journal.

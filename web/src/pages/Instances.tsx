@@ -5,15 +5,36 @@ import { OneLine } from '../AttentionLine'
 import { Link, LinkIcons, Since, Status } from '../components'
 import { instancePath, navigate } from '../router'
 
+const countOrder = ['blocked', 'failed', 'waiting', 'working', 'done'] as const
+
+function counters(i: Instance): string {
+  return countOrder
+    .filter((s) => i.counts?.[s])
+    .map((s) => `${i.counts?.[s]} ${s}`)
+    .join(' · ')
+}
+
+// anyMatch: the instance or a descendant matches the chip.
+function anyMatch(i: Instance, f: AttentionFilter): boolean {
+  return matchesFilter(i, f) || (i.children ?? []).some((c) => anyMatch(c, f))
+}
+
+// descMatch: a descendant matches the chip.
+function descMatch(i: Instance, f: AttentionFilter): boolean {
+  return (i.children ?? []).some((c) => anyMatch(c, f))
+}
+
 export function InstancesPage() {
   const [filter, setFilter] = useState<AttentionFilter>('open')
   const [list, setList] = useState<Instance[] | null>(null)
   const [error, setError] = useState('')
+  // the user's choice per instance ID: true opened, false collapsed
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     const ctl = new AbortController()
     const load = () =>
-      getJSON<Instance[]>('/api/instances', ctl.signal)
+      getJSON<Instance[]>('/api/instances?tree=1', ctl.signal)
         .then((l) => {
           setList(l)
           setError('')
@@ -30,8 +51,56 @@ export function InstancesPage() {
   }, [])
 
   const all = list ?? []
-  const shown = all.filter((i) => matchesFilter(i, filter))
-  const needs = all.filter((i) => matchesFilter(i, 'needs')).length
+  const shown = all.filter((i) => anyMatch(i, filter))
+  const needs = all.filter((i) => anyMatch(i, 'needs')).length
+
+  const rows = (i: Instance, depth: number): React.ReactNode[] => {
+    const kids = i.children ?? []
+    const open = opened[i.id] ?? descMatch(i, filter)
+    const a = attentionOf(i)
+    const c = counters(i)
+    const out: React.ReactNode[] = [
+      <tr key={i.id} className={'row-link' + (depth > 0 ? ' child-row' : '')} onClick={() => navigate(instancePath(i.id))}>
+        <td style={{ paddingLeft: depth ? 10 + depth * 22 : undefined }}>
+          <span className="nowrap">
+            {kids.length > 0 ? (
+              <button
+                className="toggle"
+                aria-label={open ? 'Collapse' : 'Expand'}
+                aria-expanded={open}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setOpened({ ...opened, [i.id]: !open })
+                }}
+              >
+                {open ? '▾' : '▸'}
+              </button>
+            ) : (
+              <span className="toggle spacer" />
+            )}
+            <Link to={instancePath(i.id)} className="subject" title={i.id}>
+              {i.subject || i.id}
+            </Link>
+            <LinkIcons links={i.links} stopPropagation />
+            {c && <span className="muted small counts">{c}</span>}
+          </span>
+          {i.title && <div className="muted small">{i.title}</div>}
+        </td>
+        <td>{i.definition}</td>
+        <td>
+          <Status status={a.state} />
+        </td>
+        <td>
+          <OneLine a={a} />
+        </td>
+        <td>
+          <Since at={a.since} />
+        </td>
+      </tr>,
+    ]
+    if (open) for (const k of kids) out.push(...rows(k, depth + 1))
+    return out
+  }
 
   return (
     <main className="page">
@@ -61,36 +130,10 @@ export function InstancesPage() {
             </tr>
           </thead>
           <tbody>
-            {shown.map((i) => {
-              const a = attentionOf(i)
-              return (
-                <tr key={i.id} className="row-link" onClick={() => navigate(instancePath(i.id))}>
-                  <td>
-                    <span className="nowrap">
-                      <Link to={instancePath(i.id)} className="subject" title={i.id}>
-                        {i.subject || i.id}
-                      </Link>
-                      <LinkIcons links={i.links} stopPropagation />
-                    </span>
-                    {i.title && <div className="muted small">{i.title}</div>}
-                  </td>
-                  <td>{i.definition}</td>
-                  <td>
-                    <Status status={a.state} />
-                  </td>
-                  <td>
-                    <OneLine a={a} />
-                  </td>
-                  <td>
-                    <Since at={a.since} />
-                  </td>
-                </tr>
-              )
-            })}
+            {shown.flatMap((i) => rows(i, 0))}
           </tbody>
         </table>
       )}
-      <p className="muted small footnote">Roots only: map children are on their parent's page.</p>
     </main>
   )
 }

@@ -59,12 +59,13 @@ func attentionRank(state string) int {
 // attentionDeriver derives attention on read. It memoizes per instance,
 // so one is made per request.
 type attentionDeriver struct {
-	d    APIDeps
-	memo map[string]*AttentionView
+	d       APIDeps
+	memo    map[string]*AttentionView
+	ownMemo map[string]*AttentionView
 }
 
 func newAttentionDeriver(d APIDeps) *attentionDeriver {
-	return &attentionDeriver{d: d, memo: map[string]*AttentionView{}}
+	return &attentionDeriver{d: d, memo: map[string]*AttentionView{}, ownMemo: map[string]*AttentionView{}}
 }
 
 // of returns the attention of an instance: from the status when it ended
@@ -80,6 +81,40 @@ func (a *attentionDeriver) of(ctx context.Context, inst core.Instance) (*Attenti
 		return nil, err
 	}
 	a.memo[inst.ID] = v
+	return v, nil
+}
+
+// ownOf is the attention of an instance by itself, not bubbled from its
+// children (running: its own node or wait; failed: its own failure;
+// ended: done). Memoized apart from of.
+func (a *attentionDeriver) ownOf(ctx context.Context, inst core.Instance) (*AttentionView, error) {
+	if v, ok := a.ownMemo[inst.ID]; ok {
+		return v, nil
+	}
+	var v *AttentionView
+	switch inst.Status {
+	case core.InstanceRunning:
+		st, err := a.d.Instances.State(ctx, inst.ID)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+		case err != nil:
+			return nil, fmt.Errorf("instance state: %w", err)
+		default:
+			o, err := a.own(ctx, inst, st)
+			if err != nil {
+				return nil, err
+			}
+			v = &o
+		}
+	case core.InstanceFailed:
+		var err error
+		if v, err = a.failedWith(ctx, inst, false); err != nil {
+			return nil, err
+		}
+	default:
+		v = &AttentionView{State: AttentionDone, Since: inst.UpdatedAt}
+	}
+	a.ownMemo[inst.ID] = v
 	return v, nil
 }
 
@@ -134,6 +169,12 @@ func (a *attentionDeriver) running(ctx context.Context, inst core.Instance) (*At
 // or, when that visit is a map's, the first of its failed items'
 // children; the instance's error when it has no recorded failure.
 func (a *attentionDeriver) failed(ctx context.Context, inst core.Instance) (*AttentionView, error) {
+	return a.failedWith(ctx, inst, true)
+}
+
+// failedWith is failed; without descend it stops at the instance's own
+// failure.
+func (a *attentionDeriver) failedWith(ctx context.Context, inst core.Instance, descend bool) (*AttentionView, error) {
 	v := AttentionView{State: AttentionFailed, Reason: inst.Error, Since: inst.UpdatedAt}
 	st, err := a.d.Instances.State(ctx, inst.ID)
 	if errors.Is(err, core.ErrNotFound) {
@@ -149,6 +190,9 @@ func (a *attentionDeriver) failed(ctx context.Context, inst core.Instance) (*Att
 	v.Node, v.Visit = f.Node, f.Visit
 	if why := failureWhy(f); why != "" {
 		v.Reason = why
+	}
+	if !descend {
+		return &v, nil
 	}
 	maps, err := a.d.Maps.List(ctx, inst.ID)
 	if err != nil {
