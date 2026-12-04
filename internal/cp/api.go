@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -299,15 +300,127 @@ func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 	out := make([]InstanceView, 0, len(list))
 	att := newAttentionDeriver(a.d)
 	views := a.newViewer()
+	tree := q.Get("tree") == "1" && f.RootsOnly
+	var kids map[string][]core.Instance
+	filter := q.Get("filter")
+	if tree {
+		if kids, err = a.descendants(r.Context(), list); err != nil {
+			a.internal(w, "list descendants", err)
+			return
+		}
+	}
 	for _, inst := range list {
 		v := views.instanceView(r.Context(), inst)
 		if v.Attention, err = att.of(r.Context(), inst); err != nil {
 			a.internal(w, "attention", err)
 			return
 		}
+		if tree {
+			if err = a.fillTree(r.Context(), &v, inst, kids, att, views, filter); err != nil {
+				a.internal(w, "tree", err)
+				return
+			}
+		}
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// descendants lists the map descendants of the roots with one query,
+// grouped by parent and sorted like roots; only those reachable from the
+// roots are kept.
+func (a *API) descendants(ctx context.Context, roots []core.Instance) (map[string][]core.Instance, error) {
+	all, err := a.d.Instances.List(ctx, core.InstanceFilter{ChildrenOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("list: %w", err)
+	}
+	byParent := map[string][]core.Instance{}
+	for _, c := range all {
+		byParent[c.ParentID] = append(byParent[c.ParentID], c)
+	}
+	kept := map[string][]core.Instance{}
+	var walk func(id string)
+	walk = func(id string) {
+		cs := byParent[id]
+		if len(cs) == 0 {
+			return
+		}
+		sort.SliceStable(cs, func(i, j int) bool { return cs[i].UpdatedAt.After(cs[j].UpdatedAt) })
+		kept[id] = cs
+		for _, c := range cs {
+			walk(c.ID)
+		}
+	}
+	for _, r := range roots {
+		walk(r.ID)
+	}
+	return kept, nil
+}
+
+// fillTree sets the children (recursively), the counts and the matches of
+// a row. A root keeps its bubbled attention; children carry their own.
+func (a *API) fillTree(ctx context.Context, v *InstanceView, inst core.Instance, kids map[string][]core.Instance,
+	att *attentionDeriver, views *viewer, filter string) error {
+	m := matchesFilter(*v, filter)
+	v.Matches = &m
+	if def := views.def(ctx, inst); def != nil {
+		runs, err := a.d.NodeRuns.List(ctx, inst.ID)
+		if err != nil {
+			return fmt.Errorf("node runs: %w", err)
+		}
+		for _, run := range runs {
+			v.Links = append(v.Links, a.outputLinks(*def, run)...)
+		}
+	}
+	for _, c := range kids[inst.ID] {
+		cv := views.instanceView(ctx, c)
+		var err error
+		if cv.Attention, err = att.ownOf(ctx, c); err != nil {
+			return err
+		}
+		if err = a.fillTree(ctx, &cv, c, kids, att, views, filter); err != nil {
+			return err
+		}
+		v.Children = append(v.Children, cv)
+		if v.Counts == nil {
+			v.Counts = map[string]int{}
+		}
+		v.Counts[attentionState(cv)]++
+		for s, n := range cv.Counts {
+			v.Counts[s] += n
+		}
+	}
+	return nil
+}
+
+// attentionState is the state of a row's attention, made from its status
+// when it has none (an instance without state yet).
+func attentionState(v InstanceView) string {
+	if v.Attention != nil {
+		return v.Attention.State
+	}
+	switch v.Status {
+	case string(core.InstanceRunning):
+		return AttentionWorking
+	case string(core.InstanceFailed):
+		return AttentionFailed
+	}
+	return AttentionDone
+}
+
+// matchesFilter is the chip filter of the UI: open (the default), all,
+// needs, or one attention state.
+func matchesFilter(v InstanceView, filter string) bool {
+	s := attentionState(v)
+	switch filter {
+	case "all":
+		return true
+	case "", "open":
+		return s != AttentionDone
+	case "needs":
+		return s == AttentionBlocked || s == AttentionWaiting
+	}
+	return s == filter
 }
 
 func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
@@ -480,22 +593,29 @@ func (vw *viewer) instanceView(ctx context.Context, inst core.Instance) Instance
 	return v
 }
 
-// title renders the definition's title template with the instance input
-// (only input is in scope); "" when there is none or it does not render.
-func (vw *viewer) title(ctx context.Context, inst core.Instance) string {
-	if vw.a.d.Eval == nil || vw.a.d.Definitions == nil {
-		return ""
-	}
+// def is the definition of the instance, read once per request; nil when
+// it is gone.
+func (vw *viewer) def(ctx context.Context, inst core.Instance) *core.Definition {
 	def, ok := vw.defs[inst.DefinitionHash]
 	if !ok {
 		d, err := vw.a.d.Definitions.Get(ctx, inst.DefinitionHash)
 		if err == nil {
 			def = &d
 		} else if !errors.Is(err, core.ErrNotFound) {
-			vw.a.d.Logger.Warn("title: definition", "instance", inst.ID, "err", err)
+			vw.a.d.Logger.Warn("definition", "instance", inst.ID, "err", err)
 		}
 		vw.defs[inst.DefinitionHash] = def
 	}
+	return def
+}
+
+// title renders the definition's title template with the instance input
+// (only input is in scope); "" when there is none or it does not render.
+func (vw *viewer) title(ctx context.Context, inst core.Instance) string {
+	if vw.a.d.Eval == nil || vw.a.d.Definitions == nil {
+		return ""
+	}
+	def := vw.def(ctx, inst)
 	if def == nil || def.Title == "" {
 		return ""
 	}

@@ -132,6 +132,8 @@ func matches(inst core.Instance, f core.InstanceFilter) bool {
 		return false
 	case f.RootsOnly && inst.ParentID != "":
 		return false
+	case f.ChildrenOnly && inst.ParentID == "":
+		return false
 	}
 	return true
 }

@@ -33,6 +33,11 @@ type InstanceView struct {
 	Attention *AttentionView `json:"attention,omitempty"`
 	// Links point to external systems (the subject).
 	Links []core.Link `json:"links,omitempty"`
+	// Tree mode only (GET /api/instances?tree=1): the map descendants, the
+	// descendants per attention state and whether the row matches the filter.
+	Children []InstanceView `json:"children,omitempty"`
+	Counts   map[string]int `json:"counts,omitempty"`
+	Matches  *bool          `json:"matches,omitempty"`
 }
 
 // StateView is the interpreter state of an instance.
