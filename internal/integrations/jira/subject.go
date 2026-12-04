@@ -25,5 +25,5 @@ func (l SubjectLinks) SubjectLink(subject string) (core.Link, bool) {
 	if !ok || !issueKey.MatchString(key) {
 		return core.Link{}, false
 	}
-	return core.Link{Label: key, URL: l.base + "/browse/" + key, System: SourceName}, true
+	return core.Link{Label: key, URL: l.base + "/browse/" + key, System: SourceName, Kind: core.LinkKindIssue}, true
 }

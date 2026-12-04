@@ -28,7 +28,16 @@ type Link struct {
 	Label  string `json:"label"`
 	URL    string `json:"url"`
 	System string `json:"system"`
+	// Kind says what the link points to: one of the LinkKind constants.
+	Kind string `json:"kind"`
 }
+
+// Kinds of Link.
+const (
+	LinkKindIssue       = "issue"
+	LinkKindPullRequest = "pull_request"
+	LinkKindComment     = "comment"
+)
 
 // OutputLinker is optionally implemented by node types whose output holds
 // a link.

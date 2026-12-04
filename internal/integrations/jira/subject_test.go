@@ -13,7 +13,7 @@ func TestSubjectLink(t *testing.T) {
 	links := jira.NewSubjectLinks("https://acme.atlassian.net/")
 	l, ok := links.SubjectLink("jira:DEVOPS-7797")
 	require.True(t, ok)
-	require.Equal(t, core.Link{Label: "DEVOPS-7797", URL: "https://acme.atlassian.net/browse/DEVOPS-7797", System: "jira"}, l)
+	require.Equal(t, core.Link{Label: "DEVOPS-7797", URL: "https://acme.atlassian.net/browse/DEVOPS-7797", System: "jira", Kind: core.LinkKindIssue}, l)
 	l, ok = links.SubjectLink("jira:A1_B-2")
 	require.True(t, ok)
 	require.Equal(t, "https://acme.atlassian.net/browse/A1_B-2", l.URL)

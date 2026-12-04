@@ -427,6 +427,9 @@ func (a *API) fillTree(ctx context.Context, v *InstanceView, inst core.Instance,
 			return err
 		}
 		v.Children = append(v.Children, cv)
+		if attentionState(cv) != AttentionDone {
+			v.Links = append(v.Links, cv.Links...)
+		}
 		if v.Counts == nil {
 			v.Counts = map[string]int{}
 		}
@@ -435,7 +438,25 @@ func (a *API) fillTree(ctx context.Context, v *InstanceView, inst core.Instance,
 			v.Counts[s] += n
 		}
 	}
+	v.Links = dedupeLinks(v.Links)
 	return nil
+}
+
+// dedupeLinks drops the links whose URL an earlier link already has.
+func dedupeLinks(links []core.Link) []core.Link {
+	if len(links) < 2 {
+		return links
+	}
+	seen := make(map[string]bool, len(links))
+	out := links[:0:0]
+	for _, l := range links {
+		if seen[l.URL] {
+			continue
+		}
+		seen[l.URL] = true
+		out = append(out, l)
+	}
+	return out
 }
 
 // attentionState is the state of a row's attention, made from its status

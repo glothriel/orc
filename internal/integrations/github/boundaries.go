@@ -195,5 +195,5 @@ func (SubjectLinks) SubjectLink(subject string) (core.Link, bool) {
 	if n, err := strconv.Atoi(num); err != nil || n <= 0 {
 		return core.Link{}, false
 	}
-	return core.Link{Label: repo + "#" + num, URL: "https://github.com/" + repo + "/issues/" + num, System: "github"}, true
+	return core.Link{Label: repo + "#" + num, URL: "https://github.com/" + repo + "/issues/" + num, System: "github", Kind: core.LinkKindIssue}, true
 }

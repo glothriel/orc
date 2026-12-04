@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
+import type { InstanceLink } from './api'
 import { navigate } from './router'
 import { age, formatTime, hhmm, useNow } from './time'
 
@@ -24,22 +25,34 @@ export function JSONView({ value }: { value: unknown }) {
   return <pre className="json">{JSON.stringify(value, null, 2)}</pre>
 }
 
-const SYSTEM_ICONS: Record<string, ReactNode> = {
-  github: (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
-    </svg>
+const octicon = (...paths: string[]) => (
+  <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+    {paths.map((d) => (
+      <path key={d} d={d} />
+    ))}
+  </svg>
+)
+
+// LINK_ICONS is keyed by "system/kind"; pairs not listed fall back to ↗.
+const LINK_ICONS: Record<string, ReactNode> = {
+  'github/issue': octicon(
+    'M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
+    'M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z',
   ),
-  jira: (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
-      <path d="M15.4 7.4 8.6.6 8 0 2.9 5.1.6 7.4a.8.8 0 0 0 0 1.2l4.7 4.7L8 16l5.1-5.1.1-.1 2.2-2.2a.8.8 0 0 0 0-1.2zM8 10.2 5.8 8 8 5.8 10.2 8z" />
-    </svg>
+  'github/pull_request': octicon(
+    'M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z',
+  ),
+  'github/comment': octicon(
+    'M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z',
+  ),
+  'jira/issue': octicon(
+    'M15.4 7.4 8.6.6 8 0 2.9 5.1.6 7.4a.8.8 0 0 0 0 1.2l4.7 4.7L8 16l5.1-5.1.1-.1 2.2-2.2a.8.8 0 0 0 0-1.2zM8 10.2 5.8 8 8 5.8 10.2 8z',
   ),
 }
 
-// LinkIcon shows an external link as its system's icon, the label as tooltip, and ↗ for unknown systems.
-export function LinkIcon({ link, stopPropagation }: { link: { label: string; url: string; system?: string }; stopPropagation?: boolean }) {
-  const icon = (link.system && SYSTEM_ICONS[link.system]) || '↗'
+// LinkIcon shows an external link as the icon of its system and kind, the label as tooltip, and ↗ for unknown pairs.
+export function LinkIcon({ link, stopPropagation }: { link: InstanceLink; stopPropagation?: boolean }) {
+  const icon = LINK_ICONS[`${link.system ?? ''}/${link.kind ?? ''}`] ?? '↗'
   return (
     <a
       className="ext link-icon"
@@ -55,11 +68,11 @@ export function LinkIcon({ link, stopPropagation }: { link: { label: string; url
   )
 }
 
-export function LinkIcons({ links, stopPropagation }: { links?: { label: string; url: string; system?: string }[]; stopPropagation?: boolean }) {
+export function LinkIcons({ links, stopPropagation }: { links?: InstanceLink[]; stopPropagation?: boolean }) {
   return (
     <>
       {links?.map((l) => (
-        <LinkIcon key={l.url} link={l} stopPropagation={stopPropagation} />
+        <LinkIcon key={`${l.url}|${l.kind ?? ''}`} link={l} stopPropagation={stopPropagation} />
       ))}
     </>
   )
