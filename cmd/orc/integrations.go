@@ -248,7 +248,7 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Instances: s.db.Instances(), Definitions: s.db.Definitions(),
+	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Archiver: cp.NewArchiveService(s.db.Instances(), s.db.Instances()), Instances: s.db.Instances(), Definitions: s.db.Definitions(),
 		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Subscriptions: s.db.Subscriptions(), SubjectLinkers: s.linkers, NodeTypes: s.types, Eval: s.eval, Edges: s.registry,
 		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
 		apiCfg)
