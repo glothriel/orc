@@ -1,7 +1,7 @@
 // Live instance detail: the SSE stream is opened first and the snapshot
 // loaded on every (re)connect; events that arrive while the snapshot is
 // loading are applied on top of it, so no change is lost.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { type Instance, type InstanceDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
 
 type Change =
@@ -31,6 +31,11 @@ export function useInstance(id: string): { detail: InstanceDetail | null; error:
   const [detail, setDetail] = useState<InstanceDetail | null>(null)
   const [error, setError] = useState('')
   const [live, setLive] = useState(false)
+  const runningRef = useRef(false)
+  const running = detail?.instance.status === 'running'
+  useEffect(() => {
+    runningRef.current = running
+  }, [running])
 
   useEffect(() => {
     let closed = false
@@ -53,6 +58,10 @@ export function useInstance(id: string): { detail: InstanceDetail | null; error:
           if (!closed && e.name !== 'AbortError') setError(e.message)
         })
     }
+    // the stream does not cover map children: poll while running
+    const timer = window.setInterval(() => {
+      if (!closed && runningRef.current) load()
+    }, 5000)
     es.onopen = () => {
       setLive(true)
       load()
@@ -63,10 +72,13 @@ export function useInstance(id: string): { detail: InstanceDetail | null; error:
         const c = { kind, data: JSON.parse((ev as MessageEvent<string>).data) } as Change
         if (pending) pending.push(c)
         else setDetail((d) => (d ? apply(d, c) : d))
+        // a child's attention is not pushed: refetch when state or map change
+        if (kind === 'state' || kind === 'map') load()
       })
     }
     return () => {
       closed = true
+      window.clearInterval(timer)
       ctl?.abort()
       es.close()
     }

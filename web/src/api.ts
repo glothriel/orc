@@ -45,6 +45,16 @@ export type State = {
   event: unknown
   // the instance took an interrupt: its interrupted route runs
   interrupted?: boolean
+  // the last failed node visit, set while a wait after it blocks
+  failure?: Failure | null
+}
+
+export type Failure = {
+  node: string
+  visit: number
+  port: string
+  budget?: { name: string; max: number } | null
+  error?: string
 }
 
 export type NodeRun = {
