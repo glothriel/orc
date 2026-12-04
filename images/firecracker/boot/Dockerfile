@@ -1,5 +1,5 @@
 # The initrd of the microVM: a static busybox, /init (stage 1), the stage-2
-# script and orc-guest. Exported as a newc cpio by build-init.sh.
+# script and orc-guest. Exported as a newc cpio by build-boot.sh.
 # The build context holds orc-guest (a static binary built by the caller).
 FROM alpine:3.22
 RUN apk add --no-cache busybox-static

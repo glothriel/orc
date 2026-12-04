@@ -58,19 +58,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: runner and guest-base images
+      - name: runner and sandbox images
         working-directory: images/firecracker
         run: |
-          # the runner (firecracker binary) is also what build-guest.sh/build-init.sh run in
-          docker build -t orc-fc-runner runner/
-          docker tag orc-fc-runner "$REGISTRY/fc-runner:$VERSION"
-          docker build -t orc-fc-guest-base guest/
-          docker tag orc-fc-guest-base "$REGISTRY/guest-base:$VERSION"
-          docker push "$REGISTRY/fc-runner:$VERSION"
-          docker push "$REGISTRY/guest-base:$VERSION"
-      - name: guest artifact
+          # the runner (firecracker binary) is also what build-rootfs.sh/build-boot.sh run in
+          docker build -t orc-sandbox-runner runner/
+          docker tag orc-sandbox-runner "$REGISTRY/sandbox-runner:$VERSION"
+          docker build -t orc-sandbox sandbox/
+          docker tag orc-sandbox "$REGISTRY/sandbox:$VERSION"
+          docker push "$REGISTRY/sandbox-runner:$VERSION"
+          docker push "$REGISTRY/sandbox:$VERSION"
+      - name: sandbox-rootfs artifact
         working-directory: images/firecracker
-        run: ./build-guest.sh --push "$REGISTRY/guest:$VERSION" guest/
-      - name: guest-init artifact
+        run: ./build-rootfs.sh --push "$REGISTRY/sandbox-rootfs:$VERSION" sandbox/
+      - name: sandbox-boot artifact
         working-directory: images/firecracker
-        run: ./build-init.sh --push "$REGISTRY/guest-init:$VERSION"
+        run: ./build-boot.sh --push "$REGISTRY/sandbox-boot:$VERSION"

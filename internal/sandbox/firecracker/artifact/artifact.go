@@ -1,4 +1,4 @@
-// Package artifact resolves guest and init OCI artifacts to digest-keyed
+// Package artifact resolves the sandbox rootfs and boot OCI artifacts to digest-keyed
 // directories in a local cache, pulling them from a registry when needed.
 //
 // Layout of the cache directory:
@@ -36,10 +36,10 @@ import (
 
 // Media types of the artifacts.
 const (
-	TypeGuest  = "application/vnd.orc.guest.rootfs.v1.ext4+zstd"
-	TypeInit   = "application/vnd.orc.guest.init.v1"
-	TypeKernel = "application/vnd.orc.guest.kernel.v1"
-	TypeInitrd = "application/vnd.orc.guest.initrd.v1"
+	TypeRootfs = "application/vnd.orc.sandbox.rootfs.v1.ext4+zstd"
+	TypeBoot   = "application/vnd.orc.sandbox.boot.v1"
+	TypeKernel = "application/vnd.orc.sandbox.kernel.v1"
+	TypeBootrd = "application/vnd.orc.sandbox.initrd.v1"
 )
 
 // File names inside a digest directory.
@@ -71,14 +71,14 @@ type Puller struct {
 	PlainHTTP bool
 }
 
-// Guest returns the directory holding rootfs.ext4 for ref.
-func (p *Puller) Guest(ctx context.Context, ref string) (string, error) {
-	return p.resolve(ctx, ref, FileRootfs, p.pullGuest)
+// Rootfs returns the directory holding rootfs.ext4 for ref.
+func (p *Puller) Rootfs(ctx context.Context, ref string) (string, error) {
+	return p.resolve(ctx, ref, FileRootfs, p.pullRootfs)
 }
 
-// Init returns the directory holding vmlinux and initrd.cpio for ref.
-func (p *Puller) Init(ctx context.Context, ref string) (string, error) {
-	return p.resolve(ctx, ref, FileKernel, p.pullInit)
+// Boot returns the directory holding vmlinux and initrd.cpio for ref.
+func (p *Puller) Boot(ctx context.Context, ref string) (string, error) {
+	return p.resolve(ctx, ref, FileKernel, p.pullBoot)
 }
 
 type pullFunc func(ctx context.Context, repo *remote.Repository, manifest []byte, dir string) error
@@ -246,12 +246,12 @@ func layerOf(m ocispec.Manifest, mediaType string) *ocispec.Descriptor {
 	return nil
 }
 
-func (p *Puller) pullGuest(ctx context.Context, repo *remote.Repository, manifest []byte, dir string) error {
-	m, err := parseManifest(manifest, TypeGuest, TypeGuest)
+func (p *Puller) pullRootfs(ctx context.Context, repo *remote.Repository, manifest []byte, dir string) error {
+	m, err := parseManifest(manifest, TypeRootfs, TypeRootfs)
 	if err != nil {
 		return err
 	}
-	layer := layerOf(m, TypeGuest)
+	layer := layerOf(m, TypeRootfs)
 	rc, err := repo.Fetch(ctx, *layer)
 	if err != nil {
 		return fmt.Errorf("fetch rootfs layer: %w", err)
@@ -284,12 +284,12 @@ func (p *Puller) pullGuest(ctx context.Context, repo *remote.Repository, manifes
 	return nil
 }
 
-func (p *Puller) pullInit(ctx context.Context, repo *remote.Repository, manifest []byte, dir string) error {
-	m, err := parseManifest(manifest, TypeInit, TypeKernel, TypeInitrd)
+func (p *Puller) pullBoot(ctx context.Context, repo *remote.Repository, manifest []byte, dir string) error {
+	m, err := parseManifest(manifest, TypeBoot, TypeKernel, TypeBootrd)
 	if err != nil {
 		return err
 	}
-	for typ, name := range map[string]string{TypeKernel: FileKernel, TypeInitrd: FileInitrd} {
+	for typ, name := range map[string]string{TypeKernel: FileKernel, TypeBootrd: FileInitrd} {
 		if err := fetchFile(ctx, repo, *layerOf(m, typ), filepath.Join(dir, name)); err != nil {
 			return err
 		}

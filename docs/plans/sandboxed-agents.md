@@ -112,7 +112,7 @@ Done (A2):
 
 ### D. Guest image and Firecracker end to end (done)
 
-- Guest image (`images/firecracker/guest`): node, npm, ripgrep and
+- Guest image (`images/firecracker/sandbox`, formerly `guest`): node, npm, ripgrep and
   `@agentclientprotocol/claude-agent-acp` (pinned, build arg
   `CLAUDE_AGENT_ACP_VERSION`; its SDK brings Claude Code's musl build).
   No orc binary inside.

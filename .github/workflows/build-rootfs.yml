@@ -1,16 +1,16 @@
-# Reusable workflow: builds a Dockerfile into an orc guest artifact (an ext4
+# Reusable workflow: builds a Dockerfile (FROM orc's sandbox image) into a sandbox-rootfs artifact (an ext4
 # rootfs, no root needed) and pushes it to a registry. Example:
 #
 #   jobs:
-#     guest:
+#     sandbox:
 #       permissions: {contents: read, packages: write}
-#       uses: glothriel/orc/.github/workflows/build-guest.yml@v1.2.3
+#       uses: glothriel/orc/.github/workflows/build-rootfs.yml@v1.2.3
 #       with:
-#         context: guest
-#         ref: ghcr.io/acme/orc-guest:latest
+#         context: sandbox
+#         ref: ghcr.io/acme/orc-sandbox-rootfs:latest
 #
-# The Dockerfile should start FROM ghcr.io/glothriel/orc/guest-base:<version>.
-name: build-guest
+# The Dockerfile should start FROM ghcr.io/glothriel/orc/sandbox:<version>.
+name: build-rootfs
 on:
   workflow_call:
     inputs:
@@ -19,11 +19,11 @@ on:
         type: string
         default: .
       ref:
-        description: Artifact reference to push, e.g. ghcr.io/acme/orc-guest:latest
+        description: Artifact reference to push, e.g. ghcr.io/acme/orc-sandbox-rootfs:latest
         type: string
         required: true
       orc-ref:
-        description: Ref of glothriel/orc whose build scripts to use (match the guest-base version)
+        description: Ref of glothriel/orc whose build scripts to use (match the sandbox version)
         type: string
         default: master
       registry:
@@ -60,9 +60,9 @@ jobs:
           username: ${{ secrets.registry-username || github.actor }}
           password: ${{ secrets.registry-password || github.token }}
       - name: build the runner image
-        run: docker build -t orc-fc-runner orc/images/firecracker/runner/
-      - name: build and push the guest
+        run: docker build -t orc-sandbox-runner orc/images/firecracker/runner/
+      - name: build and push the sandbox rootfs
         env:
           CONTEXT: ${{ inputs.context }}
           REF: ${{ inputs.ref }}
-        run: orc/images/firecracker/build-guest.sh --push "$REF" "src/$CONTEXT"
+        run: orc/images/firecracker/build-rootfs.sh --push "$REF" "src/$CONTEXT"

@@ -89,7 +89,7 @@ runners:
 sandbox:
   driver: host
   services: [anthropic, git]
-  firecracker: { guest_image: ghcr.io/acme/orc-guest:latest, vcpus: 2, memory_mib: 2048 }
+  firecracker: { rootfs: ghcr.io/acme/orc-guest:latest, vcpus: 2, memory_mib: 2048 }
 ```
 
 | Key | Default | Meaning |
@@ -105,9 +105,9 @@ sandbox:
 | `runners.<name>.args`, `.env` | none | Arguments and extra environment of the command. |
 | `sandbox.driver` | `host` | `host` (a process of the edge's user, no isolation) or `firecracker` (a microVM). See [sandboxes](setup/sandboxes.md). |
 | `sandbox.services` | none | `egress` service names a sandbox may call. |
-| `sandbox.firecracker.guest_image` | `ghcr.io/glothriel/orc/guest:<version>` (`local:guest` in a dev build) | Guest rootfs artifact; `local:<name>` names a cache entry. Build your own: [sandboxes](setup/sandboxes.md). |
-| `sandbox.firecracker.init_image` | `ghcr.io/glothriel/orc/guest-init:<version>` (`local:guest-init`) | Kernel and initrd artifact. |
-| `sandbox.firecracker.image` | `ghcr.io/glothriel/orc/fc-runner:<version>` (`orc-fc-runner`) | Runner docker image. |
+| `sandbox.firecracker.rootfs` | `ghcr.io/glothriel/orc/sandbox-rootfs:<version>` (`local:sandbox-rootfs` in a dev build) | Root filesystem artifact (the `sandbox` image as ext4); `local:<name>` names a cache entry. Build your own: [sandboxes](setup/sandboxes.md). |
+| `sandbox.firecracker.boot` | `ghcr.io/glothriel/orc/sandbox-boot:<version>` (`local:sandbox-boot`) | Kernel and initrd artifact. |
+| `sandbox.firecracker.runner` | `ghcr.io/glothriel/orc/sandbox-runner:<version>` (`orc-sandbox-runner`) | Runner docker image. |
 | `sandbox.firecracker.cache` | `~/.orc/artifacts` | Where pulled artifacts are stored (by digest). `orc sandbox pull` fills it. Registry credentials come from the docker config. |
 | `sandbox.firecracker.vcpus`, `memory_mib` | `2` and `2048` | vCPUs and memory of the microVM. |
 
@@ -146,7 +146,7 @@ Only the CP holds GitHub, Jira and provider credentials; an edge holds only its 
 
 **`git` fails with the repository not allowed**: the repository is not in `egress.git.repos` (or `github.repos`).
 
-**`/dev/kvm` missing or permission denied** (firecracker driver): the host has no KVM (a VM without nested virtualization, a container) or the edge's user is not in the `kvm` group; `ls -l /dev/kvm`. Use `driver: host` where KVM is unavailable. If the edge fails pulling the guest, run `orc sandbox pull --config edge.yaml` and check the registry credentials in the docker config; a dev build needs `images/firecracker/build.sh` first.
+**`/dev/kvm` missing or permission denied** (firecracker driver): the host has no KVM (a VM without nested virtualization, a container) or the edge's user is not in the `kvm` group; `ls -l /dev/kvm`. Use `driver: host` where KVM is unavailable. If the edge fails pulling the rootfs or boot artifact, run `orc sandbox pull --config edge.yaml` and check the registry credentials in the docker config; a dev build needs `images/firecracker/build.sh` first.
 
 **A sandbox cannot reach a service**: the service is not in the edge's `sandbox.services`, or not in the CP's `egress` (an unknown service is an error at start). A model API answering 401 means the CP's key is wrong.
 
