@@ -735,6 +735,21 @@ func (mr *MockSubscriptionStoreMockRecorder) Add(ctx, sub any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockSubscriptionStore)(nil).Add), ctx, sub)
 }
 
+// ForInstance mocks base method.
+func (m *MockSubscriptionStore) ForInstance(ctx context.Context, instanceID string) ([]core.Subscription, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ForInstance", ctx, instanceID)
+	ret0, _ := ret[0].([]core.Subscription)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ForInstance indicates an expected call of ForInstance.
+func (mr *MockSubscriptionStoreMockRecorder) ForInstance(ctx, instanceID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForInstance", reflect.TypeOf((*MockSubscriptionStore)(nil).ForInstance), ctx, instanceID)
+}
+
 // Matching mocks base method.
 func (m *MockSubscriptionStore) Matching(ctx context.Context, ev core.Event) ([]core.Subscription, error) {
 	m.ctrl.T.Helper()

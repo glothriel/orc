@@ -171,6 +171,25 @@ func (s *Subscriptions) Matching(_ context.Context, ev core.Event) ([]core.Subsc
 	return out, nil
 }
 
+// ForInstance returns the instance's subscriptions, by ID.
+func (s *Subscriptions) ForInstance(_ context.Context, instanceID string) ([]core.Subscription, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []core.Subscription
+	for _, sub := range s.subs {
+		if sub.InstanceID != instanceID {
+			continue
+		}
+		c, err := clone(sub)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
 // Cursors is an in-memory core.CursorStore.
 type Cursors struct {
 	mu      sync.Mutex

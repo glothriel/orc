@@ -140,6 +140,13 @@ func (s *Subscriptions) Matching(ctx context.Context, ev core.Event) ([]core.Sub
 	return many[core.Subscription](rows, err)
 }
 
+// ForInstance returns the instance's subscriptions, by ID.
+func (s *Subscriptions) ForInstance(ctx context.Context, instanceID string) ([]core.Subscription, error) {
+	rows, err := s.d.db.QueryContext(ctx,
+		`SELECT data FROM subscriptions WHERE instance_id = ? ORDER BY id`, instanceID)
+	return many[core.Subscription](rows, err)
+}
+
 func (s *Subscriptions) tx(ctx context.Context, what string, fn func(tx *sql.Tx) error) error {
 	tx, err := s.d.db.BeginTx(ctx, nil)
 	if err != nil {

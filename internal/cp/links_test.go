@@ -1,0 +1,71 @@
+package cp_test
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/nodes"
+)
+
+type subjectLinker struct{}
+
+func (subjectLinker) SubjectLink(subject string) (core.Link, bool) {
+	ref, ok := strings.CutPrefix(subject, "github:")
+	if !ok {
+		return core.Link{}, false
+	}
+	return core.Link{Label: ref, URL: "https://github.com/org/repo/issues/7", System: "github"}, true
+}
+
+func TestAPILinks(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	types := core.NewRegistry[core.NodeType]()
+	require.NoError(t, types.Register("github.pr", nodes.NewGitHubPR(nil, nil, nil, nil)))
+	require.NoError(t, types.Register("wait", nodes.NewWait()))
+	api := cp.NewAPI(cp.APIDeps{Instances: f.instances, Definitions: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
+		SubjectLinkers: []core.SubjectLinker{subjectLinker{}}, NodeTypes: types, Broadcaster: f.hub},
+		cp.APIConfig{Username: "admin", Password: "pw"})
+	f.api = api
+	ctx := context.Background()
+	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "pr", Type: "github.pr"}, {ID: "other", Type: "unknown"}, {ID: "w", Type: "wait"}}}))
+	mk := func(id, subject string) {
+		require.NoError(t, f.writer.Create(ctx, core.Instance{ID: id, DefinitionName: "d", DefinitionHash: "h", Subject: subject, Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0}))
+	}
+	mk("d/1", "github:org/repo#7")
+	mk("d/2", "ABC-1")
+	run := func(node string, out map[string]any) {
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "d/1", NodeID: node, Visit: 1, Status: core.NodeRunDone, Output: out, StartedAt: t0.Add(time.Second)}))
+	}
+	run("pr", map[string]any{"url": "https://github.com/org/repo/pull/9"})
+	run("other", map[string]any{"url": "https://x"})
+	run("w", map[string]any{"url": ""})
+
+	var d cp.InstanceDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances/"+url.PathEscape("d/1"), &d))
+	require.Equal(t, []core.Link{{Label: "org/repo#7", URL: "https://github.com/org/repo/issues/7", System: "github"}}, d.Instance.Links)
+	links := map[string][]core.Link{}
+	for _, r := range d.NodeRuns {
+		links[r.Node] = r.Links
+	}
+	require.Equal(t, []core.Link{{Label: "Pull request", URL: "https://github.com/org/repo/pull/9", System: "github"}}, links["pr"])
+	require.Empty(t, links["other"], "unknown node type")
+	require.Empty(t, links["w"], "no linker or no url")
+
+	var list []cp.InstanceView
+	require.Equal(t, http.StatusOK, f.get(t, "/api/instances", &list))
+	for _, v := range list {
+		if v.ID == "d/2" {
+			require.Empty(t, v.Links, "unknown subject")
+		} else {
+			require.Len(t, v.Links, 1)
+		}
+	}
+}

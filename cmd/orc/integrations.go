@@ -33,6 +33,8 @@ type integrations struct {
 	sources     *core.Registry[core.Source]
 	differs     *core.Registry[core.Differ]
 	polls       map[string]time.Duration
+	// linkers give the subject links of the configured integrations.
+	linkers []core.SubjectLinker
 }
 
 type githubDeps struct {
@@ -85,6 +87,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 			return nil, err
 		}
 		gcfg := github.Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos}
+		ints.linkers = append(ints.linkers, github.SubjectLinks{})
 		ints.github = &githubDeps{prs: github.NewPullRequests(c), comments: github.NewComments(c), files: github.NewRepoFiles(c), labels: github.NewLabels(c, g.Repos), issueLabels: github.NewIssueLabels(c)}
 		if err := ints.add(github.SourceName, github.NewSource(c, gcfg, clock), github.NewDiffer(botLogin), poll); err != nil {
 			return nil, err
@@ -245,7 +248,7 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 	}
 	mux := http.NewServeMux()
 	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Instances: s.db.Instances(), Definitions: s.db.Definitions(),
-		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Edges: s.registry,
+		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Subscriptions: s.db.Subscriptions(), SubjectLinkers: s.linkers, NodeTypes: s.types, Edges: s.registry,
 		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
 		apiCfg)
 	// the API serves /api/ and the front (every other path), both behind HTTP Basic

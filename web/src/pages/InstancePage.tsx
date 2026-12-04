@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Background, Controls, ReactFlow, type Node } from '@xyflow/react'
-import { type Instance, enc, formatTime, postJSON } from '../api'
-import { Link, Status } from '../components'
+import { type Instance, type InstanceDetail, enc, formatTime, postJSON } from '../api'
+import { Link, LinkIcon, Status } from '../components'
 import { buildGraph, nodeTypes } from '../graph/build'
 import { type Layout, layout, structureKey } from '../graph/layout'
 import type { ItemData } from '../graph/nodes'
@@ -10,9 +10,12 @@ import { instancePath, navigate } from '../router'
 import { useChats } from '../useChats'
 import { useInstance } from '../useInstance'
 import { ChatTable } from './Chats'
+import { Banner } from './Banner'
+import { Timeline } from './Timeline'
 
 export function InstancePage({ id }: { id: string }) {
   const { detail, error, live } = useInstance(id)
+  const [tab, setTab] = useState<'timeline' | 'graph'>('timeline')
   const [selected, setSelected] = useState<string | null>(null)
   const [lay, setLay] = useState<{ key: string; layout: Layout } | null>(null)
 
@@ -59,19 +62,39 @@ export function InstancePage({ id }: { id: string }) {
           {inst.definition}
           {inst.subject ? ` · ${inst.subject}` : ''} · started {formatTime(inst.created_at)}
         </span>
+        {inst.links?.map((l) => (
+          <LinkIcon key={l.url} link={l} />
+        ))}
         <InstanceActions inst={inst} interrupting={!!detail.state?.interrupted} />
         {inst.parent_id && (
-          <span>
-            parent <Link to={instancePath(inst.parent_id)}>{inst.parent_id}</Link>
-            {inst.parent_node ? ` (${inst.parent_node}${inst.key ? ' / ' + inst.key : ''})` : ''}
+          <span className="breadcrumb">
+            <Link to={instancePath(inst.parent_id)}>{inst.parent_id}</Link>
+            {inst.parent_node ? ` › ${inst.parent_node}${inst.key ? ' [' + inst.key + ']' : ''}` : ''} › {inst.id}
           </span>
         )}
+        <Budgets detail={detail} />
         <span className={'live ' + (live ? 'on' : 'off')} title="live updates">
           {live ? '● live' : '○ reconnecting'}
         </span>
       </header>
-      {inst.error && <p className="error banner">{inst.error}</p>}
+      <Banner detail={detail} />
       <InstanceChats id={id} />
+      <nav className="tabs">
+        <button className={tab === 'timeline' ? 'active' : ''} onClick={() => setTab('timeline')}>
+          Timeline
+        </button>
+        <button className={tab === 'graph' ? 'active' : ''} onClick={() => setTab('graph')}>
+          Graph
+        </button>
+      </nav>
+      {tab === 'timeline' && (
+        <div className="instance-body">
+          <div className="timeline-pane">
+            <Timeline detail={detail} />
+          </div>
+        </div>
+      )}
+      {tab === 'graph' && (
       <div className="instance-body">
         <div className="graph">
           {graph && (
@@ -95,7 +118,30 @@ export function InstancePage({ id }: { id: string }) {
         </div>
         {node && <NodePanel key={node.id} detail={detail} node={node} onClose={() => setSelected(null)} />}
       </div>
+      )}
     </main>
+  )
+}
+
+// Budgets shows each budget as name used/max, red when full.
+function Budgets({ detail }: { detail: InstanceDetail }) {
+  const used = detail.state?.budgets ?? {}
+  const items = detail.definition.nodes
+    .filter((n) => n.budget && n.budget_max)
+    .map((n) => ({ name: n.budget as string, max: n.budget_max as number }))
+    .filter((b, i, all) => all.findIndex((x) => x.name === b.name) === i)
+  if (items.length === 0) return null
+  return (
+    <span className="budgets">
+      {items.map((b) => {
+        const u = used[b.name] ?? 0
+        return (
+          <span key={b.name} className={'budget' + (u >= b.max ? ' full' : '')}>
+            {b.name} {u}/{b.max}
+          </span>
+        )
+      })}
+    </span>
   )
 }
 
