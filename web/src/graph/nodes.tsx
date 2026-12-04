@@ -9,6 +9,10 @@ export type StepData = {
   visits: number
   budget?: string
   current: boolean
+  attention?: string
+  blocking: boolean
+  dimmed: boolean
+  recovered: number
 }
 export type StackData = StepData & { run: string }
 export type GroupData = StepData & { run: string; done: number; total: number }
@@ -27,6 +31,11 @@ function Badges({ d }: { d: StepData }) {
           ×{d.visits}
         </span>
       )}
+      {d.recovered > 0 && (
+        <span className="badge badge-failed" title="failed visits that recovered">
+          ✗{d.recovered}
+        </span>
+      )}
       {d.budget && (
         <span className="badge" title="budget used / max">
           {d.budget}
@@ -34,6 +43,21 @@ function Badges({ d }: { d: StepData }) {
       )}
     </span>
   )
+}
+
+// cls is the class list of a definition node: status, attention color of the
+// current node, red for the blocking failure, dimmed when never visited.
+function cls(base: string, d: StepData): string {
+  return [
+    base,
+    `st-${d.status}`,
+    d.current ? 'current' : '',
+    d.attention ? `att-${d.attention}` : '',
+    d.blocking ? 'blocking' : '',
+    d.dimmed ? 'dimmed' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 
 function Handles() {
@@ -47,7 +71,7 @@ function Handles() {
 
 export function StepNodeView({ data }: NodeProps<StepNode>) {
   return (
-    <div className={`gnode st-${data.status}${data.current ? ' current' : ''}`}>
+    <div className={cls('gnode', data)}>
       <Handles />
       <div className="gnode-title">
         <span className="gnode-id">{data.label}</span>
@@ -60,7 +84,7 @@ export function StepNodeView({ data }: NodeProps<StepNode>) {
 
 export function StackNodeView({ data }: NodeProps<StackNode>) {
   return (
-    <div className={`gnode stack st-${data.status}${data.current ? ' current' : ''}`}>
+    <div className={cls('gnode stack', data)}>
       <Handles />
       <div className="gnode-title">
         <span className="gnode-id">{data.label}</span>
@@ -75,7 +99,7 @@ export function StackNodeView({ data }: NodeProps<StackNode>) {
 
 export function GroupNodeView({ data }: NodeProps<GroupNode>) {
   return (
-    <div className={`mapgroup st-${data.status}${data.current ? ' current' : ''}`}>
+    <div className={cls('mapgroup', data)}>
       <Handles />
       <div className="gnode-title">
         <span className="gnode-id">{data.label}</span>

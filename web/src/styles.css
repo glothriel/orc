@@ -648,3 +648,39 @@ tr.row-link:hover {
   background: var(--none-bg);
   color: var(--muted);
 }
+
+/* graph by attention and visits */
+.gnode.dimmed,
+.mapgroup.dimmed {
+  opacity: 0.45;
+}
+
+.att-working {
+  --c: var(--running);
+  --cbg: var(--running-bg);
+}
+
+.att-waiting {
+  --c: var(--waiting);
+  --cbg: var(--waiting-bg);
+}
+
+.att-blocked {
+  --c: var(--blocked);
+  --cbg: var(--blocked-bg);
+}
+
+.att-failed,
+.blocking {
+  --c: var(--failed);
+  --cbg: var(--failed-bg);
+}
+
+.badge-failed {
+  color: var(--failed);
+}
+
+.react-flow__edge.untaken .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+  opacity: 0.6;
+}
