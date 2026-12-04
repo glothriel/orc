@@ -126,9 +126,12 @@ type APIDeps struct {
 	Maps        MapLister
 	JobEvents   JobEventReader
 	// Jobs explains why a job waits; nil: no waiting reasons.
-	Jobs        core.JobStore
-	Edges       EdgeLister
-	Broadcaster Broadcaster
+	Jobs core.JobStore
+	// Subscriptions gives the filters a waiting instance holds; nil: no
+	// waiting_for.
+	Subscriptions core.SubscriptionStore
+	Edges         EdgeLister
+	Broadcaster   Broadcaster
 	// Chats serves the side chats; nil: no chat endpoints.
 	Chats  *ChatService
 	Clock  core.Clock
@@ -271,7 +274,7 @@ func (a *API) stopInstance(what string, stop func(ctx context.Context, id string
 }
 
 // listInstances lists instances (only roots unless parent is given),
-// most recently updated first, with their current node.
+// most recently updated first, with their attention.
 func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := core.InstanceFilter{Status: core.InstanceStatus(q.Get("status")), Definition: q.Get("definition"), ParentID: q.Get("parent")}
@@ -283,14 +286,11 @@ func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
 	out := make([]InstanceView, 0, len(list))
+	att := newAttentionDeriver(a.d)
 	for _, inst := range list {
 		v := instanceView(inst)
-		st, err := a.d.Instances.State(r.Context(), inst.ID)
-		switch {
-		case err == nil:
-			v.Node = st.Node
-		case !errors.Is(err, core.ErrNotFound):
-			a.internal(w, "instance state", err)
+		if v.Attention, err = att.of(r.Context(), inst); err != nil {
+			a.internal(w, "attention", err)
 			return
 		}
 		out = append(out, v)
@@ -346,8 +346,31 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "maps", err)
 		return
 	}
+	att := newAttentionDeriver(a.d)
+	if detail.Instance.Attention, err = att.of(ctx, inst); err != nil {
+		a.internal(w, "attention", err)
+		return
+	}
 	for _, m := range maps {
-		detail.Maps = append(detail.Maps, mapView(m))
+		mv := mapView(m)
+		for i, it := range mv.Items {
+			if it.ChildID == "" || it.Status != string(core.MapItemRunning) {
+				continue
+			}
+			child, err := a.d.Instances.Get(ctx, it.ChildID)
+			if errors.Is(err, core.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				a.internal(w, "child instance", err)
+				return
+			}
+			if mv.Items[i].Attention, err = att.of(ctx, child); err != nil {
+				a.internal(w, "attention", err)
+				return
+			}
+		}
+		detail.Maps = append(detail.Maps, mv)
 	}
 	writeJSON(w, http.StatusOK, detail)
 }

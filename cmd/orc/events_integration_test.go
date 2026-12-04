@@ -115,6 +115,12 @@ type eventsFixture struct {
 // tokens and tells its own comments only by their marker.
 func newEventsFixture(t *testing.T, botAccounts bool) *eventsFixture {
 	t.Helper()
+	return newEventsFixtureWith(t, botAccounts, nil)
+}
+
+// newEventsFixtureWith adds definition files (name to text) to the usual ones.
+func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]string) *eventsFixture {
+	t.Helper()
 	clock := sys.NewClock()
 	f := &eventsFixture{t: t, gh: ghfake.New(clock, "my-bot", "gh-tok"), jira: jirafake.New(clock, "bot-id", "me@x", "jt")}
 	t.Cleanup(f.gh.Close)
@@ -130,9 +136,13 @@ func newEventsFixture(t *testing.T, botAccounts bool) *eventsFixture {
 	require.NoError(t, lis.Close())
 	f.base = "http://" + addr
 
-	dev := newDevFixture(t, map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "final.yaml": finalDefinition, "projects.yaml": "ABC: [org/api]\n",
+	defs := map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "final.yaml": finalDefinition, "projects.yaml": "ABC: [org/api]\n",
 		"parked.yaml": parkedDefinition, "fanout.yaml": fanoutDefinition, "slow.yaml": slowDefinition,
-		"interruptible.yaml": interruptibleDefinition}, "")
+		"interruptible.yaml": interruptibleDefinition}
+	for k, v := range extra {
+		defs[k] = v
+	}
+	dev := newDevFixture(t, defs, "")
 	ghBot, jiraBot := "", ""
 	if botAccounts {
 		ghBot, jiraBot = "bot_login: my-bot, ", "bot_account_id: bot-id, "
