@@ -70,6 +70,11 @@ func (r rebaseRun) run(ctx context.Context, dir, onto, message string) (core.Job
 			return core.JobResult{}, err
 		} else if code == 0 {
 			action = "--skip" // resolved to what onto has: no own change left
+		} else if _, err := mustGit(ctx, r.exec, dir, append(identity(ctx, r.exec, dir), "commit", "--no-verify", "-m", message)...); err != nil {
+			// committed here with the message as given: --continue would
+			// clean it up as an edited message and drop lines starting
+			// with "#" ("#53 T2: ..."), leaving it empty
+			return core.JobResult{}, err
 		}
 		return r.finish(ctx, dir, onto, append(identity(ctx, r.exec, dir), "-c", "core.editor=true", "rebase", action))
 	}

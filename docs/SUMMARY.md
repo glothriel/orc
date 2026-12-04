@@ -28,6 +28,7 @@
   - [`git.rebase`](nodes/git.rebase.md)
   - [`git.sync-base`](nodes/git.sync-base.md)
   - [`github.comment`](nodes/github.comment.md)
+  - [`github.labels`](nodes/github.labels.md)
   - [`github.merge`](nodes/github.merge.md)
   - [`github.pr`](nodes/github.pr.md)
   - [`jira.comment`](nodes/jira.comment.md)

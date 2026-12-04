@@ -138,7 +138,7 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 
 	defs := map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "final.yaml": finalDefinition, "projects.yaml": "ABC: [org/api]\n",
 		"parked.yaml": parkedDefinition, "fanout.yaml": fanoutDefinition, "slow.yaml": slowDefinition,
-		"interruptible.yaml": interruptibleDefinition}
+		"interruptible.yaml": interruptibleDefinition, "stages.yaml": stagesDefinition}
 	for k, v := range extra {
 		defs[k] = v
 	}
