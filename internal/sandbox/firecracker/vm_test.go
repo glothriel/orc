@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -30,11 +31,25 @@ func TestVM(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	d := firecracker.New(firecracker.Config{Assets: assets, Image: "orc-fc-runner", Root: t.TempDir()})
+	root := t.TempDir()
+	d := firecracker.New(firecracker.Config{Assets: assets, Image: "orc-fc-runner", Root: root})
 	start := time.Now()
 	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmtest", Services: []string{"echo"}})
 	require.NoError(t, err)
 	t.Logf("booted in %s", time.Since(start))
+	// Real bytes on the host per sandbox: on master this is the template copy,
+	// with copy-on-write disks it is the sparse writable disk.
+	var alloc int64
+	_ = filepath.WalkDir(filepath.Join(root, "vmtest"), func(_ string, e os.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			var st syscall.Stat_t
+			if syscall.Stat(filepath.Join(root, "vmtest", e.Name()), &st) == nil {
+				alloc += st.Blocks * 512
+			}
+		}
+		return nil
+	})
+	t.Logf("sandbox dir allocated %d MiB", alloc>>20)
 	defer func() { require.NoError(t, sb.Destroy(context.Background())) }()
 
 	// a service: an HTTP server on the host side, reached from inside

@@ -80,131 +80,58 @@ use fakes from `*/memory` or the `fake` packages.
 ## 2. Workflows
 
 A definition is one YAML file in the definitions directory, next to
-`prompts/`, `schemas/`, `lib/` (JS helpers available to templates and
-scripts) and `projects.yaml` (Jira project to repositories). Its hash covers
-the YAML and all of these files; a running instance stays pinned to the hash
-it started with.
+`prompts/`, `schemas/`, `lib/` and `projects.yaml`. Its hash covers the YAML
+and all of these files; a running instance stays pinned to the hash it
+started with.
 
-```yaml
-version: 1
-name: task                   # equals the file name
-trigger: { on: jira.label_added, match: { label: agent, author: humans } }
-input: { type: object, required: [task] }      # JSON schema (or $ref)
-vars: { round: 1 }           # instance variables, changed by `set`
-budgets: { fix: { max: 2 } } # retry counters, taken by nodes with `budget`
-defaults: { on: { failed: bad, exhausted: bad, interrupted: bad } }
-workspace: { repo: "{{input.task.repo}}", branch: "bot/{{input.task.id}}" }
-output: { pr: "{{nodes.pr.pr}}" }
-nodes:
-  develop: { type: agent, prompt: "Implement {{input.task.id}}", on: { done: check } }
-  check:   { type: check, run: validate, on: { pass: done, fail: fix } }
-  fix:     { type: agent, session: continue(develop), budget: fix, prompt: "...", on: { done: check } }
-  done:    { type: end }
-  bad:     { type: end, status: failed }
-```
+The reference lives in the docs, not here:
 
-Every node leaves through a **port** (`done`, `pass`/`fail`, a verdict, an
-event type, `failed`, `exhausted`, `interrupted`, ...), and `on` maps ports
-to the next node. Common node keys: `type`, `on`, `set` (templated `vars` updates),
-`budget`, `workspace`.
+- [docs/workflows.md](docs/workflows.md): top-level keys, ports, `set`,
+  budgets, workspaces, expressions and what runs on the CP or an edge.
+- [docs/nodes/](docs/nodes/README.md): one page per node type.
+- [docs/events.md](docs/events.md): event types, payloads and `match`.
+- [docs/manifest.md](docs/manifest.md): the `.orc/repo.yaml` manifest.
 
-| Type | What it does | Runs on |
-| --- | --- | --- |
-| `agent` | an agent turn (`role`, `prompt`, `verdicts`, `result` schema, `session: continue(X)`, `commit`: the message of the turn's commit) | edge |
-| `check` | `run: validate\|setup` from the manifest, or `cmd` | edge |
-| `git.sync-base` | merge the manifest base into the branch (a merge commit keeps the base in its history): `up-to-date`, `merged`, `conflict` | edge |
-| `git.rebase` | the branch's own work as one commit (`message`) on top of `onto`: `up-to-date`, `rebased`, `conflict`; run it again after a conflict is resolved to continue | edge |
-| `git.push` | commit and push the worktree (`force: true`: with lease, after `git.rebase`) | edge |
-| `github.pr`, `github.comment`, `github.merge` | pull requests and idempotent comments | CP |
-| `jira.comment` | idempotent Jira comment | CP |
-| `repos.catalog` | repositories of a Jira project with their manifests | CP |
-| `script` | JS returning `{port, vars}` | CP |
-| `wait` | wait for one of several events (`event: [{type, match}]`, `timeout`); the port is the event's type | CP |
-| `map` | run a child definition per item (`key`, `needs`, `group`, `concurrency`) | CP |
-| `end` | end the instance (`status: failed` to fail it) | CP |
+What matters for the design:
 
-`orc validate` checks a definition statically: keys and types, unique ids,
-known node types, ports (`interrupted` is optional on every node but
-`end`), reachability, cycles (every cycle must pass a `wait` or a budgeted
-node; `interrupted` edges do not count, an instance takes one once), references to `nodes.X`, compiling every
-template and script, and that referenced files exist. Problems are printed
-as `file:line: message`.
-
-A definition may list the GitHub labels it uses in a top-level `labels:`
-key (a list of non-empty strings). When the control plane loads the
-definitions it creates the union of these labels, with a colour derived from
-the name, in the `github.repos` repositories (`org/*` expands to the
-organization's repositories). Existing labels are left as they are. A failure
-is logged as a warning and startup continues; without a `github` section or
-labels nothing is called.
-
-The expression scope is `input`, `vars`, `nodes.<id>` (each node's last
-output), `event` (the last event a `wait` took), `item` inside `map`, and
-`failure` (the last failure: node, port, budget, error), which workflows use
-to explain an escalation and resume from the last safe node.
-
-A repository may carry a manifest `.orc/repo.yaml` (`description`, `base`,
-`validate`, `setup`, `merge`, `rules`, `interfaces`) that the `check`,
-`git.*`, `github.*` and `repos.catalog` nodes read. It is optional: a
-repository without it has the empty manifest, and every field missing
-from a manifest gets the same default:
-
-- `base`: the repository's default branch (on an edge, `origin/HEAD` of
-  its bare clone; on the CP, GitHub's `default_branch`);
-- `description`: on the CP (`repos.catalog`), the GitHub repository's
-  description; on an edge, empty;
-- `validate`, `setup`, `interfaces`: none (`check run: validate` passes),
-  `rules`: none, `merge`: the node's default (squash).
-
-A manifest that exists but does not parse is an error.
-
-The manifest may instead live in the central config, as
-`<definitions_dir>/<manifests_dir>/<org>/<repo>.yaml` (`manifests_dir`
-defaults to `manifests`), so the repository shows no trace of orc. It
-replaces `.orc/repo.yaml` entirely (no merge). The CP reads it live (package
-`manifests`, port `core.CentralManifests`) for `repos.catalog`, `github.pr`
-and `github.merge`, and `cp.Dispatcher` resolves it once per job and sends
-its text in `RepoRef.Manifest`; the edge parses that instead of reading the
-repository. `rules` still points inside the repository. `orc validate`
-checks central manifests. See docs/manifest.md.
+- Every node leaves through a **port**, and `on` maps ports to the next node.
+  Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
+  `jira.comment`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
+  the CP.
+- `orc validate` checks a definition statically (keys, ids, ports,
+  reachability, cycles through a `wait` or a budgeted node, `nodes.X`
+  references, compiling every template and script, referenced files).
+  Problems are printed as `file:line: message`.
+- The expression scope is `input`, `vars`, `nodes.<id>`, `event`, `item`
+  and `failure`; the last one lets workflows explain an escalation and
+  resume from the last safe node.
+- A definition may list the GitHub labels it uses in a top-level `labels:`
+  key (a list of non-empty strings). When the control plane loads the
+  definitions it creates the union of these labels, with a colour derived
+  from the name, in the `github.repos` repositories (`org/*` expands to the
+  organization's repositories). Existing labels are left as they are; a
+  failure is logged as a warning and startup continues.
+- A repository's manifest is optional: a repository without it has the empty
+  manifest, and a manifest that exists but does not parse is an error. It may
+  instead live in the central config, as
+  `<definitions_dir>/<manifests_dir>/<org>/<repo>.yaml`, and then replaces
+  `.orc/repo.yaml` entirely. The CP reads it live (package `manifests`, port
+  `core.CentralManifests`) for `repos.catalog`, `github.pr` and `github.merge`,
+  and `cp.Dispatcher` resolves it once per job and sends its text in
+  `RepoRef.Manifest`; the edge parses that instead of reading the repository.
+  `rules` still points inside the repository.
 
 ### Workspaces
 
 An edge node runs in a **workspace**: one or more repositories, each either
-writable on a branch or read-only. The definition sets a default, a node
-may override it, and both are templates, so the repositories can come from
-data (a plan, an `item` of a `map`):
+writable on a branch or read-only (syntax in
+[docs/workflows.md](docs/workflows.md)). Internals:
 
-```yaml
-# one repository on a branch (the instance's worktree; started from `from`,
-# else the manifest base, when the branch does not exist yet)
-workspace: { repo: "{{input.task.repo}}", branch: "bot/{{input.task.id}}", from: main }
-
-# several repositories: a name is a read-only checkout of the manifest
-# base, a mapping can be writable on a branch (or read-only on a branch)
-workspace:
-  repos:
-    - { repo: PiwikPRO/specs, branch: "spec/{{vars.key}}" }
-    - PiwikPRO/api
-    - PiwikPRO/web
-
-# the whole set from a template
-workspace:
-  repos: "{{[{repo: 'PiwikPRO/specs', branch: 'spec/' + vars.key}].concat(vars.catalog.map(r => r.repo))}}"
-```
-
-- `mode: read-only` makes every repository read-only (nothing is
-  committed). Typical use: a reviewer looking at the developer's worktree.
-- A node that names repositories (`repo` or `repos`) replaces the
-  definition's set; other keys (`mode`) are merged.
 - The agent works in the worktree itself (one repository) or in a directory
   holding every repository as `<org>__<repo>`. After a turn with a valid
   result, every writable repository with changes is committed and pushed
   (except one with a rebase stopped on a conflict: `git.rebase` continues
   it); the rules files of the repositories on branches go into the prompt.
-- `check`, `git.push`, `git.sync-base` and `git.rebase` work on one repository: the only
-  writable one (or the only one). With several writable repositories, give
-  the node its own `workspace` with one.
 - A worktree on a branch is shared by every node of the instance in that
   repository, whatever workspace it appears in: an agent writing the spec
   next to read-only code and a later `git.push` of the spec repository
@@ -417,10 +344,8 @@ flowchart LR
 Webhooks only say "this entity changed"; the CP then fetches the entity and
 diffs it with its last snapshot. Events therefore look the same whether they
 come from a webhook or a poller, and nothing is lost when a webhook is
-dropped. Events: `pr.label_added`, `pr.review_submitted`, `pr.comment_added`,
-`pr.merged`, `pr.closed`, `pr.ci_failed`, `pr.ci_passed`, `issue.label_added`,
-`issue.comment_added`, `jira.label_added`, `jira.comment_added`, ... Each has
-a dedupe key (comment or review id, label, head commit and snapshot time) and
+dropped. The event types and payloads are in [docs/events.md](docs/events.md).
+Each has a dedupe key (comment or review id, label, head commit and snapshot time) and
 an actor; `author: humans` in `match` means "not a bot". The actor is a bot
 when the account is (`bot_login`, `bot_account_id`, GitHub type Bot) and on
 every comment carrying orc's marker (below), so orc's own comments never
