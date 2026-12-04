@@ -48,6 +48,7 @@ type apiFixture struct {
 	runs      core.NodeRunStore
 	maps      core.MapStore
 	jobEvents core.JobEventStore
+	jobs      core.JobStore
 	writer    core.InstanceWriter
 }
 
@@ -58,6 +59,7 @@ func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
 	f.runs = pub.NodeRuns(memory.NewNodeRuns())
 	f.maps = pub.Maps(memory.NewMaps())
 	f.jobEvents = pub.JobEvents(memory.NewJobEvents())
+	f.jobs = memory.NewJobs()
 	f.writer = pub.Instances(f.instances, f.instances)
 	f.api = cp.NewAPI(cp.APIDeps{
 		Starter:     starterFunc(func(context.Context, core.StartRequest) (string, error) { return "x/1", nil }),
@@ -66,6 +68,7 @@ func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
 		NodeRuns:    f.runs,
 		Maps:        f.maps,
 		JobEvents:   f.jobEvents,
+		Jobs:        f.jobs,
 		Edges: edgesFunc(func() []core.EdgeInfo {
 			return []core.EdgeInfo{{ID: "laptop", Version: "v1", Repos: []string{"org/api"}, Connected: true, ActiveJobs: 1, LastSeen: t0}, {ID: "old"}}
 		}),
@@ -592,6 +595,80 @@ func TestAPIStoreErrors(t *testing.T) {
 			rr := httptest.NewRecorder()
 			api.ServeHTTP(rr, req)
 			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		})
+	}
+}
+
+func TestAPIWaitingReason(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	ctx := context.Background()
+	f.seed(t)
+	job := core.Job{ID: "demo/1/fan/1", InstanceID: "demo/1", Kind: "agent", Params: json.RawMessage(`{"runner":"codex"}`),
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api"}, {Repo: "org/web"}}}, CreatedAt: t0}
+	require.NoError(t, f.jobs.Put(ctx, job))
+	waiting := func() string {
+		var d cp.InstanceDetail
+		require.Equal(t, http.StatusOK, f.get(t, "/api/instances/"+url.PathEscape("demo/1"), &d))
+		for _, r := range d.NodeRuns {
+			if r.Node == "fan" {
+				return r.Waiting
+			}
+		}
+		t.Fatal("no fan run")
+		return ""
+	}
+	require.Equal(t, "waiting for a connected edge with runner codex serving org/api, org/web", waiting())
+
+	job.Edge = "laptop"
+	require.NoError(t, f.jobs.Put(ctx, job))
+	require.Empty(t, waiting())
+
+	job.Edge = ""
+	require.NoError(t, f.jobs.Put(ctx, job))
+	require.NotEmpty(t, waiting())
+	_, err := f.jobs.SetResult(ctx, job.ID, core.JobResult{Status: core.JobOK})
+	require.NoError(t, err)
+	require.Empty(t, waiting())
+}
+
+func TestAPIProxyAuth(t *testing.T) {
+	list := &cp.ProxyAuth{Emails: []string{"Alice@Example.com"}, Groups: []string{"Admins"}}
+	tests := []struct {
+		name   string
+		proxy  *cp.ProxyAuth
+		pass   string
+		header map[string]string
+		basic  bool
+		want   int
+	}{
+		{"email on list", list, "", map[string]string{"X-Forwarded-Email": "alice@example.com"}, false, 200},
+		{"group on list", list, "", map[string]string{"X-Forwarded-Email": "bob@x", "X-Forwarded-Groups": "dev, ADMINS"}, false, 200},
+		{"neither matches", list, "pw", map[string]string{"X-Forwarded-Email": "bob@x", "X-Forwarded-Groups": "dev"}, true, 403},
+		{"empty lists allow any", &cp.ProxyAuth{}, "", map[string]string{"X-Forwarded-Email": "bob@x"}, false, 200},
+		{"custom headers", &cp.ProxyAuth{EmailHeader: "X-E", GroupsHeader: "X-G", Groups: []string{"g"}}, "", map[string]string{"X-E": "a@b", "X-G": "g"}, false, 200},
+		{"default header ignored when custom", &cp.ProxyAuth{EmailHeader: "X-E"}, "", map[string]string{"X-Forwarded-Email": "a@b"}, false, 401},
+		{"no header, valid basic", list, "pw", nil, true, 200},
+		{"no header, no basic", list, "pw", nil, false, 401},
+		{"no header, basic unconfigured", list, "", nil, true, 401},
+		{"no proxy config, header ignored", nil, "", map[string]string{"X-Forwarded-Email": "a@b"}, false, 401},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			api := cp.NewAPI(cp.APIDeps{Edges: edgesFunc(func() []core.EdgeInfo { return nil })},
+				cp.APIConfig{Username: "admin", Password: tc.pass, Proxy: tc.proxy})
+			req := httptest.NewRequest(http.MethodGet, "/api/edges", nil)
+			for k, v := range tc.header {
+				req.Header.Set(k, v)
+			}
+			if tc.basic {
+				req.SetBasicAuth("admin", "pw")
+			}
+			rr := httptest.NewRecorder()
+			api.ServeHTTP(rr, req)
+			require.Equal(t, tc.want, rr.Code)
+			if tc.want == 401 {
+				require.Contains(t, rr.Header().Get("WWW-Authenticate"), "Basic")
+			}
 		})
 	}
 }

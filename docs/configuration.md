@@ -34,7 +34,8 @@ dbos: { poll_interval: 1s }
 | `definitions_dir` | required | Workflow definitions, `lib/`, `projects.yaml` and central manifests. Usually a checkout of the config repository. |
 | `manifests_dir` | `manifests` | Central [manifests](manifest.md), relative to `definitions_dir`, no `..`. |
 | `auth.username` | none | HTTP Basic user for the API and UI. |
-| `auth.password_env` | required | Variable with the password. |
+| `auth.password_env` | required unless `auth.proxy` is set | Variable with the password. Without it, Basic is off. |
+| `auth.proxy` | none | Trust an authenticating proxy: `email_header` (e.g. `X-Forwarded-Email`), `groups_header`, `emails`, `groups`. A request carrying the email header is allowed when its email or a group is listed; both lists empty allows any email. orc trusts these headers, so run it only behind the proxy and pass `/hooks/` through unauthenticated (webhooks carry their own secrets). |
 | `edges[].id`, `edges[].token_env` | none | One entry per edge that may connect (`orc cp`): its id and the variable with its bearer token. Both required. |
 | `github.*` | section absent | See [GitHub](integrations/github.md): `api_url`, `token_env`, `app_dir`, `bot_login`, `webhook_secret_env`, `repos`, `poll_interval`. |
 | `jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email_env`, `token_env`, `bot_account_id`, `webhook_token_env`, `jql`, `poll_interval`. |
@@ -114,7 +115,7 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 
 | Config key | Side | Purpose |
 |---|---|---|
-| `auth.password_env` | CP | HTTP Basic password of the API and UI. Required. |
+| `auth.password_env` | CP | HTTP Basic password of the API and UI. Required unless `auth.proxy` is set. |
 | `edges[].token_env` | CP | Bearer token of an edge; must equal the value the edge has. |
 | `cp.token_env` | edge | The edge's token for connecting to the CP. |
 | `github.token_env` | CP | GitHub personal access token (or use `app_dir`, a directory, not a variable). |

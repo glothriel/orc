@@ -63,11 +63,15 @@ func (s *sseWriter) ping() error {
 // pump forwards messages until the client goes away or the subscription
 // is dropped; skip filters messages already sent.
 func (a *API) pump(r *http.Request, s *sseWriter, ch <-chan Message, skip func(Message) bool) {
+	idle := a.d.Clock.After(keepAlive)
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-a.d.Clock.After(keepAlive):
+		case <-idle:
+			// re-arm before writing: once the client sees the ping, the next
+			// keep-alive is already scheduled
+			idle = a.d.Clock.After(keepAlive)
 			if s.ping() != nil {
 				return
 			}
@@ -78,6 +82,7 @@ func (a *API) pump(r *http.Request, s *sseWriter, ch <-chan Message, skip func(M
 			if skip != nil && skip(msg) {
 				continue
 			}
+			idle = a.d.Clock.After(keepAlive)
 			if s.send(msg) != nil {
 				return
 			}
