@@ -18,6 +18,10 @@ export type Instance = {
   updated_at: string
   attention?: Attention
   links?: InstanceLink[]
+  // tree mode (GET /api/instances?tree=1): map descendants, each with its own attention
+  children?: Instance[]
+  // descendants per attention state
+  counts?: Partial<Record<AttentionState, number>>
 }
 
 export type AttentionState = 'working' | 'waiting' | 'blocked' | 'done' | 'failed'

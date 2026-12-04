@@ -355,8 +355,28 @@ tr.row-link:hover td:first-child {
   font-weight: 700;
 }
 
-.footnote {
-  margin-top: 14px;
+.toggle {
+  display: inline-block;
+  width: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted, inherit);
+  cursor: pointer;
+  font: inherit;
+}
+
+.toggle.spacer {
+  cursor: default;
+}
+
+.counts {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+tr.child-row .subject {
+  font-weight: 400;
 }
 
 /* instance page */
