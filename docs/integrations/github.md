@@ -4,11 +4,11 @@ The `github` section of `orc.yaml` (control plane) gives orc a GitHub client for
 
 ## 1. Choose the credential
 
-`token_env` and `app_dir` are mutually exclusive.
+`token_env` and the App pair `app_id_env` + `private_key_env` are mutually exclusive; set exactly one credential. `app_id_env` and `private_key_env` are set together.
 
 | | Personal access token | GitHub App |
 |---|---|---|
-| Key | `token_env`: name of the environment variable holding the token | `app_dir`: directory with `config.json` and `private-key.pem` |
+| Key | `token_env`: name of the environment variable holding the token | `app_id_env` and `private_key_env`: names of the environment variables holding the App ID and the PEM private key |
 | Acts as | the token's user | the App installation (short-lived tokens, refreshed by orc) |
 | `bot_login` | set it to the token user's login | optional; defaults to `<app slug>[bot]` (looked up at start) |
 | `repos` | optional but recommended | required: the installation is found through the first entry |
@@ -26,20 +26,26 @@ For a fine-grained token select the repositories orc works on; for a classic tok
 
 1. Create an App (Settings, Developer settings, GitHub Apps) with the permissions above; for webhooks also subscribe it to the events below (or use a repository webhook, step 3).
 2. Generate a private key and install the App on the repositories.
-3. Create the directory and point `app_dir` at it (relative to `orc.yaml`, or `~/`):
+3. Export the App ID (a positive number) and the private key (PEM, PKCS#1 or PKCS#8, used as given) in the CP's environment, and name the variables:
 
 ```
-secrets/github-app/config.json       {"app_id": 123456}
-secrets/github-app/private-key.pem
+export GITHUB_APP_ID=123456
+export GITHUB_APP_PRIVATE_KEY="$(cat private-key.pem)"   # or from your secret manager
 ```
 
-`app_id` is a number. Keep the directory out of git.
+```yaml
+github:
+  app_id_env: GITHUB_APP_ID
+  private_key_env: GITHUB_APP_PRIVATE_KEY
+```
+
+A missing or empty variable, a non-numeric ID or an unparsable key stops orc at startup. Keep the key out of git.
 
 ## 2. Configure orc.yaml
 
 ```yaml
 github:
-  token_env: GITHUB_TOKEN          # or: app_dir: secrets/github-app
+  token_env: GITHUB_TOKEN          # or: app_id_env + private_key_env (App)
   bot_login: orc-bot
   webhook_secret_env: GITHUB_WEBHOOK_SECRET
   repos: [acme/api, acme/web, acme/infra-*]  # see below
@@ -49,7 +55,7 @@ github:
 Keys:
 
 - `api_url`: API base URL; empty means `https://api.github.com`. Set it for GitHub Enterprise Server (`https://ghe.example.com/api/v3`).
-- `token_env`, `app_dir`: the credential (step 1).
+- `token_env`, or `app_id_env` with `private_key_env`: the credential (step 1); the token excludes the App pair.
 - `bot_login`: the account orc writes as. Events from it are marked as a bot's, so a workflow's `wait` does not wake on orc's own comments and reviews. A wrong value makes orc react to itself.
 - `webhook_secret_env`: environment variable with the webhook secret. Without it every webhook delivery is rejected with 401 (polling still works).
 - `repos`: the repositories the event source covers, each `org/name` or `org/*`. Webhook deliveries for other repositories are ignored. It is also the default `repos` of an `egress` entry of `kind: git`.
