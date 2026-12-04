@@ -186,6 +186,25 @@ func TestDBOSPollInterval(t *testing.T) {
 	}
 }
 
+func TestManifestsDirConfig(t *testing.T) {
+	dir := t.TempDir()
+	load := func(content string) (cpConfig, error) {
+		path := filepath.Join(dir, "orc.yaml")
+		require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\n"+content), 0o600))
+		return loadCPConfig(path)
+	}
+	c, err := load("")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(dir, "d", "manifests"), c.ManifestsDir)
+	c, err = load("manifests_dir: repos/x\n")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(dir, "d", "repos", "x"), c.ManifestsDir)
+	for _, bad := range []string{"/abs", "../up", "a/../../b", ".."} {
+		_, err = load("manifests_dir: " + bad + "\n")
+		require.ErrorContains(t, err, "manifests_dir", bad)
+	}
+}
+
 // TestExamplesValid: the shipped demo definitions validate.
 func TestExamplesValid(t *testing.T) {
 	var out, errOut bytes.Buffer
