@@ -96,6 +96,8 @@ type SubscriptionStore interface {
 	Add(ctx context.Context, sub Subscription) error
 	Remove(ctx context.Context, id string) error
 	Matching(ctx context.Context, ev Event) ([]Subscription, error)
+	// ForInstance returns the instance's stored subscriptions, by ID.
+	ForInstance(ctx context.Context, instanceID string) ([]Subscription, error)
 }
 
 // CursorStore keeps poller cursors.
