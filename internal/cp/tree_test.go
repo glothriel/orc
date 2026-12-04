@@ -45,6 +45,9 @@ func (f *apiFixture) seedTree(t *testing.T) {
 	mk("r/1/c/g", "r/1/c", "hk", core.InstanceRunning, 2*time.Second)
 	at("r/1/c/g", "build")
 	mk("r/1/d", "r/1", "hk", core.InstanceSuccess, time.Second)
+	for _, id := range []string{"r/1/a", "r/1/b"} {
+		require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: id + "/human/1", InstanceID: id, Events: []core.EventFilter{{Type: "pr.merged"}}}))
+	}
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "r/1/a", NodeID: "pr", Visit: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"url": "https://github.com/org/repo/pull/9"}, StartedAt: t0}))
 	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{InstanceID: "r/1", NodeID: "fan", Run: "kid", Items: []core.MapItem{

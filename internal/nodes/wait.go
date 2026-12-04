@@ -96,6 +96,8 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 	req := core.WaitRequest{
 		SubscriptionID: core.VisitID(x.Instance.InstanceID, x.Node, x.Visit),
 		InstanceID:     x.Instance.InstanceID,
+		Node:           x.Node,
+		Visit:          x.Visit,
 		Prefix:         x.Prefix,
 		Since:          x.EventsSince,
 		Exclude:        x.Consumed,
