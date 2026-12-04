@@ -14,13 +14,15 @@ mount -t tmpfs tmpfs /run || fail "no tmpfs"
 mkdir -p /run/ro /run/data /run/newroot
 mkfs.ext4 -F -q -E lazy_itable_init=1,nodiscard /dev/vdb || fail "mkfs.ext4 /dev/vdb failed"
 mount /dev/vdb /run/data || fail "cannot mount /dev/vdb"
-mount -o ro /dev/vda /run/ro || fail "cannot mount the template"
+mount --bind / /run/ro || fail "cannot bind the template"
 mkdir -p /run/data/upper /run/data/work /run/data/docker /run/data/root
 mount -t overlay overlay \
   -o lowerdir=/run/ro,upperdir=/run/data/upper,workdir=/run/data/work \
   /run/newroot || fail "cannot mount the overlay root"
 # docker and the work dir bypass the overlay: they live on vdb directly.
 cp -a /run/ro/root/. /run/data/root/ 2>/dev/null
+# /var/lib/docker is a VOLUME of the image, so docker export leaves it out
+mkdir -p /run/newroot/var/lib/docker /run/newroot/root
 mount --bind /run/data/docker /run/newroot/var/lib/docker || fail "docker mount failed"
 mount --bind /run/data/root /run/newroot/root || fail "work dir mount failed"
 mkdir -p /run/newroot/oldroot
