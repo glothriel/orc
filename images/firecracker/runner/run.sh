@@ -11,8 +11,11 @@ iptables -t nat -A POSTROUTING -s 172.16.0.0/30 -o eth0 -j MASQUERADE
 iptables -A FORWARD -i tap0 -o eth0 -j ACCEPT
 iptables -A FORWARD -i eth0 -o tap0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 
+# vdb, the guest's writable disk, is formatted here before the VM starts (R6)
+mkfs.ext4 -q -F /vm/disk.ext4
+
 rm -f /sock/v.sock
-/assets/firecracker --no-api --config-file /vm/config.json --level Warning &
+firecracker --no-api --config-file /vm/config.json --level Warning &
 pid=$!
 for _ in $(seq 500); do [[ -S /sock/v.sock ]] && break; sleep 0.01; done
 chmod 666 /sock/v.sock
