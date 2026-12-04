@@ -363,6 +363,10 @@ func TestMixedWorkspace(t *testing.T) {
 	res, err := handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"test -f spec.md"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "pass", res.Port)
+	// a sibling repository is reachable through $ORC_WORKSPACE
+	res, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"test -f \"$ORC_WORKSPACE/org__api/a.txt\""}`), ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "pass", res.Port)
 	_, err = handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{"message":"spec"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "# Spec", gitRun(t, filepath.Join(f.remotes, "org/web.git"), "show", "spec/1:spec.md"))

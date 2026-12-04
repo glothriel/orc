@@ -75,7 +75,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
 	}
 	defer a.results.Forget(job.ID)
-	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: grant.Env, SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
+	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
 	if err != nil {
 		return failed(err)
 	}
