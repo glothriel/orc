@@ -50,6 +50,10 @@ func (f *apiFixture) seedTree(t *testing.T) {
 	}
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "r/1/a", NodeID: "pr", Visit: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"url": "https://github.com/org/repo/pull/9"}, StartedAt: t0}))
+	for id, n := range map[string]string{"r/1/c/g": "10", "r/1/d": "11", "r/1/b": "9"} {
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: id, NodeID: "pr", Visit: 1, Status: core.NodeRunDone,
+			Output: map[string]any{"url": "https://github.com/org/repo/pull/" + n}, StartedAt: t0}))
+	}
 	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{InstanceID: "r/1", NodeID: "fan", Run: "kid", Items: []core.MapItem{
 		{Key: "a", ChildID: "r/1/a", Status: core.MapItemRunning}}}))
 }
@@ -84,7 +88,11 @@ func TestAPIListTree(t *testing.T) {
 
 	pr := core.Link{Label: "Pull request", URL: "https://github.com/org/repo/pull/9", System: "github", Kind: core.LinkKindPullRequest}
 	require.Equal(t, []core.Link{pr}, root.Children[0].Links)
-	require.Empty(t, root.Links, "the PR is on the child's row only")
+	gpr := core.Link{Label: "Pull request", URL: "https://github.com/org/repo/pull/10", System: "github", Kind: core.LinkKindPullRequest}
+	require.Equal(t, []core.Link{gpr}, c.Links, "the grandchild's PR reaches its parent")
+	require.Equal(t, []core.Link{pr, gpr}, root.Links, "active children's and grandchildren's PRs bubble up; pull/9 is on two children but listed once")
+	require.NotContains(t, root.Links, core.Link{Label: "Pull request", URL: "https://github.com/org/repo/pull/11", System: "github", Kind: core.LinkKindPullRequest},
+		"a done child's PR does not bubble")
 
 	f.get(t, "/api/instances?tree=1&filter=done", &list)
 	require.False(t, *list[0].Matches)
