@@ -115,6 +115,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 		}
 		c := jira.NewClient(j.BaseURL, email, token, nil)
 		jcfg := jira.Config{BaseURL: j.BaseURL, Email: email, Token: token, BotAccountID: j.BotAccountID, WebhookToken: hook, JQL: j.JQL}
+		ints.linkers = append(ints.linkers, jira.NewSubjectLinks(j.BaseURL))
 		ints.jira = &jiraDeps{comments: jira.NewComments(c)}
 		if err := ints.add(jira.SourceName, jira.NewSource(c, jcfg, clock), jira.NewDiffer(j.BotAccountID), poll); err != nil {
 			return nil, err

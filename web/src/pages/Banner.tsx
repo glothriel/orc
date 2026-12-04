@@ -2,7 +2,7 @@
 // when and what a human must do; the path when it bubbled from a child.
 import type { ReactNode } from 'react'
 import type { Attention, InstanceDetail, NodeRun } from '../api'
-import { attentionOf, blockedWhy, currentRun, isFailed, ownFailure, recoveredIn } from '../attention'
+import { attentionOf, blockedWhy, currentRun, isFailed, nodeAt, ownFailure, recoveredIn } from '../attention'
 import { Filters, Link, LinkIcon, Since } from '../components'
 import { instancePath } from '../router'
 
@@ -30,7 +30,7 @@ function Via({ a }: { a: Attention }) {
           {' ▸ '}
         </span>
       ))}
-      <code>{a.node}</code>
+      <code>{nodeAt(a)}</code>
     </Row>
   )
 }
@@ -76,7 +76,18 @@ export function Banner({ detail }: { detail: InstanceDetail }) {
       return (
         <section className="banner failed">
           <div className="head">Failed</div>
-          <Row>{a.reason || inst.error || inst.status}</Row>
+          <Via a={a} />
+          <Row label="why">
+            <b>{a.reason || inst.error || inst.status}</b>
+          </Row>
+          {!bubbled && a.node && (
+            <Row label="node">
+              <code>{nodeAt(a)}</code>
+            </Row>
+          )}
+          <Row label="since">
+            <Since at={a.since} />
+          </Row>
         </section>
       )
     case 'working':

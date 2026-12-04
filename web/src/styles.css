@@ -894,3 +894,11 @@ marker .ar0 {
 }
 
 
+
+/* a finished map run's items in the timeline */
+.map-items {
+  margin-top: 4px;
+}
+.map-items > div {
+  margin-top: 2px;
+}

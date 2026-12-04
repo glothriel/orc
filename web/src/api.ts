@@ -31,6 +31,8 @@ export type Attention = {
   waiting_for?: string[]
   since?: string
   node?: string
+  // the node's failed visit, when the state comes from a failure
+  visit?: number
   path?: PathStep[]
 }
 

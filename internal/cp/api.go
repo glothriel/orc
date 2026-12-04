@@ -370,7 +370,7 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 	for _, m := range maps {
 		mv := mapView(m)
 		for i, it := range mv.Items {
-			if it.ChildID == "" || it.Status != string(core.MapItemRunning) {
+			if it.ChildID == "" || (it.Status != string(core.MapItemRunning) && it.Status != string(core.MapItemFailed)) {
 				continue
 			}
 			child, err := a.d.Instances.Get(ctx, it.ChildID)
