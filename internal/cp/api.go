@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,6 +30,14 @@ type InstanceStopper interface {
 	Terminate(ctx context.Context, id string) error
 	// Interrupt asks an instance to stop through its interrupted route.
 	Interrupt(ctx context.Context, id string) error
+}
+
+// InstanceArchiver archives and unarchives root instances (*ArchiveService):
+// core.ErrNotFound for an unknown instance, core.ErrNotArchivable for a
+// child or (archive) an unfinished root.
+type InstanceArchiver interface {
+	Archive(ctx context.Context, id string) error
+	Unarchive(ctx context.Context, id string) error
 }
 
 // DefinitionGetter reads a definition by hash.
@@ -124,8 +133,10 @@ type APIConfig struct {
 // APIDeps are the dependencies of the HTTP API. Front serves every path
 // outside /api (nil: 404).
 type APIDeps struct {
-	Starter     InstanceStarter
-	Stopper     InstanceStopper
+	Starter InstanceStarter
+	Stopper InstanceStopper
+	// Archiver archives finished roots; nil: no archive routes.
+	Archiver    InstanceArchiver
 	Instances   core.InstanceReader
 	Definitions DefinitionGetter
 	NodeRuns    NodeRunLister
@@ -169,6 +180,10 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	a.mux.HandleFunc("GET /api/instances", a.listInstances)
 	a.mux.HandleFunc("GET /api/instances/{id}", a.getInstance)
 	a.mux.HandleFunc("GET /api/instances/{id}/stream", a.streamInstance)
+	if d.Archiver != nil {
+		a.mux.HandleFunc("POST /api/instances/{id}/archive", a.archiveInstance("archive", d.Archiver.Archive))
+		a.mux.HandleFunc("POST /api/instances/{id}/unarchive", a.archiveInstance("unarchive", d.Archiver.Unarchive))
+	}
 	if d.Stopper != nil {
 		a.mux.HandleFunc("POST /api/instances/{id}/terminate", a.stopInstance("terminate", d.Stopper.Terminate))
 		a.mux.HandleFunc("POST /api/instances/{id}/interrupt", a.stopInstance("interrupt", d.Stopper.Interrupt))
@@ -257,6 +272,32 @@ func (a *API) startInstance(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, StartResponse{ID: id})
 }
 
+// archiveInstance handles archive and unarchive: it returns the instance,
+// 404 for an unknown one and 409 when it cannot be (un)archived.
+func (a *API) archiveInstance(what string, do func(ctx context.Context, id string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, id := r.Context(), r.PathValue("id")
+		err := do(ctx, id)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+			writeError(w, http.StatusNotFound, "instance not found")
+			return
+		case errors.Is(err, core.ErrNotArchivable):
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		case err != nil:
+			a.internal(w, what+" instance", err)
+			return
+		}
+		inst, err := a.d.Instances.Get(ctx, id)
+		if err != nil {
+			a.internal(w, "get instance", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, a.newViewer().instanceView(ctx, inst))
+	}
+}
+
 // stopInstance handles terminate (the instance ends terminated at once)
 // and interrupt (the instance takes the interrupt and goes on through its
 // interrupted route; repeated, it does nothing): it returns the instance,
@@ -295,6 +336,10 @@ func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.internal(w, "list instances", err)
 		return
+	}
+	if f.RootsOnly {
+		wantArchived := q.Get("archived") == "1"
+		list = slices.DeleteFunc(list, func(i core.Instance) bool { return i.Archived != wantArchived })
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
 	out := make([]InstanceView, 0, len(list))

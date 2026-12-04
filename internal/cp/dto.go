@@ -16,6 +16,7 @@ type InstanceView struct {
 	ID         string `json:"id"`
 	Definition string `json:"definition"`
 	Hash       string `json:"definition_hash"`
+	Archived   bool   `json:"archived,omitempty"`
 	ParentID   string `json:"parent_id,omitempty"`
 	ParentNode string `json:"parent_node,omitempty"`
 	Key        string `json:"key,omitempty"`
@@ -153,7 +154,7 @@ type EdgeInfoView struct {
 
 func instanceView(i core.Instance) InstanceView {
 	return InstanceView{ID: i.ID, Definition: i.DefinitionName, Hash: i.DefinitionHash, ParentID: i.ParentID, ParentNode: i.ParentNode,
-		Key: i.Key, Subject: i.Subject, Input: i.Input, Status: string(i.Status), Output: i.Output, Error: i.Error,
+		Key: i.Key, Archived: i.Archived, Subject: i.Subject, Input: i.Input, Status: string(i.Status), Output: i.Output, Error: i.Error,
 		CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 }
 
