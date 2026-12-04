@@ -1,0 +1,37 @@
+#!/bin/busybox sh
+# Stage 1, PID 1 of the microVM: mounts, the overlay root (vda read-only
+# below, vdb above), then switch_root into it and stage 2.
+export PATH=/bin
+fail() { echo "orc-init: $*"; reboot -f; }
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+mount -o ro /dev/vda /ro || fail "cannot mount /dev/vda"
+mount /dev/vdb /data || fail "cannot mount /dev/vdb"
+mkdir -p /data/upper /data/work /data/docker /data/root
+mount -t overlay overlay \
+  -o lowerdir=/ro,upperdir=/data/upper,workdir=/data/work \
+  /newroot || fail "cannot mount the overlay root"
+# docker and the work dir bypass the overlay: they live on vdb directly.
+cp -a /ro/root/. /data/root/ 2>/dev/null
+# /var/lib/docker is a VOLUME of the image, so docker export leaves it out
+mkdir -p /newroot/var/lib/docker /newroot/root
+mount --bind /data/docker /newroot/var/lib/docker || fail "docker mount failed"
+mount --bind /data/root /newroot/root || fail "work dir mount failed"
+
+# orc's own files live on a tmpfs, so the image needs none of them.
+mkdir -p /newroot/.orc
+mount -t tmpfs tmpfs /newroot/.orc || fail "cannot mount /.orc"
+mkdir -p /newroot/.orc/bin
+cp /bin/busybox /newroot/.orc/bin/busybox || fail "cannot copy busybox"
+for applet in $(/bin/busybox --list); do ln -sf busybox "/newroot/.orc/bin/$applet"; done
+cp /orc/orc-guest /orc/stage2 /newroot/.orc/ || fail "cannot copy orc files"
+chmod +x /newroot/.orc/orc-guest /newroot/.orc/stage2
+
+mkdir -p /newroot/proc /newroot/sys /newroot/dev
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+mount --move /dev /newroot/dev
+exec switch_root /newroot /.orc/stage2 || fail "switch_root failed"
