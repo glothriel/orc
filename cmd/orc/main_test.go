@@ -207,6 +207,25 @@ func TestGitHubAppDirRejected(t *testing.T) {
 	require.ErrorContains(t, err, "private_key_env")
 }
 
+func TestGitHubTrustedConfig(t *testing.T) {
+	load := func(yml string) (cpConfig, error) {
+		path := filepath.Join(t.TempDir(), "orc.yaml")
+		require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\n"+yml), 0o600))
+		return loadCPConfig(path)
+	}
+	c, err := load("github: {token_env: X}\n")
+	require.NoError(t, err)
+	require.Empty(t, c.GitHub.Trusted.Permission, "empty means write")
+	require.Empty(t, c.GitHub.Trusted.Logins)
+	c, err = load("github: {token_env: X, trusted: {logins: [alice, Bob], permission: maintain}}\n")
+	require.NoError(t, err)
+	require.Equal(t, []string{"alice", "Bob"}, c.GitHub.Trusted.Logins)
+	require.Equal(t, "maintain", c.GitHub.Trusted.Permission)
+	_, err = load("github: {token_env: X, trusted: {permission: owner}}\n")
+	require.ErrorContains(t, err, "github.trusted.permission")
+	require.ErrorContains(t, err, `"owner"`)
+}
+
 func TestManifestsDirConfig(t *testing.T) {
 	dir := t.TempDir()
 	load := func(content string) (cpConfig, error) {
