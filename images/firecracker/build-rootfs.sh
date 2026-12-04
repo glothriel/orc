@@ -1,17 +1,17 @@
 #!/bin/bash
-# Turns a Dockerfile into a guest artifact: builds CONTEXT with docker,
+# Turns a Dockerfile into a sandbox-rootfs artifact: builds CONTEXT with docker,
 # makes an ext4 of the image's filesystem in the runner image (no root),
 # shrinks it with resize2fs -M and either pushes it with oras or places it
 # in the local cache as local:NAME.
 #
-# Usage: build-guest.sh [--push REF | --local NAME] [--cache DIR] CONTEXT
-# Needs docker, the runner image (RUNNER_IMAGE, default orc-fc-runner) and,
+# Usage: build-rootfs.sh [--push REF | --local NAME] [--cache DIR] CONTEXT
+# Needs docker, the runner image (RUNNER_IMAGE, default orc-sandbox-runner) and,
 # for --push, oras with credentials in the docker config.
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 parse_args "$@"
-((${#POSITIONAL[@]} == 1)) || die "usage: build-guest.sh [--push REF | --local NAME] [--cache DIR] CONTEXT"
+((${#POSITIONAL[@]} == 1)) || die "usage: build-rootfs.sh [--push REF | --local NAME] [--cache DIR] CONTEXT"
 context=$(cd "${POSITIONAL[0]}" && pwd)
 
 work=$(mktemp -d)

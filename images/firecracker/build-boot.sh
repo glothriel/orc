@@ -1,15 +1,15 @@
 #!/bin/bash
-# Builds the init artifact: the kernel (Firecracker's CI kernel, KERNEL_URL)
-# and the initrd (a newc cpio of the init image with a static orc-guest).
+# Builds the sandbox-boot artifact: the kernel (Firecracker's CI kernel, KERNEL_URL)
+# and the initrd (a newc cpio of the boot image with a static orc-guest).
 # Pushes it with oras or places it in the local cache as local:NAME.
 #
-# Usage: build-init.sh [--push REF | --local NAME] [--cache DIR]
+# Usage: build-boot.sh [--push REF | --local NAME] [--cache DIR]
 # Needs docker and go; for --push, oras with credentials in the docker config.
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 parse_args "$@"
-((${#POSITIONAL[@]} == 0)) || die "usage: build-init.sh [--push REF | --local NAME] [--cache DIR]"
+((${#POSITIONAL[@]} == 0)) || die "usage: build-boot.sh [--push REF | --local NAME] [--cache DIR]"
 KERNEL_URL=${KERNEL_URL:-https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.15/x86_64/vmlinux-6.1.155}
 
 work=$(mktemp -d)
@@ -17,7 +17,7 @@ cid=
 trap 'rm -rf "$work"; [[ -z $cid ]] || docker rm -f "$cid" >/dev/null' EXIT
 
 mkdir "$work/ctx"
-cp init/Dockerfile init/init init/stage2 "$work/ctx/"
+cp boot/Dockerfile boot/init boot/stage2 "$work/ctx/"
 (cd ../.. && CGO_ENABLED=0 go build -trimpath -o "$work/ctx/orc-guest" ./cmd/orc-guest)
 tag=orc-guest-init-build:$$
 docker build -q -t "$tag" "$work/ctx" >/dev/null
@@ -36,7 +36,7 @@ kfile=$CACHE/downloads/$(sha256sum <<<"$KERNEL_URL" | cut -c1-16)-$(basename "$K
 cp "$kfile" "$work/vmlinux"
 
 if [[ -n $PUSH ]]; then
-  (cd "$work" && push_artifact "$PUSH" "$INIT_TYPE" "vmlinux:$KERNEL_TYPE" "initrd.cpio:$INITRD_TYPE")
+  (cd "$work" && push_artifact "$PUSH" "$BOOT_TYPE" "vmlinux:$KERNEL_TYPE" "initrd.cpio:$INITRD_TYPE")
 else
   # The local digest covers both files.
   hex=$(cat "$work/vmlinux" "$work/initrd.cpio" | sha256sum | cut -d' ' -f1)

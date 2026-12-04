@@ -1,6 +1,7 @@
-# The guest-base image: Alpine with dockerd (docker:dind), git and the
+# The sandbox image: Alpine with dockerd (docker:dind), git and the
 # agents' runtime, without orc files (the initrd brings orc-guest).
-# Deployments build their own guest image FROM it.
+# Deployments build their own sandbox image FROM it (build-rootfs.sh turns
+# it into the sandbox-rootfs artifact).
 FROM docker:29-dind
 RUN apk add --no-cache iproute2 curl git bash coreutils ca-certificates \
     nodejs npm libstdc++ libgcc ripgrep

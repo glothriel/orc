@@ -21,20 +21,20 @@ func TestSandboxDriverConfig(t *testing.T) {
 
 func TestFirecrackerDefaults(t *testing.T) {
 	r := firecrackerConfig{}.withDefaults("1.2.3")
-	require.Equal(t, "ghcr.io/glothriel/orc/guest:1.2.3", r.GuestImage)
-	require.Equal(t, "ghcr.io/glothriel/orc/guest-init:1.2.3", r.InitImage)
-	require.Equal(t, "ghcr.io/glothriel/orc/fc-runner:1.2.3", r.Image)
+	require.Equal(t, "ghcr.io/glothriel/orc/sandbox-rootfs:1.2.3", r.Rootfs)
+	require.Equal(t, "ghcr.io/glothriel/orc/sandbox-boot:1.2.3", r.Boot)
+	require.Equal(t, "ghcr.io/glothriel/orc/sandbox-runner:1.2.3", r.Runner)
 	require.Contains(t, r.Cache, ".orc/artifacts")
-	d := firecrackerConfig{Image: "mine"}.withDefaults("dev")
-	require.Equal(t, "local:guest", d.GuestImage)
-	require.Equal(t, "local:guest-init", d.InitImage)
-	require.Equal(t, "mine", d.Image)
+	d := firecrackerConfig{Runner: "mine"}.withDefaults("dev")
+	require.Equal(t, "local:sandbox-rootfs", d.Rootfs)
+	require.Equal(t, "local:sandbox-boot", d.Boot)
+	require.Equal(t, "mine", d.Runner)
 }
 
 func TestHostDriverWarnsOnImageKeys(t *testing.T) {
 	var buf bytes.Buffer
 	l := slog.New(slog.NewTextHandler(&buf, nil))
-	cfg := edgeConfig{Sandbox: sandboxConfig{Firecracker: firecrackerConfig{GuestImage: "x"}}}
+	cfg := edgeConfig{Sandbox: sandboxConfig{Firecracker: firecrackerConfig{Rootfs: "x"}}}
 	_, err := sandboxDriver(context.Background(), cfg, l)
 	require.NoError(t, err)
 	require.Contains(t, buf.String(), "ignored by the host driver")

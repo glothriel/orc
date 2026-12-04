@@ -21,17 +21,17 @@ import (
 )
 
 // TestVM boots a real microVM: needs /dev/kvm, docker and the artifact
-// directories ORC_FC_GUEST (rootfs.ext4) and ORC_FC_INIT (vmlinux, initrd.cpio).
+// directories ORC_FC_ROOTFS (rootfs.ext4) and ORC_FC_BOOT (vmlinux, initrd.cpio).
 // go test -tags firecracker ./internal/sandbox/firecracker/
 func TestVM(t *testing.T) {
-	guest, initd := os.Getenv("ORC_FC_GUEST"), os.Getenv("ORC_FC_INIT")
-	if guest == "" || initd == "" {
-		t.Skip("ORC_FC_GUEST and ORC_FC_INIT (artifact directories) are not set")
+	rootfs, boot := os.Getenv("ORC_FC_ROOTFS"), os.Getenv("ORC_FC_BOOT")
+	if rootfs == "" || boot == "" {
+		t.Skip("ORC_FC_ROOTFS and ORC_FC_BOOT (artifact directories) are not set")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	root := t.TempDir()
-	d := firecracker.New(firecracker.Config{GuestDir: guest, InitDir: initd, Image: "orc-fc-runner", Root: root})
+	d := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: root})
 	start := time.Now()
 	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmtest", Services: []string{"echo"}})
 	require.NoError(t, err)

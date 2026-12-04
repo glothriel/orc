@@ -1,13 +1,13 @@
 #!/bin/bash
-# Shared helpers of build-guest.sh, build-init.sh and build.sh. Source it.
+# Shared helpers of build-rootfs.sh, build-boot.sh and build.sh. Source it.
 # The artifact types are the contract with the edge's artifact package.
 
-RUNNER_IMAGE=${RUNNER_IMAGE:-orc-fc-runner}
+RUNNER_IMAGE=${RUNNER_IMAGE:-orc-sandbox-runner}
 DEFAULT_CACHE=${DEFAULT_CACHE:-$HOME/.orc/artifacts}
-ROOTFS_TYPE=application/vnd.orc.guest.rootfs.v1.ext4+zstd
-INIT_TYPE=application/vnd.orc.guest.init.v1
-KERNEL_TYPE=application/vnd.orc.guest.kernel.v1
-INITRD_TYPE=application/vnd.orc.guest.initrd.v1
+ROOTFS_TYPE=application/vnd.orc.sandbox.rootfs.v1.ext4+zstd
+BOOT_TYPE=application/vnd.orc.sandbox.boot.v1
+KERNEL_TYPE=application/vnd.orc.sandbox.kernel.v1
+INITRD_TYPE=application/vnd.orc.sandbox.initrd.v1
 
 die() { echo "$(basename "$0"): $*" >&2; exit 1; }
 

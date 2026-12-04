@@ -60,52 +60,61 @@ sandbox:
   driver: firecracker
   services: [anthropic, git]
   firecracker:
-    guest_image: ghcr.io/glothriel/orc/guest:v1.2.3       # default: the release's own
-    init_image: ghcr.io/glothriel/orc/guest-init:v1.2.3   # default: the release's own
-    image: ghcr.io/glothriel/orc/fc-runner:v1.2.3         # runner image, default: the release's own
+    rootfs: ghcr.io/glothriel/orc/sandbox-rootfs:v1.2.3   # default: the release's own
+    boot: ghcr.io/glothriel/orc/sandbox-boot:v1.2.3       # default: the release's own
+    runner: ghcr.io/glothriel/orc/sandbox-runner:v1.2.3   # default: the release's own
     cache: ~/.orc/artifacts                               # default
     vcpus: 2                     # optional
     memory_mib: 2048             # optional
 ```
 
-A release binary needs no build step: at start the edge pulls the guest and
-init artifacts (an ext4 rootfs, and the kernel plus initrd) from the registry
+orc publishes four packages per release, all tagged with the version:
+
+| Package | What it is | Used by |
+|---|---|---|
+| `sandbox` | docker image: what the agents have in the VM (dockerd, git, node, the ACP agents) | your own image, `FROM` it |
+| `sandbox-rootfs` | OCI artifact: the `sandbox` image as an ext4 file (zstd) | the edge: the VM's read-only root disk (`rootfs`) |
+| `sandbox-boot` | OCI artifact: the kernel and the initrd (busybox, the init scripts, `orc-guest`) | the edge: VM boot, one per orc version (`boot`) |
+| `sandbox-runner` | docker image: the host side, one container per VM with the `firecracker` binary | the edge (`runner`) |
+
+A release binary needs no build step: at start the edge pulls the rootfs and
+boot artifacts from the registry
 into the cache, by digest, and reuses them while the digest is unchanged. The
 runner image (with the `firecracker` binary) is pulled by docker. The
 artifacts are OCI artifacts, so any registry works.
 
-A `dev` build (from source) uses `local:guest`, `local:guest-init` and the
-runner `orc-fc-runner`, which `images/firecracker/build.sh [CACHE_DIR]` builds
+A `dev` build (from source) uses `local:sandbox-rootfs`, `local:sandbox-boot` and the
+runner `orc-sandbox-runner`, which `images/firecracker/build.sh [CACHE_DIR]` builds
 into the cache (needs `docker` and `go`, no root; dev only).
 
-### Your own guest image
+### Your own sandbox image
 
-The guest is the filesystem the agents run in. To add tools, write a
-Dockerfile `FROM ghcr.io/glothriel/orc/guest-base:<version>` (the same version
+The rootfs is the filesystem the agents run in. To add tools, write a
+Dockerfile `FROM ghcr.io/glothriel/orc/sandbox:<version>` (the same version
 as the orc binary) and publish it with the reusable workflow:
 
 ```yaml
-# .github/workflows/guest.yml in your repository
+# .github/workflows/sandbox.yml in your repository
 on: {push: {branches: [main]}}
 jobs:
-  guest:
+  sandbox:
     permissions: {contents: read, packages: write}
-    uses: glothriel/orc/.github/workflows/build-guest.yml@v1.2.3
+    uses: glothriel/orc/.github/workflows/build-rootfs.yml@v1.2.3
     with:
-      context: guest                      # directory with the Dockerfile
-      ref: ghcr.io/acme/orc-guest:latest  # artifact to push
+      context: sandbox                                # directory with the Dockerfile
+      ref: ghcr.io/acme/orc-sandbox-rootfs:latest     # artifact to push
 ```
 
 Inputs: `context`, `ref`, `orc-ref` (the orc ref whose scripts are used; match
 the version), `registry`. The secrets `registry-username` and
 `registry-password` default to the actor and the workflow token (ghcr.io).
-Then point the edge at it: `guest_image: ghcr.io/acme/orc-guest:latest`.
+Then point the edge at it: `rootfs: ghcr.io/acme/orc-sandbox-rootfs:latest`.
 
 Without GitHub Actions, run the script yourself (needs `docker`, no root):
 
 ```sh
-images/firecracker/build-guest.sh --push ghcr.io/acme/orc-guest:latest guest/
-images/firecracker/build-guest.sh --local mine guest/   # into the cache as local:mine
+images/firecracker/build-rootfs.sh --push ghcr.io/acme/orc-sandbox-rootfs:latest sandbox/
+images/firecracker/build-rootfs.sh --local mine sandbox/   # into the cache as local:mine
 ```
 
 ### Registry credentials
@@ -132,10 +141,10 @@ check access before starting the edge. To run without access to ghcr.io,
 mirror the images to your own registry:
 
 1. Copy the artifacts, for example `oras copy
-   ghcr.io/glothriel/orc/guest:v1.2.3 registry.corp/orc/guest:v1.2.3` (likewise
-   `guest-init`), and the runner with `docker pull`, `docker tag`, `docker push`
-   (`fc-runner`).
-2. Set `guest_image`, `init_image` and `image` to the mirrored references.
+   ghcr.io/glothriel/orc/sandbox-rootfs:v1.2.3 registry.corp/orc/sandbox-rootfs:v1.2.3` (likewise
+   `sandbox-boot`), and the runner with `docker pull`, `docker tag`, `docker push`
+   (`sandbox-runner`).
+2. Set `rootfs`, `boot` and `runner` to the mirrored references.
 
 The `host` driver ignores these keys and logs a warning when they are set.
 
@@ -153,9 +162,10 @@ Host requirements:
 - `/dev/kvm` readable and writable by the user running the edge (KVM enabled;
   inside a VM, nested virtualization). `/dev/net/tun` present.
 - `docker` and the user in the `docker` group; no root, no user namespaces.
-- To build your own guest: `docker` (a dev build also needs `go`).
-- Disk: the cache plus the rootfs (6G sparse by default, copied per sandbox with reflinks when
-  the filesystem supports it) plus the worktrees under `root`.
+- To build your own sandbox image: `docker` (a dev build also needs `go`).
+- Disk: the cache (the rootfs is shrunk to its contents, about 1 GB for the
+  default `sandbox-rootfs`, and shared read-only by all sandboxes), a sparse
+  writable disk per sandbox, and the worktrees under `root`.
 - Memory and CPUs: `memory_mib` and `vcpus` per concurrent sandbox
   (`max_jobs` of the edge bounds the parallelism).
 

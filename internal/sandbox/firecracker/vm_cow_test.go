@@ -45,11 +45,11 @@ func run(t *testing.T, ctx context.Context, sb core.Sandbox, script string) stri
 // and the create time and real disk bytes per sandbox are logged.
 // go test -tags firecracker -run TestCopyOnWrite ./internal/sandbox/firecracker/
 func TestCopyOnWrite(t *testing.T) {
-	guest, initd := os.Getenv("ORC_FC_GUEST"), os.Getenv("ORC_FC_INIT")
-	if guest == "" || initd == "" {
-		t.Skip("ORC_FC_GUEST and ORC_FC_INIT (artifact directories) are not set")
+	rootfs, boot := os.Getenv("ORC_FC_ROOTFS"), os.Getenv("ORC_FC_BOOT")
+	if rootfs == "" || boot == "" {
+		t.Skip("ORC_FC_ROOTFS and ORC_FC_BOOT (artifact directories) are not set")
 	}
-	tpl := filepath.Join(guest, "rootfs.ext4")
+	tpl := filepath.Join(rootfs, "rootfs.ext4")
 	fi, err := os.Stat(tpl)
 	require.NoError(t, err)
 	sum, mtime := sha(t, tpl), fi.ModTime()
@@ -57,7 +57,7 @@ func TestCopyOnWrite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	root := t.TempDir()
-	d := firecracker.New(firecracker.Config{GuestDir: guest, InitDir: initd, Image: "orc-fc-runner", Root: root})
+	d := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: root})
 	var sbs []core.Sandbox
 	for _, id := range []string{"cowa", "cowb"} {
 		start := time.Now()
