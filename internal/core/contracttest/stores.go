@@ -110,6 +110,7 @@ func RunInstanceStore(t *testing.T, newStore func(t *testing.T) InstanceStore) {
 		}{
 			{"all", core.InstanceFilter{}, []string{"a", "a/m/k", "b", "c"}},
 			{"roots", core.InstanceFilter{RootsOnly: true}, []string{"a", "b", "c"}},
+			{"children", core.InstanceFilter{ChildrenOnly: true}, []string{"a/m/k"}},
 			{"parent", core.InstanceFilter{ParentID: "a"}, []string{"a/m/k"}},
 			{"status", core.InstanceFilter{Status: core.InstanceSuccess}, []string{"b"}},
 			{"definition", core.InstanceFilter{Definition: "t"}, []string{"a/m/k"}},
