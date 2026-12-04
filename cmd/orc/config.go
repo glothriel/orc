@@ -171,7 +171,7 @@ func loadCPConfig(path string) (cpConfig, error) {
 		c.ManifestsDir = "manifests"
 	}
 	if filepath.IsAbs(c.ManifestsDir) || !filepath.IsLocal(c.ManifestsDir) {
-		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under definitions_dir without ..", path, c.ManifestsDir)
+		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under definitions_dir, without \"..\"", path, c.ManifestsDir)
 	}
 	c.ManifestsDir = filepath.Join(c.DefinitionsDir, c.ManifestsDir)
 	if _, err := c.dbosPollInterval(); err != nil {

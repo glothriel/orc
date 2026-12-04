@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/urfave/cli/v2"
-	"orc/internal/core"
-	"orc/internal/cp"
-	"orc/internal/nodes"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/urfave/cli/v2"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/nodes"
 
 	"github.com/stretchr/testify/require"
 )
