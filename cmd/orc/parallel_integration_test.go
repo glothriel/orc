@@ -106,11 +106,8 @@ func newParallelFixture(t *testing.T) *demoFixture {
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	appDir := filepath.Join(f.dir, "gh-app")
-	require.NoError(t, os.MkdirAll(appDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(appDir, "private-key.pem"),
-		pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(appDir, "config.json"), []byte(`{"app_id": 99}`), 0o600))
+	t.Setenv("PAR_GH_APP_ID", "99")
+	t.Setenv("PAR_GH_APP_KEY", string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
 	f.gh.SetApp(ghfake.App{ID: "99", Slug: "my-app", Public: &key.PublicKey, InstallationID: 5})
 
 	f.scenario = filepath.Join(f.dir, "scenario.json")
@@ -128,7 +125,7 @@ func newParallelFixture(t *testing.T) *demoFixture {
 definitions_dir: %s
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
-github: { api_url: %q, app_dir: gh-app, webhook_secret_env: PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
+github: { api_url: %q, app_id_env: PAR_GH_APP_ID, private_key_env: PAR_GH_APP_KEY, webhook_secret_env: PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
 `, defs, addr, f.gh.Server().URL)), 0o600))
 	edgeYAML := filepath.Join(f.dir, "edge.yaml")
 	require.NoError(t, os.WriteFile(edgeYAML, []byte(fmt.Sprintf(`id: laptop

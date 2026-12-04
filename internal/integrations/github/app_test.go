@@ -6,8 +6,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,11 +17,9 @@ import (
 	sysmem "orc/internal/sys/memory"
 )
 
-// appDir writes a GitHub App directory (config.json, private-key.pem)
-// with a fresh test key; pkcs8 picks the key encoding.
-func appDir(t *testing.T, key *rsa.PrivateKey, pkcs8 bool) string {
+// keyPEM encodes a test key; pkcs8 picks the encoding.
+func keyPEM(t *testing.T, key *rsa.PrivateKey, pkcs8 bool) []byte {
 	t.Helper()
-	dir := t.TempDir()
 	der := x509.MarshalPKCS1PrivateKey(key)
 	typ := "RSA PRIVATE KEY"
 	if pkcs8 {
@@ -32,9 +28,7 @@ func appDir(t *testing.T, key *rsa.PrivateKey, pkcs8 bool) string {
 		require.NoError(t, err)
 		typ = "PRIVATE KEY"
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "private-key.pem"), pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der}), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"app_id": 4242, "other": "x"}`), 0o600))
-	return dir
+	return pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der})
 }
 
 func TestAppAuthentication(t *testing.T) {
@@ -42,11 +36,11 @@ func TestAppAuthentication(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	for _, pkcs8 := range []bool{false, true} {
-		creds, err := github.LoadAppDir(appDir(t, key, pkcs8))
+		creds, err := github.ParseAppCredentials("4242", keyPEM(t, key, pkcs8))
 		require.NoError(t, err)
 		require.Equal(t, "4242", creds.ID)
 	}
-	creds, err := github.LoadAppDir(appDir(t, key, true))
+	creds, err := github.ParseAppCredentials("4242", keyPEM(t, key, true))
 	require.NoError(t, err)
 
 	clock := sysmem.NewClock(t0())
@@ -91,23 +85,16 @@ func TestAppAuthentication(t *testing.T) {
 	require.ErrorIs(t, err, core.ErrUnauthorized, "iss must be the app")
 }
 
-func TestLoadAppDirErrors(t *testing.T) {
-	dir := t.TempDir()
-	_, err := github.LoadAppDir(dir)
-	require.Error(t, err, "no config.json")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{}`), 0o600))
-	_, err = github.LoadAppDir(dir)
-	require.ErrorContains(t, err, "app_id")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"app_id": "12"}`), 0o600))
-	_, err = github.LoadAppDir(dir)
-	require.Error(t, err, "no key")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "private-key.pem"), []byte("nope"), 0o600))
-	_, err = github.LoadAppDir(dir)
+func TestParseAppCredentialsErrors(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	good := keyPEM(t, key, false)
+	for _, id := range []string{"", "abc", "0", "-3", "12.5"} {
+		_, err = github.ParseAppCredentials(id, good)
+		require.ErrorContains(t, err, "not a positive integer", id)
+	}
+	_, err = github.ParseAppCredentials("12", []byte("nope"))
 	require.ErrorContains(t, err, "no PEM block")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "private-key.pem"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("x")}), 0o600))
-	_, err = github.LoadAppDir(dir)
-	require.Error(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{`), 0o600))
-	_, err = github.LoadAppDir(dir)
+	_, err = github.ParseAppCredentials("12", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("x")}))
 	require.Error(t, err)
 }

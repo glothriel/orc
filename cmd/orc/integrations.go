@@ -128,25 +128,38 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 const appLookupTimeout = 30 * time.Second
 
 // githubClient returns the REST client of the github section (token_env:
-// a personal access token; app_dir: a GitHub App installation), its
-// token source and the bot login (bot_login, or <app slug>[bot] for an
-// App without one).
+// a personal access token; app_id_env and private_key_env: a GitHub App
+// installation), its token source and the bot login (bot_login, or
+// <app slug>[bot] for an App without one).
 func githubClient(g *githubConfig, clock core.Clock) (*github.Client, github.TokenSource, string, error) {
+	hasApp := g.AppIDEnv != "" || g.PrivateKeyEnv != ""
 	switch {
-	case g.AppDir != "" && g.TokenEnv != "":
-		return nil, nil, "", fmt.Errorf("config: github.app_dir and github.token_env are mutually exclusive")
-	case g.AppDir == "":
+	case hasApp && g.TokenEnv != "":
+		return nil, nil, "", fmt.Errorf("config: github.token_env and github.app_id_env/github.private_key_env are mutually exclusive")
+	case (g.AppIDEnv == "") != (g.PrivateKeyEnv == "") && g.TokenEnv == "":
+		return nil, nil, "", fmt.Errorf("config: github.app_id_env and github.private_key_env must be set together")
+	case !hasApp && g.TokenEnv == "":
+		return nil, nil, "", fmt.Errorf("config: github needs a credential: github.token_env, or github.app_id_env and github.private_key_env")
+	case !hasApp:
 		token, err := env("github", "token_env", g.TokenEnv)
 		if err != nil {
 			return nil, nil, "", err
 		}
 		return github.NewClient(g.APIURL, token, nil), github.StaticToken(token), g.BotLogin, nil
 	case len(g.Repos) == 0:
-		return nil, nil, "", fmt.Errorf("config: github.app_dir needs github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
+		return nil, nil, "", fmt.Errorf("config: github.app_id_env needs github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
 	}
-	creds, err := github.LoadAppDir(g.AppDir)
+	id, err := env("github", "app_id_env", g.AppIDEnv)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("config: github.app_dir: %w", err)
+		return nil, nil, "", err
+	}
+	pemText, err := env("github", "private_key_env", g.PrivateKeyEnv)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	creds, err := github.ParseAppCredentials(id, []byte(pemText))
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("config: github.app_id_env (%s), github.private_key_env (%s): %w", g.AppIDEnv, g.PrivateKeyEnv, err)
 	}
 	app := github.NewApp(g.APIURL, creds, g.Repos[0], clock, nil)
 	login := g.BotLogin
@@ -154,7 +167,7 @@ func githubClient(g *githubConfig, clock core.Clock) (*github.Client, github.Tok
 		ctx, cancel := context.WithTimeout(context.Background(), appLookupTimeout)
 		defer cancel()
 		if login, err = app.BotLogin(ctx); err != nil {
-			return nil, nil, "", fmt.Errorf("config: github.app_dir: %w", err)
+			return nil, nil, "", fmt.Errorf("config: github.app_id_env: %w", err)
 		}
 	}
 	return github.NewClientWithTokens(g.APIURL, app, nil), app, login, nil
