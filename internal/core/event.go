@@ -6,6 +6,9 @@ import "time"
 type Actor struct {
 	Login string `json:"login"`
 	Bot   bool   `json:"bot"`
+	// Untrusted marks a human author who is not a trusted author of the
+	// repository (see author: humans).
+	Untrusted bool `json:"untrusted,omitempty"`
 }
 
 // Event is a domain event computed by reconcile.

@@ -15,6 +15,8 @@ func TestMatches(t *testing.T) {
 		Data: map[string]any{"pr": "org/api#3", "number": 3, "label": "agent"}}
 	bot := human
 	bot.Actor = core.Actor{Login: "my-bot", Bot: true}
+	untrusted := human
+	untrusted.Actor = core.Actor{Login: "mallory", Untrusted: true}
 	for _, tc := range []struct {
 		name  string
 		match map[string]any
@@ -24,6 +26,8 @@ func TestMatches(t *testing.T) {
 		{"empty", nil, human, true},
 		{"humans accepts human", map[string]any{"author": "humans"}, human, true},
 		{"humans rejects bot", map[string]any{"author": "humans"}, bot, false},
+		{"humans rejects untrusted", map[string]any{"author": "humans"}, untrusted, false},
+		{"author login matches untrusted", map[string]any{"author": "mallory"}, untrusted, true},
 		{"author login", map[string]any{"author": "my-bot"}, bot, true},
 		{"author login mismatch", map[string]any{"author": "bob"}, human, false},
 		{"subject", map[string]any{"subject": "github:org/api#3"}, human, true},
