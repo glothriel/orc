@@ -95,8 +95,11 @@ type GitHub struct {
 	files  map[string]string
 	repos  map[string]core.Repository
 	runs   map[string][]*run
-	merger Merger
-	app    *App
+	// labels created per repository: name -> colour; labelDenied repositories answer 403
+	labels      map[string]map[string]string
+	labelDenied map[string]bool
+	merger      Merger
+	app         *App
 	// tokensIssued counts installation tokens (App)
 	tokensIssued int
 	// requests served, "METHOD /path" (Requests)
@@ -112,7 +115,7 @@ type GitHub struct {
 func New(clock core.Clock, bot, token string) *GitHub {
 	return &GitHub{clock: clock, token: token, bot: User{Login: bot, Bot: true}, nextID: 1000,
 		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, repos: map[string]core.Repository{},
-		runs: map[string][]*run{}}
+		runs: map[string][]*run{}, labels: map[string]map[string]string{}, labelDenied: map[string]bool{}}
 }
 
 // SetMerger installs a hook run on every merge (tests move git branches
@@ -555,4 +558,32 @@ func inScope(scope, repo string) bool {
 		return strings.EqualFold(org, repoOrg) // GitHub names are case-insensitive
 	}
 	return scope == repo
+}
+
+// SetLabel makes a label exist in a repository (colour may be empty).
+func (g *GitHub) SetLabel(repo, name, color string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.labels[repo] == nil {
+		g.labels[repo] = map[string]string{}
+	}
+	g.labels[repo][name] = color
+}
+
+// DenyLabels makes creating labels in a repository fail with 403.
+func (g *GitHub) DenyLabels(repo string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.labelDenied[repo] = true
+}
+
+// Labels returns the labels of a repository, name -> colour.
+func (g *GitHub) Labels(repo string) map[string]string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := map[string]string{}
+	for n, c := range g.labels[repo] {
+		out[n] = c
+	}
+	return out
 }
