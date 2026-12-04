@@ -2,7 +2,7 @@
 import type { InstanceDetail, MapExpansion, NodeRun } from '../api'
 import { formatTime } from '../api'
 import { summaryLine } from '../attention'
-import { Link, Status } from '../components'
+import { Link, LinkIcon, Status } from '../components'
 import { instancePath } from '../router'
 
 function duration(r: NodeRun): string {
@@ -134,6 +134,9 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
                 <td>{duration(r)}</td>
                 <td>{r.edge}</td>
                 <td>
+                  {r.links?.map((l) => (
+                    <LinkIcon key={l.url} link={l} />
+                  ))}
                   {failed && (
                     <>
                       {blocking ? (

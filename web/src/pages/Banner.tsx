@@ -3,7 +3,7 @@
 import type { Attention, InstanceDetail, PathStep } from '../api'
 import { formatTime } from '../api'
 import { summaryLine } from '../attention'
-import { Link } from '../components'
+import { Link, LinkIcon } from '../components'
 import { instancePath } from '../router'
 
 // PathLinks lists the bubbled path from the parent down to the origin child.
@@ -56,9 +56,7 @@ export function Banner({ detail }: { detail: InstanceDetail }) {
       {act && (
         <div>
           Act on:{' '}
-          <a href={act.url} target="_blank" rel="noreferrer">
-            {act.label || act.url}
-          </a>
+          <LinkIcon link={act} /> {act.label || act.url}
         </div>
       )}
     </section>
