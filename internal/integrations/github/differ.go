@@ -136,7 +136,7 @@ func ciEvent(prev, cur ci) (string, map[string]any, bool) {
 }
 
 func (d *Differ) actor(a actor) core.Actor {
-	return core.Actor{Login: a.Login, Bot: a.Bot || isBot(a.Login, d.botLogin)}
+	return core.Actor{Login: a.Login, Bot: a.Bot || isBot(a.Login, d.botLogin), Untrusted: a.Untrusted}
 }
 
 // author is the comment's author; a comment written by orc counts as a

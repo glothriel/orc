@@ -24,6 +24,8 @@ type Config struct {
 	BotLogin      string
 	WebhookSecret string
 	Repos         []string
+	// Trusted decides which human actors are trusted (see Trusted).
+	Trusted Trusted
 }
 
 // Client is a minimal GitHub REST client.
