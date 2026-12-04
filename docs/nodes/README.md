@@ -13,6 +13,7 @@ Where a node runs matters: **CP** nodes run in the control plane, **edge** nodes
 | [`git.rebase`](git.rebase.md) | edge | `up-to-date`, `rebased`, `conflict`, `failed` | squashes the branch's own work into one commit on top of a remote branch |
 | [`git.sync-base`](git.sync-base.md) | edge | `up-to-date`, `merged`, `conflict`, `failed` | merges the manifest base branch into the branch |
 | [`github.comment`](github.comment.md) | CP | `done`, `failed` | comments on a pull request |
+| [`github.labels`](github.labels.md) | CP | `done`, `failed` | adds and removes labels (with prefix removal) on an issue or pull request |
 | [`github.merge`](github.merge.md) | CP | `done`, `failed` | merges a pull request |
 | [`github.pr`](github.pr.md) | CP | `done`, `failed` | creates or updates the pull request of a branch |
 | [`jira.comment`](jira.comment.md) | CP | `done`, `failed` | comments on a Jira issue |
