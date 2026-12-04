@@ -25,7 +25,7 @@ func (*GitHubPR) Ports(core.NodeSpec) []string { return []string{PortDone, PortF
 
 // OutputLink names the url output as the pull request link.
 func (*GitHubPR) OutputLink(core.NodeSpec) (string, core.Link, bool) {
-	return "url", core.Link{Label: "Pull request", System: "github"}, true
+	return "url", core.Link{Label: "Pull request", System: "github", Kind: core.LinkKindPullRequest}, true
 }
 
 // Validate checks the attributes; workspace is accepted.

@@ -82,7 +82,7 @@ func TestAPIListTree(t *testing.T) {
 	require.Equal(t, map[string]int{"working": 1}, c.Counts)
 	require.Empty(t, c.Children[0].Counts)
 
-	pr := core.Link{Label: "Pull request", URL: "https://github.com/org/repo/pull/9", System: "github"}
+	pr := core.Link{Label: "Pull request", URL: "https://github.com/org/repo/pull/9", System: "github", Kind: core.LinkKindPullRequest}
 	require.Equal(t, []core.Link{pr}, root.Children[0].Links)
 	require.Empty(t, root.Links, "the PR is on the child's row only")
 
