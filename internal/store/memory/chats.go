@@ -43,12 +43,12 @@ func (s *Chats) Get(_ context.Context, id string) (core.Chat, error) {
 	return clone(c)
 }
 
-// List returns the chats of an instance ("" for all), newest change first.
-func (s *Chats) List(_ context.Context, instanceID string) ([]core.Chat, error) {
+// List returns the chats of a workflow run ("" for all), newest change first.
+func (s *Chats) List(_ context.Context, workflowRunID string) ([]core.Chat, error) {
 	s.mu.Lock()
 	var out []core.Chat
 	for _, c := range s.chats {
-		if instanceID == "" || c.InstanceID == instanceID {
+		if workflowRunID == "" || c.WorkflowRunID == workflowRunID {
 			out = append(out, c)
 		}
 	}

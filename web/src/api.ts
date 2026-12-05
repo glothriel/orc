@@ -1,6 +1,6 @@
 // Types and fetch helpers of the read API (internal/cp/dto.go).
 
-export type Instance = {
+export type WorkflowRun = {
   id: string
   definition: string
   definition_hash: string
@@ -17,18 +17,18 @@ export type Instance = {
   created_at: string
   updated_at: string
   attention?: Attention
-  // a finished root hidden from the default list (POST /api/instances/{id}/archive)
+  // a finished root hidden from the default list (POST /api/workflow-runs/{id}/archive)
   archived?: boolean
-  links?: InstanceLink[]
-  // tree mode (GET /api/instances?tree=1): map descendants, each with its own attention
-  children?: Instance[]
+  links?: WorkflowRunLink[]
+  // tree mode (GET /api/workflow-runs?tree=1): map descendants, each with its own attention
+  children?: WorkflowRun[]
   // descendants per attention state
   counts?: Partial<Record<AttentionState, number>>
 }
 
 export type AttentionState = 'working' | 'waiting' | 'blocked' | 'done' | 'failed'
 
-export type PathStep = { instance: string; node: string; key: string }
+export type PathStep = { workflow_run: string; node: string; key: string }
 
 // Derived by the CP (internal/cp/attention.go).
 export type Attention = {
@@ -42,7 +42,7 @@ export type Attention = {
   path?: PathStep[]
 }
 
-export type InstanceLink = { label: string; url: string; system?: string; kind?: string }
+export type WorkflowRunLink = { label: string; url: string; system?: string; kind?: string }
 
 export type State = {
   node: string
@@ -53,7 +53,7 @@ export type State = {
   outputs: Record<string, Record<string, unknown>> | null
   ports: Record<string, string> | null
   event: unknown
-  // the instance took an interrupt: its interrupted route runs
+  // the workflow run took an interrupt: its interrupted route runs
   interrupted?: boolean
   // the last failed node visit, set while a wait after it blocks
   failure?: Failure | null
@@ -80,7 +80,7 @@ export type NodeRun = {
   waiting?: string
   started_at: string
   finished_at?: string
-  links?: InstanceLink[]
+  links?: WorkflowRunLink[]
 }
 
 export type MapItem = {
@@ -109,8 +109,8 @@ export type DefEdge = { from: string; port: string; to: string }
 
 export type Definition = { name: string; hash: string; nodes: DefNode[]; edges: DefEdge[] }
 
-export type InstanceDetail = {
-  instance: Instance
+export type WorkflowRunDetail = {
+  workflow_run: WorkflowRun
   state: State | null
   definition: Definition
   node_runs: NodeRun[]
@@ -132,7 +132,7 @@ export type EdgeInfo = {
 // Side chats (internal/cp/dto.go ChatView, ChatDetail).
 export type ChatView = {
   id: string
-  instance_id: string
+  workflow_run_id: string
   node: string
   visit: number
   edge: string
@@ -159,7 +159,7 @@ export type ChatDetail = ChatView & {
   items: ChatTurn[]
   edge_connected: boolean
   accepts_feedback: boolean
-  instance_running: boolean
+  workflow_run_running: boolean
 }
 
 export const enc = encodeURIComponent

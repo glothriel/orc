@@ -45,7 +45,7 @@ func TestParallelSameRepo(t *testing.T) {
 	f.startCP()
 	f.startEdge()
 	f.gh.AddLabel(parallelRepo, n, ghfake.User{Login: "alice"}, "go")
-	id := f.waitInstanceOf("build")
+	id := f.waitWorkflowRunOf("build")
 	require.Regexp(t, `^build/github:org/app#1/[0-9a-f]{8}$`, id)
 	f.requireDone(id)
 
@@ -219,12 +219,12 @@ func gitMerger(remotes string) ghfake.Merger {
 	}
 }
 
-// waitInstanceOf waits for the one instance of a definition.
-func (f *demoFixture) waitInstanceOf(def string) string {
+// waitWorkflowRunOf waits for the one workflow run of a definition.
+func (f *demoFixture) waitWorkflowRunOf(def string) string {
 	f.t.Helper()
 	var id string
 	require.Eventually(f.t, func() bool {
-		list, err := f.db().db.Instances().List(f.ctx, core.InstanceFilter{Definition: def})
+		list, err := f.db().db.WorkflowRuns().List(f.ctx, core.WorkflowRunFilter{Definition: def})
 		require.NoError(f.t, err)
 		if len(list) == 1 {
 			id = list[0].ID
@@ -247,11 +247,11 @@ func (f *demoFixture) prByHead(head string) int {
 	return found
 }
 
-// requireDone waits for an instance and requires it to succeed.
+// requireDone waits for a workflow run and requires it to succeed.
 func (f *demoFixture) requireDone(id string) {
 	f.t.Helper()
 	inst := f.wait(id)
-	require.Equal(f.t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(f.t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 }
 
 // bare is the path of the local remote of repo.

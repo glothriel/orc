@@ -104,7 +104,7 @@ export ORC_UI_PASSWORD=dev GITHUB_TOKEN=ghp_...   # your token
 
 It prints `ok hello <hash>`. Errors carry the line of the definition.
 
-## 4. Run an instance
+## 4. Run a workflow run
 
 ```sh
 /path/to/orc/bin/orc dev --config orc.yaml --edge edge.yaml \
@@ -114,13 +114,13 @@ It prints `ok hello <hash>`. Errors carry the line of the definition.
   --input task="Add a line about orc to README.md"
 ```
 
-`orc dev` prints `started <instance-id>` and keeps running; open
+`orc dev` prints `started <workflow-run-id>` and keeps running; open
 <http://localhost:8080> (user `admin`, password `dev`) to see the graph and the
-live agent transcript. When the instance ends, the pull request is on GitHub.
-`Ctrl-C` stops orc; a restart resumes unfinished instances where they stopped.
-Add `--exit` to leave when the instance finishes.
+live agent transcript. When the workflow run ends, the pull request is on GitHub.
+`Ctrl-C` stops orc; a restart resumes unfinished workflow runs where they stopped.
+Add `--exit` to leave when the workflow run finishes.
 
-With `orc dev` already running, start further instances through the API from
+With `orc dev` already running, start further workflow runs through the API from
 another terminal:
 
 ```sh

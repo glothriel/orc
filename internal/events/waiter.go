@@ -9,7 +9,7 @@ import (
 	"orc/internal/core"
 )
 
-// Waiter is the core.EventWaiter: offer the instance's pending events,
+// Waiter is the core.EventWaiter: offer the workflow run's pending events,
 // else subscribe (with the replay of inbox events since req.Since, the
 // start of the previous node visit), receive, unsubscribe and report what
 // the subscription accepted but did not take.
@@ -21,7 +21,7 @@ type Waiter struct {
 }
 
 // NewWaiter returns the event waiter; host delivers the cancellation of a
-// subscription to its instance; runs (optional) is where a wait visit's
+// subscription to its workflow run; runs (optional) is where a wait visit's
 // node run is marked Subscribed.
 func NewWaiter(subs core.SubscriptionStore, inbox core.Inbox, host Sender, runs core.NodeRunStore) *Waiter {
 	return &Waiter{subs: subs, inbox: inbox, host: host, runs: runs}
@@ -35,7 +35,7 @@ type delivery struct {
 }
 
 // Wait takes the earliest pending event (req.Pending: received by an
-// earlier wait of the instance, not taken) that the subscription accepts,
+// earlier wait of the workflow run, not taken) that the subscription accepts,
 // regardless of req.Since, without subscribing (WaitResult.FromPending).
 // Otherwise it subscribes in
 // the step <prefix>/subscribe: an inbox event since req.Since that the
@@ -46,12 +46,12 @@ type delivery struct {
 // accepted besides the one taken (WaitResult.Leftover): it was delivered
 // to this wait (or would have been) and must not be lost. A timed-out wait
 // reports leftovers the same way (events that came while it was ending),
-// and so does a wait cut short (WaitResult.Interrupted): its instance was
+// and so does a wait cut short (WaitResult.Interrupted): its workflow run was
 // interrupted (core.ErrInterrupted from Recv) or Cancel was called.
 // Events without a dedupe key are never leftovers (they cannot be told
 // apart from the taken one).
 func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest) (core.WaitResult, error) {
-	sub := core.Subscription{ID: req.SubscriptionID, InstanceID: req.InstanceID, Events: req.Events, Since: req.Since, Exclude: req.Exclude}
+	sub := core.Subscription{ID: req.SubscriptionID, WorkflowRunID: req.WorkflowRunID, Events: req.Events, Since: req.Since, Exclude: req.Exclude}
 	anyTime := sub
 	anyTime.Since = time.Time{}
 	for _, ev := range req.Pending {
@@ -129,7 +129,7 @@ func (w *Waiter) markSubscribed(ctx context.Context, req core.WaitRequest) error
 	if w.runs == nil || req.Node == "" {
 		return nil
 	}
-	runs, err := w.runs.List(ctx, req.InstanceID)
+	runs, err := w.runs.List(ctx, req.WorkflowRunID)
 	if err != nil {
 		return fmt.Errorf("subscribe: node runs: %w", err)
 	}
@@ -145,16 +145,16 @@ func (w *Waiter) markSubscribed(ctx context.Context, req core.WaitRequest) error
 	return nil
 }
 
-// Cancel removes a subscription (its instance was terminated or
+// Cancel removes a subscription (its workflow run was terminated or
 // interrupted): the router no longer delivers events to it. Then the
 // cancellation is sent on its topic, so a Wait blocked on it returns
 // (Interrupted); a visit that is not waiting never reads it (the topic
 // is the visit's own).
-func (w *Waiter) Cancel(ctx context.Context, instanceID, subscriptionID string) error {
+func (w *Waiter) Cancel(ctx context.Context, workflowRunID, subscriptionID string) error {
 	if err := w.subs.Remove(ctx, subscriptionID); err != nil {
 		return fmt.Errorf("cancel subscription %s: %w", subscriptionID, err)
 	}
-	err := w.host.Send(ctx, instanceID, TopicPrefix+subscriptionID, delivery{Cancelled: true})
+	err := w.host.Send(ctx, workflowRunID, TopicPrefix+subscriptionID, delivery{Cancelled: true})
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return fmt.Errorf("cancel subscription %s: %w", subscriptionID, err)
 	}

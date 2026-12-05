@@ -5,7 +5,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { type ChatDetail, enc, getJSON, postJSON } from '../api'
 import { formatTime } from '../time'
 import { Link, Status } from '../components'
-import { instancePath } from '../router'
+import { workflowRunPath } from '../router'
 import { Transcript } from '../Transcript'
 
 export function ChatPage({ id }: { id: string }) {
@@ -64,7 +64,7 @@ export function ChatPage({ id }: { id: string }) {
         <h1>Chat with {chat.node}#{chat.visit}</h1>
         <Status status={chat.status} />
         <span className="muted">
-          <Link to={instancePath(chat.instance_id)}>{chat.instance_id}</Link> · {chat.repos.join(', ')} · edge {chat.edge} ·
+          <Link to={workflowRunPath(chat.workflow_run_id)}>{chat.workflow_run_id}</Link> · {chat.repos.join(', ')} · edge {chat.edge} ·
           opened by {chat.created_by} {formatTime(chat.created_at)}
         </span>
         <span className={'badge ' + (chat.accepts_feedback ? 'on' : 'off')}
@@ -87,8 +87,8 @@ export function ChatPage({ id }: { id: string }) {
         ))}
       </div>
       {error && <p className="error">{error}</p>}
-      {!chat.instance_running ? (
-        <p className="muted">The instance has ended: chats are only on running instances, this one is history.</p>
+      {!chat.workflow_run_running ? (
+        <p className="muted">The workflowRun has ended: chats are only on running workflowRuns, this one is history.</p>
       ) : (
         <>
           <form className="chat-input" onSubmit={send}>

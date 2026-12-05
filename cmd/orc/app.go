@@ -43,8 +43,8 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 				Action: validateAction,
 			},
 			startCommand(),
-			stopCommand("terminate", "stop a running instance for good"),
-			stopCommand("interrupt", "stop a running instance gracefully, through its interrupted route"),
+			stopCommand("terminate", "stop a running workflow run for good"),
+			stopCommand("interrupt", "stop a running workflow run gracefully, through its interrupted route"),
 		},
 	}
 }

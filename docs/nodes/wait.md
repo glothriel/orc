@@ -22,8 +22,8 @@ One port per `type` in `event`, named like the type (`pr.merged`; write it as a 
 ## Pitfalls
 
 - `timeout` is a type of its own port: `event.type` may not be `timeout`, and it needs a connected route; without `timeout` the wait can last for ever (until `interrupt` or `terminate`).
-- Which events does a wait see? Events that arrive **while the instance is waiting here** and, on its first visit, those since the previous node began; on a later visit, those since this node's previous visit ended. Events that came during other nodes are not lost and are not stale-dropped either: more than one event at the same time (several in one poll or webhook) stay pending, and the next wait takes the earliest pending event it accepts.
-- An event that no wait accepted (a `resume` label while the instance waited for something else) is not pending. Only a later visit of a wait whose window holds it can still take it.
+- Which events does a wait see? Events that arrive **while the workflow run is waiting here** and, on its first visit, those since the previous node began; on a later visit, those since this node's previous visit ended. Events that came during other nodes are not lost and are not stale-dropped either: more than one event at the same time (several in one poll or webhook) stay pending, and the next wait takes the earliest pending event it accepts.
+- An event that no wait accepted (a `resume` label while the workflow run waited for something else) is not pending. Only a later visit of a wait whose window holds it can still take it.
 - `match` values are templates and a list accepts any of its values; `author: humans` means not a bot. A key the event does not have does not match.
 - Port names with dots are legal YAML keys: `on: { pr.merged: done }`.
 - A cycle through a `wait` needs no `budget`; a `wait` is what makes a loop wait for the outside world instead of spinning.
@@ -49,4 +49,4 @@ nodes:
 
 ## Pattern: react to a merge conflict
 
-Wait for `pr.merged`, `pr.closed` and `pr.conflicted` together; on a conflict run `git.sync-base`, let an `agent` resolve, `check`, `git.push` and go back to the same wait. The loop passes through the wait, so only the agent/check cycle needs a `budget`; when it runs out, the instance ends `failed`. An approving review is not in the list, so it does not leave the wait. See [`examples/pr-wait.yaml`](../../examples/pr-wait.yaml).
+Wait for `pr.merged`, `pr.closed` and `pr.conflicted` together; on a conflict run `git.sync-base`, let an `agent` resolve, `check`, `git.push` and go back to the same wait. The loop passes through the wait, so only the agent/check cycle needs a `budget`; when it runs out, the workflow run ends `failed`. An approving review is not in the list, so it does not leave the wait. See [`examples/pr-wait.yaml`](../../examples/pr-wait.yaml).

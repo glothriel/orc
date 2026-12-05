@@ -125,10 +125,10 @@ func params[T any](job core.Job) (T, error) {
 	return p, nil
 }
 
-// jobExec runs the job's own commands (git, checks) in its instance's
+// jobExec runs the job's own commands (git, checks) in its workflow run's
 // sandbox; with push they may push the branches of the workspace's
 // writable repositories, else git is read only. Call done at the end.
-func jobExec(ctx context.Context, sandboxes core.InstanceSandboxes, job core.Job, ws core.WorkspaceDir, push bool) (core.Exec, func(), error) {
+func jobExec(ctx context.Context, sandboxes core.WorkflowRunSandboxes, job core.Job, ws core.WorkspaceDir, push bool) (core.Exec, func(), error) {
 	access := core.SandboxAccess{Job: job.ID}
 	if push {
 		for _, r := range ws.Repos {
@@ -137,9 +137,9 @@ func jobExec(ctx context.Context, sandboxes core.InstanceSandboxes, job core.Job
 			}
 		}
 	}
-	exec, done, err := sandboxes.Exec(ctx, job.InstanceID, access)
+	exec, done, err := sandboxes.Exec(ctx, job.WorkflowRunID, access)
 	if err != nil {
-		return nil, nil, fmt.Errorf("instance sandbox: %w", err)
+		return nil, nil, fmt.Errorf("workflow run sandbox: %w", err)
 	}
 	return exec, done, nil
 }

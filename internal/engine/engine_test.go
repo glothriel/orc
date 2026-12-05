@@ -21,7 +21,7 @@ func TestEndAndScriptPorts(t *testing.T) {
 		name       string
 		def        core.Definition
 		input      map[string]any
-		wantStatus core.InstanceStatus
+		wantStatus core.WorkflowRunStatus
 		wantOutput map[string]any
 		wantVars   map[string]any
 		wantErr    string
@@ -37,7 +37,7 @@ func TestEndAndScriptPorts(t *testing.T) {
 				return d
 			}(),
 			input:      map[string]any{"n": 21.0},
-			wantStatus: core.InstanceSuccess,
+			wantStatus: core.WorkflowRunSuccess,
 			wantOutput: map[string]any{"x": 42.0, "hello": "world"},
 			wantVars:   map[string]any{"init": "v", "x": 42.0},
 			wantPorts:  map[string]string{"a": "next", "done": ""},
@@ -45,14 +45,14 @@ func TestEndAndScriptPorts(t *testing.T) {
 		{
 			name:       "end failed",
 			def:        def("d", endFailed("bad")),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantVars:   map[string]any{},
 		},
 		{
 			name: "script error takes failed",
 			def: def("d", script("a", `throw new Error("boom")`, on("ok", "done", "failed", "bad")),
 				end("done"), endFailed("bad")),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantVars:   map[string]any{},
 			wantPorts:  map[string]string{"a": "failed"},
 		},
@@ -60,63 +60,63 @@ func TestEndAndScriptPorts(t *testing.T) {
 			name: "script unknown port takes failed",
 			def: def("d", script("a", `return { port: "nope" }`, on("ok", "done", "failed", "bad")),
 				end("done"), endFailed("bad")),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantVars:   map[string]any{},
 			wantPorts:  map[string]string{"a": "failed"},
 		},
 		{
 			name:       "script bad result takes failed",
 			def:        def("d", script("a", `return 1`, on("ok", "done", "failed", "bad")), end("done"), endFailed("bad")),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantVars:   map[string]any{},
 		},
 		{
 			name:       "script bad vars takes failed",
 			def:        def("d", script("a", `return { port: "ok", vars: 3 }`, on("ok", "done", "failed", "bad")), end("done"), endFailed("bad")),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantVars:   map[string]any{},
 		},
 		{
-			name:       "unconnected port fails the instance",
+			name:       "unconnected port fails the workflow run",
 			def:        def("d", script("a", `return { port: "ok" }`, on("ok", "done")), end("done"), script("b", `throw 1`, on("ok", "done"))),
-			wantStatus: core.InstanceSuccess,
+			wantStatus: core.WorkflowRunSuccess,
 			wantVars:   map[string]any{},
 		},
 		{
 			name:       "failed port not connected",
 			def:        def("d", script("a", `throw new Error("x")`, on("ok", "done")), end("done")),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantErr:    `node "a": port "failed": port not connected`,
 			wantVars:   map[string]any{},
 		},
 		{
 			name:       "unknown node type",
 			def:        def("d", n("a", "teleport", on("failed", "bad"), nil), endFailed("bad")),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantVars:   map[string]any{},
 		},
 		{
 			name:       "unknown target node",
 			def:        def("d", script("a", `return { port: "ok" }`, on("ok", "ghost"))),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantErr:    `unknown node "ghost"`,
 			wantVars:   map[string]any{},
 		},
 		{
-			name: "output render error fails the instance",
+			name: "output render error fails the workflow run",
 			def: func() core.Definition {
 				d := def("d", end("done"))
 				d.Output = map[string]any{"x": "{{nope.x}}"}
 				return d
 			}(),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantErr:    "render output",
 			wantVars:   map[string]any{},
 		},
 		{
 			name:       "no nodes",
 			def:        def("d"),
-			wantStatus: core.InstanceFailed,
+			wantStatus: core.WorkflowRunFailed,
 			wantErr:    "definition has no nodes",
 		},
 	}
@@ -144,13 +144,13 @@ func TestEndAndScriptPorts(t *testing.T) {
 
 func TestUnknownDefinition(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.host.Start(h.ctx, core.RunInput{InstanceID: "c", DefinitionHash: "missing", ParentID: "p", Key: "k"}))
+	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "c", DefinitionHash: "missing", ParentID: "p", Key: "k"}))
 	done, err := h.host.Done("c")
 	require.NoError(t, err)
 	<-done
 	msgs := h.childMessages("p")
 	require.Len(t, msgs, 1)
-	require.Equal(t, core.InstanceFailed, msgs[0].Status)
+	require.Equal(t, core.WorkflowRunFailed, msgs[0].Status)
 	require.Contains(t, msgs[0].Error, "load definition")
 }
 
@@ -164,7 +164,7 @@ func TestSet(t *testing.T) {
 			Set: map[string]any{"x": "{{nope.y}}"}},
 		end("done"), endFailed("bad")))
 	inst := h.run("i", "d", nil)
-	require.Equal(t, core.InstanceFailed, inst.Status)
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	st := h.state("i")
 	require.InDelta(t, 3.0, st.Vars["sum"], 0)
 	require.Contains(t, st.Vars, "own", "set sees nodes.<id> of the node itself")
@@ -185,7 +185,7 @@ func TestBudgets(t *testing.T) {
 	d.Budgets = map[string]core.Budget{"b": {Max: 3, ResetOn: []string{"reset"}}}
 	h.put(d)
 	inst := h.run("i", "d", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
 	require.InDelta(t, 6.0, st.Vars["calls"], 0, "3 executions per round, budget reset by reset_on")
 	require.Equal(t, 8, st.Visits["loop"], "4 visits per round: 3 executions and one exhausted")
@@ -218,14 +218,14 @@ func TestStepFuse(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.types.Register("loop", loop))
 	h.put(def("d", n("a", "loop", on("again", "a"), nil)))
-	require.NoError(t, h.host.Start(h.ctx, core.RunInput{InstanceID: "i", DefinitionHash: "hash-d", ParentID: "p", Key: "k"}))
+	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "i", DefinitionHash: "hash-d", ParentID: "p", Key: "k"}))
 	inst := h.wait("i")
-	require.Equal(t, core.InstanceFailed, inst.Status)
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	require.Contains(t, inst.Error, core.ErrStepLimit.Error())
 	require.Equal(t, engine.DefaultMaxSteps, calls)
 	msgs := h.childMessages("p")
 	require.Len(t, msgs, 1, "the parent learns about the fuse")
-	require.Equal(t, core.InstanceFailed, msgs[0].Status)
+	require.Equal(t, core.WorkflowRunFailed, msgs[0].Status)
 }
 
 func TestExecContext(t *testing.T) {
@@ -237,7 +237,7 @@ func TestExecContext(t *testing.T) {
 		DoAndReturn(func(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 			require.Equal(t, "a#1", x.Prefix)
 			require.Equal(t, 1, x.Visit)
-			require.Equal(t, "i", x.Instance.InstanceID)
+			require.Equal(t, "i", x.WorkflowRun.WorkflowRunID)
 			require.Equal(t, []string{"function lib() {}"}, x.Env.Lib)
 			require.Equal(t, map[string]any{"k": "v"}, x.Env.Scope["input"])
 			res, err := x.Jobs.Run(ctx, x.Durable, core.JobRequest{ID: "i/a/1", Kind: "check"})
@@ -254,7 +254,7 @@ func TestExecContext(t *testing.T) {
 	d.Files = map[string]string{"lib/a.js": "function lib() {}", "prompts/x.md": "x"}
 	h.put(d)
 	inst := h.run("i", "d", map[string]any{"k": "v"})
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, map[string]any{"exit_code": 0.0}, h.state("i").Outputs["a"])
 }
 
@@ -267,9 +267,9 @@ func TestUndeclaredPortIsNodeFailure(t *testing.T) {
 	require.NoError(t, h.types.Register("t", typ))
 	h.put(def("d", n("a", "t", on("done", "ok", "failed", "bad"), nil), end("ok"), endFailed("bad")))
 	inst := h.run("i", "d", nil)
-	require.Equal(t, core.InstanceFailed, inst.Status)
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	st := h.state("i")
-	require.Equal(t, engine.PortFailed, st.Ports["a"], "left through failed, not a dead instance")
+	require.Equal(t, engine.PortFailed, st.Ports["a"], "left through failed, not a dead workflow run")
 	require.Equal(t, 1, st.Visits["bad"])
 	require.Contains(t, st.Outputs["a"]["error"], core.ErrUndeclaredPort.Error())
 	require.Contains(t, st.Outputs["a"]["error"], `"clear" (declared: done, failed)`)
@@ -321,7 +321,7 @@ func TestWaitPorts(t *testing.T) {
 				h.clock.Advance(tt.advance)
 			}
 			inst := h.wait("i")
-			require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+			require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 			st := h.state("i")
 			require.Equal(t, tt.wantPort, st.Ports["w"])
 			if tt.deliver != nil {
@@ -341,8 +341,8 @@ func TestWaitFailedWhenWaiterFails(t *testing.T) {
 	wait := n("w", "wait", on("x", "done"), map[string]any{"event": []any{map[string]any{"type": "x"}}})
 	h.put(def("d", wait, end("done")))
 	inst := h.run("i", "d", nil)
-	require.Equal(t, core.InstanceFailed, inst.Status)
-	require.Contains(t, inst.Error, `port "failed"`, "wait has no failed port, so the instance fails")
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
+	require.Contains(t, inst.Error, `port "failed"`, "wait has no failed port, so the workflow run fails")
 	require.Contains(t, h.state("i").Outputs["w"]["error"], "store down")
 }
 
@@ -350,61 +350,61 @@ func TestParentLearnsEveryEnding(t *testing.T) {
 	tests := []struct {
 		name       string
 		def        core.Definition
-		wantStatus core.InstanceStatus
+		wantStatus core.WorkflowRunStatus
 	}{
-		{"success", def("d", end("done")), core.InstanceSuccess},
-		{"end failed", def("d", endFailed("bad")), core.InstanceFailed},
-		{"port not connected", def("d", script("a", `return { port: "ok" }`, on("x", "a"))), core.InstanceFailed},
+		{"success", def("d", end("done")), core.WorkflowRunSuccess},
+		{"end failed", def("d", endFailed("bad")), core.WorkflowRunFailed},
+		{"port not connected", def("d", script("a", `return { port: "ok" }`, on("x", "a"))), core.WorkflowRunFailed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.put(tt.def)
-			require.NoError(t, h.host.Start(h.ctx, core.RunInput{InstanceID: "p/m/k", DefinitionHash: "hash-d", ParentID: "p", ParentNode: "m", Key: "k"}))
+			require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "p/m/k", DefinitionHash: "hash-d", ParentID: "p", ParentNode: "m", Key: "k"}))
 			inst := h.wait("p/m/k")
 			require.Equal(t, tt.wantStatus, inst.Status)
 			msgs := h.childMessages("p")
 			require.Len(t, msgs, 1)
-			require.Equal(t, core.ChildResult{InstanceID: "p/m/k", Key: "k", Status: tt.wantStatus, Error: inst.Error, Output: inst.Output}, msgs[0])
+			require.Equal(t, core.ChildResult{WorkflowRunID: "p/m/k", Key: "k", Status: tt.wantStatus, Error: inst.Error, Output: inst.Output}, msgs[0])
 		})
 	}
 }
 
 // TestNondeterminism changes the definition behind a hash while an
-// instance is suspended: the replay diverges, the instance fails and the
+// workflow run is suspended: the replay diverges, the workflow run fails and the
 // parent is notified.
 func TestNondeterminism(t *testing.T) {
 	h := newHarness(t)
 	h.put(def("d", n("w", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}), end("done")))
-	require.NoError(t, h.host.Start(h.ctx, core.RunInput{InstanceID: "c", DefinitionHash: "hash-d", ParentID: "p", Key: "k"}))
+	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "c", DefinitionHash: "hash-d", ParentID: "p", Key: "k"}))
 	h.idle()
 	h.host.Crash()
 	// a different graph under the same hash
 	h.put(def("d", n("other", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}), end("done")))
 	require.NoError(t, h.host.Launch(h.ctx))
 	inst := h.wait("c")
-	require.Equal(t, core.InstanceFailed, inst.Status)
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	require.Contains(t, inst.Error, core.ErrNondeterminism.Error())
 	msgs := h.childMessages("p")
 	require.Len(t, msgs, 1)
-	require.Equal(t, core.InstanceFailed, msgs[0].Status)
+	require.Equal(t, core.WorkflowRunFailed, msgs[0].Status)
 }
 
 // snapshot is everything observable about a finished run.
 type snapshot struct {
-	Instances map[string]core.Instance
-	States    map[string]core.InstanceState
-	Runs      map[string][]core.NodeRun
-	Maps      []core.MapExpansion
+	WorkflowRuns map[string]core.WorkflowRun
+	States       map[string]core.WorkflowRunState
+	Runs         map[string][]core.NodeRun
+	Maps         []core.MapExpansion
 }
 
 func (h *harness) snapshot(root string) string {
 	h.t.Helper()
-	all, err := h.inst.List(h.ctx, core.InstanceFilter{})
+	all, err := h.inst.List(h.ctx, core.WorkflowRunFilter{})
 	require.NoError(h.t, err)
-	s := snapshot{Instances: map[string]core.Instance{}, States: map[string]core.InstanceState{}, Runs: map[string][]core.NodeRun{}}
+	s := snapshot{WorkflowRuns: map[string]core.WorkflowRun{}, States: map[string]core.WorkflowRunState{}, Runs: map[string][]core.NodeRun{}}
 	for _, inst := range all {
-		s.Instances[inst.ID] = inst
+		s.WorkflowRuns[inst.ID] = inst
 		s.States[inst.ID] = h.state(inst.ID)
 		runs, err := h.runs.List(h.ctx, inst.ID)
 		require.NoError(h.t, err)
@@ -445,7 +445,7 @@ func crashDefinitions() []core.Definition {
 }
 
 // TestCrashAfterEveryStep: a crash after any journal entry of the root
-// instance, followed by a restart with replay, ends in the same state as
+// workflow run, followed by a restart with replay, ends in the same state as
 // a run without a crash.
 func TestCrashAfterEveryStep(t *testing.T) {
 	goEvent := core.Event{Type: "go", Data: map[string]any{}}
@@ -453,7 +453,7 @@ func TestCrashAfterEveryStep(t *testing.T) {
 	clean.put(crashDefinitions()...)
 	clean.event("p", "w", 1, goEvent)
 	inst := clean.run("p", "parent", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, map[string]any{"d": "d:b,c"}, inst.Output)
 	want := clean.snapshot("p")
 	journal := clean.host.Journal("p")
@@ -469,7 +469,7 @@ func TestCrashAfterEveryStep(t *testing.T) {
 			<-h.host.Crashed()
 			require.NoError(t, h.host.Launch(h.ctx))
 			got := h.wait("p")
-			require.Equal(t, core.InstanceSuccess, got.Status, got.Error)
+			require.Equal(t, core.WorkflowRunSuccess, got.Status, got.Error)
 			for id := range h.children("p") {
 				h.wait(id)
 			}

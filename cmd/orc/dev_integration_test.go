@@ -76,10 +76,10 @@ func TestDevGitOnlyDefinition(t *testing.T) {
 	require.Contains(t, out, sha)
 	require.Equal(t, "add hello for ABC-1", gitRun(t, f.bare, "log", "-1", "--format=%s", "bot/ABC-1"))
 	require.Equal(t, "hello", gitRun(t, f.bare, "show", "bot/ABC-1:hello.txt"))
-	require.DirExists(t, filepath.Join(f.dir, "edge-root", "sandboxes"), "the instance's workspace was in its sandbox")
+	require.DirExists(t, filepath.Join(f.dir, "edge-root", "sandboxes"), "the workflow run's workspace was in its sandbox")
 }
 
-// TestDevGitThroughEgress: the workspace lives in the instance's sandbox
+// TestDevGitThroughEgress: the workspace lives in the workflow run's sandbox
 // and reaches the repository only through the sandbox's git service: the
 // clone, fetches and the push go through the CP's egress (with the
 // github token) to GitHub; the push only to the CP's push branches.

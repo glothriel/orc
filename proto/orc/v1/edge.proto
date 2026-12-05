@@ -101,7 +101,7 @@ message RepoRef {
 
 message Job {
   string id = 1;
-  string instance_id = 2;
+  string workflow_run_id = 2;
   string kind = 3;
   Workspace workspace = 4;
   // JSON object.

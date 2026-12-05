@@ -21,14 +21,14 @@ type RouterDeps struct {
 	Subscriptions core.SubscriptionStore
 	Host          Host
 	Triggers      Triggers
-	Instances     ActiveInstances
+	WorkflowRuns  ActiveWorkflowRuns
 	Starter       Starter
 	// Eval renders templated trigger.match values with event in scope.
 	Eval   core.Evaluator
 	Logger *slog.Logger
 }
 
-// EventRouter delivers events to waiting instances and starts triggered
+// EventRouter delivers events to waiting workflow runs and starts triggered
 // definitions.
 type EventRouter struct {
 	d RouterDeps
@@ -43,7 +43,7 @@ func NewRouter(d RouterDeps) *EventRouter {
 }
 
 // Route sends the event to every accepting subscription, then starts
-// every triggered definition with no active instance for the subject
+// every triggered definition with no active workflow run for the subject
 // (not for a directed event).
 func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 	subs, err := r.d.Subscriptions.Matching(ctx, ev)
@@ -57,15 +57,15 @@ func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 		if !Accepts(sub, ev) {
 			continue
 		}
-		err := r.d.Host.Send(ctx, sub.InstanceID, TopicPrefix+sub.ID, ev)
+		err := r.d.Host.Send(ctx, sub.WorkflowRunID, TopicPrefix+sub.ID, ev)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
-			r.d.Logger.Warn("event for a missing instance dropped", "instance", sub.InstanceID, "key", ev.DedupeKey)
+			r.d.Logger.Warn("event for a missing workflow run dropped", "workflow_run", sub.WorkflowRunID, "key", ev.DedupeKey)
 		case err != nil:
-			return fmt.Errorf("send to %s: %w", sub.InstanceID, err)
+			return fmt.Errorf("send to %s: %w", sub.WorkflowRunID, err)
 		}
 	}
-	if ev.Instance != "" {
+	if ev.WorkflowRun != "" {
 		return nil // a directed event starts nothing
 	}
 	for _, def := range r.d.Triggers.Triggered(ev.Type) {
@@ -76,7 +76,7 @@ func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 	return nil
 }
 
-// Accepting reports whether some waiting instance would receive the event
+// Accepting reports whether some waiting workflow run would receive the event
 // now (an accepting subscription), without delivering it.
 func (r *EventRouter) Accepting(ctx context.Context, ev core.Event) (bool, error) {
 	subs, err := r.d.Subscriptions.Matching(ctx, ev)
@@ -91,7 +91,7 @@ func (r *EventRouter) Accepting(ctx context.Context, ev core.Event) (bool, error
 	return false, nil
 }
 
-// TriggeredID is the deterministic ID of an instance started by an event:
+// TriggeredID is the deterministic ID of a workflow run started by an event:
 // <definition>/<subject>/<8 hex of sha256(DedupeKey)>.
 func TriggeredID(definition string, ev core.Event) string {
 	sum := sha256.Sum256([]byte(ev.DedupeKey))
@@ -111,16 +111,16 @@ func (r *EventRouter) trigger(ctx context.Context, def core.Definition, ev core.
 	if !Matches(match, ev) {
 		return nil
 	}
-	active, err := r.d.Instances.Active(ctx, def.Name, ev.Subject)
+	active, err := r.d.WorkflowRuns.Active(ctx, def.Name, ev.Subject)
 	if err != nil {
 		return fmt.Errorf("trigger %s: %w", def.Name, err)
 	}
 	if len(active) > 0 {
-		r.d.Logger.Info("trigger skipped: instance active", "definition", def.Name, "subject", ev.Subject, "instance", active[0].ID)
+		r.d.Logger.Info("trigger skipped: workflow run active", "definition", def.Name, "subject", ev.Subject, "workflow_run", active[0].ID)
 		return nil
 	}
 	id, err := r.d.Starter.Start(ctx, core.StartRequest{Definition: def.Name, Subject: ev.Subject,
-		Input: map[string]any{"subject": ev.Subject, "event": evMap}, InstanceID: TriggeredID(def.Name, ev), TriggerKey: ev.DedupeKey})
+		Input: map[string]any{"subject": ev.Subject, "event": evMap}, WorkflowRunID: TriggeredID(def.Name, ev), TriggerKey: ev.DedupeKey})
 	if errors.Is(err, core.ErrInvalidInput) {
 		r.d.Logger.Warn("trigger input rejected", "definition", def.Name, "err", err)
 		return nil
@@ -128,7 +128,7 @@ func (r *EventRouter) trigger(ctx context.Context, def core.Definition, ev core.
 	if err != nil {
 		return fmt.Errorf("trigger %s: %w", def.Name, err)
 	}
-	r.d.Logger.Info("instance triggered", "definition", def.Name, "instance", id, "event", ev.Type)
+	r.d.Logger.Info("workflow run triggered", "definition", def.Name, "workflow_run", id, "event", ev.Type)
 	return nil
 }
 

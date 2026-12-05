@@ -34,10 +34,10 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-// TestInterruptWaiting: an instance waiting for a merge is interrupted
+// TestInterruptWaiting: a workflow run waiting for a merge is interrupted
 // with orc interrupt: the wait is cut short (unsubscribed), the handler
-// comments on the pull request and the instance ends interrupted. An
-// interrupt of the ended instance is a conflict.
+// comments on the pull request and the workflow run ends interrupted. An
+// interrupt of the ended workflow run is a conflict.
 func TestInterruptWaiting(t *testing.T) {
 	f := newEventsFixture(t, true)
 	n := f.gh.AddPR("org/api", "feature/x", "main", "work")
@@ -52,13 +52,13 @@ func TestInterruptWaiting(t *testing.T) {
 	code, out, errOut = f.orc("interrupt", "--url", f.base, id)
 	require.Equal(t, 0, code, errOut)
 	require.True(t, strings.HasSuffix(out, " "+id+"\n"), out)
-	require.Eventually(t, func() bool { return f.instance(t, id).Status == core.InstanceInterrupted },
-		30*time.Second, 50*time.Millisecond, "the instance ends interrupted")
+	require.Eventually(t, func() bool { return f.workflowRun(t, id).Status == core.WorkflowRunInterrupted },
+		30*time.Second, 50*time.Millisecond, "the workflow run ends interrupted")
 	require.Equal(t, core.PortInterrupted, f.nodeRun(t, id, "human").Port)
 	require.Equal(t, "done", f.nodeRun(t, id, "goodbye").Port)
 	require.Len(t, f.gh.Comments("org/api", n), 1)
 	require.Contains(t, f.gh.Comments("org/api", n)[0], "Interrupted while waiting")
-	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE instance_id = '`+id+`'`))
+	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE workflow_run_id = '`+id+`'`))
 
 	code, _, errOut = f.orc("interrupt", "--url", f.base, id)
 	require.Equal(t, 1, code)

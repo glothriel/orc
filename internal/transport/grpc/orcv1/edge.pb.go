@@ -837,11 +837,11 @@ func (x *RepoRef) GetManifest() string {
 }
 
 type Job struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	InstanceId string                 `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	Kind       string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
-	Workspace  *Workspace             `protobuf:"bytes,4,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkflowRunId string                 `protobuf:"bytes,2,opt,name=workflow_run_id,json=workflowRunId,proto3" json:"workflow_run_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Workspace     *Workspace             `protobuf:"bytes,4,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// JSON object.
 	Params            []byte `protobuf:"bytes,5,opt,name=params,proto3" json:"params,omitempty"`
 	Edge              string `protobuf:"bytes,6,opt,name=edge,proto3" json:"edge,omitempty"`
@@ -887,9 +887,9 @@ func (x *Job) GetId() string {
 	return ""
 }
 
-func (x *Job) GetInstanceId() string {
+func (x *Job) GetWorkflowRunId() string {
 	if x != nil {
-		return x.InstanceId
+		return x.WorkflowRunId
 	}
 	return ""
 }
@@ -1033,11 +1033,10 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
 	"\x04from\x18\x03 \x01(\tR\x04from\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
-	"\bmanifest\x18\x05 \x01(\tR\bmanifest\"\xd8\x01\n" +
+	"\bmanifest\x18\x05 \x01(\tR\bmanifest\"\xdf\x01\n" +
 	"\x03Job\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
-	"\vinstance_id\x18\x02 \x01(\tR\n" +
-	"instanceId\x12\x12\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
+	"\x0fworkflow_run_id\x18\x02 \x01(\tR\rworkflowRunId\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12/\n" +
 	"\tworkspace\x18\x04 \x01(\v2\x11.orc.v1.WorkspaceR\tworkspace\x12\x16\n" +
 	"\x06params\x18\x05 \x01(\fR\x06params\x12\x12\n" +

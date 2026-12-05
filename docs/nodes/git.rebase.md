@@ -16,7 +16,7 @@ Runs on an edge: squashes the branch's own work (commits and uncommitted changes
 | `up-to-date` | already one commit with this message on top of `onto`, or no own work (the branch is reset to `onto`); nothing rewritten |
 | `rebased` | the branch was rewritten and must be pushed with `force: true` |
 | `conflict` | the rebase stopped; the conflicted files are in the working tree and listed in `.orc/conflicts.md` |
-| `failed` | the job could not run, for instance `origin/<onto>` does not exist |
+| `failed` | the job could not run, for workflow run `origin/<onto>` does not exist |
 
 ## Output
 

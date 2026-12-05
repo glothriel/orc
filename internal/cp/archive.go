@@ -7,15 +7,15 @@ import (
 	"orc/internal/core"
 )
 
-// ArchiveService archives finished root instances together with their
+// ArchiveService archives finished root workflow runs together with their
 // nested descendants, and brings them back.
 type ArchiveService struct {
-	reader core.InstanceReader
-	writer core.InstanceArchiveWriter
+	reader core.WorkflowRunReader
+	writer core.WorkflowRunArchiveWriter
 }
 
 // NewArchiveService returns an ArchiveService.
-func NewArchiveService(r core.InstanceReader, w core.InstanceArchiveWriter) *ArchiveService {
+func NewArchiveService(r core.WorkflowRunReader, w core.WorkflowRunArchiveWriter) *ArchiveService {
 	return &ArchiveService{reader: r, writer: w}
 }
 
@@ -38,12 +38,12 @@ func (a *ArchiveService) set(ctx context.Context, id string, archived bool) erro
 		return err
 	}
 	if root.ParentID != "" {
-		return fmt.Errorf("instance %s is a child: %w", id, core.ErrNotArchivable)
+		return fmt.Errorf("workflow run %s is a child: %w", id, core.ErrNotArchivable)
 	}
-	if archived && root.Status == core.InstanceRunning {
-		return fmt.Errorf("instance %s is running: %w", id, core.ErrNotArchivable)
+	if archived && root.Status == core.WorkflowRunRunning {
+		return fmt.Errorf("workflow run %s is running: %w", id, core.ErrNotArchivable)
 	}
-	children, err := a.reader.List(ctx, core.InstanceFilter{ChildrenOnly: true})
+	children, err := a.reader.List(ctx, core.WorkflowRunFilter{ChildrenOnly: true})
 	if err != nil {
 		return err
 	}

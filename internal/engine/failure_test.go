@@ -22,7 +22,7 @@ func TestFailureBudget(t *testing.T) {
 	d.Budgets = map[string]core.Budget{"b": {Max: 2}}
 	h.put(d)
 	inst := h.run("i", "d", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
 	require.Equal(t, &core.Failure{Node: "loop", Visit: 3, Port: engine.PortExhausted, Budget: &core.FailureBudget{Name: "b", Max: 2},
 		Error: "budget exhausted: b (2/2)"}, st.Failure, "kept after other nodes succeeded")
@@ -44,7 +44,7 @@ func TestFailureReplacedAndCleared(t *testing.T) {
 		script("c", `return { port: "other", vars: { second: failure } }`, on("other", "done", "failed", "bad")),
 		end("done"), endFailed("bad")))
 	inst := h.run("i", "d", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
 	first := st.Vars["first"].(map[string]any)
 	require.Equal(t, "a", first["node"])
@@ -64,7 +64,7 @@ func TestFailurePortOfType(t *testing.T) {
 	h := newHarness(t)
 	h.put(quickChild(), mapParent(map[string]any{"key": "{{item.name}}"}, `[{ id: "a" }]`))
 	inst := h.run("p", "parent", nil)
-	require.Equal(t, core.InstanceFailed, inst.Status)
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	st := h.state("p")
 	require.Equal(t, "fan", st.Failure.Node)
 	require.Equal(t, "invalid", st.Failure.Port)

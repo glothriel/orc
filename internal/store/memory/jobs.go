@@ -135,32 +135,32 @@ func NewAffinity() *Affinity {
 	return &Affinity{edges: map[[2]string]string{}}
 }
 
-// Get returns the edge of an (instance, repo) pair.
-func (s *Affinity) Get(_ context.Context, instanceID, repo string) (string, error) {
+// Get returns the edge of an (workflow run, repo) pair.
+func (s *Affinity) Get(_ context.Context, workflowRunID, repo string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e, ok := s.edges[[2]string{instanceID, repo}]
+	e, ok := s.edges[[2]string{workflowRunID, repo}]
 	if !ok {
-		return "", fmt.Errorf("affinity %s/%s: %w", instanceID, repo, core.ErrNotFound)
+		return "", fmt.Errorf("affinity %s/%s: %w", workflowRunID, repo, core.ErrNotFound)
 	}
 	return e, nil
 }
 
-// Put records the edge of an (instance, repo) pair.
-func (s *Affinity) Put(_ context.Context, instanceID, repo, edge string) error {
+// Put records the edge of an (workflow run, repo) pair.
+func (s *Affinity) Put(_ context.Context, workflowRunID, repo, edge string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.edges[[2]string{instanceID, repo}] = edge
+	s.edges[[2]string{workflowRunID, repo}] = edge
 	return nil
 }
 
-// Edges returns the distinct edges of an instance, sorted.
-func (s *Affinity) Edges(_ context.Context, instanceID string) ([]string, error) {
+// Edges returns the distinct edges of a workflow run, sorted.
+func (s *Affinity) Edges(_ context.Context, workflowRunID string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []string{}
 	for k, e := range s.edges {
-		if k[0] == instanceID && !slices.Contains(out, e) {
+		if k[0] == workflowRunID && !slices.Contains(out, e) {
 			out = append(out, e)
 		}
 	}

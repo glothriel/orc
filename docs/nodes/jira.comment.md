@@ -6,7 +6,7 @@ Runs in the control plane: writes a comment on a Jira issue, or updates the one 
 
 | Key | Type | Required / default | Templated | Meaning |
 |---|---|---|---|---|
-| `issue` | string (`ABC-1`) | the instance's `jira:KEY` subject | yes | the issue to comment on |
+| `issue` | string (`ABC-1`) | the workflow run's `jira:KEY` subject | yes | the issue to comment on |
 | `body` | string | required | yes | comment text |
 | `as` | string | none | yes | a role name; the comment starts with the banner `> **orc** · <as>` |
 
@@ -20,7 +20,7 @@ Runs in the control plane: writes a comment on a Jira issue, or updates the one 
 
 ## Pitfalls
 
-- Without `issue` the instance must have been started with a `jira:KEY` subject (a Jira trigger does that); otherwise the node errors.
+- Without `issue` the workflow run must have been started with a `jira:KEY` subject (a Jira trigger does that); otherwise the node errors.
 - Like `github.comment`, it is idempotent per node visit: a loop writes a new comment on each pass.
 - It does not accept `workspace`.
 - `interrupted`/`terminate`: a started effect finishes.

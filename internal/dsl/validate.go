@@ -409,7 +409,7 @@ func (v *validator) checkNode(def *core.Definition, n core.NodeSpec) core.NodeSp
 		}
 	}
 	// every node leaving through a port has interrupted (not an end):
-	// optional, unconnected it ends the instance
+	// optional, unconnected it ends the workflow run
 	if len(ports) > 0 && !isPort[core.PortInterrupted] {
 		isPort[core.PortInterrupted] = true
 		if t, ok := route(core.PortInterrupted); ok {
@@ -551,7 +551,7 @@ func (v *validator) checkGraph(def *core.Definition) {
 
 // unguardedCycles returns the strongly connected components (with at
 // least one edge) of the graph without budget and wait nodes, and without
-// interrupted edges: an instance takes one at most once.
+// interrupted edges: a workflow run takes one at most once.
 func (v *validator) unguardedCycles(def *core.Definition) [][]string {
 	guard := func(id string) bool {
 		n := v.nodes[id]

@@ -154,17 +154,17 @@ func (m *MockHost) EXPECT() *MockHostMockRecorder {
 }
 
 // Send mocks base method.
-func (m *MockHost) Send(ctx context.Context, instanceID, topic string, msg any) error {
+func (m *MockHost) Send(ctx context.Context, workflowRunID, topic string, msg any) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, instanceID, topic, msg)
+	ret := m.ctrl.Call(m, "Send", ctx, workflowRunID, topic, msg)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Send indicates an expected call of Send.
-func (mr *MockHostMockRecorder) Send(ctx, instanceID, topic, msg any) *gomock.Call {
+func (mr *MockHostMockRecorder) Send(ctx, workflowRunID, topic, msg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockHost)(nil).Send), ctx, instanceID, topic, msg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockHost)(nil).Send), ctx, workflowRunID, topic, msg)
 }
 
 // Start mocks base method.
@@ -206,17 +206,17 @@ func (m *MockSender) EXPECT() *MockSenderMockRecorder {
 }
 
 // Send mocks base method.
-func (m *MockSender) Send(ctx context.Context, instanceID, topic string, msg any) error {
+func (m *MockSender) Send(ctx context.Context, workflowRunID, topic string, msg any) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, instanceID, topic, msg)
+	ret := m.ctrl.Call(m, "Send", ctx, workflowRunID, topic, msg)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Send indicates an expected call of Send.
-func (mr *MockSenderMockRecorder) Send(ctx, instanceID, topic, msg any) *gomock.Call {
+func (mr *MockSenderMockRecorder) Send(ctx, workflowRunID, topic, msg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockSender)(nil).Send), ctx, instanceID, topic, msg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockSender)(nil).Send), ctx, workflowRunID, topic, msg)
 }
 
 // MockStarter is a mock of Starter interface.
@@ -296,43 +296,43 @@ func (mr *MockTriggersMockRecorder) Triggered(eventType any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Triggered", reflect.TypeOf((*MockTriggers)(nil).Triggered), eventType)
 }
 
-// MockActiveInstances is a mock of ActiveInstances interface.
-type MockActiveInstances struct {
+// MockActiveWorkflowRuns is a mock of ActiveWorkflowRuns interface.
+type MockActiveWorkflowRuns struct {
 	ctrl     *gomock.Controller
-	recorder *MockActiveInstancesMockRecorder
+	recorder *MockActiveWorkflowRunsMockRecorder
 	isgomock struct{}
 }
 
-// MockActiveInstancesMockRecorder is the mock recorder for MockActiveInstances.
-type MockActiveInstancesMockRecorder struct {
-	mock *MockActiveInstances
+// MockActiveWorkflowRunsMockRecorder is the mock recorder for MockActiveWorkflowRuns.
+type MockActiveWorkflowRunsMockRecorder struct {
+	mock *MockActiveWorkflowRuns
 }
 
-// NewMockActiveInstances creates a new mock instance.
-func NewMockActiveInstances(ctrl *gomock.Controller) *MockActiveInstances {
-	mock := &MockActiveInstances{ctrl: ctrl}
-	mock.recorder = &MockActiveInstancesMockRecorder{mock}
+// NewMockActiveWorkflowRuns creates a new mock instance.
+func NewMockActiveWorkflowRuns(ctrl *gomock.Controller) *MockActiveWorkflowRuns {
+	mock := &MockActiveWorkflowRuns{ctrl: ctrl}
+	mock.recorder = &MockActiveWorkflowRunsMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockActiveInstances) EXPECT() *MockActiveInstancesMockRecorder {
+func (m *MockActiveWorkflowRuns) EXPECT() *MockActiveWorkflowRunsMockRecorder {
 	return m.recorder
 }
 
 // Active mocks base method.
-func (m *MockActiveInstances) Active(ctx context.Context, definition, subject string) ([]core.Instance, error) {
+func (m *MockActiveWorkflowRuns) Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Active", ctx, definition, subject)
-	ret0, _ := ret[0].([]core.Instance)
+	ret0, _ := ret[0].([]core.WorkflowRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Active indicates an expected call of Active.
-func (mr *MockActiveInstancesMockRecorder) Active(ctx, definition, subject any) *gomock.Call {
+func (mr *MockActiveWorkflowRunsMockRecorder) Active(ctx, definition, subject any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockActiveInstances)(nil).Active), ctx, definition, subject)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockActiveWorkflowRuns)(nil).Active), ctx, definition, subject)
 }
 
 // MockDefinitionLookup is a mock of DefinitionLookup interface.

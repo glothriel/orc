@@ -42,7 +42,7 @@ func (h hostExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult,
 }
 
 type sandboxes struct {
-	core.InstanceSandboxes
+	core.WorkflowRunSandboxes
 	exec core.Exec
 }
 

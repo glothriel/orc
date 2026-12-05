@@ -11,11 +11,11 @@ import (
 
 // Rebase puts the branch's own work on top of origin/<onto> as one commit.
 type Rebase struct {
-	sandboxes core.InstanceSandboxes
+	sandboxes core.WorkflowRunSandboxes
 }
 
 // NewRebase returns the git.rebase handler.
-func NewRebase(sandboxes core.InstanceSandboxes) *Rebase { return &Rebase{sandboxes: sandboxes} }
+func NewRebase(sandboxes core.WorkflowRunSandboxes) *Rebase { return &Rebase{sandboxes: sandboxes} }
 
 // rebaseRun is one git.rebase job: its commands' Exec.
 type rebaseRun struct {

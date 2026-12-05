@@ -46,7 +46,7 @@ func TestMatches(t *testing.T) {
 }
 
 func TestAccepts(t *testing.T) {
-	sub := core.Subscription{ID: "i/w/1", InstanceID: "i", Since: t0, Events: []core.EventFilter{
+	sub := core.Subscription{ID: "i/w/1", WorkflowRunID: "i", Since: t0, Events: []core.EventFilter{
 		{Type: "a", Match: map[string]any{"author": "humans"}},
 		{Type: "b", Match: map[string]any{"pr": "org/api#1"}},
 		{Type: "c"},
@@ -69,7 +69,7 @@ func TestAccepts(t *testing.T) {
 	excl.Exclude = []string{"k"}
 	require.False(t, events.Accepts(excl, core.Event{Type: "c", At: t0, DedupeKey: "k"}), "already consumed")
 
-	// a directed event reaches only its instance, whatever its type
-	require.True(t, events.Accepts(sub, core.Event{Type: "c", At: t0, Instance: "i"}))
-	require.False(t, events.Accepts(sub, core.Event{Type: "c", At: t0, Instance: "other"}))
+	// a directed event reaches only its workflow run, whatever its type
+	require.True(t, events.Accepts(sub, core.Event{Type: "c", At: t0, WorkflowRun: "i"}))
+	require.False(t, events.Accepts(sub, core.Event{Type: "c", At: t0, WorkflowRun: "other"}))
 }

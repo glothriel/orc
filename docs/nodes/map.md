@@ -1,6 +1,6 @@
 # `map`
 
-Runs in the control plane: starts a child instance of another definition for every element of a list, optionally ordered as a DAG and with concurrency limits, and collects their results.
+Runs in the control plane: starts a child workflow run of another definition for every element of a list, optionally ordered as a DAG and with concurrency limits, and collects their results.
 
 ## Keys
 
@@ -28,7 +28,7 @@ Runs in the control plane: starts a child instance of another definition for eve
 - `failed` still returns `results` of the items that finished, so a workflow can report partial work. Items that depend on a failed one are `blocked`, they do not run.
 - `run` is resolved to the **latest** version of that definition when the map expands, and pinned for this expansion (children of one map run the same hash).
 - Items are matched by `key` when the map is visited again: done items keep their result and are not run twice, others get a new attempt. Keys must therefore be stable.
-- Children run as their own instances with ids `<instance>/<node>/<key>` and inherit the subject. Their definition needs an `input` that fits `with`.
+- Children run as their own workflow runs with ids `<workflow run>/<node>/<key>` and inherit the subject. Their definition needs an `input` that fits `with`.
 - The child's workspace is its own: the parent's workspace is not shared. Give the children distinct branches, and use `group` with `per_group: 1` for items that touch the same repository.
 - Not accepted: `workspace`.
 - `interrupted`: the map starts no more items and waits for all children, which are interrupted too and each end through their own route; a child that ends that way is a failed item. `terminate`: the children are terminated and count as failed items.

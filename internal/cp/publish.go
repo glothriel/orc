@@ -8,14 +8,14 @@ import (
 	"orc/internal/core"
 )
 
-// SSE event names of the instance stream and the job stream.
+// SSE event names of the workflow run stream and the job stream.
 const (
-	EventNodeRun  = "node_run"
-	EventState    = "state"
-	EventMap      = "map"
-	EventInstance = "instance"
-	EventJob      = "job_event"
-	// EventChat is a chat change (instance stream, chats stream).
+	EventNodeRun     = "node_run"
+	EventState       = "state"
+	EventMap         = "map"
+	EventWorkflowRun = "workflow_run"
+	EventJob         = "job_event"
+	// EventChat is a chat change (workflow run stream, chats stream).
 	EventChat = "chat"
 )
 
@@ -50,11 +50,11 @@ func (p *Publishing) JobEvents(inner core.JobEventStore) core.JobEventStore {
 	return &publishingJobEvents{inner: inner, b: p.b}
 }
 
-// Instances decorates an instance writer: state publishes event state;
-// Create and Finish re-read the instance from r and publish event
-// instance (a failed read is logged and nothing is published).
-func (p *Publishing) Instances(w core.InstanceWriter, r core.InstanceReader) core.InstanceWriter {
-	return &publishingInstances{inner: w, reader: r, b: p.b, logger: p.logger}
+// WorkflowRuns decorates a workflow run writer: state publishes event state;
+// Create and Finish re-read the workflow run from r and publish event
+// workflow run (a failed read is logged and nothing is published).
+func (p *Publishing) WorkflowRuns(w core.WorkflowRunWriter, r core.WorkflowRunReader) core.WorkflowRunWriter {
+	return &publishingWorkflowRuns{inner: w, reader: r, b: p.b, logger: p.logger}
 }
 
 type publishingNodeRuns struct {
@@ -66,12 +66,12 @@ func (s *publishingNodeRuns) Upsert(ctx context.Context, run core.NodeRun) error
 	if err := s.inner.Upsert(ctx, run); err != nil {
 		return err
 	}
-	s.b.Publish(InstanceTopic(run.InstanceID), Message{Event: EventNodeRun, Data: nodeRunView(run)})
+	s.b.Publish(WorkflowRunTopic(run.WorkflowRunID), Message{Event: EventNodeRun, Data: nodeRunView(run)})
 	return nil
 }
 
-func (s *publishingNodeRuns) List(ctx context.Context, instanceID string) ([]core.NodeRun, error) {
-	return s.inner.List(ctx, instanceID)
+func (s *publishingNodeRuns) List(ctx context.Context, workflowRunID string) ([]core.NodeRun, error) {
+	return s.inner.List(ctx, workflowRunID)
 }
 
 type publishingMaps struct {
@@ -83,16 +83,16 @@ func (s *publishingMaps) Upsert(ctx context.Context, exp core.MapExpansion) erro
 	if err := s.inner.Upsert(ctx, exp); err != nil {
 		return err
 	}
-	s.b.Publish(InstanceTopic(exp.InstanceID), Message{Event: EventMap, Data: mapView(exp)})
+	s.b.Publish(WorkflowRunTopic(exp.WorkflowRunID), Message{Event: EventMap, Data: mapView(exp)})
 	return nil
 }
 
-func (s *publishingMaps) Get(ctx context.Context, instanceID, nodeID string) (core.MapExpansion, error) {
-	return s.inner.Get(ctx, instanceID, nodeID)
+func (s *publishingMaps) Get(ctx context.Context, workflowRunID, nodeID string) (core.MapExpansion, error) {
+	return s.inner.Get(ctx, workflowRunID, nodeID)
 }
 
-func (s *publishingMaps) List(ctx context.Context, instanceID string) ([]core.MapExpansion, error) {
-	return s.inner.List(ctx, instanceID)
+func (s *publishingMaps) List(ctx context.Context, workflowRunID string) ([]core.MapExpansion, error) {
+	return s.inner.List(ctx, workflowRunID)
 }
 
 type publishingJobEvents struct {
@@ -112,42 +112,42 @@ func (s *publishingJobEvents) After(ctx context.Context, jobID string, after int
 	return s.inner.After(ctx, jobID, after)
 }
 
-type publishingInstances struct {
-	inner  core.InstanceWriter
-	reader core.InstanceReader
+type publishingWorkflowRuns struct {
+	inner  core.WorkflowRunWriter
+	reader core.WorkflowRunReader
 	b      Broadcaster
 	logger *slog.Logger
 }
 
-func (s *publishingInstances) Create(ctx context.Context, inst core.Instance) error {
+func (s *publishingWorkflowRuns) Create(ctx context.Context, inst core.WorkflowRun) error {
 	if err := s.inner.Create(ctx, inst); err != nil {
 		return err
 	}
-	s.publishInstance(ctx, inst.ID)
+	s.publishWorkflowRun(ctx, inst.ID)
 	return nil
 }
 
-func (s *publishingInstances) SaveState(ctx context.Context, st core.InstanceState) error {
+func (s *publishingWorkflowRuns) SaveState(ctx context.Context, st core.WorkflowRunState) error {
 	if err := s.inner.SaveState(ctx, st); err != nil {
 		return err
 	}
-	s.b.Publish(InstanceTopic(st.InstanceID), Message{Event: EventState, Data: stateView(st)})
+	s.b.Publish(WorkflowRunTopic(st.WorkflowRunID), Message{Event: EventState, Data: stateView(st)})
 	return nil
 }
 
-func (s *publishingInstances) Finish(ctx context.Context, id string, end core.InstanceEnd) error {
+func (s *publishingWorkflowRuns) Finish(ctx context.Context, id string, end core.WorkflowRunEnd) error {
 	if err := s.inner.Finish(ctx, id, end); err != nil {
 		return err
 	}
-	s.publishInstance(ctx, id)
+	s.publishWorkflowRun(ctx, id)
 	return nil
 }
 
-func (s *publishingInstances) publishInstance(ctx context.Context, id string) {
+func (s *publishingWorkflowRuns) publishWorkflowRun(ctx context.Context, id string) {
 	inst, err := s.reader.Get(ctx, id)
 	if err != nil {
-		s.logger.Warn("publish instance", "instance", id, "err", err)
+		s.logger.Warn("publish workflow run", "workflow_run", id, "err", err)
 		return
 	}
-	s.b.Publish(InstanceTopic(id), Message{Event: EventInstance, Data: instanceView(inst)})
+	s.b.Publish(WorkflowRunTopic(id), Message{Event: EventWorkflowRun, Data: workflowRunView(inst)})
 }

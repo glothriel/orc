@@ -240,7 +240,7 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 	}
 	var ws core.WorkspaceDir
 	if len(job.Workspace.Repos) > 0 {
-		dir, release, err := e.d.Workspaces.Acquire(ctx, job.InstanceID, job.Workspace)
+		dir, release, err := e.d.Workspaces.Acquire(ctx, job.WorkflowRunID, job.Workspace)
 		if err != nil {
 			return errorResult(fmt.Errorf("workspace: %w", err))
 		}

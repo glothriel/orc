@@ -21,10 +21,10 @@ type Event struct {
 	Data      map[string]any `json:"data"`
 	DedupeKey string         `json:"dedupe_key"`
 	At        time.Time      `json:"at"`
-	// Instance directs the event to one instance: only its subscriptions
-	// receive it and it starts no instance. Empty: a domain event that
+	// WorkflowRun directs the event to one workflow run: only its subscriptions
+	// receive it and it starts no workflow run. Empty: a domain event that
 	// every matching subscription and trigger receives.
-	Instance string `json:"instance,omitempty"`
+	WorkflowRun string `json:"workflow_run,omitempty"`
 }
 
 // EntityRef identifies an external entity (PR, Jira issue).
@@ -41,14 +41,14 @@ type EntitySnapshot struct {
 	TakenAt time.Time
 }
 
-// Subscription is an instance waiting for event types.
+// Subscription is a workflow run waiting for event types.
 type Subscription struct {
-	// ID is "<instance>/<node>/<visit>".
-	ID         string
-	InstanceID string
-	Events     []EventFilter
-	Since      time.Time
-	// Exclude lists dedupe keys of events the instance already consumed.
+	// ID is "<workflow run>/<node>/<visit>".
+	ID            string
+	WorkflowRunID string
+	Events        []EventFilter
+	Since         time.Time
+	// Exclude lists dedupe keys of events the workflow run already consumed.
 	Exclude []string `json:",omitempty"`
 }
 
@@ -81,7 +81,7 @@ func (s Subscription) Filter(typ string) (EventFilter, bool) {
 // WaitRequest is what the wait node asks the event waiter for.
 type WaitRequest struct {
 	SubscriptionID string
-	InstanceID     string
+	WorkflowRunID  string
 	// Node and Visit name the wait visit; its node run is marked
 	// Subscribed when the wait subscribes (when set).
 	Node   string
@@ -89,14 +89,14 @@ type WaitRequest struct {
 	Prefix string
 	Events []EventFilter
 	// Since starts the window of the wait visit (see
-	// ExecContext.EventsSince); Exclude are the events the instance
+	// ExecContext.EventsSince); Exclude are the events the workflow run
 	// already consumed.
 	Since   time.Time
 	Exclude []string
 	// Timeout of zero means wait forever.
 	Timeout time.Duration
-	// Pending are events earlier waits of the instance received but did
-	// not take (see InstanceState.Pending); the wait takes the earliest it
+	// Pending are events earlier waits of the workflow run received but did
+	// not take (see WorkflowRunState.Pending); the wait takes the earliest it
 	// accepts before subscribing, whatever Since says.
 	Pending []Event
 }
@@ -109,11 +109,11 @@ type WaitResult struct {
 	FromPending bool
 	TimedOut    bool
 	// Interrupted: the wait was cut short, by an interrupt of its
-	// instance (ErrInterrupted from Recv) or by EventWaiter.Cancel.
+	// workflow run (ErrInterrupted from Recv) or by EventWaiter.Cancel.
 	Interrupted bool
 	// Leftover are the other events the subscription accepted and did not
 	// take (several arrived together, or one came while the wait was
-	// ending); they become pending events of the instance.
+	// ending); they become pending events of the workflow run.
 	Leftover []Event
 }
 

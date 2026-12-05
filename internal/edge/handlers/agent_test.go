@@ -41,7 +41,7 @@ func TestAgentHandler(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "rules.md"), []byte("RULES"), 0o600))
 	ws := core.WorkspaceDir{Path: dir, Root: dir, Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: dir, ReadOnly: true, Manifest: core.RepoManifest{Rules: "rules.md"}}}}
-	job := core.Job{ID: "i/n/1", InstanceID: "i", Params: json.RawMessage(agentJobParams)}
+	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Params: json.RawMessage(agentJobParams)}
 
 	t.Run("reminder then result", func(t *testing.T) {
 		m := newAgentMocks(t)
@@ -58,8 +58,8 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().Close().Return(nil)
 		res, err := handlers.NewAgent(m.runner, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
-		require.Equal(t, []string{"i"}, sbs.ids, "the instance's sandbox")
-		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the instance's")
+		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
+		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
 		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1"}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 		require.Equal(t, []string{"i {i/n/1 []}", "i {i/n/1 []}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
@@ -160,20 +160,20 @@ func (f *fakeSandbox) Destroy(context.Context) error {
 
 func newFakeSandboxes() *fakeSandboxes { return &fakeSandboxes{sb: &fakeSandbox{}} }
 
-func (f *fakeSandboxes) Sandbox(_ context.Context, instanceID string) (core.ServiceSandbox, error) {
+func (f *fakeSandboxes) Sandbox(_ context.Context, workflowRunID string) (core.ServiceSandbox, error) {
 	if f.failErr != nil {
 		return nil, f.failErr
 	}
-	f.ids = append(f.ids, instanceID)
+	f.ids = append(f.ids, workflowRunID)
 	return f.sb, nil
 }
 
 // Exec runs the edge's commands on the host and records their access.
-func (f *fakeSandboxes) Exec(_ context.Context, instanceID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (f *fakeSandboxes) Exec(_ context.Context, workflowRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
 	if f.failErr != nil {
 		return nil, nil, f.failErr
 	}
-	f.execs = append(f.execs, instanceID+" "+fmt.Sprint(access))
+	f.execs = append(f.execs, workflowRunID+" "+fmt.Sprint(access))
 	return localExec{}, func() { f.done++ }, nil
 }
 
@@ -195,7 +195,7 @@ func (localExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, 
 	return res, err
 }
 
-func (f *fakeSandboxes) Release(_ context.Context, instanceID string) error {
-	f.released = append(f.released, instanceID)
+func (f *fakeSandboxes) Release(_ context.Context, workflowRunID string) error {
+	f.released = append(f.released, workflowRunID)
 	return nil
 }

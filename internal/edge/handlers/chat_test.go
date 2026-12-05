@@ -66,7 +66,7 @@ func (r *recordingSink) Emit(_ context.Context, kind string, _ any) error {
 
 func chatJob(p handlers.ChatParams) core.Job {
 	b, _ := json.Marshal(p)
-	return core.Job{ID: "chat/c/1", InstanceID: p.InstanceID, Kind: "agent.chat", Params: b}
+	return core.Job{ID: "chat/c/1", WorkflowRunID: p.WorkflowRunID, Kind: "agent.chat", Params: b}
 }
 
 func TestChatHandler(t *testing.T) {
@@ -97,14 +97,14 @@ func TestChatHandler(t *testing.T) {
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)
 		res, err := handlers.NewChat(runner, sbs, tools, snaps, fb).Handle(ctx, chatJob(handlers.ChatParams{
-			ChatID: "c", InstanceID: "i", Runner: "claude", ForkFrom: "snap-1", Text: "Why Postgres?", Repos: repos}), core.WorkspaceDir{}, sink)
+			ChatID: "c", WorkflowRunID: "i", Runner: "claude", ForkFrom: "snap-1", Text: "Why Postgres?", Repos: repos}), core.WorkspaceDir{}, sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"session_id": "chat-session", "reply": "Because of writers."}}, res)
 		require.Equal(t, core.WorkspaceRef{Repos: repos}, snaps.got)
 		require.Equal(t, []string{"user_message", "agent_message", "agent_message"}, sink.kinds)
 		require.Equal(t, []string{"chat/c/1: use SQLite"}, fb.sent)
 		require.Equal(t, "chat/c/1", tools.forgot)
-		require.Equal(t, []string{"i"}, sbs.ids, "the chat runs in its instance's sandbox")
+		require.Equal(t, []string{"i"}, sbs.ids, "the chat runs in its workflow run's sandbox")
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 	})
 

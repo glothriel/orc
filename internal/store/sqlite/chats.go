@@ -22,9 +22,9 @@ func (s *Chats) Put(ctx context.Context, c core.Chat) error {
 		return err
 	}
 	return s.d.exec(ctx, "put chat",
-		`INSERT INTO chats (id, instance_id, updated_at, data) VALUES (?, ?, ?, ?)
+		`INSERT INTO chats (id, workflow_run_id, updated_at, data) VALUES (?, ?, ?, ?)
 		 ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data`,
-		c.ID, c.InstanceID, c.UpdatedAt.UTC().Format(time.RFC3339Nano), data)
+		c.ID, c.WorkflowRunID, c.UpdatedAt.UTC().Format(time.RFC3339Nano), data)
 }
 
 // Get returns a chat.
@@ -32,12 +32,12 @@ func (s *Chats) Get(ctx context.Context, id string) (core.Chat, error) {
 	return one[core.Chat](s.d.db.QueryRowContext(ctx, `SELECT data FROM chats WHERE id = ?`, id), "chat "+id)
 }
 
-// List returns the chats of an instance ("" for all), newest change first.
-func (s *Chats) List(ctx context.Context, instanceID string) ([]core.Chat, error) {
-	if instanceID == "" {
+// List returns the chats of a workflow run ("" for all), newest change first.
+func (s *Chats) List(ctx context.Context, workflowRunID string) ([]core.Chat, error) {
+	if workflowRunID == "" {
 		rows, err := s.d.db.QueryContext(ctx, `SELECT data FROM chats ORDER BY updated_at DESC, id`)
 		return many[core.Chat](rows, err)
 	}
-	rows, err := s.d.db.QueryContext(ctx, `SELECT data FROM chats WHERE instance_id = ? ORDER BY updated_at DESC, id`, instanceID)
+	rows, err := s.d.db.QueryContext(ctx, `SELECT data FROM chats WHERE workflow_run_id = ? ORDER BY updated_at DESC, id`, workflowRunID)
 	return many[core.Chat](rows, err)
 }

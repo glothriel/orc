@@ -58,7 +58,7 @@ type Host struct {
 	wg      sync.WaitGroup
 }
 
-// NewHost returns a host that runs wf for every instance.
+// NewHost returns a host that runs wf for every workflow run.
 func NewHost(clock core.Clock, wf core.Workflow) *Host {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Host{
@@ -74,7 +74,7 @@ func NewHost(clock core.Clock, wf core.Workflow) *Host {
 	}
 }
 
-// Start starts an instance; an existing ID is a no-op.
+// Start starts a workflow run; an existing ID is a no-op.
 func (h *Host) Start(_ context.Context, in core.RunInput) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -83,12 +83,12 @@ func (h *Host) Start(_ context.Context, in core.RunInput) error {
 }
 
 func (h *Host) startLocked(in core.RunInput) {
-	if _, ok := h.flows[in.InstanceID]; ok {
+	if _, ok := h.flows[in.WorkflowRunID]; ok {
 		return
 	}
 	w := &workflow{in: in, done: make(chan struct{}), wake: make(chan struct{})}
-	h.flows[in.InstanceID] = w
-	h.order = append(h.order, in.InstanceID)
+	h.flows[in.WorkflowRunID] = w
+	h.order = append(h.order, in.WorkflowRunID)
 	if !h.crashed {
 		h.spawnLocked(w)
 	}
@@ -111,7 +111,7 @@ func (h *Host) run(ctx context.Context, w *workflow) {
 	w.running, w.parked = false, false
 	switch {
 	case w.cancelled:
-		h.finishLocked(w, fmt.Errorf("workflow %s: %w", w.in.InstanceID, errCancelled))
+		h.finishLocked(w, fmt.Errorf("workflow %s: %w", w.in.WorkflowRunID, errCancelled))
 	case ctx.Err() == nil:
 		h.finishLocked(w, err)
 	}
@@ -132,22 +132,22 @@ func (h *Host) finishLocked(w *workflow, err error) {
 
 // Cancel stops a workflow for good: a running execution is interrupted
 // (Cancel waits until it returned) and Launch never resumes it.
-func (h *Host) Cancel(ctx context.Context, instanceID string) error {
+func (h *Host) Cancel(ctx context.Context, workflowRunID string) error {
 	h.mu.Lock()
-	w, ok := h.flows[instanceID]
+	w, ok := h.flows[workflowRunID]
 	if !ok {
 		h.mu.Unlock()
-		return fmt.Errorf("cancel %s: %w", instanceID, core.ErrNotFound)
+		return fmt.Errorf("cancel %s: %w", workflowRunID, core.ErrNotFound)
 	}
 	if w.finished && !w.cancelled {
 		h.mu.Unlock()
-		return fmt.Errorf("cancel %s: %w", instanceID, core.ErrInstanceEnded)
+		return fmt.Errorf("cancel %s: %w", workflowRunID, core.ErrWorkflowRunEnded)
 	}
 	w.cancelled = true
 	if w.running {
 		w.stop()
 	} else {
-		h.finishLocked(w, fmt.Errorf("workflow %s: %w", instanceID, errCancelled))
+		h.finishLocked(w, fmt.Errorf("workflow %s: %w", workflowRunID, errCancelled))
 	}
 	done := w.done
 	h.mu.Unlock()
@@ -155,30 +155,30 @@ func (h *Host) Cancel(ctx context.Context, instanceID string) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("cancel %s: %w", instanceID, ctx.Err())
+		return fmt.Errorf("cancel %s: %w", workflowRunID, ctx.Err())
 	}
 }
 
-// Send delivers a message to an instance (from outside a workflow).
-func (h *Host) Send(_ context.Context, instanceID, topic string, msg any) error {
+// Send delivers a message to a workflow run (from outside a workflow).
+func (h *Host) Send(_ context.Context, workflowRunID, topic string, msg any) error {
 	b, err := json.Marshal(msg)
 	if err != nil {
-		return fmt.Errorf("send %s/%s: %w", instanceID, topic, err)
+		return fmt.Errorf("send %s/%s: %w", workflowRunID, topic, err)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.enqueueLocked(instanceID, topic, b)
+	h.enqueueLocked(workflowRunID, topic, b)
 	return nil
 }
 
-func (h *Host) enqueueLocked(instanceID, topic string, b json.RawMessage) {
-	q, ok := h.queues[instanceID]
+func (h *Host) enqueueLocked(workflowRunID, topic string, b json.RawMessage) {
+	q, ok := h.queues[workflowRunID]
 	if !ok {
 		q = map[string][]json.RawMessage{}
-		h.queues[instanceID] = q
+		h.queues[workflowRunID] = q
 	}
 	q[topic] = append(q[topic], b)
-	if w, ok := h.flows[instanceID]; ok {
+	if w, ok := h.flows[workflowRunID]; ok {
 		close(w.wake)
 		w.wake = make(chan struct{})
 	}
@@ -214,11 +214,11 @@ func (h *Host) Close(_ context.Context) error {
 }
 
 // CrashAfter arms a simulated process crash right after the journal entry
-// with the given 0-based index of the instance is recorded.
-func (h *Host) CrashAfter(instanceID string, index int) {
+// with the given 0-based index of the workflow run is recorded.
+func (h *Host) CrashAfter(workflowRunID string, index int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.crashAt[instanceID] = index
+	h.crashAt[workflowRunID] = index
 }
 
 // Crash simulates a process crash now.
@@ -245,33 +245,33 @@ func (h *Host) crashLocked() {
 	h.signalIdleLocked()
 }
 
-// Done returns a channel closed when the instance finishes.
-func (h *Host) Done(instanceID string) (<-chan struct{}, error) {
+// Done returns a channel closed when the workflow run finishes.
+func (h *Host) Done(workflowRunID string) (<-chan struct{}, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	w, ok := h.flows[instanceID]
+	w, ok := h.flows[workflowRunID]
 	if !ok {
-		return nil, fmt.Errorf("workflow %s: %w", instanceID, core.ErrNotFound)
+		return nil, fmt.Errorf("workflow %s: %w", workflowRunID, core.ErrNotFound)
 	}
 	return w.done, nil
 }
 
 // Result returns the error returned by a finished workflow function.
-func (h *Host) Result(instanceID string) error {
+func (h *Host) Result(workflowRunID string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	w, ok := h.flows[instanceID]
+	w, ok := h.flows[workflowRunID]
 	if !ok {
-		return fmt.Errorf("workflow %s: %w", instanceID, core.ErrNotFound)
+		return fmt.Errorf("workflow %s: %w", workflowRunID, core.ErrNotFound)
 	}
 	return w.err
 }
 
 // Journal returns the names of the recorded journal entries.
-func (h *Host) Journal(instanceID string) []string {
+func (h *Host) Journal(workflowRunID string) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	w, ok := h.flows[instanceID]
+	w, ok := h.flows[workflowRunID]
 	if !ok {
 		return nil
 	}
@@ -283,17 +283,17 @@ func (h *Host) Journal(instanceID string) []string {
 }
 
 // Pending returns the number of undelivered messages on a topic.
-func (h *Host) Pending(instanceID, topic string) int {
+func (h *Host) Pending(workflowRunID, topic string) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return len(h.queues[instanceID][topic])
+	return len(h.queues[workflowRunID][topic])
 }
 
 // Peek returns copies of the undelivered messages on a topic.
-func (h *Host) Peek(instanceID, topic string) []json.RawMessage {
+func (h *Host) Peek(workflowRunID, topic string) []json.RawMessage {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	q := h.queues[instanceID][topic]
+	q := h.queues[workflowRunID][topic]
 	out := make([]json.RawMessage, len(q))
 	for i, m := range q {
 		out[i] = append(json.RawMessage(nil), m...)
@@ -326,7 +326,7 @@ func (h *Host) idleLocked() bool {
 		if !w.running {
 			continue
 		}
-		if !w.parked || len(h.queues[w.in.InstanceID][w.topic]) > 0 {
+		if !w.parked || len(h.queues[w.in.WorkflowRunID][w.topic]) > 0 {
 			return false
 		}
 		if !w.deadline.IsZero() && !now.Before(w.deadline) {
@@ -381,7 +381,7 @@ func (d *durable) commitLocked(e entry, effect func()) error {
 	if effect != nil {
 		effect()
 	}
-	id := d.w.in.InstanceID
+	id := d.w.in.WorkflowRunID
 	if idx, ok := d.h.crashAt[id]; ok && idx == len(d.w.journal)-1 {
 		delete(d.h.crashAt, id)
 		d.h.crashLocked()
@@ -448,7 +448,7 @@ func (d *durable) Recv(_ context.Context, topic string, timeout time.Duration, o
 		deadline = d.h.clock.Now().Add(timeout)
 		timer = d.h.clock.After(timeout)
 	}
-	id := d.w.in.InstanceID
+	id := d.w.in.WorkflowRunID
 	for {
 		d.h.mu.Lock()
 		if q := d.h.queues[id][topic]; len(q) > 0 {
@@ -492,8 +492,8 @@ func (d *durable) Recv(_ context.Context, topic string, timeout time.Duration, o
 	}
 }
 
-func (d *durable) Send(_ context.Context, instanceID, topic string, msg any) error {
-	name := "send:" + instanceID + "/" + topic
+func (d *durable) Send(_ context.Context, workflowRunID, topic string, msg any) error {
+	name := "send:" + workflowRunID + "/" + topic
 	if _, ok, err := d.replay(name); err != nil || ok {
 		return err
 	}
@@ -503,11 +503,11 @@ func (d *durable) Send(_ context.Context, instanceID, topic string, msg any) err
 	}
 	d.h.mu.Lock()
 	defer d.h.mu.Unlock()
-	return d.commitLocked(entry{Name: name}, func() { d.h.enqueueLocked(instanceID, topic, b) })
+	return d.commitLocked(entry{Name: name}, func() { d.h.enqueueLocked(workflowRunID, topic, b) })
 }
 
 func (d *durable) StartChild(_ context.Context, in core.RunInput) error {
-	name := "child:" + in.InstanceID
+	name := "child:" + in.WorkflowRunID
 	if _, ok, err := d.replay(name); err != nil || ok {
 		return err
 	}

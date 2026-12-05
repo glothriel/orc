@@ -14,7 +14,7 @@ import (
 
 func toPBJob(j core.Job) *pb.Job {
 	return &pb.Job{
-		Id: j.ID, InstanceId: j.InstanceID, Kind: j.Kind, Params: j.Params, Edge: j.Edge,
+		Id: j.ID, WorkflowRunId: j.WorkflowRunID, Kind: j.Kind, Params: j.Params, Edge: j.Edge,
 		CreatedAtUnixNano: j.CreatedAt.UnixNano(),
 		Workspace:         toPBWorkspace(j.Workspace),
 	}
@@ -39,7 +39,7 @@ func fromPBWorkspace(ws *pb.Workspace) core.WorkspaceRef {
 func fromPBJob(j *pb.Job) core.Job {
 	ws := j.GetWorkspace()
 	job := core.Job{
-		ID: j.GetId(), InstanceID: j.GetInstanceId(), Kind: j.GetKind(), Params: j.GetParams(), Edge: j.GetEdge(),
+		ID: j.GetId(), WorkflowRunID: j.GetWorkflowRunId(), Kind: j.GetKind(), Params: j.GetParams(), Edge: j.GetEdge(),
 		Workspace: fromPBWorkspace(ws),
 	}
 	if n := j.GetCreatedAtUnixNano(); n != 0 {

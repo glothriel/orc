@@ -47,8 +47,8 @@ type system struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 
-	// stopper terminates and interrupts instances (engine on host).
-	stopper cp.InstanceStopper
+	// stopper terminates and interrupts workflow runs (engine on host).
+	stopper cp.WorkflowRunStopper
 }
 
 func newEmptySystem(ctx context.Context) *system {
@@ -113,7 +113,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
 	central := manifests.NewDir(cpCfg.ManifestsDir)
 	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
-	instances := pub.Instances(cp.NewReleasingInstances(db.Instances(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.Instances())
+	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
 	s.hub, s.registry, s.clock, s.eval = hub, registry, clock, eval
 
 	ints, err := newIntegrations(cpCfg, clock)
@@ -136,20 +136,20 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	ensureLabels(ctx, ints, defs, logger)
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: instances, Reader: db.Instances(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
+	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
 		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results, pub.NodeRuns(db.NodeRuns())), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
 		return nil, err
 	}
-	host, err = durabledbos.New(ctx, durabledbos.Config{DatabaseURL: dbosURL, Logger: logger, PollInterval: poll}, eng.RunInstance)
+	host, err = durabledbos.New(ctx, durabledbos.Config{DatabaseURL: dbosURL, Logger: logger, PollInterval: poll}, eng.RunWorkflowRun)
 	if err != nil {
 		return nil, err
 	}
 	s.host = host
 	s.stopper = stopper{eng: eng, host: host}
 	s.events = newEventsRuntime(db, host, ints, defs, eval, clock, logger)
-	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), Instances: db.Instances(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
+	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), WorkflowRuns: db.WorkflowRuns(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
 		Server: server, Events: s.events, Broadcaster: hub, Clock: clock, IDs: sys.NewIDGen(), Logger: logger})
 	registry.SetChats(s.chats)
 	if err := s.chats.FailRunning(ctx, "", "the control plane restarted during the answer; send the message again"); err != nil {
@@ -179,7 +179,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	// the sandboxes of an earlier process of this edge: their instances'
+	// the sandboxes of an earlier process of this edge: their workflow runs'
 	// jobs start over in new ones
 	swept, err := driver.Sweep(ctx)
 	if err != nil {
@@ -188,7 +188,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if len(swept) > 0 {
 		logger.Info("destroyed sandboxes of an earlier edge process", "sandboxes", swept)
 	}
-	sandboxes := edge.NewInstanceSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
+	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
 		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
@@ -279,7 +279,7 @@ func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Definitio
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agent runners.
-func newJobHandlers(ws *workspace.Git, sandboxes core.InstanceSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	runnerCfgs := map[string]acp.RunnerConfig{}
 	for name, r := range cfg.Runners {
 		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}
@@ -311,7 +311,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.InstanceSandboxes, collect
 	return reg, runners, nil
 }
 
-// stopper is the cp.InstanceStopper: the engine on the workflow host.
+// stopper is the cp.WorkflowRunStopper: the engine on the workflow host.
 type stopper struct {
 	eng  *engine.Engine
 	host core.Workflows

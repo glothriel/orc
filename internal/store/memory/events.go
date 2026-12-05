@@ -171,13 +171,13 @@ func (s *Subscriptions) Matching(_ context.Context, ev core.Event) ([]core.Subsc
 	return out, nil
 }
 
-// ForInstance returns the instance's subscriptions, by ID.
-func (s *Subscriptions) ForInstance(_ context.Context, instanceID string) ([]core.Subscription, error) {
+// ForWorkflowRun returns the workflow run's subscriptions, by ID.
+func (s *Subscriptions) ForWorkflowRun(_ context.Context, workflowRunID string) ([]core.Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []core.Subscription
 	for _, sub := range s.subs {
-		if sub.InstanceID != instanceID {
+		if sub.WorkflowRunID != workflowRunID {
 			continue
 		}
 		c, err := clone(sub)

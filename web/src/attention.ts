@@ -1,5 +1,5 @@
-// Client-side helpers for the derived attention of an instance.
-import type { Attention, AttentionState, Failure, Instance, InstanceDetail, MapItem, NodeRun } from './api'
+// Client-side helpers for the derived attention of a workflow run.
+import type { Attention, AttentionState, Failure, WorkflowRun, WorkflowRunDetail, MapItem, NodeRun } from './api'
 
 export type AttentionFilter = 'open' | 'all' | 'needs' | 'blocked' | 'waiting' | 'working' | 'done' | 'failed'
 
@@ -14,15 +14,15 @@ export const attentionFilters: { value: AttentionFilter; label: string }[] = [
   { value: 'failed', label: 'failed' },
 ]
 
-// attentionOf is the instance's attention, or one made from its status when
-// the CP sent none (an instance without state yet).
-export function attentionOf(i: Instance): Attention {
+// attentionOf is the workflow run's attention, or one made from its status when
+// the CP sent none (a workflow run without state yet).
+export function attentionOf(i: WorkflowRun): Attention {
   if (i.attention) return i.attention
   const state: AttentionState = i.status === 'running' ? 'working' : i.status === 'failed' ? 'failed' : 'done'
   return { state, reason: i.status === 'failed' ? i.error : undefined, since: i.updated_at }
 }
 
-export function matchesFilter(i: Instance, f: AttentionFilter): boolean {
+export function matchesFilter(i: WorkflowRun, f: AttentionFilter): boolean {
   const s = attentionOf(i).state
   switch (f) {
     case 'all':
@@ -47,10 +47,10 @@ export function nodeAt(a: Attention): string {
   return a.visit ? `${a.node}#${a.visit}` : (a.node ?? '')
 }
 
-// currentRun is the node run an instance is at: the latest running one,
+// currentRun is the node run a workflow run is at: the latest running one,
 // else the last visit of the state's node. undefined when it ended.
-export function currentRun(d: InstanceDetail): NodeRun | undefined {
-  if (d.instance.status !== 'running') return undefined
+export function currentRun(d: WorkflowRunDetail): NodeRun | undefined {
+  if (d.workflow_run.status !== 'running') return undefined
   let cur: NodeRun | undefined
   for (const r of d.node_runs) {
     if (r.status === 'running' && (!cur || r.started_at >= cur.started_at)) cur = r
@@ -62,7 +62,7 @@ export function currentRun(d: InstanceDetail): NodeRun | undefined {
   return cur
 }
 
-// isFailed: the run left through a failure (or ended the instance failed).
+// isFailed: the run left through a failure (or ended the workflow run failed).
 export function isFailed(r: NodeRun): boolean {
   return r.status === 'failed' || !!r.error
 }
@@ -77,13 +77,13 @@ export function recoveredIn(runs: NodeRun[], r: NodeRun): number | undefined {
   return v
 }
 
-// ownFailure is the failure that blocks the instance itself (not bubbled
+// ownFailure is the failure that blocks the workflow run itself (not bubbled
 // from a child).
-export function ownFailure(d: InstanceDetail, a: Attention): Failure | undefined {
+export function ownFailure(d: WorkflowRunDetail, a: Attention): Failure | undefined {
   return a.state === 'blocked' && !a.path?.length ? (d.state?.failure ?? undefined) : undefined
 }
 
-// blockedWhy says why a blocked instance is blocked: the exhausted budget
+// blockedWhy says why a blocked workflow run is blocked: the exhausted budget
 // at its node, the failure's error, else the CP's reason.
 export function blockedWhy(f: Failure | undefined, a: Attention): string {
   if (f?.budget) return `${f.error || 'budget exhausted: ' + f.budget.name} at ${f.node}`

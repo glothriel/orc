@@ -1,7 +1,7 @@
 # Setup: sandboxes
 
-Agents, checks and git steps run in a sandbox: one per workflow instance,
-created at its first agent or chat job and destroyed when the instance ends.
+Agents, checks and git steps run in a sandbox: one per workflow workflow run,
+created at its first agent or chat job and destroyed when the workflow run ends.
 `sandbox.driver` in `edge.yaml` chooses where it lives. Internals:
 [`ARCHITECTURE.md`](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md) (sandboxes).
 

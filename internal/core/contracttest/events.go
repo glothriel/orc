@@ -59,18 +59,18 @@ func RunInbox(t *testing.T, newStore func(t *testing.T) core.Inbox) {
 		require.Equal(t, "alice", all[0].Actor.Login)
 		require.Equal(t, "k1", all[0].Data["body"])
 		require.True(t, all[0].At.Equal(at))
-		require.Empty(t, all[0].Instance)
+		require.Empty(t, all[0].WorkflowRun)
 	})
-	t.Run("directed event keeps its instance", func(t *testing.T) {
+	t.Run("directed event keeps its workflow run", func(t *testing.T) {
 		s := newStore(t)
 		e := ev("d1", 0)
-		e.Instance = "issue/1"
+		e.WorkflowRun = "issue/1"
 		_, err := s.Add(ctx, e)
 		require.NoError(t, err)
 		un, err := s.Unrouted(ctx)
 		require.NoError(t, err)
 		require.Len(t, un, 1)
-		require.Equal(t, "issue/1", un[0].Instance)
+		require.Equal(t, "issue/1", un[0].WorkflowRun)
 	})
 	t.Run("unrouted and mark", func(t *testing.T) {
 		s := newStore(t)
@@ -112,10 +112,10 @@ func RunSubscriptionStore(t *testing.T, newStore func(t *testing.T) core.Subscri
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	t.Run("add matching remove", func(t *testing.T) {
 		s := newStore(t)
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", InstanceID: "i2", Events: []core.EventFilter{{Type: "pr.merged"}, {Type: "pr.closed"}}, Since: at}))
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/1", InstanceID: "i1",
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", WorkflowRunID: "i2", Events: []core.EventFilter{{Type: "pr.merged"}, {Type: "pr.closed"}}, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/1", WorkflowRunID: "i1",
 			Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}}, Since: at}))
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i3/w/1", InstanceID: "i3", Events: []core.EventFilter{{Type: "jira.comment_added"}}, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i3/w/1", WorkflowRunID: "i3", Events: []core.EventFilter{{Type: "jira.comment_added"}}, Since: at}))
 		got, err := s.Matching(ctx, core.Event{Type: "pr.merged"})
 		require.NoError(t, err)
 		require.Len(t, got, 2)
@@ -132,27 +132,27 @@ func RunSubscriptionStore(t *testing.T, newStore func(t *testing.T) core.Subscri
 		require.NoError(t, err)
 		require.Empty(t, got)
 	})
-	t.Run("for instance", func(t *testing.T) {
+	t.Run("for workflow run", func(t *testing.T) {
 		s := newStore(t)
 		filters := []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}, {Type: "pr.closed"}}
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/2", InstanceID: "i1", Events: filters, Since: at}))
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", InstanceID: "i2", Events: []core.EventFilter{{Type: "x"}}, Since: at}))
-		got, err := s.ForInstance(ctx, "i1")
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/2", WorkflowRunID: "i1", Events: filters, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", WorkflowRunID: "i2", Events: []core.EventFilter{{Type: "x"}}, Since: at}))
+		got, err := s.ForWorkflowRun(ctx, "i1")
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		require.Equal(t, "i1/w/2", got[0].ID)
 		require.Equal(t, filters, got[0].Events)
-		got, err = s.ForInstance(ctx, "none")
+		got, err = s.ForWorkflowRun(ctx, "none")
 		require.NoError(t, err)
 		require.Empty(t, got)
 		require.NoError(t, s.Remove(ctx, "i1/w/2"))
-		got, err = s.ForInstance(ctx, "i1")
+		got, err = s.ForWorkflowRun(ctx, "i1")
 		require.NoError(t, err)
 		require.Empty(t, got)
 	})
 	t.Run("add is idempotent", func(t *testing.T) {
 		s := newStore(t)
-		sub := core.Subscription{ID: "i1/w/1", InstanceID: "i1", Events: []core.EventFilter{{Type: "pr.merged"}}, Since: at}
+		sub := core.Subscription{ID: "i1/w/1", WorkflowRunID: "i1", Events: []core.EventFilter{{Type: "pr.merged"}}, Since: at}
 		require.NoError(t, s.Add(ctx, sub))
 		require.NoError(t, s.Add(ctx, sub))
 		got, err := s.Matching(ctx, core.Event{Type: "pr.merged"})

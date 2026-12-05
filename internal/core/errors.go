@@ -12,21 +12,21 @@ var (
 	ErrAffinityLost = errors.New("affinity lost")
 	// ErrNoResult means an agent finished without a valid submit_result.
 	ErrNoResult = errors.New("no submit_result")
-	// ErrStepLimit means an instance exceeded the node transition fuse.
+	// ErrStepLimit means a workflow run exceeded the node transition fuse.
 	ErrStepLimit = errors.New("step limit exceeded")
 	// ErrNotFound means a requested entity does not exist.
 	ErrNotFound = errors.New("not found")
-	// ErrNotArchivable means the instance cannot be archived or unarchived:
+	// ErrNotArchivable means the workflow run cannot be archived or unarchived:
 	// it is still running or it is not a root.
 	ErrNotArchivable = errors.New("not archivable")
 	// ErrAlreadyExists means an entity with the same identity is already registered.
 	ErrAlreadyExists = errors.New("already exists")
-	// ErrInstanceEnded means the instance already ended (terminate,
+	// ErrWorkflowRunEnded means the workflow run already ended (terminate,
 	// interrupt).
-	ErrInstanceEnded = errors.New("instance already ended")
-	// ErrInterrupted means the instance was interrupted while a node was
+	ErrWorkflowRunEnded = errors.New("workflow run already ended")
+	// ErrInterrupted means the workflow run was interrupted while a node was
 	// about to wait (Recv): the wait is cut short.
-	ErrInterrupted = errors.New("instance interrupted")
+	ErrInterrupted = errors.New("workflow run interrupted")
 	// ErrNotImplemented marks functionality scheduled for a later milestone.
 	ErrNotImplemented = errors.New("not implemented")
 	// ErrInvalidDefinition means a definition failed static validation.
@@ -36,7 +36,7 @@ var (
 	// ErrUnauthorized means a request failed authentication (webhook
 	// signature or token, API credentials).
 	ErrUnauthorized = errors.New("unauthorized")
-	// ErrInvalidInput means an instance input does not match the definition
+	// ErrInvalidInput means a workflow run input does not match the definition
 	// input schema or a request is malformed.
 	ErrInvalidInput = errors.New("invalid input")
 	// ErrPortNotConnected means a node exited through a port with no target.
@@ -44,7 +44,7 @@ var (
 	// ErrUndeclaredPort means a node exited through a port its type does
 	// not declare for it.
 	ErrUndeclaredPort = errors.New("undeclared port")
-	// ErrReleased means an instance's sandbox was released (its
-	// instance ended).
-	ErrReleased = errors.New("the instance's sandbox was released")
+	// ErrReleased means a workflow run's sandbox was released (its
+	// workflow run ended).
+	ErrReleased = errors.New("the workflow run's sandbox was released")
 )

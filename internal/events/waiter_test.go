@@ -26,7 +26,7 @@ type waitFixture struct {
 }
 
 // newWaitFixture runs workflows that wait once with the request taken from
-// the instance input: types, match, since (minutes after t0), timeout.
+// the workflow run input: types, match, since (minutes after t0), timeout.
 func newWaitFixture(t *testing.T) *waitFixture {
 	t.Helper()
 	f := &waitFixture{clock: sysmem.NewClock(t0), subs: storemem.NewSubscriptions(), inbox: storemem.NewInbox(), results: make(chan core.WaitResult, 10)}
@@ -35,7 +35,7 @@ func newWaitFixture(t *testing.T) *waitFixture {
 	}), nil)
 	f.waiter = w
 	f.host = durablemem.NewHost(f.clock, func(ctx context.Context, d core.Durable, in core.RunInput) error {
-		req := core.WaitRequest{SubscriptionID: in.InstanceID + "/w/1", InstanceID: in.InstanceID, Prefix: "w#1",
+		req := core.WaitRequest{SubscriptionID: in.WorkflowRunID + "/w/1", WorkflowRunID: in.WorkflowRunID, Prefix: "w#1",
 			Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0}
 		if m, ok := in.Input["match"].(map[string]any); ok {
 			req.Events[0].Match = m
@@ -64,7 +64,7 @@ func newWaitFixture(t *testing.T) *waitFixture {
 
 func (f *waitFixture) start(t *testing.T, id string, input map[string]any) {
 	t.Helper()
-	require.NoError(t, f.host.Start(context.Background(), core.RunInput{InstanceID: id, Input: input}))
+	require.NoError(t, f.host.Start(context.Background(), core.RunInput{WorkflowRunID: id, Input: input}))
 }
 
 func comment(key string, at time.Time, bot bool) core.Event {
@@ -138,7 +138,7 @@ func TestWaitInterrupted(t *testing.T) {
 	ctx := context.Background()
 	subs, inbox := storemem.NewSubscriptions(), storemem.NewInbox()
 	w := events.NewWaiter(subs, inbox, sender(func(context.Context, string, string, any) error { return nil }), nil)
-	res, err := w.Wait(ctx, interruptedDurable{}, core.WaitRequest{SubscriptionID: "i1/w/1", InstanceID: "i1", Prefix: "w#1",
+	res, err := w.Wait(ctx, interruptedDurable{}, core.WaitRequest{SubscriptionID: "i1/w/1", WorkflowRunID: "i1", Prefix: "w#1",
 		Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0})
 	require.NoError(t, err)
 	require.True(t, res.Interrupted)
@@ -147,7 +147,7 @@ func TestWaitInterrupted(t *testing.T) {
 	require.Empty(t, matching, "unsubscribed")
 }
 
-// interruptedDurable runs steps and refuses every Recv: the instance was
+// interruptedDurable runs steps and refuses every Recv: the workflow run was
 // interrupted.
 type interruptedDurable struct{ core.Durable }
 

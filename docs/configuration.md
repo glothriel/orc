@@ -99,7 +99,7 @@ sandbox:
 | `cp.token_env` | required (same) | Variable with this edge's token (the CP's `edges[].token_env` value). |
 | `root` | `~/.orc` | Working directory: clones, worktrees, `sandboxes/`. |
 | `max_jobs` | `4` | Jobs run at once. |
-| `git_url` | `https://github.com/{repo}.git` | Clone URL template with `{repo}` as the instances' sandboxes see it. A local path (`./remotes/{repo}.git`) only works with the `host` driver. |
+| `git_url` | `https://github.com/{repo}.git` | Clone URL template with `{repo}` as the workflow runs' sandboxes see it. A local path (`./remotes/{repo}.git`) only works with the `host` driver. |
 | `repos` | none | Repositories the edge serves (`org/name` or `org/*`). |
 | `runners.<name>.command` | none | Agent command, speaking ACP; a bare name is looked up on `PATH`, a path is relative to the file. |
 | `runners.<name>.args`, `.env` | none | Arguments and extra environment of the command. |

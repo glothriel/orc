@@ -29,12 +29,12 @@ const MaxOutput = 20000
 
 // Check runs manifest commands (run) or one command (cmd) in the worktree.
 type Check struct {
-	sandboxes core.InstanceSandboxes
+	sandboxes core.WorkflowRunSandboxes
 }
 
-// NewCheck returns the check handler; the commands run in the instance's
+// NewCheck returns the check handler; the commands run in the workflow run's
 // sandbox.
-func NewCheck(sandboxes core.InstanceSandboxes) *Check { return &Check{sandboxes: sandboxes} }
+func NewCheck(sandboxes core.WorkflowRunSandboxes) *Check { return &Check{sandboxes: sandboxes} }
 
 type checkParams struct {
 	Run      string  `json:"run"`

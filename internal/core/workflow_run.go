@@ -4,7 +4,7 @@ import "time"
 
 // RunInput is the input of the single durable workflow function.
 type RunInput struct {
-	InstanceID     string
+	WorkflowRunID  string
 	DefinitionHash string
 	Input          map[string]any
 	ParentID       string
@@ -12,30 +12,30 @@ type RunInput struct {
 	Key            string
 	Subject        string
 	// TriggerKey is the dedupe key of the event that started the
-	// instance (a trigger), consumed from its start: none of its waits
+	// workflow run (a trigger), consumed from its start: none of its waits
 	// takes it.
 	TriggerKey string `json:",omitempty"`
 }
 
-// InstanceStatus is the closed set of instance statuses.
-type InstanceStatus string
+// WorkflowRunStatus is the closed set of workflow run statuses.
+type WorkflowRunStatus string
 
-// Instance statuses.
+// WorkflowRun statuses.
 const (
-	InstanceRunning InstanceStatus = "running"
-	InstanceSuccess InstanceStatus = "success"
-	InstanceFailed  InstanceStatus = "failed"
-	// InstanceTerminated: stopped from the outside (terminate), not by
+	WorkflowRunRunning WorkflowRunStatus = "running"
+	WorkflowRunSuccess WorkflowRunStatus = "success"
+	WorkflowRunFailed  WorkflowRunStatus = "failed"
+	// WorkflowRunTerminated: stopped from the outside (terminate), not by
 	// the workflow.
-	InstanceTerminated InstanceStatus = "terminated"
-	// InstanceInterrupted: interrupted from the outside (interrupt); the
+	WorkflowRunTerminated WorkflowRunStatus = "terminated"
+	// WorkflowRunInterrupted: interrupted from the outside (interrupt); the
 	// workflow ended it through its interrupted route, or at once
 	// without one.
-	InstanceInterrupted InstanceStatus = "interrupted"
+	WorkflowRunInterrupted WorkflowRunStatus = "interrupted"
 )
 
-// Instance is one run of a definition.
-type Instance struct {
+// WorkflowRun is one run of a definition.
+type WorkflowRun struct {
 	ID             string
 	DefinitionName string
 	DefinitionHash string
@@ -44,7 +44,7 @@ type Instance struct {
 	Key            string
 	Subject        string
 	Input          map[string]any
-	Status         InstanceStatus
+	Status         WorkflowRunStatus
 	Output         map[string]any
 	Error          string
 	// Archived hides a finished root (and its descendants) from the default
@@ -54,34 +54,34 @@ type Instance struct {
 	UpdatedAt time.Time
 }
 
-// InstanceEnd describes how an instance finished.
-type InstanceEnd struct {
-	Status InstanceStatus
+// WorkflowRunEnd describes how a workflow run finished.
+type WorkflowRunEnd struct {
+	Status WorkflowRunStatus
 	Output map[string]any
 	Error  string
 	At     time.Time
 }
 
-// InstanceFilter selects instances in InstanceReader.List.
-type InstanceFilter struct {
-	Status     InstanceStatus
+// WorkflowRunFilter selects workflow runs in WorkflowRunReader.List.
+type WorkflowRunFilter struct {
+	Status     WorkflowRunStatus
 	Definition string
 	ParentID   string
-	// RootsOnly limits the result to instances without a parent.
+	// RootsOnly limits the result to workflow runs without a parent.
 	RootsOnly bool
-	// ChildrenOnly limits the result to instances with a parent.
+	// ChildrenOnly limits the result to workflow runs with a parent.
 	ChildrenOnly bool
 }
 
-// InstanceState is the interpreter state, derived from the journal.
-type InstanceState struct {
-	InstanceID string
-	Node       string
-	Steps      int
-	Visits     map[string]int
-	Budgets    map[string]int
-	Vars       map[string]any
-	Outputs    map[string]map[string]any
+// WorkflowRunState is the interpreter state, derived from the journal.
+type WorkflowRunState struct {
+	WorkflowRunID string
+	Node          string
+	Steps         int
+	Visits        map[string]int
+	Budgets       map[string]int
+	Vars          map[string]any
+	Outputs       map[string]map[string]any
 	// Ports holds the port taken by the last visit of each node.
 	Ports map[string]string
 	Event *Event
@@ -93,21 +93,21 @@ type InstanceState struct {
 	LastStartedAt time.Time
 	WaitEnded     map[string]time.Time `json:",omitempty"`
 	Consumed      []string
-	// Pending are events a wait of the instance received but did not take
+	// Pending are events a wait of the workflow run received but did not take
 	// (WaitResult.Leftover), ordered by At; the next waits are offered
-	// them first. A consumed event leaves the list; the instance's end
+	// them first. A consumed event leaves the list; the workflow run's end
 	// clears it.
 	Pending []Event
 	// Failure is the last visit that left through a failure port; nil
 	// when none or once that node left a later visit through another port.
 	Failure *Failure
-	// Interrupted: the instance took an interrupt (TopicInterrupt); the
+	// Interrupted: the workflow run took an interrupt (TopicInterrupt); the
 	// node visit in progress left through PortInterrupted and every end
-	// is InstanceInterrupted.
+	// is WorkflowRunInterrupted.
 	Interrupted bool `json:",omitempty"`
 }
 
-// Failure describes the last failed node visit of an instance. Its JSON
+// Failure describes the last failed node visit of a workflow run. Its JSON
 // form is the failure value in expressions (failure.node, failure.port,
 // failure.budget.name, failure.error).
 type Failure struct {
@@ -135,24 +135,24 @@ const (
 	NodeRunWaiting NodeRunStatus = "waiting"
 	NodeRunDone    NodeRunStatus = "done"
 	NodeRunFailed  NodeRunStatus = "failed"
-	// NodeRunTerminated: the visit was in progress when its instance was
+	// NodeRunTerminated: the visit was in progress when its workflow run was
 	// terminated.
 	NodeRunTerminated NodeRunStatus = "terminated"
 )
 
 // NodeRun is one visit of a node (projection).
 type NodeRun struct {
-	InstanceID string
-	NodeID     string
-	Visit      int
-	Status     NodeRunStatus
-	Port       string
-	Output     map[string]any
-	JobID      string
-	Edge       string
-	Error      string
-	StartedAt  time.Time
-	FinishedAt time.Time
+	WorkflowRunID string
+	NodeID        string
+	Visit         int
+	Status        NodeRunStatus
+	Port          string
+	Output        map[string]any
+	JobID         string
+	Edge          string
+	Error         string
+	StartedAt     time.Time
+	FinishedAt    time.Time
 	// Subscribed is set on a wait visit once it subscribed to events (it
 	// stays set after the subscription is removed), telling a wait that
 	// is starting from one that is ending.
@@ -171,11 +171,11 @@ const (
 	MapItemBlocked MapItemStatus = "blocked"
 )
 
-// MapItemStatusOf is the status of a map item whose child instance ended
+// MapItemStatusOf is the status of a map item whose child workflow run ended
 // with status s: done on success, failed on any other end (failed,
 // terminated, interrupted).
-func MapItemStatusOf(s InstanceStatus) MapItemStatus {
-	if s == InstanceSuccess {
+func MapItemStatusOf(s WorkflowRunStatus) MapItemStatus {
+	if s == WorkflowRunSuccess {
 		return MapItemDone
 	}
 	return MapItemFailed
@@ -183,11 +183,11 @@ func MapItemStatusOf(s InstanceStatus) MapItemStatus {
 
 // MapExpansion is the frozen expansion of a map node.
 type MapExpansion struct {
-	InstanceID string
-	NodeID     string
-	Run        string
-	RunHash    string
-	Items      []MapItem
+	WorkflowRunID string
+	NodeID        string
+	Run           string
+	RunHash       string
+	Items         []MapItem
 }
 
 // MapItem is one element of a map expansion.
@@ -202,12 +202,12 @@ type MapItem struct {
 	Output  map[string]any
 }
 
-// ChildResult is sent by a finished child instance to its parent on the
+// ChildResult is sent by a finished child workflow run to its parent on the
 // "child" topic.
 type ChildResult struct {
-	InstanceID string
-	Key        string
-	Status     InstanceStatus
-	Output     map[string]any
-	Error      string
+	WorkflowRunID string
+	Key           string
+	Status        WorkflowRunStatus
+	Output        map[string]any
+	Error         string
 }

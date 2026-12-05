@@ -61,12 +61,12 @@ func (c *countingSandboxes) Create(_ context.Context, spec core.SandboxSpec) (co
 	return sb, nil
 }
 
-func TestInstanceSandboxes(t *testing.T) {
+func TestWorkflowRunSandboxes(t *testing.T) {
 	ctx := context.Background()
 	drv := &countingSandboxes{}
-	is := edge.NewInstanceSandboxes(drv)
+	is := edge.NewWorkflowRunSandboxes(drv)
 
-	// the instance's jobs share one sandbox, also when they start at once
+	// the workflow run's jobs share one sandbox, also when they start at once
 	var wg sync.WaitGroup
 	got := make([]core.ServiceSandbox, 8)
 	for i := range got {
@@ -83,10 +83,10 @@ func TestInstanceSandboxes(t *testing.T) {
 	other, err := is.Sandbox(ctx, "demo/2")
 	require.NoError(t, err)
 	require.NotSame(t, got[0], other)
-	require.Equal(t, []string{edge.InstanceSandboxID("demo/1"), edge.InstanceSandboxID("demo/2")}, drv.created)
+	require.Equal(t, []string{edge.WorkflowRunSandboxID("demo/1"), edge.WorkflowRunSandboxID("demo/2")}, drv.created)
 	require.Regexp(t, `^inst-[0-9a-f]{16}$`, drv.created[0])
 
-	// release destroys it once; the instance gets no new one
+	// release destroys it once; the workflow run gets no new one
 	require.NoError(t, is.Release(ctx, "demo/1"))
 	require.NoError(t, is.Release(ctx, "demo/1"))
 	require.Equal(t, 1, drv.sbs[0].destroyed)
@@ -101,12 +101,12 @@ func TestInstanceSandboxes(t *testing.T) {
 	require.Len(t, drv.created, 2)
 }
 
-// TestInstanceExec: the edge's commands run in the instance's sandbox
+// TestWorkflowRunExec: the edge's commands run in the workflow run's sandbox
 // with a grant of their own, revoked by done.
-func TestInstanceExec(t *testing.T) {
+func TestWorkflowRunExec(t *testing.T) {
 	ctx := context.Background()
 	drv := &countingSandboxes{}
-	is := edge.NewInstanceSandboxes(drv)
+	is := edge.NewWorkflowRunSandboxes(drv)
 	access := core.SandboxAccess{Job: "demo/1/push/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}}}
 	ex, done, err := is.Exec(ctx, "demo/1", access)
 	require.NoError(t, err)
