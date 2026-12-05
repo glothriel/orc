@@ -57,7 +57,7 @@ type ExecContext struct {
 	// interrupt instead of waiting and returns ErrInterrupted, once per
 	// workflow run: a node waiting for something cuts the wait short.
 	Durable Durable
-	Jobs    JobRunner
+	Jobs    JobDispatcher
 	Events  EventWaiter
 	Eval    Evaluator
 	// Interrupted reports whether the workflow run took an interrupt, taking

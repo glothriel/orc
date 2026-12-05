@@ -84,7 +84,7 @@ root: ~/.orc
 max_jobs: 4
 git_url: "https://github.com/{repo}.git"
 repos: [acme/api, acme/web]
-runners:
+agents:
   claude: { command: claude-agent-acp, args: [], env: {} }
 sandbox:
   driver: host
@@ -101,8 +101,8 @@ sandbox:
 | `max_jobs` | `4` | Jobs run at once. |
 | `git_url` | `https://github.com/{repo}.git` | Clone URL template with `{repo}` as the workflow runs' sandboxes see it. A local path (`./remotes/{repo}.git`) only works with the `host` driver. |
 | `repos` | none | Repositories the edge serves (`org/name` or `org/*`). |
-| `runners.<name>.command` | none | Agent command, speaking ACP; a bare name is looked up on `PATH`, a path is relative to the file. |
-| `runners.<name>.args`, `.env` | none | Arguments and extra environment of the command. |
+| `agents.<name>.command` | none | Agent command, speaking ACP; a bare name is looked up on `PATH`, a path is relative to the file. |
+| `agents.<name>.args`, `.env` | none | Arguments and extra environment of the command. |
 | `sandbox.driver` | `host` | `host` (a process of the edge's user, no isolation) or `firecracker` (a microVM). See [sandboxes](setup/sandboxes.md). |
 | `sandbox.services` | none | `egress` service names a sandbox may call. |
 | `sandbox.firecracker.rootfs` | `ghcr.io/glothriel/orc/sandbox-rootfs:<version>` (`local:sandbox-rootfs` in a dev build) | Root filesystem artifact (the `sandbox` image as ext4); `local:<name>` names a cache entry. Build your own: [sandboxes](setup/sandboxes.md). |
@@ -128,7 +128,7 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 | `jira.webhook_token_env` | CP | Token in the Jira webhook URL. |
 | `egress.<name>.value_env` | CP | Credential of an outside service (provider API keys). |
 
-Only the CP holds GitHub, Jira and provider credentials; an edge holds only its own token. (Exception: `runners.*.env` with the `host` driver is plain configuration on the edge, see [models](integrations/models.md).)
+Only the CP holds GitHub, Jira and provider credentials; an edge holds only its own token. (Exception: `agents.*.env` with the `host` driver is plain configuration on the edge, see [models](integrations/models.md).)
 
 ## Troubleshooting
 

@@ -32,12 +32,12 @@ type DispatcherDeps struct {
 	Logger    *slog.Logger
 }
 
-// Dispatcher runs jobs on edges from a workflow (core.JobRunner).
+// Dispatcher runs jobs on edges from a workflow (core.JobDispatcher).
 type Dispatcher struct {
 	d DispatcherDeps
 }
 
-var _ core.JobRunner = (*Dispatcher)(nil)
+var _ core.JobDispatcher = (*Dispatcher)(nil)
 
 // NewDispatcher returns a dispatcher.
 func NewDispatcher(d DispatcherDeps) *Dispatcher {
@@ -182,20 +182,20 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 // repository.
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
 	var params struct {
-		Edge   string `json:"edge"`
-		Runner string `json:"runner"`
+		Edge  string `json:"edge"`
+		Agent string `json:"agent"`
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return "", fmt.Errorf("job params: %w", err)
 		}
 	}
-	runner := ""
+	agent := ""
 	if req.Kind == "agent" {
-		runner = params.Runner
+		agent = params.Agent
 	}
 	if params.Edge != "" {
-		return params.Edge, s.checkRunner(params.Edge, runner)
+		return params.Edge, s.checkAgent(params.Edge, agent)
 	}
 	// the worktrees on branches of the workspace must all live on one edge
 	found := ""
@@ -216,19 +216,19 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		found = edge
 	}
 	if found != "" {
-		return found, s.checkRunner(found, runner)
+		return found, s.checkAgent(found, agent)
 	}
-	return s.d.Registry.choose(req.Workspace, runner), nil
+	return s.d.Registry.choose(req.Workspace, agent), nil
 }
 
-// checkRunner fails when the edge is connected and lacks the runner; an
-// edge that is not connected is not checked (its runners are unknown).
-func (s *Dispatcher) checkRunner(edge, runner string) error {
-	if runner == "" {
+// checkAgent fails when the edge is connected and lacks the agent; an
+// edge that is not connected is not checked (its agents are unknown).
+func (s *Dispatcher) checkAgent(edge, agent string) error {
+	if agent == "" {
 		return nil
 	}
-	if has, known := s.d.Registry.hasRunner(edge, runner); known && !has {
-		return fmt.Errorf("edge %s has no runner %s", edge, runner)
+	if has, known := s.d.Registry.hasAgent(edge, agent); known && !has {
+		return fmt.Errorf("edge %s has no agent %s", edge, agent)
 	}
 	return nil
 }

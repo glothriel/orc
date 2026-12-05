@@ -609,32 +609,32 @@ func (mr *MockExprAnalyzerMockRecorder) CheckTemplate(src any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckTemplate", reflect.TypeOf((*MockExprAnalyzer)(nil).CheckTemplate), src)
 }
 
-// MockJobRunner is a mock of JobRunner interface.
-type MockJobRunner struct {
+// MockJobDispatcher is a mock of JobDispatcher interface.
+type MockJobDispatcher struct {
 	ctrl     *gomock.Controller
-	recorder *MockJobRunnerMockRecorder
+	recorder *MockJobDispatcherMockRecorder
 	isgomock struct{}
 }
 
-// MockJobRunnerMockRecorder is the mock recorder for MockJobRunner.
-type MockJobRunnerMockRecorder struct {
-	mock *MockJobRunner
+// MockJobDispatcherMockRecorder is the mock recorder for MockJobDispatcher.
+type MockJobDispatcherMockRecorder struct {
+	mock *MockJobDispatcher
 }
 
-// NewMockJobRunner creates a new mock instance.
-func NewMockJobRunner(ctrl *gomock.Controller) *MockJobRunner {
-	mock := &MockJobRunner{ctrl: ctrl}
-	mock.recorder = &MockJobRunnerMockRecorder{mock}
+// NewMockJobDispatcher creates a new mock instance.
+func NewMockJobDispatcher(ctrl *gomock.Controller) *MockJobDispatcher {
+	mock := &MockJobDispatcher{ctrl: ctrl}
+	mock.recorder = &MockJobDispatcherMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockJobRunner) EXPECT() *MockJobRunnerMockRecorder {
+func (m *MockJobDispatcher) EXPECT() *MockJobDispatcherMockRecorder {
 	return m.recorder
 }
 
 // Cancel mocks base method.
-func (m *MockJobRunner) Cancel(ctx context.Context, jobID string) error {
+func (m *MockJobDispatcher) Cancel(ctx context.Context, jobID string) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Cancel", ctx, jobID)
 	ret0, _ := ret[0].(error)
@@ -642,13 +642,13 @@ func (m *MockJobRunner) Cancel(ctx context.Context, jobID string) error {
 }
 
 // Cancel indicates an expected call of Cancel.
-func (mr *MockJobRunnerMockRecorder) Cancel(ctx, jobID any) *gomock.Call {
+func (mr *MockJobDispatcherMockRecorder) Cancel(ctx, jobID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockJobRunner)(nil).Cancel), ctx, jobID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockJobDispatcher)(nil).Cancel), ctx, jobID)
 }
 
 // Run mocks base method.
-func (m *MockJobRunner) Run(ctx context.Context, d core.Durable, req core.JobRequest) (core.JobResult, error) {
+func (m *MockJobDispatcher) Run(ctx context.Context, d core.Durable, req core.JobRequest) (core.JobResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Run", ctx, d, req)
 	ret0, _ := ret[0].(core.JobResult)
@@ -657,9 +657,9 @@ func (m *MockJobRunner) Run(ctx context.Context, d core.Durable, req core.JobReq
 }
 
 // Run indicates an expected call of Run.
-func (mr *MockJobRunnerMockRecorder) Run(ctx, d, req any) *gomock.Call {
+func (mr *MockJobDispatcherMockRecorder) Run(ctx, d, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockJobRunner)(nil).Run), ctx, d, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockJobDispatcher)(nil).Run), ctx, d, req)
 }
 
 // MockEventWaiter is a mock of EventWaiter interface.

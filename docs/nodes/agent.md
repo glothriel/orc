@@ -11,7 +11,7 @@ Runs one turn of a coding agent (over ACP) on an edge, in the workflow run's wor
 | `verdicts` | list of strings | none: the single port `done` | no | the decisions the agent chooses from; each is a port. Unique, non-empty, not `failed` |
 | `result` | mapping | none | no | JSON Schema of extra fields the agent returns, inline or `{$ref: schemas/x.json}` |
 | `session` | string `continue(<agent node>)` | new session | no | continues the agent session of another agent node on the same edge |
-| `runner` | string | `claude` | no | which agent runner the edge starts |
+| `agent` | string | `claude` | no | which agent the edge starts |
 | `commit` | string | `<node>#<visit>` | yes | message of the commit of the turn's changes |
 
 ## Ports

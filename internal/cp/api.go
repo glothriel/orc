@@ -578,7 +578,7 @@ func (a *API) waitingReason(ctx context.Context, jobID string) string {
 		return ""
 	}
 	var params struct {
-		Runner string `json:"runner"`
+		Agent string `json:"agent"`
 	}
 	_ = json.Unmarshal(job.Params, &params)
 	repos := make([]string, 0, len(job.Workspace.Repos))
@@ -586,8 +586,8 @@ func (a *API) waitingReason(ctx context.Context, jobID string) string {
 		repos = append(repos, r.Repo)
 	}
 	msg := "waiting for a connected edge"
-	if job.Kind == "agent" && params.Runner != "" {
-		msg += " with runner " + params.Runner
+	if job.Kind == "agent" && params.Agent != "" {
+		msg += " with agent " + params.Agent
 	}
 	if len(repos) > 0 {
 		msg += " serving " + strings.Join(repos, ", ")

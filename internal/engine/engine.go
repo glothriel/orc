@@ -32,7 +32,7 @@ type Deps struct {
 	WorkflowRuns core.WorkflowRunWriter
 	NodeRuns     core.NodeRunStore
 	Eval         core.Evaluator
-	Jobs         core.JobRunner
+	Jobs         core.JobDispatcher
 	Events       core.EventWaiter
 	Clock        core.Clock
 	Logger       *slog.Logger

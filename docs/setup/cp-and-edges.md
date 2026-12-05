@@ -65,9 +65,9 @@ CP host:
 Edge host:
 
 - OS: Linux for `firecracker`; Linux or macOS for `host`.
-- `git`, and the agent runner on `PATH` (`claude-agent-acp`).
+- `git`, and the agent on `PATH` (`claude-agent-acp`).
 - Outbound to the CP's gRPC address. With `host`, also whatever git and the
-  runner reach themselves.
+  agent reach themselves.
 - Disk for `root` (default `~/.orc`: bare clones, worktrees, sandboxes).
 - `firecracker` only: `docker` (user in the `docker` group), `/dev/kvm`,
   `/dev/net/tun`, see [`sandboxes.md`](sandboxes.md). Root is not needed.

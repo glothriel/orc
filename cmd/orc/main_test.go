@@ -157,9 +157,9 @@ func TestEdgeConfigGitURL(t *testing.T) {
 	}
 }
 
-// TestEdgeConfigRunnerCommand: a bare command is looked up on PATH, a
+// TestEdgeConfigAgentCommand: a bare command is looked up on PATH, a
 // path is relative to edge.yaml.
-func TestEdgeConfigRunnerCommand(t *testing.T) {
+func TestEdgeConfigAgentCommand(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct{ in, want string }{
 		{"claude-agent-acp", "claude-agent-acp"},
@@ -167,10 +167,10 @@ func TestEdgeConfigRunnerCommand(t *testing.T) {
 		{"/usr/bin/agent", "/usr/bin/agent"},
 	} {
 		path := filepath.Join(dir, "edge.yaml")
-		require.NoError(t, os.WriteFile(path, []byte("id: e\nrunners:\n  claude: { command: "+tc.in+" }\n"), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte("id: e\nagents:\n  claude: { command: "+tc.in+" }\n"), 0o600))
 		c, err := loadEdgeConfig(path)
 		require.NoError(t, err)
-		require.Equal(t, tc.want, c.Runners["claude"].Command)
+		require.Equal(t, tc.want, c.Agents["claude"].Command)
 	}
 }
 

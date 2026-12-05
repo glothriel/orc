@@ -80,7 +80,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "wait", Visit: 1, Status: core.NodeRunRunning}))
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "lost", Visit: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"chat_session_id": "snap2"}}))
-	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/1", WorkflowRunID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"runner":"claude"}`),
+	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/1", WorkflowRunID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"agent":"claude"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/1", From: "main", Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}}}))
 	_, err := f.jobs.SetResult(f.ctx, "i/plan/1", core.JobResult{Status: core.JobOK, Edge: "laptop"})
 	require.NoError(t, err)
@@ -145,7 +145,7 @@ func TestChatAPI(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/1", ReadOnly: true, Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}, stored.Workspace.Repos,
 		"every repository read-only, no from")
-	require.Equal(t, "claude", stored.Runner)
+	require.Equal(t, "claude", stored.Agent)
 
 	require.Equal(t, http.StatusConflict, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"hi"}`, nil), "the edge is offline")
 	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":" "}`, nil))

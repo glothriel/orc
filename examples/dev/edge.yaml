@@ -5,5 +5,5 @@ root: ../.work/edge
 max_jobs: 4
 git_url: "../.work/remotes/{repo}.git"
 repos: [demo/api, demo/web, demo/worker]
-runners:
+agents:
   claude: { command: ./fakeagent.sh }

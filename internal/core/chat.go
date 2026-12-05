@@ -23,7 +23,7 @@ type Chat struct {
 	// SessionID is the chat's own session, set after its first turn.
 	SessionID string
 	Edge      string
-	Runner    string
+	Agent     string
 	// Workspace is the run's workspace, every repository read-only.
 	Workspace WorkspaceRef
 	CreatedBy string

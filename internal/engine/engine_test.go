@@ -230,7 +230,7 @@ func TestStepFuse(t *testing.T) {
 
 func TestExecContext(t *testing.T) {
 	ctrl := gomock.NewController(t)
-	jobs := mocks.NewMockJobRunner(ctrl)
+	jobs := mocks.NewMockJobDispatcher(ctrl)
 	typ := mocks.NewMockNodeType(ctrl)
 	typ.EXPECT().Ports(gomock.Any()).Return([]string{"pass", engine.PortFailed}).AnyTimes()
 	typ.EXPECT().Execute(gomock.Any(), gomock.Any(), gomock.Any()).

@@ -17,8 +17,8 @@ type ContractRenderer interface {
 	Render(verdicts []string) (string, error)
 }
 
-// DefaultRunner is the agent runner of nodes without runner.
-const DefaultRunner = "claude"
+// DefaultAgent is the agent of nodes without agent.
+const DefaultAgent = "claude"
 
 // Agent runs an agent turn on an edge.
 type Agent struct {
@@ -45,7 +45,7 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 		{name: "verdicts", kind: kindStringList},
 		{name: "result", kind: kindMap},
 		{name: "session", kind: kindString},
-		{name: "runner", kind: kindString},
+		{name: "agent", kind: kindString},
 		{name: "commit", kind: kindString},
 	})
 	_, hasRole := spec.Attrs["role"]
@@ -157,11 +157,11 @@ type agentPrompt struct {
 // Execute renders the prompt parts and runs the agent job on an edge.
 func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	verdicts, _ := stringList(spec.Attrs["verdicts"])
-	runner, _ := spec.Attrs["runner"].(string)
-	if runner == "" {
-		runner = DefaultRunner
+	agent, _ := spec.Attrs["agent"].(string)
+	if agent == "" {
+		agent = DefaultAgent
 	}
-	raw := map[string]any{"runner": runner, "verdicts": verdicts}
+	raw := map[string]any{"agent": agent, "verdicts": verdicts}
 	// commit (templated) is the message of the commit of the turn's changes
 	var params map[string]any
 	if c, ok := spec.Attrs["commit"]; ok {

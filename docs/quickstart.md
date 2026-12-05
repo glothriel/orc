@@ -1,7 +1,7 @@
 # Quick start
 
 One path: `orc dev` (control plane and one edge in a single process) on your
-machine, one GitHub repository, the Claude runner. At the end an agent has
+machine, one GitHub repository, the Claude agent. At the end an agent has
 changed the repository and orc has opened a pull request. Other setups:
 [`setup/`](setup/dev.md).
 
@@ -53,7 +53,7 @@ id: laptop
 root: ./edge
 git_url: "git@github.com:{repo}.git"   # https://github.com/{repo}.git with a credential helper
 repos: [YOUR-ORG/YOUR-REPO]
-runners:
+agents:
   claude: { command: claude-agent-acp }
 ```
 

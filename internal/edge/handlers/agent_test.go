@@ -20,7 +20,7 @@ import (
 )
 
 type agentMocks struct {
-	runner  *mocks.MockAgentRunner
+	agent   *mocks.MockAgents
 	session *mocks.MockAgentSession
 	results *mocks.MockResultCollector
 	sink    *mocks.MockProgressSink
@@ -28,13 +28,13 @@ type agentMocks struct {
 
 func newAgentMocks(t *testing.T) agentMocks {
 	ctrl := gomock.NewController(t)
-	m := agentMocks{mocks.NewMockAgentRunner(ctrl), mocks.NewMockAgentSession(ctrl), mocks.NewMockResultCollector(ctrl),
+	m := agentMocks{mocks.NewMockAgents(ctrl), mocks.NewMockAgentSession(ctrl), mocks.NewMockResultCollector(ctrl),
 		mocks.NewMockProgressSink(ctrl)}
 	m.sink.EXPECT().Emit(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	return m
 }
 
-const agentJobParams = `{"runner":"claude","prompt_parts":{"role":"ROLE","node":"NODE","contract":"CONTRACT"},"verdicts":["approve"],"session_id":"s-1","commit_message":"n#1"}`
+const agentJobParams = `{"agent":"claude","prompt_parts":{"role":"ROLE","node":"NODE","contract":"CONTRACT"},"verdicts":["approve"],"session_id":"s-1","commit_message":"n#1"}`
 
 func TestAgentHandler(t *testing.T) {
 	ctx := context.Background()
@@ -48,7 +48,7 @@ func TestAgentHandler(t *testing.T) {
 		sbs := newFakeSandboxes()
 		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", core.ResultContract{Verdicts: []string{"approve"}}).Return(nil)
 		m.results.EXPECT().Forget("i/n/1")
-		m.runner.EXPECT().Open(gomock.Any(), core.AgentSpec{Runner: "claude", Sandbox: sbs.sb, Cwd: dir, Env: map[string]string{"ANTHROPIC_API_KEY": "tok", "ORC_WORKSPACE": ws.Root}, SessionID: "s-1", MCP: []core.MCPServer{fakeMCP()}}).Return(m.session, nil)
+		m.agent.EXPECT().Open(gomock.Any(), core.AgentSpec{Agent: "claude", Sandbox: sbs.sb, Cwd: dir, Env: map[string]string{"ANTHROPIC_API_KEY": "tok", "ORC_WORKSPACE": ws.Root}, SessionID: "s-1", MCP: []core.MCPServer{fakeMCP()}}).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), "ROLE\n\nRULES\n\nNODE\n\nCONTRACT", m.sink).Return(nil)
 		m.results.EXPECT().Take("i/n/1").Return(core.AgentResult{}, false)
 		m.session.EXPECT().Prompt(gomock.Any(), "REMIND", m.sink).Return(nil)
@@ -56,7 +56,7 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.runner, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
@@ -71,13 +71,13 @@ func TestAgentHandler(t *testing.T) {
 		m := newAgentMocks(t)
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 		m.results.EXPECT().Forget(gomock.Any())
-		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
+		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(2)
 		m.results.EXPECT().Take(gomock.Any()).Return(core.AgentResult{}, false).Times(2)
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("", errors.New("fork failed"))
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no submit_result")
@@ -87,9 +87,9 @@ func TestAgentHandler(t *testing.T) {
 		m := newAgentMocks(t)
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 		m.results.EXPECT().Forget(gomock.Any())
-		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(nil, core.ErrAffinityLost)
+		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(nil, core.ErrAffinityLost)
 		sbs := newFakeSandboxes()
-		res, err := handlers.NewAgent(m.runner, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "affinity lost")
@@ -98,24 +98,24 @@ func TestAgentHandler(t *testing.T) {
 	t.Run("sandbox fails", func(t *testing.T) {
 		m := newAgentMocks(t)
 		sbs := &fakeSandboxes{failErr: errors.New("no kvm")}
-		res, err := handlers.NewAgent(m.runner, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no kvm")
 	})
 	t.Run("errors", func(t *testing.T) {
 		m := newAgentMocks(t)
-		_, err := handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "R").Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "R").Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
 		require.Error(t, err)
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("bad schema"))
-		_, err = handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "bad schema")
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 		m.results.EXPECT().Forget(gomock.Any())
-		m.runner.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
+		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("agent died"))
 		m.session.EXPECT().Close().Return(nil)
-		_, err = handlers.NewAgent(m.runner, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "agent died")
 	})
 }

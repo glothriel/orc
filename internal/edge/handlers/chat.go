@@ -34,7 +34,7 @@ type ChatSnapshots interface {
 // the run's snapshot session, later turns load the chat's own session.
 // Nothing is committed; the agent may send feedback to the workflow.
 type Chat struct {
-	runner    core.AgentRunner
+	agent     core.Agents
 	sandboxes core.WorkflowRunSandboxes
 	tools     ChatTools
 	snaps     ChatSnapshots
@@ -43,15 +43,15 @@ type Chat struct {
 
 // NewChat returns the agent.chat handler; the agent runs in the
 // workflow run's sandbox.
-func NewChat(runner core.AgentRunner, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
-	return &Chat{runner: runner, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
+func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
+	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
 }
 
 // ChatParams are the parameters of an agent.chat job.
 type ChatParams struct {
 	ChatID        string         `json:"chat_id"`
 	WorkflowRunID string         `json:"workflow_run_id"`
-	Runner        string         `json:"runner"`
+	Agent         string         `json:"agent"`
 	ForkFrom      string         `json:"fork_from,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`
 	Text          string         `json:"text"`
@@ -84,7 +84,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		return core.JobResult{}, fmt.Errorf("chat tools: %w", err)
 	}
 	defer c.tools.Forget(job.ID)
-	spec := core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), MCP: []core.MCPServer{orcMCP(grant)}}
+	spec := core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), MCP: []core.MCPServer{orcMCP(grant)}}
 	prompt := p.Text
 	if p.SessionID != "" {
 		spec.SessionID = p.SessionID
@@ -92,7 +92,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		spec.ForkFrom = p.ForkFrom
 		prompt = chatPreamble(ws) + "\n\n" + p.Text
 	}
-	session, err := c.runner.Open(ctx, spec)
+	session, err := c.agent.Open(ctx, spec)
 	if err != nil {
 		return failed(err)
 	}

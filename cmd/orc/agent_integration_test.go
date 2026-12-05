@@ -54,14 +54,14 @@ type agentState struct {
 	} `json:"prompts"`
 }
 
-// agentFixture runs orc dev with fakeagent as the claude runner.
+// agentFixture runs orc dev with fakeagent as the claude agent.
 func agentFixture(t *testing.T, workflow string, scenario map[string]any) (devFixture, string) {
 	t.Helper()
 	scenarioPath := filepath.Join(t.TempDir(), "scenario.json")
 	b, err := json.Marshal(scenario)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(scenarioPath, b, 0o600))
-	extra := fmt.Sprintf("runners:\n  claude: { command: %s, args: [--scenario, %s] }\n", bin("fakeagent"), scenarioPath)
+	extra := fmt.Sprintf("agents:\n  claude: { command: %s, args: [--scenario, %s] }\n", bin("fakeagent"), scenarioPath)
 	return newDevFixture(t, map[string]string{"work.yaml": workflow, "schemas/count.json": `{"type":"object","required":["count"],"properties":{"count":{"type":"integer"}}}`}, extra), scenarioPath
 }
 

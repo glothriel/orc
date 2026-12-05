@@ -17,7 +17,7 @@ const NoResultHint = "the agent ended its turn twice without a valid submit_resu
 
 // Agent runs one agent turn (plus one reminder) and collects its result.
 type Agent struct {
-	runner    core.AgentRunner
+	agent     core.Agents
 	sandboxes core.WorkflowRunSandboxes
 	results   core.ResultCollector
 	reminder  string
@@ -26,12 +26,12 @@ type Agent struct {
 // NewAgent returns the agent handler: the agent runs in its workflow run's
 // sandbox; reminder is sent when the first turn ends
 // without a valid result.
-func NewAgent(runner core.AgentRunner, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, reminder string) *Agent {
-	return &Agent{runner: runner, sandboxes: sandboxes, results: results, reminder: reminder}
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, reminder string) *Agent {
+	return &Agent{agent: agent, sandboxes: sandboxes, results: results, reminder: reminder}
 }
 
 type agentParams struct {
-	Runner      string `json:"runner"`
+	Agent       string `json:"agent"`
 	PromptParts struct {
 		Role     string `json:"role"`
 		Node     string `json:"node"`
@@ -75,7 +75,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
 	}
 	defer a.results.Forget(job.ID)
-	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
+	session, err := a.agent.Open(ctx, core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
 	if err != nil {
 		return failed(err)
 	}

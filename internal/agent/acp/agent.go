@@ -1,4 +1,4 @@
-// Package acp implements core.AgentRunner on the Agent Client Protocol
+// Package acp implements core.Agents on the Agent Client Protocol
 // (coder/acp-go-sdk): the agent is a command in a sandbox speaking ACP on
 // its stdin and stdout; the edge is the ACP client, which offers it no
 // file system and no terminal (the agent's own tools work inside the
@@ -23,37 +23,37 @@ import (
 	"orc/internal/core"
 )
 
-// RunnerConfig is one entry of runners in edge.yaml.
-type RunnerConfig struct {
+// AgentConfig is one entry of agents in edge.yaml.
+type AgentConfig struct {
 	Command string
 	Args    []string
 	Env     map[string]string
 }
 
-// Runner opens ACP sessions of configured agent commands.
-type Runner struct {
-	runners map[string]RunnerConfig
-	logger  *slog.Logger
+// Agent opens ACP sessions of configured agent commands.
+type Agent struct {
+	agents map[string]AgentConfig
+	logger *slog.Logger
 }
 
-var _ core.AgentRunner = (*Runner)(nil)
+var _ core.Agents = (*Agent)(nil)
 
-// NewRunner returns a runner for the configured agents.
-func NewRunner(runners map[string]RunnerConfig, logger *slog.Logger) *Runner {
+// NewAgent returns an Agent for the configured agents.
+func NewAgent(agents map[string]AgentConfig, logger *slog.Logger) *Agent {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Runner{runners: runners, logger: logger}
+	return &Agent{agents: agents, logger: logger}
 }
 
 // Open starts the agent in spec.Sandbox, initializes ACP over the
 // command's stdin and stdout and opens a new session, loads
 // spec.SessionID (which requires the loadSession capability) or forks
 // spec.ForkFrom (which requires sessionCapabilities.fork).
-func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSession, error) {
-	cfg, ok := r.runners[spec.Runner]
+func (r *Agent) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSession, error) {
+	cfg, ok := r.agents[spec.Agent]
 	if !ok {
-		return nil, fmt.Errorf("agent runner %q: %w", spec.Runner, core.ErrNotFound)
+		return nil, fmt.Errorf("agent %q: %w", spec.Agent, core.ErrNotFound)
 	}
 	if spec.Sandbox == nil {
 		return nil, errors.New("agent: no sandbox")
@@ -61,7 +61,7 @@ func (r *Runner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSessi
 	if !path.IsAbs(spec.Cwd) {
 		return nil, fmt.Errorf("agent: cwd %q is not absolute", spec.Cwd)
 	}
-	// the runner's own environment over the sandbox grant's
+	// the agent's own environment over the sandbox grant's
 	env := maps.Clone(spec.Env)
 	if env == nil {
 		env = map[string]string{}

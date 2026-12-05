@@ -41,7 +41,7 @@ export function EdgesPage() {
               <th>Connected</th>
               <th>Active jobs</th>
               <th>Repositories</th>
-              <th>Runners</th>
+              <th>Agents</th>
               <th>Version</th>
               <th>Last seen</th>
             </tr>
@@ -55,7 +55,7 @@ export function EdgesPage() {
                 </td>
                 <td>{e.active_jobs}</td>
                 <td>{e.repos.join(', ')}</td>
-                <td>{e.runners.join(', ')}</td>
+                <td>{e.agents.join(', ')}</td>
                 <td>{e.version}</td>
                 <td>{formatTime(e.last_seen)}</td>
               </tr>

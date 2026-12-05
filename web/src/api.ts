@@ -123,7 +123,7 @@ export type EdgeInfo = {
   id: string
   version: string
   repos: string[]
-  runners: string[]
+  agents: string[]
   connected: boolean
   active_jobs: number
   last_seen: string

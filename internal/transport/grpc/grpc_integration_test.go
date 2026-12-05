@@ -134,7 +134,7 @@ func TestMessagesBothWays(t *testing.T) {
 	_, err := c.Recv(ctx)
 	require.ErrorIs(t, err, core.ErrNotConnected)
 	require.ErrorIs(t, c.Send(ctx, core.EdgeMessage{Accepted: "j"}), core.ErrNotConnected)
-	require.NoError(t, c.Connect(ctx, core.EdgeInfo{ID: "e1", Version: "v", Runners: []string{"claude"}, ActiveJobs: 1}))
+	require.NoError(t, c.Connect(ctx, core.EdgeInfo{ID: "e1", Version: "v", Agents: []string{"claude"}, ActiveJobs: 1}))
 	<-rec.connected
 	m, err := c.Recv(ctx)
 	require.NoError(t, err)

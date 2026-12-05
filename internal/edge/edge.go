@@ -33,7 +33,7 @@ type Config struct {
 	ID      string
 	Version string
 	Repos   []string
-	Runners []string
+	Agents  []string
 	// Root is the state directory (results cache, repos, worktrees).
 	Root    string
 	MaxJobs int
@@ -111,7 +111,7 @@ func nextBackoff(prev time.Duration, connected bool) time.Duration {
 
 // serve runs one connection; connected reports whether Connect succeeded.
 func (e *Edge) serve(ctx context.Context) (connected bool, err error) {
-	info := core.EdgeInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Runners: e.cfg.Runners, ActiveJobs: int(e.active.Load())}
+	info := core.EdgeInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load())}
 	if err := e.d.Client.Connect(ctx, info); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}

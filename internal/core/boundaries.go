@@ -132,9 +132,9 @@ type ExprAnalyzer interface {
 	CheckLibrary(src string) error
 }
 
-// JobRunner executes a job on an edge from the workflow's perspective:
+// JobDispatcher executes a job on an edge from the workflow's perspective:
 // durable dispatch and waiting for the result.
-type JobRunner interface {
+type JobDispatcher interface {
 	Run(ctx context.Context, d Durable, req JobRequest) (JobResult, error)
 	// Cancel finishes an unfinished job from the outside (its workflow run is
 	// terminated or interrupted) with an error result, delivered to the

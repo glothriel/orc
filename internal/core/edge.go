@@ -89,8 +89,8 @@ type AgentSession interface {
 	Close() error
 }
 
-// AgentRunner opens agent sessions (new or resumed).
-type AgentRunner interface {
+// Agents opens agent sessions (new or resumed).
+type Agents interface {
 	Open(ctx context.Context, spec AgentSpec) (AgentSession, error)
 }
 
