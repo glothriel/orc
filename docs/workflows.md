@@ -94,7 +94,7 @@ workflow run id is deterministic per event, so a redelivered event does not star
 a second workflow run. The event that started a workflow run counts as consumed:
 no `wait` of that workflow run takes it.
 
-WorkflowRuns can also be started with `POST /api/workflow-runs` or the UI, with an
+Workflow runs can also be started with `POST /api/workflow-runs` or the UI, with an
 input of your own; such workflows may omit `trigger`.
 
 ### Node ids
@@ -250,7 +250,7 @@ check-plan:
 `code` is the body of a function (it needs `return`) with the same scope. It
 returns `{ port, vars?, output? }`: `port` must be a key of the node's `on`,
 `vars` are merged into `vars`, `output` is `nodes.<id>.output`. It runs on the
-CP in a durable step. See [nodes/script.md](nodes/script.md).
+CP as part of a node run. See [nodes/script.md](nodes/script.md).
 
 ### `lib/`
 
@@ -270,7 +270,7 @@ expressions. They are part of the hash.
   sends the finished values, so an edge never sees your expressions or
   `lib/`.
 
-A node is a durable step: after a crash or restart the workflow run continues at
+A node run is durable: after a crash or restart the workflow run continues at
 the node it was in.
 
 ## Workspace
@@ -341,11 +341,11 @@ it and never sees it unless a human sends feedback.
 
 - **When one opens.** In the UI, on a finished `agent` node run of a
   **running** workflow run. It works only when the agent supports forking sessions
-  (the run's output then has `chat_session_id`) and the edge that ran it is
+  (the node run's output then has `chat_session_id`) and the edge that ran it is
   connected. When the workflow run ends, its chats become read-only history.
 - **What the agent sees.** A fork of the session as it was right after that
-  run (even if the workflow continued the session later), and a **read-only
-  snapshot** of the run's repositories at the workflow run's branches as they are on
+  node run (even if the workflow continued the session later), and a **read-only
+  snapshot** of the workflow run's repositories at the workflow run's branches as they are on
   the edge. Nothing it changes is committed or pushed. Its first prompt says it
   is a side chat and tells it about the one tool it has,
   `send_to_workflow(text)`.

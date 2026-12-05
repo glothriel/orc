@@ -132,7 +132,7 @@ ORC_UI_PASSWORD=dev orc start hello --input repo=YOUR-ORG/YOUR-REPO \
 
 - `environment variable ... is not set`: export the variable named by the
   `*_env` key.
-- The agent step fails to start: `claude-agent-acp` is not on `PATH` (or give
+- The `agent` node run fails to start: `claude-agent-acp` is not on `PATH` (or give
   its path in `command`).
 - Clone or push fails: run `git ls-remote git@github.com:YOUR-ORG/YOUR-REPO.git`
   as the same user.
