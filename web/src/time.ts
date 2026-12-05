@@ -28,7 +28,7 @@ export function span(ms: number): string {
   return h % 24 ? `${d}d ${h % 24}h` : `${d}d`
 }
 
-// took is the duration of a finished step, down to milliseconds.
+// took is the duration of a finished node run or job, down to milliseconds.
 export function took(start: string, end?: string): string {
   if (!valid(end)) return ''
   const ms = new Date(end).getTime() - new Date(start).getTime()

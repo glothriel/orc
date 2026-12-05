@@ -18,7 +18,7 @@ None. For that reason `end` has no `interrupted` port either.
 
 ## Pitfalls
 
-- `status: failed` is the way to mark a failed or escalated run; a plain `end` is a success.
+- `status: failed` is the way to mark a failed or escalated workflow run; a plain `end` is a success.
 - An `end` does not accept `workspace`.
 - A workflow run that ends through the `interrupted` route ends `interrupted` whatever `status` the `end` has; one that is terminated ends `terminated`.
 

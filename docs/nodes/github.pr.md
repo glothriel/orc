@@ -29,7 +29,7 @@ Runs in the control plane: creates the pull request of a branch, or updates the 
 - It is idempotent: an open pull request from `head` is updated, not duplicated, so a loop that comes back here is safe.
 - `base` defaults come from the target repository's manifest, read from the central manifests or `.orc/repo.yaml`; with none it is the repository's default branch.
 - With a multi-repository workspace `repo` and `head` have no default (they come from the first repository only when it is the writable one); set them.
-- `interrupted`/`terminate`: an effect already started finishes (it is a durable step); nothing is cut short.
+- `interrupted`/`terminate`: an effect already started finishes (the node run is durable); nothing is cut short.
 
 ## Example
 

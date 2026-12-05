@@ -1,7 +1,7 @@
 # Architecture
 
 orc runs YAML-defined workflows for coding agents. This document goes top
-down: what the service is made of, how a workflow run runs, how steps reach the
+down: what the service is made of, how a workflow run runs, how jobs reach the
 machines that do the work, how external events drive it, and the decisions
 that are not obvious from the code.
 
@@ -44,7 +44,7 @@ flowchart TB
   ENG <--> DUR
   ENG --> ST
   ENG --> INT --> GH & JI
-  ENG -- edge steps --> DSP
+  ENG -- edge jobs --> DSP
   DSP <-- gRPC stream<br/>edge dials out --> HD
   HD --> WS
   HD --> AG
@@ -140,7 +140,7 @@ writable on a branch or read-only (syntax in
 ## 3. Running a workflow run
 
 The engine is a deterministic interpreter running inside one durable
-workflow (`orc.RunWorkflowRun`). Every effect is a durable step, so after a
+workflow (`orc.RunWorkflowRun`). Every effect is journaled by DBOS, so after a
 crash DBOS replays the journal and the workflow run continues at the node it
 was in.
 
@@ -153,11 +153,11 @@ sequenceDiagram
   participant G as edge
   T->>E: start(workflow hash, input)
   loop until an end node
-    E->>N: Execute(node) as durable steps
+    E->>N: Execute(node) as a node run
     alt CP node (script, github.*, wait, map)
       N-->>E: outcome (port, output)
     else edge node (agent, check, git.*)
-      N->>D: job (render step, then dispatch step)
+      N->>D: job (render, then dispatch)
       D->>G: job over the stream
       G-->>D: result (cached on the edge)
       D-->>N: result via durable Recv
@@ -385,7 +385,7 @@ search returns at most 1000 results: webhooks are preferable there.
 GitHub authenticates with a token or a GitHub App (JWT, installation tokens
 cached until shortly before expiry). Comments written by orc carry a marker
 (`<workflow run>/<node>/<number>`, `core.NodeRunID`, also the ID of the node run's
-job and subscription) in the body, so a replayed step updates its
+job and subscription) in the body, so a replayed node run updates its
 comment instead of posting a new one: a hidden `<!-- orc:... -->` tag on
 GitHub, a last paragraph "orc" linking to `https://orc.invalid/<marker>`
 on Jira (left out of the comment text). The sources record it in the
@@ -408,7 +408,7 @@ schema), terminates and interrupts them. Server-sent events push changes: `workf
 | `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |
 | `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
 | `GET /api/edges` | edges, connected or not |
-| `POST /api/workflow-runs/{id}/chats` `{node, number}` | open a side chat on an agent run |
+| `POST /api/workflow-runs/{id}/chats` `{node, number}` | open a side chat on an `agent` node run |
 | `GET /api/workflow-runs/{id}/chats`, `GET /api/chats` | chats of a workflow run, all chats (newest change first) |
 | `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback` |
 | `POST /api/chats/{id}/messages` `{text}` | next message: `{job_id}` of the turn (409 while answering or with the edge offline) |
@@ -434,10 +434,10 @@ sequenceDiagram
   participant E as edge
   participant A as agent (fork)
   participant W as waiting workflow run
-  Note over E: after every agent run: session/fork, id = chat_session_id
+  Note over E: after every agent turn: session/fork, id = chat_session_id
   U->>C: open chat on plan#2, then a message
   C->>E: agent.chat job (not durable)
-  E->>E: read-only snapshot of the run's branches
+  E->>E: read-only snapshot of the workflow run's branches
   E->>A: first turn: fork chat_session_id, prompt
   A-->>U: answer (job events, transcript)
   U->>A: "OK, send it"
@@ -447,14 +447,14 @@ sequenceDiagram
   C-->>A: sent / refused
 ```
 
-- **Snapshot per run.** Right after every agent turn the edge forks the
+- **Snapshot per turn.** Right after every agent turn the edge forks the
   session (`session/fork`, an unstable ACP method; no prompt) and the node
   output carries the copy as `chat_session_id`. A chat forks that copy, so
-  it sees exactly the run it was opened on, even after the workflow
+  it sees exactly the node run it was opened on, even after the workflow
   continued the session, and the workflow never sees the chat. Agents
   without `sessionCapabilities.fork` leave no `chat_session_id`: no chat.
 - **Turns** are `agent.chat` jobs (`chat/<chat>/<n>`) sent straight to the
-  edge of the run (the agent's transcripts live there): not durable, not in
+  edge of the node run (the agent's transcripts live there): not durable, not in
   the job store; a disconnected edge fails the message at once (409), and a
   turn running when its edge disconnects or the CP restarts ends as an
   error (send it again). The
@@ -518,9 +518,9 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   driver confining commands to their sandbox's directory (bubblewrap or
   Landlock) is planned. The workspace lives inside the sandbox, so the
   interface needs no host mounts.
-- **Grants.** A sandbox's services take only the tokens it granted
+- **Grants.** A sandbox's egress services and tool server take only the tokens it granted
   (`Grant(access)`, until `Revoke`): a random token per job's commands,
-  carrying the job it is for. The grant's `Env` holds the services'
+  carrying the job it is for. The grant's `Env` holds the addresses of the services
   addresses (`ORC_SERVICE_<NAME>`) and the variables their clients read
   with the token (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, basic auth in
   git's `insteadOf` for `https://github.com/`); the caller passes it to
