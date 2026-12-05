@@ -84,7 +84,7 @@ func TestWaitSeesEventsSincePreviousNode(t *testing.T) {
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, "the merge observed before the wait started is lost")
-	require.Equal(t, "merged", h.state("i").Event.DedupeKey)
+	require.Equal(t, "merged", h.state("i").Outputs["merged"]["dedupe_key"])
 	require.Equal(t, []string{"merged"}, h.state("i").Consumed)
 }
 

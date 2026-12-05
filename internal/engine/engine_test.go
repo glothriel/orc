@@ -309,7 +309,7 @@ func TestWaitPorts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.put(def("d", tt.wait,
-				script("after", `return { port: "ok", output: event ? event.data.pr : null }`, on("ok", "done", "failed", "bad")),
+				script("after", `return { port: "ok", output: nodes.w.data ? nodes.w.data.pr : null }`, on("ok", "done", "failed", "bad")),
 				end("done"), endFailed("bad")))
 			if tt.deliver != nil {
 				// delivered before the subscription exists
@@ -327,7 +327,7 @@ func TestWaitPorts(t *testing.T) {
 			if tt.deliver != nil {
 				require.Equal(t, "org/api#1", st.Outputs["after"]["output"], "event is in the scope")
 				require.Equal(t, "pr.merged", st.Outputs["w"]["type"])
-				require.Equal(t, "alice", st.Event.Actor.Login)
+				require.Equal(t, "alice", st.Outputs["w"]["actor"].(map[string]any)["login"])
 			}
 		})
 	}

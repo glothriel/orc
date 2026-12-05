@@ -33,7 +33,7 @@ nodes:
   replan:
     type: agent
     session: continue(plan)
-    prompt: "Revise the plan: {{event.data.text}} (from {{event.actor.login}})"
+    prompt: "Revise the plan: {{nodes.review.data.text}} (from {{nodes.review.actor.login}})"
     on: { done: done }
   done: { type: end }
   bad: { type: end, status: failed }
