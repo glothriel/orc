@@ -267,3 +267,34 @@ func TestCentralManifestFirst(t *testing.T) {
 	_, err = cat.Execute(ctx, intCtx(t, "jira:BAD-1", nil), spec("repos.catalog", nil))
 	require.ErrorContains(t, err, "org/bad")
 }
+
+type recordComments struct {
+	got []core.CommentSpec
+	err error
+}
+
+func (r *recordComments) Upsert(_ context.Context, s core.CommentSpec) (core.Comment, error) {
+	r.got = append(r.got, s)
+	return core.Comment{ID: "1.2", URL: "u"}, r.err
+}
+
+func TestSlackReplyExecute(t *testing.T) {
+	ctx := context.Background()
+	rc := &recordComments{}
+	n := nodes.NewSlackReply(rc)
+	out, err := n.Execute(ctx, intCtx(t, "slack:C1:1.5", nil), spec("slack.reply", map[string]any{"as": "planner", "body": "Hi"}))
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	require.Equal(t, "1.2", out.Output["id"])
+	require.Equal(t, core.CommentSpec{Target: "C1:1.5", Marker: "inst/n/2", Body: "*orc* · planner\n\nHi"}, rc.got[0])
+	_, err = n.Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("slack.reply", map[string]any{"thread": "slack:C2:9.9", "body": "x"}))
+	require.NoError(t, err)
+	require.Equal(t, "C2:9.9", rc.got[1].Target)
+	require.Equal(t, "x", rc.got[1].Body)
+	_, err = n.Execute(ctx, intCtx(t, "github:org/api#1", nil), spec("slack.reply", map[string]any{"body": "x"}))
+	require.Error(t, err, "no thread")
+	rc.err = errors.New("boom")
+	_, err = n.Execute(ctx, intCtx(t, "slack:C1:1.5", nil), spec("slack.reply", map[string]any{"body": "x"}))
+	require.Error(t, err)
+	require.Equal(t, []string{"done", "failed"}, n.Ports(spec("x", nil)))
+}
