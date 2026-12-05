@@ -11,7 +11,7 @@ import (
 	"orc/internal/core"
 )
 
-// Attention states of an instance.
+// Attention states of a workflow run.
 const (
 	AttentionWorking = "working"
 	AttentionWaiting = "waiting"
@@ -21,15 +21,15 @@ const (
 )
 
 // PathStep is one hop from a parent down to the child that is the origin
-// of a bubbled attention: the child instance, the map node of its parent
+// of a bubbled attention: the child workflow run, the map node of its parent
 // and its key in that map.
 type PathStep struct {
-	Instance string `json:"instance"`
-	Node     string `json:"node"`
-	Key      string `json:"key"`
+	WorkflowRun string `json:"workflow_run"`
+	Node        string `json:"node"`
+	Key         string `json:"key"`
 }
 
-// AttentionView says whether an instance needs a human and why.
+// AttentionView says whether a workflow run needs a human and why.
 type AttentionView struct {
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
@@ -38,11 +38,11 @@ type AttentionView struct {
 	WaitingFor []string  `json:"waiting_for,omitempty"`
 	Since      time.Time `json:"since"`
 	// Node is the node the state comes from (of the origin when bubbled);
-	// Visit is its failed visit when the state comes from a failure.
-	Node  string `json:"node,omitempty"`
-	Visit int    `json:"visit,omitempty"`
-	// Path lists the instances from the parent down to the origin; empty
-	// when the attention is the instance's own.
+	// Node run is its failed node run when the state comes from a failure.
+	Node   string `json:"node,omitempty"`
+	Number int    `json:"number,omitempty"`
+	// Path lists the workflow runs from the parent down to the origin; empty
+	// when the attention is the workflow run's own.
 	Path []PathStep `json:"path,omitempty"`
 }
 
@@ -56,7 +56,7 @@ func attentionRank(state string) int {
 	return 1
 }
 
-// attentionDeriver derives attention on read. It memoizes per instance,
+// attentionDeriver derives attention on read. It memoizes per workflow run,
 // so one is made per request.
 type attentionDeriver struct {
 	d       APIDeps
@@ -68,11 +68,11 @@ func newAttentionDeriver(d APIDeps) *attentionDeriver {
 	return &attentionDeriver{d: d, memo: map[string]*AttentionView{}, ownMemo: map[string]*AttentionView{}}
 }
 
-// of returns the attention of an instance: from the status when it ended
+// of returns the attention of a workflow run: from the status when it ended
 // (nothing else is read), else derived from its state, its current wait
-// and its running children, the worst one winning. nil when the instance
+// and its running children, the worst one winning. nil when the workflow run
 // has no state yet.
-func (a *attentionDeriver) of(ctx context.Context, inst core.Instance) (*AttentionView, error) {
+func (a *attentionDeriver) of(ctx context.Context, inst core.WorkflowRun) (*AttentionView, error) {
 	if v, ok := a.memo[inst.ID]; ok {
 		return v, nil
 	}
@@ -84,21 +84,21 @@ func (a *attentionDeriver) of(ctx context.Context, inst core.Instance) (*Attenti
 	return v, nil
 }
 
-// ownOf is the attention of an instance by itself, not bubbled from its
+// ownOf is the attention of a workflow run by itself, not bubbled from its
 // children (running: its own node or wait; failed: its own failure;
 // ended: done). Memoized apart from of.
-func (a *attentionDeriver) ownOf(ctx context.Context, inst core.Instance) (*AttentionView, error) {
+func (a *attentionDeriver) ownOf(ctx context.Context, inst core.WorkflowRun) (*AttentionView, error) {
 	if v, ok := a.ownMemo[inst.ID]; ok {
 		return v, nil
 	}
 	var v *AttentionView
 	switch inst.Status {
-	case core.InstanceRunning:
-		st, err := a.d.Instances.State(ctx, inst.ID)
+	case core.WorkflowRunRunning:
+		st, err := a.d.WorkflowRuns.State(ctx, inst.ID)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
 		case err != nil:
-			return nil, fmt.Errorf("instance state: %w", err)
+			return nil, fmt.Errorf("workflow run state: %w", err)
 		default:
 			o, err := a.own(ctx, inst, st)
 			if err != nil {
@@ -106,7 +106,7 @@ func (a *attentionDeriver) ownOf(ctx context.Context, inst core.Instance) (*Atte
 			}
 			v = &o
 		}
-	case core.InstanceFailed:
+	case core.WorkflowRunFailed:
 		var err error
 		if v, err = a.failedWith(ctx, inst, false); err != nil {
 			return nil, err
@@ -118,26 +118,26 @@ func (a *attentionDeriver) ownOf(ctx context.Context, inst core.Instance) (*Atte
 	return v, nil
 }
 
-func (a *attentionDeriver) derive(ctx context.Context, inst core.Instance) (*AttentionView, error) {
+func (a *attentionDeriver) derive(ctx context.Context, inst core.WorkflowRun) (*AttentionView, error) {
 	switch inst.Status {
-	case core.InstanceRunning:
+	case core.WorkflowRunRunning:
 		return a.running(ctx, inst)
-	case core.InstanceFailed:
+	case core.WorkflowRunFailed:
 		return a.failed(ctx, inst)
 	default: // success, or ended from the outside (terminated, interrupted)
 		return &AttentionView{State: AttentionDone, Since: inst.UpdatedAt}, nil
 	}
 }
 
-// running is the attention of a running instance: its own, or the worst
+// running is the attention of a running workflow run: its own, or the worst
 // of its running map items' children when that one is worse.
-func (a *attentionDeriver) running(ctx context.Context, inst core.Instance) (*AttentionView, error) {
-	st, err := a.d.Instances.State(ctx, inst.ID)
+func (a *attentionDeriver) running(ctx context.Context, inst core.WorkflowRun) (*AttentionView, error) {
+	st, err := a.d.WorkflowRuns.State(ctx, inst.ID)
 	if errors.Is(err, core.ErrNotFound) {
 		return nil, nil //nolint:nilnil // no state yet: no attention
 	}
 	if err != nil {
-		return nil, fmt.Errorf("instance state: %w", err)
+		return nil, fmt.Errorf("workflow run state: %w", err)
 	}
 	best, err := a.own(ctx, inst, st)
 	if err != nil {
@@ -152,7 +152,7 @@ func (a *attentionDeriver) running(ctx context.Context, inst core.Instance) (*At
 			if it.Status != core.MapItemRunning {
 				continue
 			}
-			ca, err := a.child(ctx, it, core.InstanceRunning)
+			ca, err := a.child(ctx, it, core.WorkflowRunRunning)
 			if err != nil {
 				return nil, err
 			}
@@ -165,29 +165,29 @@ func (a *attentionDeriver) running(ctx context.Context, inst core.Instance) (*At
 	return &best, nil
 }
 
-// failed is the attention of a failed instance: its last failed visit,
-// or, when that visit is a map's, the first of its failed items'
-// children; the instance's error when it has no recorded failure.
-func (a *attentionDeriver) failed(ctx context.Context, inst core.Instance) (*AttentionView, error) {
+// failed is the attention of a failed workflow run: its last failed node run,
+// or, when that node run is a map's, the first of its failed items'
+// children; the workflow run's error when it has no recorded failure.
+func (a *attentionDeriver) failed(ctx context.Context, inst core.WorkflowRun) (*AttentionView, error) {
 	return a.failedWith(ctx, inst, true)
 }
 
-// failedWith is failed; without descend it stops at the instance's own
+// failedWith is failed; without descend it stops at the workflow run's own
 // failure.
-func (a *attentionDeriver) failedWith(ctx context.Context, inst core.Instance, descend bool) (*AttentionView, error) {
+func (a *attentionDeriver) failedWith(ctx context.Context, inst core.WorkflowRun, descend bool) (*AttentionView, error) {
 	v := AttentionView{State: AttentionFailed, Reason: inst.Error, Since: inst.UpdatedAt}
-	st, err := a.d.Instances.State(ctx, inst.ID)
+	st, err := a.d.WorkflowRuns.State(ctx, inst.ID)
 	if errors.Is(err, core.ErrNotFound) {
 		return &v, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("instance state: %w", err)
+		return nil, fmt.Errorf("workflow run state: %w", err)
 	}
 	f := st.Failure
 	if f == nil {
 		return &v, nil
 	}
-	v.Node, v.Visit = f.Node, f.Visit
+	v.Node, v.Number = f.Node, f.Number
 	if why := failureWhy(f); why != "" {
 		v.Reason = why
 	}
@@ -206,7 +206,7 @@ func (a *attentionDeriver) failedWith(ctx context.Context, inst core.Instance, d
 			if it.Status != core.MapItemFailed {
 				continue
 			}
-			ca, err := a.child(ctx, it, core.InstanceFailed)
+			ca, err := a.child(ctx, it, core.WorkflowRunFailed)
 			if err != nil {
 				return nil, err
 			}
@@ -220,25 +220,25 @@ func (a *attentionDeriver) failedWith(ctx context.Context, inst core.Instance, d
 }
 
 // bubbled is the attention of a map item's child seen from the map's
-// instance: the child's, one step longer.
+// workflow run: the child's, one step longer.
 func bubbled(m core.MapExpansion, it core.MapItem, ca *AttentionView) AttentionView {
 	b := *ca
-	b.Path = append([]PathStep{{Instance: it.ChildID, Node: m.NodeID, Key: it.Key}}, ca.Path...)
+	b.Path = append([]PathStep{{WorkflowRun: it.ChildID, Node: m.NodeID, Key: it.Key}}, ca.Path...)
 	return b
 }
 
 // child is the attention of a map item's child when the child has the
 // status; nil when it has none, is gone, has another status or no state.
-func (a *attentionDeriver) child(ctx context.Context, it core.MapItem, status core.InstanceStatus) (*AttentionView, error) {
+func (a *attentionDeriver) child(ctx context.Context, it core.MapItem, status core.WorkflowRunStatus) (*AttentionView, error) {
 	if it.ChildID == "" {
 		return nil, nil //nolint:nilnil // the item never started
 	}
-	c, err := a.d.Instances.Get(ctx, it.ChildID)
+	c, err := a.d.WorkflowRuns.Get(ctx, it.ChildID)
 	if errors.Is(err, core.ErrNotFound) {
 		return nil, nil //nolint:nilnil // the item's child is gone
 	}
 	if err != nil {
-		return nil, fmt.Errorf("child instance: %w", err)
+		return nil, fmt.Errorf("child workflow run: %w", err)
 	}
 	if c.Status != status {
 		return nil, nil //nolint:nilnil // not the child sought
@@ -246,8 +246,8 @@ func (a *attentionDeriver) child(ctx context.Context, it core.MapItem, status co
 	return a.of(ctx, c)
 }
 
-// own is the attention of a running instance by itself.
-func (a *attentionDeriver) own(ctx context.Context, inst core.Instance, st core.InstanceState) (AttentionView, error) {
+// own is the attention of a running workflow run by itself.
+func (a *attentionDeriver) own(ctx context.Context, inst core.WorkflowRun, st core.WorkflowRunState) (AttentionView, error) {
 	// The stored state names the last node that finished, so a node that
 	// is running (a wait, in particular) comes from the node runs.
 	v := AttentionView{State: AttentionWorking, Node: st.Node, Since: inst.UpdatedAt}
@@ -263,7 +263,7 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.Instance, st core.
 	}
 	if cur == nil {
 		for i, r := range runs {
-			if r.NodeID == st.Node && (cur == nil || r.Visit >= cur.Visit) {
+			if r.NodeID == st.Node && (cur == nil || r.Number >= cur.Number) {
 				cur = &runs[i]
 			}
 		}
@@ -272,7 +272,7 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.Instance, st core.
 		v.Node, v.Since = cur.NodeID, cur.StartedAt
 	}
 	isWait := false
-	def, err := a.d.Definitions.Get(ctx, inst.DefinitionHash)
+	def, err := a.d.Workflows.Get(ctx, inst.WorkflowHash)
 	switch {
 	case err == nil:
 		for _, n := range def.Nodes {
@@ -281,13 +281,13 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.Instance, st core.
 			}
 		}
 	case !errors.Is(err, core.ErrNotFound):
-		return v, fmt.Errorf("definition: %w", err)
+		return v, fmt.Errorf("workflow: %w", err)
 	}
 	if !isWait {
 		return v, nil
 	}
 	if a.d.Subscriptions != nil {
-		subs, err := a.d.Subscriptions.ForInstance(ctx, inst.ID)
+		subs, err := a.d.Subscriptions.ForWorkflowRun(ctx, inst.ID)
 		if err != nil {
 			return v, fmt.Errorf("subscriptions: %w", err)
 		}
@@ -323,9 +323,9 @@ func filterString(f core.EventFilter) string {
 	return f.Type + " " + string(b)
 }
 
-// failureReason is "node#visit exhausted budget ...: error".
+// failureReason is "node#number exhausted budget ...: error".
 func failureReason(f *core.Failure) string {
-	s := fmt.Sprintf("%s#%d", f.Node, f.Visit)
+	s := fmt.Sprintf("%s#%d", f.Node, f.Number)
 	if why := failureWhy(f); why != "" {
 		sep := ": "
 		if f.Budget != nil {

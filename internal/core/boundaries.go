@@ -19,7 +19,7 @@ type NodeType interface {
 	Ports(spec NodeSpec) []string
 	// Validate checks type-specific attributes.
 	Validate(spec NodeSpec, vc ValidationContext) []Problem
-	// Execute runs one visit of the node.
+	// Execute runs one node run of the node.
 	Execute(ctx context.Context, x ExecContext, spec NodeSpec) (Outcome, error)
 }
 
@@ -54,14 +54,14 @@ type SubjectLinker interface {
 	SubjectLink(subject string) (Link, bool)
 }
 
-// ValidationContext gives node types access to the definition being
+// ValidationContext gives node types access to the workflow being
 // validated and its surroundings.
 type ValidationContext interface {
-	// File returns a file of the definitions dir (path relative to it).
+	// File returns a file of the workflows dir (path relative to it).
 	File(path string) (string, bool)
-	// DefinitionExists reports whether a definition with this name exists.
-	DefinitionExists(name string) bool
-	// Node returns another node of the same definition.
+	// WorkflowExists reports whether a workflow with this name exists.
+	WorkflowExists(name string) bool
+	// Node returns another node of the same workflow.
 	Node(id string) (NodeSpec, bool)
 	// Script compiles a script attribute and checks its node references.
 	Script(spec NodeSpec, attr, code string) []Problem
@@ -71,8 +71,8 @@ type ValidationContext interface {
 // the journal.
 type StepFunc func(ctx context.Context) (any, error)
 
-// Workflow is the single durable workflow function (engine.RunInstance).
-type Workflow func(ctx context.Context, d Durable, in RunInput) error
+// WorkflowFunc is the single durable workflow function (engine.RunWorkflowRun).
+type WorkflowFunc func(ctx context.Context, d Durable, in RunInput) error
 
 // Durable is the set of durable operations available inside a workflow.
 // Implementations detect step name divergence on replay and return
@@ -85,30 +85,30 @@ type Durable interface {
 	// timeout waits forever, a negative one does not wait (ok is false
 	// when no message is pending).
 	Recv(ctx context.Context, topic string, timeout time.Duration, out any) (ok bool, err error)
-	// Send delivers msg to another instance on topic.
-	Send(ctx context.Context, instanceID, topic string, msg any) error
-	// StartChild starts a child instance; it is idempotent by InstanceID.
+	// Send delivers msg to another workflow run on topic.
+	Send(ctx context.Context, workflowRunID, topic string, msg any) error
+	// StartChild starts a child workflow run; it is idempotent by WorkflowRunID.
 	StartChild(ctx context.Context, in RunInput) error
 }
 
-// Workflows operates instances' workflows from the outside.
-type Workflows interface {
-	// Start starts an instance; idempotent by InstanceID.
+// WorkflowControl operates workflow runs' workflows from the outside.
+type WorkflowControl interface {
+	// Start starts a workflow run; idempotent by WorkflowRunID.
 	Start(ctx context.Context, in RunInput) error
-	// Send delivers a message to an instance.
-	Send(ctx context.Context, instanceID, topic string, msg any) error
-	// Cancel stops an instance's workflow for good: an execution in
+	// Send delivers a message to a workflow run.
+	Send(ctx context.Context, workflowRunID, topic string, msg any) error
+	// Cancel stops a workflow run's workflow for good: an execution in
 	// progress is interrupted (Cancel returns once it stopped) and the
 	// workflow never runs again, not even after a restart. Cancelling a
 	// cancelled workflow does nothing. ErrNotFound for an unknown
-	// instance, ErrInstanceEnded when its workflow already returned.
-	Cancel(ctx context.Context, instanceID string) error
+	// workflow run, ErrWorkflowRunEnded when its workflow already returned.
+	Cancel(ctx context.Context, workflowRunID string) error
 }
 
 // WorkflowHost runs workflows: their operations and the host's lifecycle.
 type WorkflowHost interface {
-	Workflows
-	// Launch resumes interrupted instances after a restart.
+	WorkflowControl
+	// Launch resumes interrupted workflow runs after a restart.
 	Launch(ctx context.Context) error
 	// Close stops the host.
 	Close(ctx context.Context) error
@@ -132,13 +132,13 @@ type ExprAnalyzer interface {
 	CheckLibrary(src string) error
 }
 
-// JobRunner executes a job on an edge from the workflow's perspective:
+// JobDispatcher executes a job on an edge from the workflow's perspective:
 // durable dispatch and waiting for the result.
-type JobRunner interface {
+type JobDispatcher interface {
 	Run(ctx context.Context, d Durable, req JobRequest) (JobResult, error)
-	// Cancel finishes an unfinished job from the outside (its instance is
+	// Cancel finishes an unfinished job from the outside (its workflow run is
 	// terminated or interrupted) with an error result, delivered to the
-	// instance like any result (a Run waiting for it returns): it is not
+	// workflow run like any result (a Run waiting for it returns): it is not
 	// sent to an edge again, a later result is ignored and its edge is
 	// asked to stop it. Unknown and finished jobs are left alone.
 	Cancel(ctx context.Context, jobID string) error
@@ -148,10 +148,10 @@ type JobRunner interface {
 // including events that arrived before the subscription.
 type EventWaiter interface {
 	Wait(ctx context.Context, d Durable, req WaitRequest) (WaitResult, error)
-	// Cancel removes a subscription of an instance from the outside (the
-	// instance is terminated or interrupted), so no event is delivered to
+	// Cancel removes a subscription of a workflow run from the outside (the
+	// workflow run is terminated or interrupted), so no event is delivered to
 	// it any more, and a Wait blocked on it returns Interrupted.
-	Cancel(ctx context.Context, instanceID, subscriptionID string) error
+	Cancel(ctx context.Context, workflowRunID, subscriptionID string) error
 }
 
 // Clock is the only source of time.

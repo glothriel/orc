@@ -11,7 +11,7 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
 | Part | Does | Config |
 |---|---|---|
 | CP | interprets workflows durably (SQLite in `data_dir`), HTTP API, UI, webhooks `/hooks/`, `/healthz`, pollers | `orc.yaml` |
-| edge | git worktrees under `root`, checks, agents (the runner process), sandboxes | `edge.yaml` |
+| edge | git worktrees under `root`, checks, agents (the agent process), sandboxes | `edge.yaml` |
 
 - Ports: `listen.http` of `orc.yaml` (UI, API, webhooks). `listen.grpc` and
   `edges:` are not used; `cp:` in `edge.yaml` is ignored.
@@ -19,7 +19,7 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
 - The sandbox driver is `host` unless `edge.yaml` says otherwise: commands run
   as your user, with your environment and git credentials, so `git_url` can be
   an SSH URL, a local path or a `file://` URL. See [`sandboxes.md`](sandboxes.md).
-- Start an instance from the command line with `--start <definition>
+- Start a workflow run from the command line with `--start <workflow>
   [--input k=v] [--exit]`, or later with `orc start` against the API.
 - `make dev` runs the demo (fake GitHub and Jira, fake agent) with nothing
   external; see the README.
@@ -30,9 +30,9 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
 - To build: Go (version in `go.mod`), Node 24 (the UI), `make`. A plain
   `go build ./cmd/orc` works but serves no UI. Not needed to run a built binary.
 - `git` on `PATH`, with push access to the repositories as the user running orc.
-- The agent runner on `PATH` (or a path in `edge.yaml`), for Claude
-  `claude-agent-acp`, logged in or with its API key in `runners.<name>.env`.
-- Disk: bare clones and one worktree per instance under `root` (default
+- The agent on `PATH` (or a path in `edge.yaml`), for Claude
+  `claude-agent-acp`, logged in or with its API key in `agents.<name>.env`.
+- Disk: bare clones and one worktree per workflow run under `root` (default
   `~/.orc`); size them by your repositories.
 - Root: not needed. Docker, the docker group, `/dev/kvm` and user namespaces:
   not needed with the `host` driver.

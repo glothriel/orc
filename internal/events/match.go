@@ -47,9 +47,9 @@ func Matches(match map[string]any, ev core.Event) bool {
 // Accepts reports whether a subscription receives an event: the
 // subscription has a filter of its type that matches, At is not before
 // Since, it is not excluded (already consumed), and a directed event
-// (Event.Instance) is for the subscription's instance.
+// (Event.WorkflowRun) is for the subscription's workflow run.
 func Accepts(sub core.Subscription, ev core.Event) bool {
-	if ev.Instance != "" && ev.Instance != sub.InstanceID {
+	if ev.WorkflowRun != "" && ev.WorkflowRun != sub.WorkflowRunID {
 		return false
 	}
 	f, ok := sub.Filter(ev.Type)

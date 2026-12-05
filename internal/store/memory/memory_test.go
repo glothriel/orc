@@ -8,12 +8,12 @@ import (
 	"orc/internal/store/memory"
 )
 
-func TestDefinitionsContract(t *testing.T) {
-	contracttest.RunDefinitionStore(t, func(*testing.T) core.DefinitionStore { return memory.NewDefinitions() })
+func TestWorkflowsContract(t *testing.T) {
+	contracttest.RunWorkflowStore(t, func(*testing.T) core.WorkflowStore { return memory.NewWorkflows() })
 }
 
-func TestInstancesContract(t *testing.T) {
-	contracttest.RunInstanceStore(t, func(*testing.T) contracttest.InstanceStore { return memory.NewInstances() })
+func TestWorkflowRunsContract(t *testing.T) {
+	contracttest.RunWorkflowRunStore(t, func(*testing.T) contracttest.WorkflowRunStore { return memory.NewWorkflowRuns() })
 }
 
 func TestNodeRunsContract(t *testing.T) {

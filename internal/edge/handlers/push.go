@@ -9,12 +9,12 @@ import (
 
 // Push commits what is left and pushes the branch.
 type Push struct {
-	sandboxes core.InstanceSandboxes
+	sandboxes core.WorkflowRunSandboxes
 }
 
 // NewPush returns the git.push handler; it may push the branches of the
 // workspace's writable repositories.
-func NewPush(sandboxes core.InstanceSandboxes) *Push { return &Push{sandboxes: sandboxes} }
+func NewPush(sandboxes core.WorkflowRunSandboxes) *Push { return &Push{sandboxes: sandboxes} }
 
 type pushParams struct {
 	Message string `json:"message"`
@@ -47,20 +47,20 @@ func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _
 	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"sha": sha}}, nil
 }
 
-// Release removes the worktrees and the sandbox of the job's instance.
+// Release removes the worktrees and the sandbox of the job's workflow run.
 type Release struct {
 	ws        core.Workspaces
-	sandboxes core.InstanceSandboxes
+	sandboxes core.WorkflowRunSandboxes
 }
 
 // NewRelease returns the workspace.release handler.
-func NewRelease(ws core.Workspaces, sandboxes core.InstanceSandboxes) *Release {
+func NewRelease(ws core.Workspaces, sandboxes core.WorkflowRunSandboxes) *Release {
 	return &Release{ws: ws, sandboxes: sandboxes}
 }
 
-// Handle releases the instance's workspace and sandbox.
+// Handle releases the workflow run's workspace and sandbox.
 func (r *Release) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
-	if err := errors.Join(r.sandboxes.Release(ctx, job.InstanceID), r.ws.Release(ctx, job.InstanceID)); err != nil {
+	if err := errors.Join(r.sandboxes.Release(ctx, job.WorkflowRunID), r.ws.Release(ctx, job.WorkflowRunID)); err != nil {
 		return core.JobResult{}, err
 	}
 	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{}}, nil

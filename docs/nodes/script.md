@@ -18,13 +18,13 @@ The keys of `on`, plus `failed`. The script picks one by returning `{ port }`.
 
 ## Pitfalls
 
-- The body must `return` an object `{ port, vars?, output? }`. Anything else, or no string `port`, is an error that ends the instance `failed`, not a port.
+- The body must `return` an object `{ port, vars?, output? }`. Anything else, or no string `port`, is an error that ends the workflow run `failed`, not a port.
 - The returned port must be a key of the node's `on`: the ports are exactly what you connect, so a typo in the code is only found at run time.
 - Returned `vars` are applied when the node leaves, like `set`; `vars` must be an object.
 - `code` is not a template: write `vars.x`, not `{{vars.x}}`. YAML quoting still matters for `{`, `:` and `#` in a one-line string; use a block scalar (`|`) for longer code.
 - A script cannot touch the network, files or the clock; the result is journaled and not recomputed on a replay.
-- Its code is part of the definition's hash; shared helpers live in `lib/*.js` (see [../workflows.md](../workflows.md)).
-- `interrupted`/`terminate`: the script runs to its end (it is instant) and then the instance is interrupted.
+- Its code is part of the workflow's hash; shared helpers live in `lib/*.js` (see [../workflows.md](../workflows.md)).
+- `interrupted`/`terminate`: the script runs to its end (it is instant) and then the workflow run is interrupted.
 
 ## Example
 

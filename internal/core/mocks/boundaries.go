@@ -188,20 +188,6 @@ func (m *MockValidationContext) EXPECT() *MockValidationContextMockRecorder {
 	return m.recorder
 }
 
-// DefinitionExists mocks base method.
-func (m *MockValidationContext) DefinitionExists(name string) bool {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DefinitionExists", name)
-	ret0, _ := ret[0].(bool)
-	return ret0
-}
-
-// DefinitionExists indicates an expected call of DefinitionExists.
-func (mr *MockValidationContextMockRecorder) DefinitionExists(name any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DefinitionExists", reflect.TypeOf((*MockValidationContext)(nil).DefinitionExists), name)
-}
-
 // File mocks base method.
 func (m *MockValidationContext) File(path string) (string, bool) {
 	m.ctrl.T.Helper()
@@ -246,6 +232,20 @@ func (mr *MockValidationContextMockRecorder) Script(spec, attr, code any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Script", reflect.TypeOf((*MockValidationContext)(nil).Script), spec, attr, code)
 }
 
+// WorkflowExists mocks base method.
+func (m *MockValidationContext) WorkflowExists(name string) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WorkflowExists", name)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// WorkflowExists indicates an expected call of WorkflowExists.
+func (mr *MockValidationContextMockRecorder) WorkflowExists(name any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowExists", reflect.TypeOf((*MockValidationContext)(nil).WorkflowExists), name)
+}
+
 // MockDurable is a mock of Durable interface.
 type MockDurable struct {
 	ctrl     *gomock.Controller
@@ -286,17 +286,17 @@ func (mr *MockDurableMockRecorder) Recv(ctx, topic, timeout, out any) *gomock.Ca
 }
 
 // Send mocks base method.
-func (m *MockDurable) Send(ctx context.Context, instanceID, topic string, msg any) error {
+func (m *MockDurable) Send(ctx context.Context, workflowRunID, topic string, msg any) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, instanceID, topic, msg)
+	ret := m.ctrl.Call(m, "Send", ctx, workflowRunID, topic, msg)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Send indicates an expected call of Send.
-func (mr *MockDurableMockRecorder) Send(ctx, instanceID, topic, msg any) *gomock.Call {
+func (mr *MockDurableMockRecorder) Send(ctx, workflowRunID, topic, msg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockDurable)(nil).Send), ctx, instanceID, topic, msg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockDurable)(nil).Send), ctx, workflowRunID, topic, msg)
 }
 
 // StartChild mocks base method.
@@ -327,60 +327,60 @@ func (mr *MockDurableMockRecorder) Step(ctx, name, fn, out any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Step", reflect.TypeOf((*MockDurable)(nil).Step), ctx, name, fn, out)
 }
 
-// MockWorkflows is a mock of Workflows interface.
-type MockWorkflows struct {
+// MockWorkflowControl is a mock of WorkflowControl interface.
+type MockWorkflowControl struct {
 	ctrl     *gomock.Controller
-	recorder *MockWorkflowsMockRecorder
+	recorder *MockWorkflowControlMockRecorder
 	isgomock struct{}
 }
 
-// MockWorkflowsMockRecorder is the mock recorder for MockWorkflows.
-type MockWorkflowsMockRecorder struct {
-	mock *MockWorkflows
+// MockWorkflowControlMockRecorder is the mock recorder for MockWorkflowControl.
+type MockWorkflowControlMockRecorder struct {
+	mock *MockWorkflowControl
 }
 
-// NewMockWorkflows creates a new mock instance.
-func NewMockWorkflows(ctrl *gomock.Controller) *MockWorkflows {
-	mock := &MockWorkflows{ctrl: ctrl}
-	mock.recorder = &MockWorkflowsMockRecorder{mock}
+// NewMockWorkflowControl creates a new mock instance.
+func NewMockWorkflowControl(ctrl *gomock.Controller) *MockWorkflowControl {
+	mock := &MockWorkflowControl{ctrl: ctrl}
+	mock.recorder = &MockWorkflowControlMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockWorkflows) EXPECT() *MockWorkflowsMockRecorder {
+func (m *MockWorkflowControl) EXPECT() *MockWorkflowControlMockRecorder {
 	return m.recorder
 }
 
 // Cancel mocks base method.
-func (m *MockWorkflows) Cancel(ctx context.Context, instanceID string) error {
+func (m *MockWorkflowControl) Cancel(ctx context.Context, workflowRunID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Cancel", ctx, instanceID)
+	ret := m.ctrl.Call(m, "Cancel", ctx, workflowRunID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Cancel indicates an expected call of Cancel.
-func (mr *MockWorkflowsMockRecorder) Cancel(ctx, instanceID any) *gomock.Call {
+func (mr *MockWorkflowControlMockRecorder) Cancel(ctx, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockWorkflows)(nil).Cancel), ctx, instanceID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockWorkflowControl)(nil).Cancel), ctx, workflowRunID)
 }
 
 // Send mocks base method.
-func (m *MockWorkflows) Send(ctx context.Context, instanceID, topic string, msg any) error {
+func (m *MockWorkflowControl) Send(ctx context.Context, workflowRunID, topic string, msg any) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, instanceID, topic, msg)
+	ret := m.ctrl.Call(m, "Send", ctx, workflowRunID, topic, msg)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Send indicates an expected call of Send.
-func (mr *MockWorkflowsMockRecorder) Send(ctx, instanceID, topic, msg any) *gomock.Call {
+func (mr *MockWorkflowControlMockRecorder) Send(ctx, workflowRunID, topic, msg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockWorkflows)(nil).Send), ctx, instanceID, topic, msg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockWorkflowControl)(nil).Send), ctx, workflowRunID, topic, msg)
 }
 
 // Start mocks base method.
-func (m *MockWorkflows) Start(ctx context.Context, in core.RunInput) error {
+func (m *MockWorkflowControl) Start(ctx context.Context, in core.RunInput) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Start", ctx, in)
 	ret0, _ := ret[0].(error)
@@ -388,9 +388,9 @@ func (m *MockWorkflows) Start(ctx context.Context, in core.RunInput) error {
 }
 
 // Start indicates an expected call of Start.
-func (mr *MockWorkflowsMockRecorder) Start(ctx, in any) *gomock.Call {
+func (mr *MockWorkflowControlMockRecorder) Start(ctx, in any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Start", reflect.TypeOf((*MockWorkflows)(nil).Start), ctx, in)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Start", reflect.TypeOf((*MockWorkflowControl)(nil).Start), ctx, in)
 }
 
 // MockWorkflowHost is a mock of WorkflowHost interface.
@@ -418,17 +418,17 @@ func (m *MockWorkflowHost) EXPECT() *MockWorkflowHostMockRecorder {
 }
 
 // Cancel mocks base method.
-func (m *MockWorkflowHost) Cancel(ctx context.Context, instanceID string) error {
+func (m *MockWorkflowHost) Cancel(ctx context.Context, workflowRunID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Cancel", ctx, instanceID)
+	ret := m.ctrl.Call(m, "Cancel", ctx, workflowRunID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Cancel indicates an expected call of Cancel.
-func (mr *MockWorkflowHostMockRecorder) Cancel(ctx, instanceID any) *gomock.Call {
+func (mr *MockWorkflowHostMockRecorder) Cancel(ctx, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockWorkflowHost)(nil).Cancel), ctx, instanceID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockWorkflowHost)(nil).Cancel), ctx, workflowRunID)
 }
 
 // Close mocks base method.
@@ -460,17 +460,17 @@ func (mr *MockWorkflowHostMockRecorder) Launch(ctx any) *gomock.Call {
 }
 
 // Send mocks base method.
-func (m *MockWorkflowHost) Send(ctx context.Context, instanceID, topic string, msg any) error {
+func (m *MockWorkflowHost) Send(ctx context.Context, workflowRunID, topic string, msg any) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Send", ctx, instanceID, topic, msg)
+	ret := m.ctrl.Call(m, "Send", ctx, workflowRunID, topic, msg)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Send indicates an expected call of Send.
-func (mr *MockWorkflowHostMockRecorder) Send(ctx, instanceID, topic, msg any) *gomock.Call {
+func (mr *MockWorkflowHostMockRecorder) Send(ctx, workflowRunID, topic, msg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockWorkflowHost)(nil).Send), ctx, instanceID, topic, msg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockWorkflowHost)(nil).Send), ctx, workflowRunID, topic, msg)
 }
 
 // Start mocks base method.
@@ -609,32 +609,32 @@ func (mr *MockExprAnalyzerMockRecorder) CheckTemplate(src any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckTemplate", reflect.TypeOf((*MockExprAnalyzer)(nil).CheckTemplate), src)
 }
 
-// MockJobRunner is a mock of JobRunner interface.
-type MockJobRunner struct {
+// MockJobDispatcher is a mock of JobDispatcher interface.
+type MockJobDispatcher struct {
 	ctrl     *gomock.Controller
-	recorder *MockJobRunnerMockRecorder
+	recorder *MockJobDispatcherMockRecorder
 	isgomock struct{}
 }
 
-// MockJobRunnerMockRecorder is the mock recorder for MockJobRunner.
-type MockJobRunnerMockRecorder struct {
-	mock *MockJobRunner
+// MockJobDispatcherMockRecorder is the mock recorder for MockJobDispatcher.
+type MockJobDispatcherMockRecorder struct {
+	mock *MockJobDispatcher
 }
 
-// NewMockJobRunner creates a new mock instance.
-func NewMockJobRunner(ctrl *gomock.Controller) *MockJobRunner {
-	mock := &MockJobRunner{ctrl: ctrl}
-	mock.recorder = &MockJobRunnerMockRecorder{mock}
+// NewMockJobDispatcher creates a new mock instance.
+func NewMockJobDispatcher(ctrl *gomock.Controller) *MockJobDispatcher {
+	mock := &MockJobDispatcher{ctrl: ctrl}
+	mock.recorder = &MockJobDispatcherMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockJobRunner) EXPECT() *MockJobRunnerMockRecorder {
+func (m *MockJobDispatcher) EXPECT() *MockJobDispatcherMockRecorder {
 	return m.recorder
 }
 
 // Cancel mocks base method.
-func (m *MockJobRunner) Cancel(ctx context.Context, jobID string) error {
+func (m *MockJobDispatcher) Cancel(ctx context.Context, jobID string) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Cancel", ctx, jobID)
 	ret0, _ := ret[0].(error)
@@ -642,13 +642,13 @@ func (m *MockJobRunner) Cancel(ctx context.Context, jobID string) error {
 }
 
 // Cancel indicates an expected call of Cancel.
-func (mr *MockJobRunnerMockRecorder) Cancel(ctx, jobID any) *gomock.Call {
+func (mr *MockJobDispatcherMockRecorder) Cancel(ctx, jobID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockJobRunner)(nil).Cancel), ctx, jobID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockJobDispatcher)(nil).Cancel), ctx, jobID)
 }
 
 // Run mocks base method.
-func (m *MockJobRunner) Run(ctx context.Context, d core.Durable, req core.JobRequest) (core.JobResult, error) {
+func (m *MockJobDispatcher) Run(ctx context.Context, d core.Durable, req core.JobRequest) (core.JobResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Run", ctx, d, req)
 	ret0, _ := ret[0].(core.JobResult)
@@ -657,9 +657,9 @@ func (m *MockJobRunner) Run(ctx context.Context, d core.Durable, req core.JobReq
 }
 
 // Run indicates an expected call of Run.
-func (mr *MockJobRunnerMockRecorder) Run(ctx, d, req any) *gomock.Call {
+func (mr *MockJobDispatcherMockRecorder) Run(ctx, d, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockJobRunner)(nil).Run), ctx, d, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockJobDispatcher)(nil).Run), ctx, d, req)
 }
 
 // MockEventWaiter is a mock of EventWaiter interface.
@@ -687,17 +687,17 @@ func (m *MockEventWaiter) EXPECT() *MockEventWaiterMockRecorder {
 }
 
 // Cancel mocks base method.
-func (m *MockEventWaiter) Cancel(ctx context.Context, instanceID, subscriptionID string) error {
+func (m *MockEventWaiter) Cancel(ctx context.Context, workflowRunID, subscriptionID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Cancel", ctx, instanceID, subscriptionID)
+	ret := m.ctrl.Call(m, "Cancel", ctx, workflowRunID, subscriptionID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Cancel indicates an expected call of Cancel.
-func (mr *MockEventWaiterMockRecorder) Cancel(ctx, instanceID, subscriptionID any) *gomock.Call {
+func (mr *MockEventWaiterMockRecorder) Cancel(ctx, workflowRunID, subscriptionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockEventWaiter)(nil).Cancel), ctx, instanceID, subscriptionID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockEventWaiter)(nil).Cancel), ctx, workflowRunID, subscriptionID)
 }
 
 // Wait mocks base method.

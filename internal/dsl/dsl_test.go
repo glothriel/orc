@@ -22,7 +22,7 @@ func registry(t *testing.T) *core.Registry[core.NodeType] {
 	reg := core.NewRegistry[core.NodeType]()
 	for name, typ := range map[string]core.NodeType{
 		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
-		"map": nodes.NewMap(memory.NewMaps(), memory.NewDefinitions()), "agent": nodes.NewAgent(nil),
+		"map": nodes.NewMap(memory.NewMaps(), memory.NewWorkflows()), "agent": nodes.NewAgent(nil),
 		"check": nodes.NewCheck(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(),
 		"github.pr": nodes.NewGitHubPR(nil, nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil), "github.labels": nodes.NewGitHubLabels(nil),
 		"github.merge": nodes.NewGitHubMerge(nil, nil, nil, nil), "jira.comment": nodes.NewJiraComment(nil),
@@ -66,8 +66,8 @@ func TestValidTestdata(t *testing.T) {
 
 // TestInterruptedRoutes: every node leaving through a port has
 // interrupted, routed by its on, else defaults.on, else unconnected (the
-// instance ends); the interrupted route may lead back (cleanup to itself)
-// without a cycle error, an instance takes it once.
+// workflow run ends); the interrupted route may lead back (cleanup to itself)
+// without a cycle error, a workflow run takes it once.
 func TestInterruptedRoutes(t *testing.T) {
 	defs, probs, err := loader(t).LoadDir("testdata/valid")
 	require.NoError(t, err)

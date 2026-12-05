@@ -54,7 +54,7 @@ func humanEvent(typ, key string, at time.Time) core.Event {
 }
 
 // actNode is a node whose effect a human reacts to at once: fn runs
-// inside its visit.
+// inside its node run.
 type actNode struct{ fn func() }
 
 func (actNode) Ports(core.NodeSpec) []string                                  { return []string{"done"} }
@@ -83,7 +83,7 @@ func TestWaitSeesEventsSincePreviousNode(t *testing.T) {
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, inst.Status, "the merge observed before the wait started is lost")
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, "the merge observed before the wait started is lost")
 	require.Equal(t, "merged", h.state("i").Event.DedupeKey)
 	require.Equal(t, []string{"merged"}, h.state("i").Consumed)
 }
@@ -104,18 +104,18 @@ func TestWaitDoesNotRedeliverConsumedEvent(t *testing.T) {
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceRunning, inst.Status, "w2 took the event w1 consumed")
+	require.Equal(t, core.WorkflowRunRunning, inst.Status, "w2 took the event w1 consumed")
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.comment_added", "c2", h.clock.Now()))
 	inst = h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, "c1", h.state("i").Outputs["w1"]["dedupe_key"])
 	require.Equal(t, "c2", h.state("i").Outputs["w2"]["dedupe_key"])
 	require.Equal(t, []string{"c1", "c2"}, h.state("i").Consumed)
 }
 
 // tick registers the node type "tick": it advances the clock by d during
-// its visit, so a later wait's Since lies after the events delivered
+// its node run, so a later wait's Since lies after the events delivered
 // before it (they reach that wait only as pending events).
 func (h *eventsHarness) tick(d time.Duration) {
 	h.t.Helper()
@@ -131,9 +131,9 @@ func waitFor(id string, on map[string]string, types ...string) core.NodeSpec {
 }
 
 // TestWaitKeepsEventsDeliveredTogether reproduces a final pull request
-// that was approved and merged in one poll batch (or while the instance
+// that was approved and merged in one poll batch (or while the workflow run
 // was down): the wait takes the approval, a script ignores it and the
-// wait runs again and takes the merge, pending since the first visit.
+// wait runs again and takes the merge, pending since the first node run.
 func TestWaitKeepsEventsDeliveredTogether(t *testing.T) {
 	h := newEventsHarness(t)
 	h.tick(time.Minute)
@@ -148,16 +148,16 @@ func TestWaitKeepsEventsDeliveredTogether(t *testing.T) {
 	}
 	h.start("i", "d", nil)
 	inst := h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
 	require.Equal(t, []string{"approve", "merge"}, st.Consumed)
-	require.Equal(t, 2, st.Visits["human"])
+	require.Equal(t, 2, st.NodeRuns["human"])
 	require.Empty(t, st.Pending, "taken, and cleared at the end anyway")
 }
 
 // TestPendingEventWaitsForAMatchingWait: a leftover that the next wait
 // does not accept stays pending and is taken by a later wait that does;
-// an event never delivered to a wait of the instance is never pending.
+// an event never delivered to a wait of the workflow run is never pending.
 func TestPendingEventWaitsForAMatchingWait(t *testing.T) {
 	h := newEventsHarness(t)
 	h.tick(0)
@@ -187,7 +187,7 @@ func TestPendingEventWaitsForAMatchingWait(t *testing.T) {
 	h.clock.Advance(time.Hour) // w3's Since (the start of "later") is an hour after c2
 	h.observe(humanEvent("pr.merged", "m", h.clock.Now()))
 	inst := h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st = h.state("i")
 	require.Equal(t, []string{"c1", "m", "c2"}, st.Consumed, "w3 takes the pending comment, an hour old, not the label w1 never received")
 	require.Empty(t, st.Pending)
@@ -213,7 +213,7 @@ func TestPendingSurvivesCrash(t *testing.T) {
 	}
 	clean := setup(t)
 	clean.start("i", "d", nil)
-	require.Equal(t, core.InstanceSuccess, clean.wait("i").Status)
+	require.Equal(t, core.WorkflowRunSuccess, clean.wait("i").Status)
 	journal := clean.host.Journal("i")
 	require.Contains(t, journal, "human#1/unsubscribe")
 	for i := range journal {
@@ -224,7 +224,7 @@ func TestPendingSurvivesCrash(t *testing.T) {
 			<-h.host.Crashed()
 			require.NoError(t, h.host.Launch(h.ctx))
 			inst := h.wait("i")
-			require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+			require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 			require.Equal(t, []string{"approve", "merge"}, h.state("i").Consumed)
 			require.Equal(t, journal, h.host.Journal("i"))
 		})
@@ -248,18 +248,18 @@ func TestPRWaitPattern(t *testing.T) {
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceRunning, inst.Status)
+	require.Equal(t, core.WorkflowRunRunning, inst.Status)
 	require.Empty(t, h.state("i").Consumed, "an approving review is not accepted by the wait")
 
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.conflicted", "c1", h.clock.Now()))
 	h.idle()
-	require.Equal(t, 1, h.state("i").Visits["wait"], "one finished visit: the conflict")
+	require.Equal(t, 1, h.state("i").NodeRuns["wait"], "one finished number: the conflict")
 	require.Equal(t, []string{"c1"}, h.state("i").Consumed)
-	require.Equal(t, 1, h.state("i").Visits["fix"])
+	require.Equal(t, 1, h.state("i").NodeRuns["fix"])
 
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.merged", "m1", h.clock.Now()))
 	inst = h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 }

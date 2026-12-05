@@ -1,7 +1,7 @@
 # Setup: sandboxes
 
-Agents, checks and git steps run in a sandbox: one per workflow instance,
-created at its first agent or chat job and destroyed when the instance ends.
+Agents, checks and git commands run in a sandbox: one per workflow run,
+created at its first agent or chat job and destroyed when the workflow run ends.
 `sandbox.driver` in `edge.yaml` chooses where it lives. Internals:
 [`ARCHITECTURE.md`](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md) (sandboxes).
 
@@ -50,7 +50,7 @@ Nothing to set up. Optional `sandbox: { driver: host, services: [...] }`. Sandbo
 directories live under `<root>/sandboxes`; an edge restart removes those left
 by an earlier process.
 
-Host requirements: as [`dev.md`](dev.md): `git`, the runner; no Docker,
+Host requirements: as [`dev.md`](dev.md): `git`, the agent; no Docker,
 `/dev/kvm`, user namespaces or root.
 
 ## `firecracker`
@@ -74,7 +74,7 @@ orc publishes four packages per release, all tagged with the version:
 |---|---|---|
 | `sandbox` | docker image: what the agents have in the VM (dockerd, git, node, the ACP agents) | your own image, `FROM` it |
 | `sandbox-rootfs` | OCI artifact: the `sandbox` image as an ext4 file (zstd) | the edge: the VM's read-only root disk (`rootfs`) |
-| `sandbox-boot` | OCI artifact: the kernel and the initrd (busybox, the init scripts, `orc-guest`) | the edge: VM boot, one per orc version (`boot`) |
+| `sandbox-boot` | OCI artifact: the kernel and the initrd (busybox, the init scripts, `orc-sandboxd`) | the edge: VM boot, one per orc version (`boot`) |
 | `sandbox-runner` | docker image: the host side, one container per VM with the `firecracker` binary | the edge (`runner`) |
 
 A release binary needs no build step: at start the edge pulls the rootfs and
@@ -110,7 +110,7 @@ the version), `registry`. The secrets `registry-username` and
 `registry-password` default to the actor and the workflow token (ghcr.io).
 Then point the edge at it: `rootfs: ghcr.io/acme/orc-sandbox-rootfs:latest`.
 
-Without GitHub Actions, run the script yourself (needs `docker`, no root):
+Without a GitHub workflow, run the script yourself (needs `docker`, no root):
 
 ```sh
 images/firecracker/build-rootfs.sh --push ghcr.io/acme/orc-sandbox-rootfs:latest sandbox/

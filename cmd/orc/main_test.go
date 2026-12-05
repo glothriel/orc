@@ -37,7 +37,7 @@ func TestRun(t *testing.T) {
 		{"cp without config", []string{"cp", "--config", "missing.yaml"}, 1, nil, []string{"config: open missing.yaml"}},
 		{"edge without config", []string{"edge", "--config", "missing.yaml"}, 1, nil, []string{"config: open missing.yaml"}},
 		{"start unreachable", []string{"start", "--url", "http://127.0.0.1:1", "issue"}, 1, nil, []string{"start: Post"}},
-		{"start no args", []string{"start"}, 1, nil, []string{"expected one <definition> argument"}},
+		{"start no args", []string{"start"}, 1, nil, []string{"expected one <workflow> argument"}},
 		{"start bad input", []string{"start", "--input", "nokv", "x"}, 1, nil, []string{"expected k=v"}},
 		{"help", []string{"--help"}, 0, []string{"validate"}, nil},
 	}
@@ -59,13 +59,13 @@ func TestRun(t *testing.T) {
 func TestValidateWithConfig(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "orc.yaml")
-	require.NoError(t, os.WriteFile(cfg, []byte("definitions_dir: d\n"), 0o600))
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\n"), 0o600))
 	var out, errOut bytes.Buffer
 	code := run([]string{"orc", "validate", "--config", cfg, "../../internal/dsl/testdata/valid"}, &out, &errOut)
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "jira.comment"`, "integrations absent from the config are not registered")
 	full := filepath.Join(dir, "full.yaml")
-	require.NoError(t, os.WriteFile(full, []byte("definitions_dir: d\ngithub: {token_env: X}\njira: {base_url: x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\ngithub: {token_env: X}\njira: {base_url: x}\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", full, "../../internal/dsl/testdata/valid"}, &out, &errOut), errOut.String())
@@ -124,12 +124,12 @@ func TestSplitConfigErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"cp edge without token_env", []string{"cp", "--config", write("a.yaml", "definitions_dir: d\nedges: [{id: e1}]\n")}, "every edge needs id and token_env"},
-		{"cp token not set", []string{"cp", "--config", write("b.yaml", "definitions_dir: d\nedges: [{id: e1, token_env: ORC_TEST_EMPTY}]\n")}, "edge e1: environment variable ORC_TEST_EMPTY is not set"},
-		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "definitions_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token_env: ORC_TEST_SET}]\n")}, "grpc listen"},
+		{"cp edge without token_env", []string{"cp", "--config", write("a.yaml", "workflows_dir: d\nedges: [{id: e1}]\n")}, "every edge needs id and token_env"},
+		{"cp token not set", []string{"cp", "--config", write("b.yaml", "workflows_dir: d\nedges: [{id: e1, token_env: ORC_TEST_EMPTY}]\n")}, "edge e1: environment variable ORC_TEST_EMPTY is not set"},
+		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "workflows_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token_env: ORC_TEST_SET}]\n")}, "grpc listen"},
 		{"edge without cp", []string{"edge", "--config", write("d.yaml", "id: e1\n")}, "cp.addr and cp.token_env are required"},
 		{"edge bad repo pattern", []string{"edge", "--config", write("f.yaml", "id: e1\nrepos: [\"org/a*\"]\n")}, `repos: repository "org/a*": expected org/name or org/*`},
-		{"cp bad repo pattern", []string{"cp", "--config", write("g.yaml", "definitions_dir: d\ngithub: {token_env: ORC_TEST_SET, repos: [\"*/x\"]}\n")}, `github.repos: repository "*/x"`},
+		{"cp bad repo pattern", []string{"cp", "--config", write("g.yaml", "workflows_dir: d\ngithub: {token_env: ORC_TEST_SET, repos: [\"*/x\"]}\n")}, `github.repos: repository "*/x"`},
 		{"edge token not set", []string{"edge", "--config", write("e.yaml", "id: e1\ncp: {addr: \"localhost:1\", token_env: ORC_TEST_EMPTY}\n")}, "environment variable ORC_TEST_EMPTY is not set"},
 	}
 	for _, tt := range tests {
@@ -157,9 +157,9 @@ func TestEdgeConfigGitURL(t *testing.T) {
 	}
 }
 
-// TestEdgeConfigRunnerCommand: a bare command is looked up on PATH, a
+// TestEdgeConfigAgentCommand: a bare command is looked up on PATH, a
 // path is relative to edge.yaml.
-func TestEdgeConfigRunnerCommand(t *testing.T) {
+func TestEdgeConfigAgentCommand(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct{ in, want string }{
 		{"claude-agent-acp", "claude-agent-acp"},
@@ -167,10 +167,10 @@ func TestEdgeConfigRunnerCommand(t *testing.T) {
 		{"/usr/bin/agent", "/usr/bin/agent"},
 	} {
 		path := filepath.Join(dir, "edge.yaml")
-		require.NoError(t, os.WriteFile(path, []byte("id: e\nrunners:\n  claude: { command: "+tc.in+" }\n"), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte("id: e\nagents:\n  claude: { command: "+tc.in+" }\n"), 0o600))
 		c, err := loadEdgeConfig(path)
 		require.NoError(t, err)
-		require.Equal(t, tc.want, c.Runners["claude"].Command)
+		require.Equal(t, tc.want, c.Agents["claude"].Command)
 	}
 }
 
@@ -180,7 +180,7 @@ func TestDBOSPollInterval(t *testing.T) {
 	dir := t.TempDir()
 	load := func(content string) (cpConfig, error) {
 		path := filepath.Join(dir, "orc.yaml")
-		require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\n"+content), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\n"+content), 0o600))
 		return loadCPConfig(path)
 	}
 	c, err := load("")
@@ -201,7 +201,7 @@ func TestDBOSPollInterval(t *testing.T) {
 
 func TestGitHubAppDirRejected(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orc.yaml")
-	require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\ngithub: {app_dir: gh-app, repos: [o/r]}\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\ngithub: {app_dir: gh-app, repos: [o/r]}\n"), 0o600))
 	_, err := loadCPConfig(path)
 	require.ErrorContains(t, err, "app_id_env")
 	require.ErrorContains(t, err, "private_key_env")
@@ -210,7 +210,7 @@ func TestGitHubAppDirRejected(t *testing.T) {
 func TestGitHubTrustedConfig(t *testing.T) {
 	load := func(yml string) (cpConfig, error) {
 		path := filepath.Join(t.TempDir(), "orc.yaml")
-		require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\n"+yml), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\n"+yml), 0o600))
 		return loadCPConfig(path)
 	}
 	c, err := load("github: {token_env: X}\n")
@@ -230,7 +230,7 @@ func TestManifestsDirConfig(t *testing.T) {
 	dir := t.TempDir()
 	load := func(content string) (cpConfig, error) {
 		path := filepath.Join(dir, "orc.yaml")
-		require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\n"+content), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\n"+content), 0o600))
 		return loadCPConfig(path)
 	}
 	c, err := load("")
@@ -245,7 +245,7 @@ func TestManifestsDirConfig(t *testing.T) {
 	}
 }
 
-// TestExamplesValid: the shipped demo definitions validate.
+// TestExamplesValid: the shipped demo workflows validate.
 func TestExamplesValid(t *testing.T) {
 	var out, errOut bytes.Buffer
 	require.Equal(t, 0, run([]string{"orc", "validate", "../../examples"}, &out, &errOut), errOut.String())
@@ -310,7 +310,7 @@ func TestValidateManifests(t *testing.T) {
 	t.Run("custom directory name", func(t *testing.T) {
 		dir := copyValid(t)
 		cfg := filepath.Join(t.TempDir(), "orc.yaml")
-		require.NoError(t, os.WriteFile(cfg, []byte("definitions_dir: "+dir+"\nmanifests_dir: repos\njira: {base_url: x}\n"), 0o600))
+		require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: "+dir+"\nmanifests_dir: repos\njira: {base_url: x}\n"), 0o600))
 		p := filepath.Join(dir, "repos", "org")
 		require.NoError(t, os.MkdirAll(p, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(p, "api.yaml"), []byte("bogus: 1\n"), 0o600))
@@ -356,7 +356,7 @@ func TestAPIConfigProxy(t *testing.T) {
 	require.Equal(t, "secret", ac.Password)
 
 	path := filepath.Join(t.TempDir(), "orc.yaml")
-	require.NoError(t, os.WriteFile(path, []byte("definitions_dir: d\nauth:\n  proxy: {email_header: X-E, groups_header: X-G, emails: [a@x.io], groups: [g]}\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\nauth:\n  proxy: {email_header: X-E, groups_header: X-G, emails: [a@x.io], groups: [g]}\n"), 0o600))
 	loaded, err := loadCPConfig(path)
 	require.NoError(t, err)
 	require.Equal(t, &proxyConfig{EmailHeader: "X-E", GroupsHeader: "X-G", Emails: []string{"a@x.io"}, Groups: []string{"g"}}, loaded.Auth.Proxy)

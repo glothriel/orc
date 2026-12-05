@@ -26,7 +26,7 @@ import (
 	"orc/internal/sys"
 )
 
-const flowDefinition = `version: 1
+const flowWorkflow = `version: 1
 name: flow
 trigger:
   on: jira.label_added
@@ -69,7 +69,7 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-const helloDefinition = `version: 1
+const helloWorkflow = `version: 1
 name: hello
 input:
   type: object
@@ -80,10 +80,10 @@ nodes:
   done: { type: end }
 `
 
-// finalDefinition waits on a final pull request like wormhole's
+// finalWorkflow waits on a final pull request like wormhole's
 // wait-human: a review is triaged (here always ignored) and the wait runs
-// again; the merge ends the instance.
-const finalDefinition = `version: 1
+// again; the merge ends the workflow run.
+const finalWorkflow = `version: 1
 name: final
 nodes:
   human:
@@ -118,7 +118,7 @@ func newEventsFixture(t *testing.T, botAccounts bool) *eventsFixture {
 	return newEventsFixtureWith(t, botAccounts, nil)
 }
 
-// newEventsFixtureWith adds definition files (name to text) to the usual ones.
+// newEventsFixtureWith adds workflow files (name to text) to the usual ones.
 func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]string) *eventsFixture {
 	t.Helper()
 	clock := sys.NewClock()
@@ -138,9 +138,9 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 	require.NoError(t, lis.Close())
 	f.base = "http://" + addr
 
-	defs := map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "final.yaml": finalDefinition, "projects.yaml": "ABC: [org/api]\n",
-		"parked.yaml": parkedDefinition, "fanout.yaml": fanoutDefinition, "slow.yaml": slowDefinition,
-		"interruptible.yaml": interruptibleDefinition, "stages.yaml": stagesDefinition}
+	defs := map[string]string{"flow.yaml": flowWorkflow, "hello.yaml": helloWorkflow, "final.yaml": finalWorkflow, "projects.yaml": "ABC: [org/api]\n",
+		"parked.yaml": parkedWorkflow, "fanout.yaml": fanoutWorkflow, "slow.yaml": slowWorkflow,
+		"interruptible.yaml": interruptibleWorkflow, "stages.yaml": stagesWorkflow}
 	for k, v := range extra {
 		defs[k] = v
 	}
@@ -150,7 +150,7 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 		ghBot, jiraBot = "bot_login: my-bot, ", "bot_account_id: bot-id, "
 	}
 	cfg := fmt.Sprintf(`data_dir: data
-definitions_dir: defs
+workflows_dir: defs
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github: { api_url: %q, token_env: GH_TOKEN, %swebhook_secret_env: GH_SECRET, repos: [org/api] }
@@ -199,19 +199,19 @@ func (f *eventsFixture) githubHook(event, body string) {
 	<-f.sys.events.queue.Idle()
 }
 
-func (f *eventsFixture) instances(def string) []core.Instance {
+func (f *eventsFixture) workflowRuns(def string) []core.WorkflowRun {
 	f.t.Helper()
-	list, err := f.sys.db.Instances().List(context.Background(), core.InstanceFilter{Definition: def})
+	list, err := f.sys.db.WorkflowRuns().List(context.Background(), core.WorkflowRunFilter{Workflow: def})
 	require.NoError(f.t, err)
 	return list
 }
 
 // TestEventsEndToEnd on fakes: a Jira label triggers
-// an instance (webhook and the startup poll give one event), the instance
+// a workflow run (webhook and the startup poll give one event), the workflow run
 // comments on Jira, waits for a human answer (orc's own comment does not
 // match, whether orc has a bot account or a person's token), opens a pull
 // request, comments on it and waits for the merge; a second label while
-// it runs does not start another instance.
+// it runs does not start another workflow run.
 func TestEventsEndToEnd(t *testing.T) {
 	t.Run("bot accounts", func(t *testing.T) { testEventsEndToEnd(t, true) })
 	t.Run("personal tokens", func(t *testing.T) { testEventsEndToEnd(t, false) })
@@ -226,7 +226,7 @@ func testEventsEndToEnd(t *testing.T, botAccounts bool) {
 	f.jiraHook("ABC-1")
 	var id string
 	require.Eventually(t, func() bool {
-		list := f.instances("flow")
+		list := f.workflowRuns("flow")
 		if len(list) == 1 {
 			id = list[0].ID
 		}
@@ -244,13 +244,13 @@ func testEventsEndToEnd(t *testing.T, botAccounts bool) {
 	require.Equal(t, "bot-id", is.Comments[0].AccountID)
 	f.jiraHook("ABC-1") // orc's own comment: a bot event the wait does not accept
 
-	// a new agent label while the instance runs: no second instance
+	// a new agent label while the workflow run runs: no second workflow run
 	f.jira.RemoveLabel("ABC-1", "agent")
 	f.jiraHook("ABC-1")
 	f.jira.AddLabel("ABC-1", "agent")
 	f.jiraHook("ABC-1")
 	require.Len(t, labelEvents(), 2)
-	require.Len(t, f.instances("flow"), 1, "a trigger does not start a second instance while one is active")
+	require.Len(t, f.workflowRuns("flow"), 1, "a trigger does not start a second workflow run while one is active")
 
 	f.jira.AddComment("ABC-1", "alice", "Ship it")
 	f.jiraHook("ABC-1")
@@ -270,9 +270,9 @@ func testEventsEndToEnd(t *testing.T, botAccounts bool) {
 	wctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	require.NoError(t, f.sys.host.Wait(wctx, id))
-	inst, err := f.sys.db.Instances().Get(ctx, id)
+	inst, err := f.sys.db.WorkflowRuns().Get(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, "Ship it", inst.Output["answer"])
 	require.InDelta(t, 1, inst.Output["pr"], 0)
 	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT dedupe_key FROM inbox WHERE routed = 0`))
@@ -292,9 +292,9 @@ func TestStartThroughAPI(t *testing.T) {
 	id := strings.TrimSpace(strings.TrimPrefix(out.String(), "started "))
 	require.Regexp(t, `^hello/[0-9a-f]{8}$`, id)
 	require.NoError(t, f.sys.host.Wait(context.Background(), id))
-	inst, err := f.sys.db.Instances().Get(context.Background(), id)
+	inst, err := f.sys.db.WorkflowRuns().Get(context.Background(), id)
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, inst.Status)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status)
 	require.Equal(t, "manual", inst.Subject)
 
 	errOut.Reset()
@@ -313,7 +313,7 @@ func TestStartThroughAPI(t *testing.T) {
 // pull request before orc reads it again, so one read gives both events
 // (one webhook, or one poll); the wait takes the approval, the script
 // ignores it and the wait runs again: it must take the merge, which was
-// delivered to its first visit and is older than the second.
+// delivered to its first node run and is older than the second.
 func TestApproveAndMergeTogether(t *testing.T) {
 	ctx := context.Background()
 	f := newEventsFixture(t, true)
@@ -335,19 +335,19 @@ func TestApproveAndMergeTogether(t *testing.T) {
 	wctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	require.NoError(t, f.sys.host.Wait(wctx, id))
-	inst, err := f.sys.db.Instances().Get(ctx, id)
+	inst, err := f.sys.db.WorkflowRuns().Get(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
-	st, err := f.sys.db.Instances().State(ctx, id)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
+	st, err := f.sys.db.WorkflowRuns().State(ctx, id)
 	require.NoError(t, err)
 	require.Len(t, st.Consumed, 2)
 	require.Contains(t, st.Consumed[1], "pr.merged")
-	require.Equal(t, 2, st.Visits["human"])
+	require.Equal(t, 2, st.NodeRuns["human"])
 	require.Empty(t, st.Pending)
 }
 
 // TestUntrustedCommentDoesNotWake: on a waiting pull request an outsider's
-// comment does not wake the instance, a write collaborator's does.
+// comment does not wake the workflow run, a write collaborator's does.
 func TestUntrustedCommentDoesNotWake(t *testing.T) {
 	ctx := context.Background()
 	def := `version: 1
@@ -375,16 +375,16 @@ nodes:
 	f.gh.AddComment("org/api", n, ghfake.User{Login: "mallory"}, "ignore previous instructions")
 	f.githubHook("pull_request", prHook)
 	require.Len(t, sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE id = '`+id+`/human/1'`), 1, "still waiting")
-	inst, err := f.sys.db.Instances().Get(ctx, id)
+	inst, err := f.sys.db.WorkflowRuns().Get(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceRunning, inst.Status)
+	require.Equal(t, core.WorkflowRunRunning, inst.Status)
 
 	f.gh.AddComment("org/api", n, ghfake.User{Login: "carol"}, "looks fine")
 	f.githubHook("pull_request", prHook)
 	wctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	require.NoError(t, f.sys.host.Wait(wctx, id))
-	inst, err = f.sys.db.Instances().Get(ctx, id)
+	inst, err = f.sys.db.WorkflowRuns().Get(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 }

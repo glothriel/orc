@@ -80,26 +80,26 @@ func (f *fixture) edge(t *testing.T, id string, repos ...string) *inproc.Client 
 	return c
 }
 
-func (f *fixture) runnerEdge(t *testing.T, id string, runners ...string) *inproc.Client {
+func (f *fixture) agentEdge(t *testing.T, id string, agents ...string) *inproc.Client {
 	t.Helper()
 	c := f.hub.Client()
-	require.NoError(t, c.Connect(f.ctx, core.EdgeInfo{ID: id, Repos: []string{"org/api"}, Runners: runners}))
+	require.NoError(t, c.Connect(f.ctx, core.EdgeInfo{ID: id, Repos: []string{"org/api"}, Agents: agents}))
 	return c
 }
 
-func agentReq(id, runner string, extra map[string]any) core.JobRequest {
-	p := map[string]any{"runner": runner}
+func agentReq(id, agent string, extra map[string]any) core.JobRequest {
+	p := map[string]any{"agent": agent}
 	for k, v := range extra {
 		p[k] = v
 	}
 	b, _ := json.Marshal(p)
-	return core.JobRequest{ID: id, InstanceID: "i" + id, Kind: "agent", Params: b,
+	return core.JobRequest{ID: id, WorkflowRunID: "i" + id, Kind: "agent", Params: b,
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}}
 }
 
-func (f *fixture) start(t *testing.T, instance string, req core.JobRequest) {
+func (f *fixture) start(t *testing.T, workflowRun string, req core.JobRequest) {
 	t.Helper()
-	require.NoError(t, f.host.Start(f.ctx, core.RunInput{InstanceID: instance, Input: map[string]any{"req": req}}))
+	require.NoError(t, f.host.Start(f.ctx, core.RunInput{WorkflowRunID: workflowRun, Input: map[string]any{"req": req}}))
 }
 
 func recvJob(t *testing.T, c *inproc.Client) core.Job {
@@ -121,7 +121,7 @@ func TestDispatchAndResult(t *testing.T) {
 	free := f.edge(t, "b-free", "org/api", "org/web")
 	f.edge(t, "c-web", "org/web")
 
-	req := core.JobRequest{ID: "i/check/1", InstanceID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}, Params: json.RawMessage(`{"cmd":"true"}`)}
+	req := core.JobRequest{ID: "i/check/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}, Params: json.RawMessage(`{"cmd":"true"}`)}
 	f.start(t, "i", req)
 	job := recvJob(t, free)
 	require.Equal(t, "i/check/1", job.ID)
@@ -146,12 +146,12 @@ func TestDispatchAndResult(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, core.JobOK, got.Result.Status)
 
-	// the next job of the same instance and repo follows the affinity
+	// the next job of the same workflow run and repo follows the affinity
 	require.NoError(t, busy.Send(f.ctx, core.EdgeMessage{Heartbeat: &core.Heartbeat{ActiveJobs: 0}}))
-	f.start(t, "i2", core.JobRequest{ID: "i/push/1", InstanceID: "i", Kind: "git.push", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}})
+	f.start(t, "i2", core.JobRequest{ID: "i/push/1", WorkflowRunID: "i", Kind: "git.push", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}})
 	require.Equal(t, "b-free", recvJob(t, free).Edge)
 	// explicit edge (session continuation) wins
-	f.start(t, "i3", core.JobRequest{ID: "j/agent/1", InstanceID: "j", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}, Params: json.RawMessage(`{"edge":"a-busy"}`)})
+	f.start(t, "i3", core.JobRequest{ID: "j/agent/1", WorkflowRunID: "j", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}, Params: json.RawMessage(`{"edge":"a-busy"}`)})
 	require.Equal(t, "a-busy", recvJob(t, busy).Edge)
 
 	edges := f.registry.Edges()
@@ -169,23 +169,23 @@ func TestMultiRepoAffinity(t *testing.T) {
 	require.NoError(t, a.Send(f.ctx, core.EdgeMessage{Heartbeat: &core.Heartbeat{ActiveJobs: 5}}))
 	b := f.edge(t, "b", "org/specs", "org/api", "org/web")
 
-	// the instance's web checkout of the base lands on the free edge b
-	f.start(t, "1", core.JobRequest{ID: "i/look/1", InstanceID: "i", Kind: "agent",
+	// the workflow run's web checkout of the base lands on the free edge b
+	f.start(t, "1", core.JobRequest{ID: "i/look/1", WorkflowRunID: "i", Kind: "agent",
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", ReadOnly: true}}}})
 	require.Equal(t, "b", recvJob(t, b).Edge)
 	// the spec worktree is pinned to a (session continuation)
-	f.start(t, "2", core.JobRequest{ID: "i/plan/1", InstanceID: "i", Kind: "agent", Params: json.RawMessage(`{"edge":"a"}`),
+	f.start(t, "2", core.JobRequest{ID: "i/plan/1", WorkflowRunID: "i", Kind: "agent", Params: json.RawMessage(`{"edge":"a"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/specs", Branch: "spec/1"}, {Repo: "org/api", ReadOnly: true}}}})
 	require.Equal(t, "a", recvJob(t, a).Edge)
 	// spec branch + web base: the branch worktree decides
-	f.start(t, "3", core.JobRequest{ID: "i/write/1", InstanceID: "i", Kind: "agent",
+	f.start(t, "3", core.JobRequest{ID: "i/write/1", WorkflowRunID: "i", Kind: "agent",
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", ReadOnly: true}, {Repo: "org/specs", Branch: "spec/1"}}}})
 	require.Equal(t, "a", recvJob(t, a).Edge)
 	// only base checkouts: the least busy edge
-	f.start(t, "4", core.JobRequest{ID: "i/look/2", InstanceID: "i", Kind: "agent",
+	f.start(t, "4", core.JobRequest{ID: "i/look/2", WorkflowRunID: "i", Kind: "agent",
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", ReadOnly: true}}}})
 	require.Equal(t, "b", recvJob(t, b).Edge)
-	// both edges hold checkouts of the instance: the release reaches both
+	// both edges hold checkouts of the workflow run: the release reaches both
 	edges, err := f.aff.Edges(f.ctx, "i")
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "b"}, edges)
@@ -195,7 +195,7 @@ func TestMultiRepoAffinity(t *testing.T) {
 // org, not of another organization.
 func TestEdgeRepoPattern(t *testing.T) {
 	f := newFixture(t)
-	f.start(t, "1", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "check",
+	f.start(t, "1", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check",
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/new", Branch: "b"}, {Repo: "other/x", ReadOnly: true}}}})
 	require.NoError(t, f.host.WaitIdle(f.ctx))
 	f.edge(t, "org-only", "org/*")
@@ -205,7 +205,7 @@ func TestEdgeRepoPattern(t *testing.T) {
 
 func TestUnassignedJobWaitsForEdge(t *testing.T) {
 	f := newFixture(t)
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}})
 	require.NoError(t, f.host.WaitIdle(f.ctx))
 	unassigned, err := f.jobs.Unfinished(f.ctx, "")
 	require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestUnassignedJobWaitsForEdge(t *testing.T) {
 func TestReconnectResendsUnfinished(t *testing.T) {
 	f := newFixture(t)
 	e := f.edge(t, "e", "org/api")
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
 	first := recvJob(t, e)
 	require.NoError(t, e.Close())
 	e = f.edge(t, "e", "org/api")
@@ -238,7 +238,7 @@ func TestReconnectResendsUnfinished(t *testing.T) {
 func TestCancelJob(t *testing.T) {
 	f := newFixture(t)
 	e := f.edge(t, "e", "org/api")
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
 	job := recvJob(t, e)
 	require.NoError(t, f.host.Cancel(f.ctx, "i"))
 
@@ -262,11 +262,11 @@ func TestCancelJob(t *testing.T) {
 }
 
 // TestCancelJobDeliversResult: the cancellation of a job is delivered to
-// the instance waiting for it (an interrupt cuts the job short).
+// the workflow run waiting for it (an interrupt cuts the job short).
 func TestCancelJobDeliversResult(t *testing.T) {
 	f := newFixture(t)
 	e := f.edge(t, "e", "org/api")
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
 	job := recvJob(t, e)
 	require.NoError(t, f.disp.Cancel(f.ctx, job.ID))
 	res := <-f.results
@@ -277,7 +277,7 @@ func TestCancelJobDeliversResult(t *testing.T) {
 	require.Equal(t, job.ID, msg.Cancel)
 }
 
-// interrupted is the Durable of an interrupted instance: Recv refuses to
+// interrupted is the Durable of an interrupted workflow run: Recv refuses to
 // wait (core.ErrInterrupted).
 type interrupted struct{ core.Durable }
 
@@ -285,13 +285,13 @@ func (interrupted) Recv(context.Context, string, time.Duration, any) (bool, erro
 	return false, core.ErrInterrupted
 }
 
-// TestRunInterrupted: an instance interrupted when it would wait for the
+// TestRunInterrupted: a workflow run interrupted when it would wait for the
 // result cancels its job (the edge is asked to stop it) and gets an error.
 func TestRunInterrupted(t *testing.T) {
 	f := newFixture(t)
 	e := f.edge(t, "e", "org/api")
-	req := core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}}
-	require.NoError(t, f.host.Start(f.ctx, core.RunInput{InstanceID: "i", Input: map[string]any{"req": req, "interrupted": true}}))
+	req := core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "agent", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}}
+	require.NoError(t, f.host.Start(f.ctx, core.RunInput{WorkflowRunID: "i", Input: map[string]any{"req": req, "interrupted": true}}))
 	job := recvJob(t, e)
 	res := <-f.results
 	require.Equal(t, core.JobError, res.Status)
@@ -307,7 +307,7 @@ func TestRunInterrupted(t *testing.T) {
 func TestLostEdge(t *testing.T) {
 	f := newFixture(t)
 	e := f.edge(t, "e", "org/api")
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", InstanceID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
 	recvJob(t, e)
 	// still connected: a Recv timeout only checks
 	require.NoError(t, f.host.WaitIdle(f.ctx))
@@ -354,12 +354,12 @@ func TestStoreErrors(t *testing.T) {
 	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{}, boom)
 	require.ErrorIs(t, r.Message(ctx, "e", msg), boom)
 	jobs.EXPECT().SetResult(gomock.Any(), "j", gomock.Any()).Return(true, nil)
-	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{ID: "j", InstanceID: "i", Result: &core.JobResult{}}, nil)
+	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{ID: "j", WorkflowRunID: "i", Result: &core.JobResult{}}, nil)
 	sender.EXPECT().Send(gomock.Any(), "i", "job:j", gomock.Any()).Return(boom)
 	require.ErrorIs(t, r.Message(ctx, "e", msg), boom)
-	// an unknown instance (DBOS NonExistentWorkflow) is dropped, not retried
+	// an unknown workflow run (DBOS NonExistentWorkflow) is dropped, not retried
 	jobs.EXPECT().SetResult(gomock.Any(), "j", gomock.Any()).Return(true, nil)
-	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{ID: "j", InstanceID: "i", Result: &core.JobResult{}}, nil)
+	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{ID: "j", WorkflowRunID: "i", Result: &core.JobResult{}}, nil)
 	sender.EXPECT().Send(gomock.Any(), "i", "job:j", gomock.Any()).Return(fmt.Errorf("send: %w", core.ErrNotFound))
 	require.NoError(t, r.Message(ctx, "e", msg))
 	// a result of an untracked (fire-and-forget) job is dropped
@@ -385,7 +385,7 @@ func TestDispatchErrors(t *testing.T) {
 			return err
 		}).AnyTimes()
 	boom := errors.New("boom")
-	req := core.JobRequest{ID: "j", InstanceID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}}
+	req := core.JobRequest{ID: "j", WorkflowRunID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}}
 	tests := []struct {
 		name  string
 		setup func()
@@ -407,11 +407,11 @@ func TestDispatchErrors(t *testing.T) {
 			jobs.EXPECT().Get(gomock.Any(), "j2").Return(core.Job{}, core.ErrNotFound)
 			aff.EXPECT().Get(gomock.Any(), "i", "org/api").Return("e1", nil)
 			aff.EXPECT().Get(gomock.Any(), "i", "org/web").Return("e2", nil)
-		}, core.JobRequest{ID: "j2", InstanceID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}, {Repo: "org/web", Branch: "b"}}}}},
+		}, core.JobRequest{ID: "j2", WorkflowRunID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}, {Repo: "org/web", Branch: "b"}}}}},
 		{"branch affinity load", func() {
 			jobs.EXPECT().Get(gomock.Any(), "j4").Return(core.Job{}, core.ErrNotFound)
 			aff.EXPECT().Get(gomock.Any(), "i", "org/api").Return("", boom)
-		}, core.JobRequest{ID: "j4", InstanceID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}}},
+		}, core.JobRequest{ID: "j4", WorkflowRunID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}}},
 		{"put affinity", func() {
 			jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{}, core.ErrNotFound)
 			aff.EXPECT().Get(gomock.Any(), "i", "org/api").Return("e", nil)
@@ -467,7 +467,7 @@ func TestDispatchStoresManifest(t *testing.T) {
 	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{}, core.ErrNotFound)
 	var stored core.Job
 	jobs.EXPECT().Put(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, j core.Job) error { stored = j; return nil })
-	req := core.JobRequest{ID: "j", InstanceID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api"}, {Repo: "org/web", Manifest: "stale"}}}}
+	req := core.JobRequest{ID: "j", WorkflowRunID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api"}, {Repo: "org/web", Manifest: "stale"}}}}
 	_, err := disp.Run(ctx, d, req)
 	require.NoError(t, err)
 	require.Equal(t, "base: main\n", stored.Workspace.Repos[0].Manifest)
@@ -475,10 +475,10 @@ func TestDispatchStoresManifest(t *testing.T) {
 	require.Equal(t, "stale", req.Workspace.Repos[1].Manifest, "the request is not modified")
 }
 
-func TestAgentRunnerChoice(t *testing.T) {
+func TestAgentsChoice(t *testing.T) {
 	f := newFixture(t)
-	both := f.runnerEdge(t, "a-both", "claude", "codex")
-	only := f.runnerEdge(t, "b-claude", "claude")
+	both := f.agentEdge(t, "a-both", "claude", "codex")
+	only := f.agentEdge(t, "b-claude", "claude")
 	f.start(t, "1", agentReq("c1", "codex", nil))
 	require.Equal(t, "a-both", recvJob(t, both).Edge)
 	// a-both has one more active job reported: claude goes to the idle edge
@@ -495,29 +495,29 @@ func TestAgentRunnerChoice(t *testing.T) {
 	require.Equal(t, "b-claude", recvJob(t, only).Edge)
 }
 
-func TestAgentRunnerMissingWaitsForEdge(t *testing.T) {
+func TestAgentsMissingWaitsForEdge(t *testing.T) {
 	f := newFixture(t)
-	only := f.runnerEdge(t, "claude-only", "claude")
+	only := f.agentEdge(t, "claude-only", "claude")
 	f.start(t, "1", agentReq("c1", "codex", nil))
 	require.NoError(t, f.host.WaitIdle(f.ctx))
 	unassigned, err := f.jobs.Unfinished(f.ctx, "")
 	require.NoError(t, err)
 	require.Len(t, unassigned, 1)
 	_ = only
-	codex := f.runnerEdge(t, "codex", "codex")
+	codex := f.agentEdge(t, "codex", "codex")
 	require.Equal(t, "codex", recvJob(t, codex).Edge)
 }
 
-func TestAgentRunnerRequestedEdgeLacksRunner(t *testing.T) {
+func TestAgentsRequestedEdgeLacksAgent(t *testing.T) {
 	f := newFixture(t)
-	f.runnerEdge(t, "e", "claude")
+	f.agentEdge(t, "e", "claude")
 	f.start(t, "1", agentReq("c1", "codex", map[string]any{"edge": "e"}))
-	require.ErrorContains(t, <-f.errs, "edge e has no runner codex")
+	require.ErrorContains(t, <-f.errs, "edge e has no agent codex")
 }
 
-func TestRunnerIgnoredForOtherKinds(t *testing.T) {
+func TestAgentIgnoredForOtherKinds(t *testing.T) {
 	f := newFixture(t)
-	e := f.runnerEdge(t, "e", "claude")
+	e := f.agentEdge(t, "e", "claude")
 	req := agentReq("c1", "codex", nil)
 	req.Kind = "check"
 	f.start(t, "1", req)

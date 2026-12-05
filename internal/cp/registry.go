@@ -1,5 +1,5 @@
 // Package cp is the control plane: the edge registry, the job dispatcher
-// (core.JobRunner) and, later, the HTTP API.
+// (core.JobDispatcher) and, later, the HTTP API.
 package cp
 
 import (
@@ -16,10 +16,10 @@ import (
 	"orc/internal/core"
 )
 
-// MessageSender delivers job results to waiting instances
+// MessageSender delivers job results to waiting workflow runs
 // (core.WorkflowHost satisfies it).
 type MessageSender interface {
-	Send(ctx context.Context, instanceID, topic string, msg any) error
+	Send(ctx context.Context, workflowRunID, topic string, msg any) error
 }
 
 // RegistryDeps are the dependencies of the edge registry.
@@ -84,7 +84,7 @@ func (r *Registry) Connected(ctx context.Context, info core.EdgeInfo) error {
 		return fmt.Errorf("unassigned jobs: %w", err)
 	}
 	for _, job := range unassigned {
-		if !serves(info, job.Workspace) || !edgeRunners(info, jobRunner(job.Kind, job.Params)) {
+		if !serves(info, job.Workspace) || !edgeHasAgent(info, jobAgent(job.Kind, job.Params)) {
 			continue
 		}
 		job.Edge = info.ID
@@ -121,7 +121,7 @@ func (r *Registry) Message(ctx context.Context, edgeID string, msg core.EdgeMess
 	if res := msg.Result; res != nil {
 		res.Result.Edge = edgeID
 		if _, _, ok := core.ChatOfJob(res.JobID); ok {
-			// chat turns are not workflow jobs: no job store, no instance
+			// chat turns are not workflow jobs: no job store, no workflow run
 			h := r.chats()
 			if h == nil {
 				return nil
@@ -212,42 +212,42 @@ func (r *Registry) Edges() []core.EdgeInfo {
 	return out
 }
 
-// jobRunner is the runner an agent job needs: params.runner of kind agent;
-// "" for other kinds, without a runner or with unreadable params.
-func jobRunner(kind string, params json.RawMessage) string {
+// jobAgent is the agent an agent job needs: params.agent of kind agent;
+// "" for other kinds, without an agent or with unreadable params.
+func jobAgent(kind string, params json.RawMessage) string {
 	if kind != "agent" || len(params) == 0 {
 		return ""
 	}
 	var p struct {
-		Runner string `json:"runner"`
+		Agent string `json:"agent"`
 	}
 	if json.Unmarshal(params, &p) != nil {
 		return ""
 	}
-	return p.Runner
+	return p.Agent
 }
 
-// edgeRunners reports whether an edge has the runner ("" is always had).
-func edgeRunners(info core.EdgeInfo, runner string) bool {
-	return runner == "" || slices.Contains(info.Runners, runner)
+// edgeHasAgent reports whether an edge has the agent ("" is always had).
+func edgeHasAgent(info core.EdgeInfo, agent string) bool {
+	return agent == "" || slices.Contains(info.Agents, agent)
 }
 
-// hasRunner reports whether the edge is connected and whether it has the
-// runner. Edges that are not connected are unknown: known is false.
-func (r *Registry) hasRunner(edgeID, runner string) (has, known bool) {
+// hasAgent reports whether the edge is connected and whether it has the
+// agent. Edges that are not connected are unknown: known is false.
+func (r *Registry) hasAgent(edgeID, agent string) (has, known bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st, ok := r.edges[edgeID]
 	if !ok || !st.connected {
 		return false, false
 	}
-	return edgeRunners(st.info, runner), true
+	return edgeHasAgent(st.info, agent), true
 }
 
 // choose picks a connected edge serving the workspace and having the
-// runner ("": any) with the fewest active jobs (ties: first by ID), or ""
+// agent ("": any) with the fewest active jobs (ties: first by ID), or ""
 // when none is connected.
-func (r *Registry) choose(ws core.WorkspaceRef, runner string) string {
+func (r *Registry) choose(ws core.WorkspaceRef, agent string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	best := ""
@@ -259,7 +259,7 @@ func (r *Registry) choose(ws core.WorkspaceRef, runner string) string {
 	sort.Strings(ids)
 	for _, id := range ids {
 		st := r.edges[id]
-		if !st.connected || !serves(st.info, ws) || !edgeRunners(st.info, runner) {
+		if !st.connected || !serves(st.info, ws) || !edgeHasAgent(st.info, agent) {
 			continue
 		}
 		if best == "" || st.info.ActiveJobs < bestActive {
@@ -296,7 +296,7 @@ func serves(info core.EdgeInfo, ws core.WorkspaceRef) bool {
 }
 
 // affinityKeys are the affinity records of a job on edge: the repository
-// for a worktree on a branch (shared by every job of the instance in that
+// for a worktree on a branch (shared by every job of the workflow run in that
 // repository, it decides the edge of later jobs), repo@base@edge for a
 // read-only checkout of the base (only so that the release reaches every
 // edge holding one; any edge can make another).
@@ -312,20 +312,20 @@ func affinityKeys(ws core.WorkspaceRef, edge string) []string {
 	return keys
 }
 
-// JobTopic is the topic on which an instance receives the result of a job.
+// JobTopic is the topic on which a workflow run receives the result of a job.
 func JobTopic(jobID string) string { return "job:" + jobID }
 
-// deliver sends the stored result of a job to its instance: the first
+// deliver sends the stored result of a job to its workflow run: the first
 // stored result is the one delivered, also on duplicates.
 func (r *Registry) deliver(ctx context.Context, jobID string) error {
 	job, err := r.d.Jobs.Get(ctx, jobID)
 	if err != nil {
 		return fmt.Errorf("job result: %w", err)
 	}
-	if err := r.d.Results.Send(ctx, job.InstanceID, JobTopic(job.ID), *job.Result); err != nil {
+	if err := r.d.Results.Send(ctx, job.WorkflowRunID, JobTopic(job.ID), *job.Result); err != nil {
 		if errors.Is(err, core.ErrNotFound) {
-			// the instance does not exist (any more): drop, do not retry
-			r.d.Logger.Warn("job result for an unknown instance dropped", "instance", job.InstanceID, "job", job.ID)
+			// the workflow run does not exist (any more): drop, do not retry
+			r.d.Logger.Warn("job result for an unknown workflow run dropped", "workflow_run", job.WorkflowRunID, "job", job.ID)
 			return nil
 		}
 		return fmt.Errorf("deliver job result: %w", err)

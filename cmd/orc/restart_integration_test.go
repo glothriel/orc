@@ -27,18 +27,18 @@ import (
 
 // The restart test runs the engine on DBOS and SQLite in a helper process
 // (this test binary re-executed), kills it with SIGKILL in the middle of
-// an instance and resumes it in a new process. The final state must equal
+// a workflow run and resumes it in a new process. The final state must equal
 // the state of a run without a kill.
 
 const helperEnv = "ORC_RESTART_HELPER"
 
-func restartDefinitions() []core.Definition {
-	child := core.Definition{Name: "child", Hash: "hash-child", Version: 1, Nodes: []core.NodeSpec{
+func restartWorkflows() []core.Workflow {
+	child := core.Workflow{Name: "child", Hash: "hash-child", Version: 1, Nodes: []core.NodeSpec{
 		{ID: "work", Type: "script", On: map[string]string{"ok": "done", "failed": "done"},
 			Attrs: map[string]any{"code": `return { port: "ok", output: input.key + "!" }`}},
 		{ID: "done", Type: "end", Attrs: map[string]any{}},
 	}, Output: map[string]any{"v": "{{nodes.work.output}}"}}
-	parent := core.Definition{Name: "parent", Hash: "hash-parent", Version: 1, Nodes: []core.NodeSpec{
+	parent := core.Workflow{Name: "parent", Hash: "hash-parent", Version: 1, Nodes: []core.NodeSpec{
 		{ID: "prepare", Type: "script", On: map[string]string{"ok": "signal", "failed": "bad"},
 			Attrs: map[string]any{"code": `return { port: "ok", vars: { tasks: [{ id: "a" }, { id: "b", deps: ["a"] }] } }`}},
 		{ID: "signal", Type: "signal", On: map[string]string{"ok": "w"}, Attrs: map[string]any{}},
@@ -50,7 +50,7 @@ func restartDefinitions() []core.Definition {
 		{ID: "done", Type: "end", Attrs: map[string]any{}},
 		{ID: "bad", Type: "end", Attrs: map[string]any{"status": "failed"}},
 	}, Output: map[string]any{"b": "{{nodes.fan.results.b.v}}"}}
-	return []core.Definition{child, parent}
+	return []core.Workflow{child, parent}
 }
 
 // signalNode prints READY to stdout once executed (in a step).
@@ -107,15 +107,15 @@ func restartHelper(mode, dir string) error {
 	types := core.NewRegistry[core.NodeType]()
 	for name, typ := range map[string]core.NodeType{
 		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
-		"map": nodes.NewMap(db.Maps(), db.Definitions()), "signal": signalNode{},
+		"map": nodes.NewMap(db.Maps(), db.Workflows()), "signal": signalNode{},
 	} {
 		if err := types.Register(name, typ); err != nil {
 			return err
 		}
 	}
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: db.Instances(), NodeRuns: db.NodeRuns(), Maps: db.Maps(),
+	eng := engine.New(engine.Deps{Types: types, Defs: db.Workflows(), WorkflowRuns: db.WorkflowRuns(), NodeRuns: db.NodeRuns(), Maps: db.Maps(),
 		Eval: expr.New(0), Events: eventWaiter{}, Clock: clock})
-	host, err := durabledbos.New(ctx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, eng.RunInstance)
+	host, err := durabledbos.New(ctx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, eng.RunWorkflowRun)
 	if err != nil {
 		return err
 	}
@@ -124,12 +124,12 @@ func restartHelper(mode, dir string) error {
 		return err
 	}
 	if mode == "start" || mode == "full" {
-		for _, d := range restartDefinitions() {
-			if err := db.Definitions().Put(ctx, d); err != nil {
+		for _, d := range restartWorkflows() {
+			if err := db.Workflows().Put(ctx, d); err != nil {
 				return err
 			}
 		}
-		if err := host.Start(ctx, core.RunInput{InstanceID: "p", DefinitionHash: "hash-parent"}); err != nil {
+		if err := host.Start(ctx, core.RunInput{WorkflowRunID: "p", WorkflowHash: "hash-parent"}); err != nil {
 			return err
 		}
 	}
@@ -149,11 +149,11 @@ func restartHelper(mode, dir string) error {
 	}
 	snap := map[string]any{}
 	for _, id := range []string{"p", "p/fan/a", "p/fan/b"} {
-		inst, err := db.Instances().Get(ctx, id)
+		inst, err := db.WorkflowRuns().Get(ctx, id)
 		if err != nil {
 			return err
 		}
-		st, err := db.Instances().State(ctx, id)
+		st, err := db.WorkflowRuns().State(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -161,7 +161,7 @@ func restartHelper(mode, dir string) error {
 		if err != nil {
 			return err
 		}
-		snap[id] = map[string]any{"instance": inst, "state": st, "runs": runs}
+		snap[id] = map[string]any{"workflow_run": inst, "state": st, "runs": runs}
 	}
 	maps, err := db.Maps().List(ctx, "p")
 	if err != nil {

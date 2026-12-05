@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react'
-import { type Instance, type InstanceDetail, enc, getJSON, postJSON } from '../api'
+import { type WorkflowRun, type WorkflowRunDetail, enc, getJSON, postJSON } from '../api'
 import { Link, LinkIcons, Status, Time } from '../components'
 import { GraphView } from '../graph/Graph'
-import { type InstanceTab, instancePath } from '../router'
+import { type WorkflowRunTab, workflowRunPath } from '../router'
 import { useChats } from '../useChats'
-import { useInstance } from '../useInstance'
+import { useWorkflowRun } from '../useWorkflowRun'
 import { ChatTable } from './Chats'
 import { Banner } from './Banner'
 import { Timeline } from './Timeline'
 
-export function InstancePage({ id, tab }: { id: string; tab: InstanceTab }) {
-  const { detail, error, live } = useInstance(id)
+export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }) {
+  const { detail, error, live } = useWorkflowRun(id)
 
   if (error && !detail) return <main className="page error">{error}</main>
   if (!detail) return <main className="page muted">Loading…</main>
 
-  const inst = detail.instance
+  const inst = detail.workflow_run
   return (
     <main className="page">
       {inst.parent_id && <Crumbs inst={inst} />}
@@ -30,7 +30,7 @@ export function InstancePage({ id, tab }: { id: string; tab: InstanceTab }) {
           id <code>{inst.id}</code>
         </span>
         <span>
-          definition <b>{inst.definition}</b>
+          workflow <b>{inst.workflow}</b>
         </span>
         <span>
           status <Status status={inst.status} />
@@ -38,19 +38,19 @@ export function InstancePage({ id, tab }: { id: string; tab: InstanceTab }) {
         <span>
           started <Time at={inst.created_at} />
         </span>
-        <InstanceActions inst={inst} interrupting={!!detail.state?.interrupted} />
+        <WorkflowRunActions inst={inst} interrupting={!!detail.state?.interrupted} />
         <span className={'live ' + (live ? 'on' : 'off')} title="live updates">
           {live ? '● live' : '○ reconnecting'}
         </span>
       </div>
       <Budgets detail={detail} />
       <Banner detail={detail} />
-      <InstanceChats id={id} />
+      <WorkflowRunChats id={id} />
       <nav className="tabs">
-        <Link to={instancePath(id)} className={'tab' + (tab === 'timeline' ? ' on' : '')}>
+        <Link to={workflowRunPath(id)} className={'tab' + (tab === 'timeline' ? ' on' : '')}>
           Timeline
         </Link>
-        <Link to={instancePath(id, 'graph')} className={'tab' + (tab === 'graph' ? ' on' : '')}>
+        <Link to={workflowRunPath(id, 'graph')} className={'tab' + (tab === 'graph' ? ' on' : '')}>
           Graph
         </Link>
       </nav>
@@ -60,29 +60,29 @@ export function InstancePage({ id, tab }: { id: string; tab: InstanceTab }) {
 }
 
 // Crumbs lead from a map child to its item in the parent.
-function Crumbs({ inst }: { inst: Instance }) {
+function Crumbs({ inst }: { inst: WorkflowRun }) {
   const parent = useSubject(inst.parent_id as string)
   return (
     <div className="crumbs">
-      <Link to={instancePath(inst.parent_id as string)} title={inst.parent_id}>
+      <Link to={workflowRunPath(inst.parent_id as string)} title={inst.parent_id}>
         {parent || inst.parent_id}
       </Link>
       {' ▸ '}
       <code>
         {inst.parent_node}[{inst.key}]
       </code>
-      {' ▸ '}this {inst.definition}
+      {' ▸ '}this {inst.workflow}
     </div>
   )
 }
 
-// useSubject is the subject of another instance, "" until loaded.
+// useSubject is the subject of another workflow run, "" until loaded.
 function useSubject(id: string): string {
   const [subject, setSubject] = useState('')
   useEffect(() => {
     const ctl = new AbortController()
-    getJSON<InstanceDetail>(`/api/instances/${enc(id)}`, ctl.signal)
-      .then((d) => setSubject(d.instance.subject))
+    getJSON<WorkflowRunDetail>(`/api/workflow-runs/${enc(id)}`, ctl.signal)
+      .then((d) => setSubject(d.workflow_run.subject))
       .catch(() => {})
     return () => ctl.abort()
   }, [id])
@@ -90,9 +90,9 @@ function useSubject(id: string): string {
 }
 
 // Budgets shows each budget as name used/max, red when full.
-function Budgets({ detail }: { detail: InstanceDetail }) {
+function Budgets({ detail }: { detail: WorkflowRunDetail }) {
   const used = detail.state?.budgets ?? {}
-  const items = detail.definition.nodes
+  const items = detail.workflow.nodes
     .filter((n) => n.budget && n.budget_max)
     .map((n) => ({ name: n.budget as string, max: n.budget_max as number }))
     .filter((b, i, all) => all.findIndex((x) => x.name === b.name) === i)
@@ -111,25 +111,25 @@ function Budgets({ detail }: { detail: InstanceDetail }) {
   )
 }
 
-// The stop actions of a running instance (POST /api/instances/{id}/interrupt
+// The stop actions of a running workflow run (POST /api/workflow-runs/{id}/interrupt
 // and /terminate), each confirmed first. The view follows the change
 // through the live updates; an error (404, 409: already ended) is shown.
 const stopActions = {
   interrupt: {
     label: 'Interrupt',
     confirm:
-      "Interrupt this instance? The node in progress leaves through the port 'interrupted' and the workflow's " +
-      "interrupted handler runs, if it has one; its map children are interrupted too. The instance then ends interrupted.",
+      "Interrupt this workflow run? The node in progress leaves through the port 'interrupted' and the workflow's " +
+      "interrupted handler runs, if it has one; its map children are interrupted too. The workflow run then ends interrupted.",
   },
   terminate: {
     label: 'Terminate',
     confirm:
-      'Terminate this instance? It stops immediately, for good: no handler runs, the work in progress is cancelled ' +
-      'and its map children are terminated too. The instance ends terminated.',
+      'Terminate this workflow run? It stops immediately, for good: no handler runs, the work in progress is cancelled ' +
+      'and its map children are terminated too. The workflow run ends terminated.',
   },
 } as const
 
-function InstanceActions({ inst, interrupting }: { inst: Instance; interrupting: boolean }) {
+function WorkflowRunActions({ inst, interrupting }: { inst: WorkflowRun; interrupting: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   if (inst.status !== 'running') return inst.parent_id ? null : <ArchiveAction inst={inst} />
@@ -137,14 +137,14 @@ function InstanceActions({ inst, interrupting }: { inst: Instance; interrupting:
     if (!window.confirm(stopActions[action].confirm)) return
     setBusy(true)
     setError('')
-    postJSON<Instance>(`/api/instances/${enc(inst.id)}/${action}`, {})
+    postJSON<WorkflowRun>(`/api/workflow-runs/${enc(inst.id)}/${action}`, {})
       .catch((e: Error) => setError(`${stopActions[action].label}: ${e.message}`))
       .finally(() => setBusy(false))
   }
   return (
-    <span className="instance-actions">
+    <span className="workflow-run-actions">
       {interrupting ? (
-        <span className="status status-interrupted" title="the instance took an interrupt: its interrupted handler runs">
+        <span className="status status-interrupted" title="the workflow run took an interrupt: its interrupted handler runs">
           interrupting…
         </span>
       ) : (
@@ -161,25 +161,25 @@ function InstanceActions({ inst, interrupting }: { inst: Instance; interrupting:
 }
 
 // ArchiveAction archives or unarchives a finished root (POST
-// /api/instances/{id}/archive and /unarchive), confirmed first. The result
+// /api/workflow-runs/{id}/archive and /unarchive), confirmed first. The result
 // is kept locally: archiving emits no live update.
-function ArchiveAction({ inst }: { inst: Instance }) {
-  // the result of our own call, until the instance itself says otherwise
+function ArchiveAction({ inst }: { inst: WorkflowRun }) {
+  // the result of our own call, until the workflow run itself says otherwise
   const [own, setOwn] = useState<{ from: boolean; to: boolean } | null>(null)
   const archived = own && own.from === !!inst.archived ? own.to : !!inst.archived
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const act = (action: 'archive' | 'unarchive') => {
-    if (action === 'archive' && !window.confirm('Archive this instance? It leaves the instance list until you unarchive it.')) return
+    if (action === 'archive' && !window.confirm('Archive this workflow run? It leaves the workflow run list until you unarchive it.')) return
     setBusy(true)
     setError('')
-    postJSON<Instance>(`/api/instances/${enc(inst.id)}/${action}`, {})
+    postJSON<WorkflowRun>(`/api/workflow-runs/${enc(inst.id)}/${action}`, {})
       .then((i) => setOwn({ from: !!inst.archived, to: !!i.archived }))
       .catch((e: Error) => setError(`${action === 'archive' ? 'Archive' : 'Unarchive'}: ${e.message}`))
       .finally(() => setBusy(false))
   }
   return (
-    <span className="instance-actions">
+    <span className="workflow-run-actions">
       {archived && <span className="tag archived">archived</span>}
       <button onClick={() => act(archived ? 'unarchive' : 'archive')} disabled={busy}>
         {archived ? 'Unarchive' : 'Archive'}
@@ -189,14 +189,14 @@ function ArchiveAction({ inst }: { inst: Instance }) {
   )
 }
 
-// InstanceChats is the instance's Chats tab: collapsed, with the count.
-function InstanceChats({ id }: { id: string }) {
+// WorkflowRunChats is the workflow run's Chats tab: collapsed, with the count.
+function WorkflowRunChats({ id }: { id: string }) {
   const { list } = useChats(id)
   if (!list || list.length === 0) return null
   return (
-    <details className="instance-chats">
+    <details className="workflow-run-chats">
       <summary>Chats ({list.length})</summary>
-      <ChatTable list={list} showInstance={false} />
+      <ChatTable list={list} showWorkflowRun={false} />
     </details>
   )
 }

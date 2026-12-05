@@ -1,19 +1,19 @@
-// Live instance detail: the SSE stream is opened first and the snapshot
+// Live workflow run detail: the SSE stream is opened first and the snapshot
 // loaded on every (re)connect; events that arrive while the snapshot is
 // loading are applied on top of it, so no change is lost.
 import { useEffect, useRef, useState } from 'react'
-import { type Instance, type InstanceDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
+import { type WorkflowRun, type WorkflowRunDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
 
 type Change =
   | { kind: 'node_run'; data: NodeRun }
   | { kind: 'state'; data: State }
   | { kind: 'map'; data: MapExpansion }
-  | { kind: 'instance'; data: Instance }
+  | { kind: 'workflow run'; data: WorkflowRun }
 
-export function apply(d: InstanceDetail, c: Change): InstanceDetail {
+export function apply(d: WorkflowRunDetail, c: Change): WorkflowRunDetail {
   switch (c.kind) {
     case 'node_run': {
-      const runs = d.node_runs.filter((r) => !(r.node === c.data.node && r.visit === c.data.visit))
+      const runs = d.node_runs.filter((r) => !(r.node === c.data.node && r.number === c.data.number))
       return { ...d, node_runs: [...runs, c.data] }
     }
     case 'state':
@@ -22,19 +22,19 @@ export function apply(d: InstanceDetail, c: Change): InstanceDetail {
       const maps = d.maps.filter((m) => m.node !== c.data.node)
       return { ...d, maps: [...maps, c.data] }
     }
-    case 'instance':
-      // the stream carries the stored instance; keep what the CP derives
+    case 'workflow run':
+      // the stream carries the stored workflow run; keep what the CP derives
       // when it serves one (attention, links, title)
-      return { ...d, instance: { ...d.instance, ...c.data } }
+      return { ...d, workflow_run: { ...d.workflow_run, ...c.data } }
   }
 }
 
-export function useInstance(id: string): { detail: InstanceDetail | null; error: string; live: boolean } {
-  const [detail, setDetail] = useState<InstanceDetail | null>(null)
+export function useWorkflowRun(id: string): { detail: WorkflowRunDetail | null; error: string; live: boolean } {
+  const [detail, setDetail] = useState<WorkflowRunDetail | null>(null)
   const [error, setError] = useState('')
   const [live, setLive] = useState(false)
   const runningRef = useRef(false)
-  const running = detail?.instance.status === 'running'
+  const running = detail?.workflow_run.status === 'running'
   useEffect(() => {
     runningRef.current = running
   }, [running])
@@ -43,12 +43,12 @@ export function useInstance(id: string): { detail: InstanceDetail | null; error:
     let closed = false
     let pending: Change[] | null = null
     let ctl: AbortController | null = null
-    const es = new EventSource(`/api/instances/${enc(id)}/stream`)
+    const es = new EventSource(`/api/workflow-runs/${enc(id)}/stream`)
     const load = () => {
       ctl?.abort()
       ctl = new AbortController()
       pending = []
-      getJSON<InstanceDetail>(`/api/instances/${enc(id)}`, ctl.signal)
+      getJSON<WorkflowRunDetail>(`/api/workflow-runs/${enc(id)}`, ctl.signal)
         .then((snap) => {
           if (closed) return
           const buffered = pending ?? []
@@ -69,7 +69,7 @@ export function useInstance(id: string): { detail: InstanceDetail | null; error:
       load()
     }
     es.onerror = () => setLive(false)
-    for (const kind of ['node_run', 'state', 'map', 'instance'] as const) {
+    for (const kind of ['node_run', 'state', 'map', 'workflow run'] as const) {
       es.addEventListener(kind, (ev) => {
         const c = { kind, data: JSON.parse((ev as MessageEvent<string>).data) } as Change
         if (pending) pending.push(c)

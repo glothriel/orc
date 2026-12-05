@@ -13,17 +13,17 @@ import (
 // right after the run), so the workflow never sees it, and works in a
 // read-only snapshot of the run's workspace.
 type Chat struct {
-	ID         string
-	InstanceID string
-	Node       string
-	Visit      int
+	ID            string
+	WorkflowRunID string
+	Node          string
+	Number        int
 	// SourceJobID is the agent job of the node run.
 	SourceJobID       string
 	SnapshotSessionID string
 	// SessionID is the chat's own session, set after its first turn.
 	SessionID string
 	Edge      string
-	Runner    string
+	Agent     string
 	// Workspace is the run's workspace, every repository read-only.
 	Workspace WorkspaceRef
 	CreatedBy string
@@ -80,9 +80,9 @@ type ChatStore interface {
 	Put(ctx context.Context, c Chat) error
 	// Get returns ErrNotFound for an unknown chat.
 	Get(ctx context.Context, id string) (Chat, error)
-	// List returns the chats of an instance ("" for every chat), most
+	// List returns the chats of a workflow run ("" for every chat), most
 	// recently updated first.
-	List(ctx context.Context, instanceID string) ([]Chat, error)
+	List(ctx context.Context, workflowRunID string) ([]Chat, error)
 }
 
 // Feedback is an edge's request to send a chat agent's text to the

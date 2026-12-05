@@ -38,8 +38,8 @@ build machine, your laptop, several edges).
 - Several edges: one `edges:` entry and one `id` each; each edge lists the
   repositories it serves in `repos`.
 - Start the CP first, then the edges; an edge reconnects with backoff (1 s to 30 s) when the CP restarts.
-  A CP restart resumes unfinished instances.
-- `--start <definition>` also works on `orc cp`.
+  A CP restart resumes unfinished workflow runs.
+- `--start <workflow>` also works on `orc cp`.
 
 ```sh
 export ORC_UI_PASSWORD=... GITHUB_TOKEN=... ORC_EDGE_BUILD1_TOKEN=...
@@ -65,9 +65,9 @@ CP host:
 Edge host:
 
 - OS: Linux for `firecracker`; Linux or macOS for `host`.
-- `git`, and the agent runner on `PATH` (`claude-agent-acp`).
+- `git`, and the agent on `PATH` (`claude-agent-acp`).
 - Outbound to the CP's gRPC address. With `host`, also whatever git and the
-  runner reach themselves.
+  agent reach themselves.
 - Disk for `root` (default `~/.orc`: bare clones, worktrees, sandboxes).
 - `firecracker` only: `docker` (user in the `docker` group), `/dev/kvm`,
   `/dev/net/tun`, see [`sandboxes.md`](sandboxes.md). Root is not needed.

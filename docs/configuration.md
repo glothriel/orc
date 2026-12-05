@@ -15,7 +15,7 @@ Rules for both files:
 ```yaml
 listen: { http: "127.0.0.1:8080", grpc: "127.0.0.1:9090" }
 data_dir: data
-definitions_dir: definitions
+workflows_dir: workflows
 manifests_dir: manifests
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 edges:
@@ -31,8 +31,8 @@ dbos: { poll_interval: 1s }
 | `listen.http` | none | Address of the HTTP API, the UI, `/hooks/` and `/healthz`. |
 | `listen.grpc` | `:9090` | gRPC address edges connect to (`orc cp`; `orc dev` runs the edge in-process). |
 | `data_dir` | `data` | SQLite database and DBOS state. |
-| `definitions_dir` | required | Workflow definitions, `lib/`, `projects.yaml` and central manifests. Usually a checkout of the config repository. |
-| `manifests_dir` | `manifests` | Central [manifests](manifest.md), relative to `definitions_dir`, no `..`. |
+| `workflows_dir` | required | Workflows, `lib/`, `projects.yaml` and central manifests. Usually a checkout of the config repository. |
+| `manifests_dir` | `manifests` | Central [manifests](manifest.md), relative to `workflows_dir`, no `..`. |
 | `auth.username` | none | HTTP Basic user for the API and UI. |
 | `auth.password_env` | required unless `auth.proxy` is set | Variable with the password. Without it, Basic is off. |
 | `auth.proxy` | none | Trust an authenticating proxy: `email_header` (e.g. `X-Forwarded-Email`), `groups_header`, `emails`, `groups`. A request carrying the email header is allowed when its email or a group is listed; both lists empty allows any email. orc trusts these headers, so run it only behind the proxy and pass `/hooks/` through unauthenticated (webhooks carry their own secrets). |
@@ -84,12 +84,12 @@ root: ~/.orc
 max_jobs: 4
 git_url: "https://github.com/{repo}.git"
 repos: [acme/api, acme/web]
-runners:
+agents:
   claude: { command: claude-agent-acp, args: [], env: {} }
 sandbox:
   driver: host
   services: [anthropic, git]
-  firecracker: { rootfs: ghcr.io/acme/orc-guest:latest, vcpus: 2, memory_mib: 2048 }
+  firecracker: { rootfs: ghcr.io/acme/orc-sandboxd:latest, vcpus: 2, memory_mib: 2048 }
 ```
 
 | Key | Default | Meaning |
@@ -99,10 +99,10 @@ sandbox:
 | `cp.token_env` | required (same) | Variable with this edge's token (the CP's `edges[].token_env` value). |
 | `root` | `~/.orc` | Working directory: clones, worktrees, `sandboxes/`. |
 | `max_jobs` | `4` | Jobs run at once. |
-| `git_url` | `https://github.com/{repo}.git` | Clone URL template with `{repo}` as the instances' sandboxes see it. A local path (`./remotes/{repo}.git`) only works with the `host` driver. |
+| `git_url` | `https://github.com/{repo}.git` | Clone URL template with `{repo}` as the workflow runs' sandboxes see it. A local path (`./remotes/{repo}.git`) only works with the `host` driver. |
 | `repos` | none | Repositories the edge serves (`org/name` or `org/*`). |
-| `runners.<name>.command` | none | Agent command, speaking ACP; a bare name is looked up on `PATH`, a path is relative to the file. |
-| `runners.<name>.args`, `.env` | none | Arguments and extra environment of the command. |
+| `agents.<name>.command` | none | Agent command, speaking ACP; a bare name is looked up on `PATH`, a path is relative to the file. |
+| `agents.<name>.args`, `.env` | none | Arguments and extra environment of the command. |
 | `sandbox.driver` | `host` | `host` (a process of the edge's user, no isolation) or `firecracker` (a microVM). See [sandboxes](setup/sandboxes.md). |
 | `sandbox.services` | none | `egress` service names a sandbox may call. |
 | `sandbox.firecracker.rootfs` | `ghcr.io/glothriel/orc/sandbox-rootfs:<version>` (`local:sandbox-rootfs` in a dev build) | Root filesystem artifact (the `sandbox` image as ext4); `local:<name>` names a cache entry. Build your own: [sandboxes](setup/sandboxes.md). |
@@ -128,7 +128,7 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 | `jira.webhook_token_env` | CP | Token in the Jira webhook URL. |
 | `egress.<name>.value_env` | CP | Credential of an outside service (provider API keys). |
 
-Only the CP holds GitHub, Jira and provider credentials; an edge holds only its own token. (Exception: `runners.*.env` with the `host` driver is plain configuration on the edge, see [models](integrations/models.md).)
+Only the CP holds GitHub, Jira and provider credentials; an edge holds only its own token. (Exception: `agents.*.env` with the `host` driver is plain configuration on the edge, see [models](integrations/models.md).)
 
 ## Troubleshooting
 
@@ -152,4 +152,4 @@ Only the CP holds GitHub, Jira and provider credentials; an edge holds only its 
 
 **`github.app_id_env needs github.repos`**: the installation is looked up through the first repository (or organization) of the list.
 
-**Nothing starts for a pull request or issue**: the trigger's `match` does not hold, or the repository is not in `github.repos`; see [events](events.md). Run `orc validate <dir> --config orc.yaml` to check definitions.
+**Nothing starts for a pull request or issue**: the trigger's `match` does not hold, or the repository is not in `github.repos`; see [events](events.md). Run `orc validate <dir> --config orc.yaml` to check workflows.

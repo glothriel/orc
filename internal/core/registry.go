@@ -13,7 +13,7 @@ type Lookup[T any] interface {
 }
 
 // Registry is a generic name -> implementation registry used for node
-// types, job handlers, event sources and agent runners. Registries are
+// types, job handlers, event sources and agents. Registries are
 // values created in the composition root; there are no global registries.
 type Registry[T any] struct {
 	mu    sync.RWMutex
@@ -30,7 +30,7 @@ func (r *Registry[T]) Register(name string, v T) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if name == "" {
-		return fmt.Errorf("register: empty name: %w", ErrInvalidDefinition)
+		return fmt.Errorf("register: empty name: %w", ErrInvalidWorkflow)
 	}
 	if _, ok := r.items[name]; ok {
 		return fmt.Errorf("register %q: %w", name, ErrAlreadyExists)

@@ -32,12 +32,12 @@ type DispatcherDeps struct {
 	Logger    *slog.Logger
 }
 
-// Dispatcher runs jobs on edges from a workflow (core.JobRunner).
+// Dispatcher runs jobs on edges from a workflow (core.JobDispatcher).
 type Dispatcher struct {
 	d DispatcherDeps
 }
 
-var _ core.JobRunner = (*Dispatcher)(nil)
+var _ core.JobDispatcher = (*Dispatcher)(nil)
 
 // NewDispatcher returns a dispatcher.
 func NewDispatcher(d DispatcherDeps) *Dispatcher {
@@ -79,7 +79,7 @@ func (s *Dispatcher) Run(ctx context.Context, d core.Durable, req core.JobReques
 	}
 }
 
-// interrupted cancels a job whose instance was interrupted before it
+// interrupted cancels a job whose workflow run was interrupted before it
 // waited for the result (core.ErrInterrupted), in a durable step, and
 // returns the cancellation as its result.
 func (s *Dispatcher) interrupted(ctx context.Context, d core.Durable, jobID string) (core.JobResult, error) {
@@ -94,7 +94,7 @@ func (s *Dispatcher) interrupted(ctx context.Context, d core.Durable, jobID stri
 // Cancel finishes an unfinished job with an error result: the job store
 // keeps the first result, so the job is not sent again (Unfinished) and a
 // result the edge reports later is ignored. The result is delivered to
-// the instance, so a Run waiting for it returns. The edge is asked to
+// the workflow run, so a Run waiting for it returns. The edge is asked to
 // stop the job (CPMessage.Cancel); an edge that is not connected misses
 // that and its late result is ignored.
 func (s *Dispatcher) Cancel(ctx context.Context, jobID string) error {
@@ -139,14 +139,14 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 	if err != nil {
 		return core.Job{}, err
 	}
-	job := core.Job{ID: req.ID, InstanceID: req.InstanceID, Kind: req.Kind, Edge: edge,
+	job := core.Job{ID: req.ID, WorkflowRunID: req.WorkflowRunID, Kind: req.Kind, Edge: edge,
 		Workspace: req.Workspace, Params: req.Params, CreatedAt: s.d.Clock.Now()}
 	if err := s.d.Jobs.Put(ctx, job); err != nil {
 		return core.Job{}, fmt.Errorf("store job: %w", err)
 	}
 	if edge != "" {
 		for _, key := range affinityKeys(req.Workspace, edge) {
-			if err := s.d.Affinity.Put(ctx, req.InstanceID, key, edge); err != nil {
+			if err := s.d.Affinity.Put(ctx, req.WorkflowRunID, key, edge); err != nil {
 				return core.Job{}, fmt.Errorf("store affinity: %w", err)
 			}
 		}
@@ -177,25 +177,25 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 }
 
 // pick chooses the edge: the edge requested by the job (session
-// continuation), the (instance, repo) affinity of the workspace's
+// continuation), the (workflow run, repo) affinity of the workspace's
 // worktrees on branches, then the least busy edge that has every
 // repository.
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
 	var params struct {
-		Edge   string `json:"edge"`
-		Runner string `json:"runner"`
+		Edge  string `json:"edge"`
+		Agent string `json:"agent"`
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return "", fmt.Errorf("job params: %w", err)
 		}
 	}
-	runner := ""
+	agent := ""
 	if req.Kind == "agent" {
-		runner = params.Runner
+		agent = params.Agent
 	}
 	if params.Edge != "" {
-		return params.Edge, s.checkRunner(params.Edge, runner)
+		return params.Edge, s.checkAgent(params.Edge, agent)
 	}
 	// the worktrees on branches of the workspace must all live on one edge
 	found := ""
@@ -203,7 +203,7 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		if r.Branch == "" {
 			continue
 		}
-		edge, err := s.d.Affinity.Get(ctx, req.InstanceID, r.Repo)
+		edge, err := s.d.Affinity.Get(ctx, req.WorkflowRunID, r.Repo)
 		if errors.Is(err, core.ErrNotFound) {
 			continue
 		}
@@ -216,19 +216,19 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		found = edge
 	}
 	if found != "" {
-		return found, s.checkRunner(found, runner)
+		return found, s.checkAgent(found, agent)
 	}
-	return s.d.Registry.choose(req.Workspace, runner), nil
+	return s.d.Registry.choose(req.Workspace, agent), nil
 }
 
-// checkRunner fails when the edge is connected and lacks the runner; an
-// edge that is not connected is not checked (its runners are unknown).
-func (s *Dispatcher) checkRunner(edge, runner string) error {
-	if runner == "" {
+// checkAgent fails when the edge is connected and lacks the agent; an
+// edge that is not connected is not checked (its agents are unknown).
+func (s *Dispatcher) checkAgent(edge, agent string) error {
+	if agent == "" {
 		return nil
 	}
-	if has, known := s.d.Registry.hasRunner(edge, runner); known && !has {
-		return fmt.Errorf("edge %s has no runner %s", edge, runner)
+	if has, known := s.d.Registry.hasAgent(edge, agent); known && !has {
+		return fmt.Errorf("edge %s has no agent %s", edge, agent)
 	}
 	return nil
 }

@@ -93,12 +93,12 @@ func (s *JobEvents) After(ctx context.Context, jobID string, after int64) ([]cor
 // Affinity is the SQLite core.AffinityStore.
 type Affinity struct{ d *DB }
 
-// Get returns the edge of an (instance, repo) pair.
-func (s *Affinity) Get(ctx context.Context, instanceID, repo string) (string, error) {
+// Get returns the edge of an (workflow run, repo) pair.
+func (s *Affinity) Get(ctx context.Context, workflowRunID, repo string) (string, error) {
 	var edge string
-	err := s.d.db.QueryRowContext(ctx, `SELECT edge FROM affinity WHERE instance_id = ? AND repo = ?`, instanceID, repo).Scan(&edge)
+	err := s.d.db.QueryRowContext(ctx, `SELECT edge FROM affinity WHERE workflow_run_id = ? AND repo = ?`, workflowRunID, repo).Scan(&edge)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("affinity %s/%s: %w", instanceID, repo, core.ErrNotFound)
+		return "", fmt.Errorf("affinity %s/%s: %w", workflowRunID, repo, core.ErrNotFound)
 	}
 	if err != nil {
 		return "", fmt.Errorf("affinity: %w", err)
@@ -106,16 +106,16 @@ func (s *Affinity) Get(ctx context.Context, instanceID, repo string) (string, er
 	return edge, nil
 }
 
-// Put records the edge of an (instance, repo) pair.
-func (s *Affinity) Put(ctx context.Context, instanceID, repo, edge string) error {
+// Put records the edge of an (workflow run, repo) pair.
+func (s *Affinity) Put(ctx context.Context, workflowRunID, repo, edge string) error {
 	return s.d.exec(ctx, "put affinity",
-		`INSERT INTO affinity (instance_id, repo, edge) VALUES (?, ?, ?)
-		 ON CONFLICT (instance_id, repo) DO UPDATE SET edge = excluded.edge`, instanceID, repo, edge)
+		`INSERT INTO affinity (workflow_run_id, repo, edge) VALUES (?, ?, ?)
+		 ON CONFLICT (workflow_run_id, repo) DO UPDATE SET edge = excluded.edge`, workflowRunID, repo, edge)
 }
 
-// Edges returns the distinct edges of an instance, sorted.
-func (s *Affinity) Edges(ctx context.Context, instanceID string) ([]string, error) {
-	rows, err := s.d.db.QueryContext(ctx, `SELECT DISTINCT edge FROM affinity WHERE instance_id = ? ORDER BY edge`, instanceID)
+// Edges returns the distinct edges of a workflow run, sorted.
+func (s *Affinity) Edges(ctx context.Context, workflowRunID string) ([]string, error) {
+	rows, err := s.d.db.QueryContext(ctx, `SELECT DISTINCT edge FROM affinity WHERE workflow_run_id = ? ORDER BY edge`, workflowRunID)
 	if err != nil {
 		return nil, fmt.Errorf("affinity edges: %w", err)
 	}

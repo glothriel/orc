@@ -15,9 +15,9 @@ import (
 	ghfake "orc/internal/integrations/github/fake"
 )
 
-// stagesDefinition moves an issue through two stage labels: each node
+// stagesWorkflow moves an issue through two stage labels: each node
 // removes every stage:* label and adds its own.
-const stagesDefinition = `version: 1
+const stagesWorkflow = `version: 1
 name: stages
 output: { labels: "{{nodes.second.labels}}" }
 nodes:
@@ -37,7 +37,7 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-// TestStageLabels: a definition with two github.labels nodes runs to the
+// TestStageLabels: a workflow with two github.labels nodes runs to the
 // end on the fake GitHub; the issue keeps only the second stage label and
 // its unrelated labels.
 func TestStageLabels(t *testing.T) {
@@ -55,9 +55,9 @@ func TestStageLabels(t *testing.T) {
 	wctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	require.NoError(t, f.sys.host.Wait(wctx, id))
-	inst, err := f.sys.db.Instances().Get(ctx, id)
+	inst, err := f.sys.db.WorkflowRuns().Get(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 
 	is, ok := f.gh.Issue("org/api", n)
 	require.True(t, ok)

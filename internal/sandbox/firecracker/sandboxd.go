@@ -21,16 +21,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// guestEnv is the base environment of commands in the guest.
-var guestEnv = []string{ //nolint:gochecknoglobals // constant list
+// sandboxdEnv is the base environment of commands in the sandbox.
+var sandboxdEnv = []string{ //nolint:gochecknoglobals // constant list
 	"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 	"HOME=/root", "LANG=C.UTF-8", "TERM=dumb",
 }
 
-// ServeGuest is orc-guest, run by the guest's init once dockerd is up:
+// ServeSandboxd is orc-sandboxd, run by the sandbox's init once dockerd is up:
 // it forwards the services of the kernel command line and runs the
 // host's commands until ctx is done.
-func ServeGuest(ctx context.Context, cmdline string, logger *slog.Logger) error {
+func ServeSandboxd(ctx context.Context, cmdline string, logger *slog.Logger) error {
 	ports, err := parseForward(cmdline)
 	if err != nil {
 		return err
@@ -48,7 +48,7 @@ func ServeGuest(ctx context.Context, cmdline string, logger *slog.Logger) error 
 		return err
 	}
 	go func() { <-ctx.Done(); _ = lis.Close() }()
-	logger.Info("orc-guest ready", "forward", ports)
+	logger.Info("orc-sandboxd ready", "forward", ports)
 	for {
 		c, err := lis.Accept()
 		if err != nil {
@@ -136,14 +136,14 @@ func serveExec(c io.ReadWriteCloser) error {
 		return send(frameExit, b[:])
 	}
 	if len(req.Args) == 0 {
-		return exit(0) // a ping: the guest is ready
+		return exit(0) // a ping: the sandbox is ready
 	}
 	cmd := exec.Command(req.Args[0], req.Args[1:]...) //nolint:gosec // the host's command
 	cmd.Dir = req.Dir
 	if cmd.Dir == "" {
 		cmd.Dir = "/root"
 	}
-	cmd.Env = append([]string(nil), guestEnv...)
+	cmd.Env = append([]string(nil), sandboxdEnv...)
 	keys := make([]string, 0, len(req.Env))
 	for k := range req.Env {
 		keys = append(keys, k)

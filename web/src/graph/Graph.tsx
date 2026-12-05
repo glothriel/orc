@@ -1,10 +1,10 @@
-// The Graph tab: the definition laid out top-down, colored by what
-// happened (legend), with the visits of a clicked node beside it.
+// The Graph tab: the workflow laid out top-down, colored by what
+// happened (legend), with the node runs of a clicked node beside it.
 import { useEffect, useMemo, useState } from 'react'
-import type { InstanceDetail } from '../api'
+import type { WorkflowRunDetail } from '../api'
 import { NodePanel } from '../NodePanel'
 import { type Layout, type Point, layout, layoutKey } from './layout'
-import { visitInfo } from './visits'
+import { nodeRunInfo } from './nodeRuns'
 
 // path draws an ELK spline: cubic Béziers from the start point, lines for
 // any rest.
@@ -38,19 +38,19 @@ function Legend() {
       </span>
       <span>
         <i className="lg ok" />
-        visited, last visit ok (red dot = earlier failed visits, recovered)
+        ran, last node run ok (red dot = earlier failed node runs, recovered)
       </span>
       <span>
         <i className="lg none" />
-        never visited
+        never run
       </span>
-      <span>×N = visits · solid edge = taken</span>
+      <span>×N = node runs · solid edge = taken</span>
     </div>
   )
 }
 
-function GraphSVG({ detail, lay, selected, onSelect }: { detail: InstanceDetail; lay: Layout; selected: string | null; onSelect: (id: string) => void }) {
-  const info = useMemo(() => visitInfo(detail), [detail])
+function GraphSVG({ detail, lay, selected, onSelect }: { detail: WorkflowRunDetail; lay: Layout; selected: string | null; onSelect: (id: string) => void }) {
+  const info = useMemo(() => nodeRunInfo(detail), [detail])
   const taken = (e: Layout['edges'][number]) => e.ports.some((p) => info.taken.has(`${e.from}:${p}`))
   // taken edges are drawn last, over the others
   const edges = [...lay.edges].sort((a, b) => Number(taken(a)) - Number(taken(b)))
@@ -74,7 +74,7 @@ function GraphSVG({ detail, lay, selected, onSelect }: { detail: InstanceDetail;
       {lay.nodes.map((b) => {
         const n = info.nodes.get(b.id)
         if (!n) return null
-        const kind = detail.definition.nodes.find((x) => x.id === b.id)?.type ?? ''
+        const kind = detail.workflow.nodes.find((x) => x.id === b.id)?.type ?? ''
         return (
           <g key={b.id} className={'gn ' + n.state} onClick={() => onSelect(b.id)}>
             <title>{`${b.id} (${kind})`}</title>
@@ -83,9 +83,9 @@ function GraphSVG({ detail, lay, selected, onSelect }: { detail: InstanceDetail;
             <text x={b.x + 8} y={b.y + 19} className="label">
               {b.id}
             </text>
-            {n.visits > 1 && (
-              <text x={b.x + b.width - 6} y={b.y + 19} textAnchor="end" className="visits">
-                ×{n.visits}
+            {n.nodeRuns > 1 && (
+              <text x={b.x + b.width - 6} y={b.y + 19} textAnchor="end" className="node-runs">
+                ×{n.nodeRuns}
               </text>
             )}
             {n.fails > 0 && (
@@ -103,23 +103,23 @@ function GraphSVG({ detail, lay, selected, onSelect }: { detail: InstanceDetail;
   )
 }
 
-export function GraphView({ detail }: { detail: InstanceDetail }) {
+export function GraphView({ detail }: { detail: WorkflowRunDetail }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [lay, setLay] = useState<{ key: string; layout: Layout } | null>(null)
   // laid out once per graph shape, not on every status change
-  const key = layoutKey(detail.definition)
+  const key = layoutKey(detail.workflow)
   useEffect(() => {
     let cancelled = false
-    layout(detail.definition).then((l) => {
+    layout(detail.workflow).then((l) => {
       if (!cancelled) setLay({ key, layout: l })
     })
     return () => {
       cancelled = true
     }
-    // the definition object changes on every update; key captures its shape
+    // the workflow object changes on every update; key captures its shape
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  const node = selected ? detail.definition.nodes.find((n) => n.id === selected) : undefined
+  const node = selected ? detail.workflow.nodes.find((n) => n.id === selected) : undefined
   return (
     <>
       <Legend />
@@ -135,7 +135,7 @@ export function GraphView({ detail }: { detail: InstanceDetail }) {
           {node ? (
             <NodePanel key={node.id} detail={detail} node={node} onClose={() => setSelected(null)} />
           ) : (
-            <span className="muted">click a node to see its visits</span>
+            <span className="muted">click a node to see its node runs</span>
           )}
         </aside>
       </div>

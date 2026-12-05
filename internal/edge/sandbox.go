@@ -23,7 +23,7 @@ import (
 
 // ServiceDriver decorates a sandbox driver with the edge's services
 // (core.ServiceSandboxes): the egress services, each tunnelled to the CP,
-// and the edge's own (Local, such as core.OrcService), each served inside
+// and the tool server (Local, core.ToolServer), each served inside
 // every sandbox at its own address. They take only the tokens the
 // sandbox granted and has not revoked: random secrets the edge hands to
 // the commands that need them. Processes on the host that know none get

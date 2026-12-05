@@ -309,7 +309,7 @@ func (s *Source) Webhook(ctx context.Context, headers map[string][]string, body 
 }
 
 // Fetch reads a pull request (its reviews with their comments, issue
-// comments, labels and the GitHub Actions result of its head commit) or
+// comments, labels and the GitHub workflow run result of its head commit) or
 // an issue (title, body, comments and labels).
 func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnapshot, error) {
 	repo, n, err := splitTarget(ref.ID)

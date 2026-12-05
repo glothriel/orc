@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
-import type { InstanceLink } from './api'
+import type { WorkflowRunLink } from './api'
 import { navigate } from './router'
 import { age, formatTime, hhmm, useNow } from './time'
 
@@ -51,7 +51,7 @@ const LINK_ICONS: Record<string, ReactNode> = {
 }
 
 // LinkIcon shows an external link as the icon of its system and kind, the label as tooltip, and ↗ for unknown pairs.
-export function LinkIcon({ link, stopPropagation }: { link: InstanceLink; stopPropagation?: boolean }) {
+export function LinkIcon({ link, stopPropagation }: { link: WorkflowRunLink; stopPropagation?: boolean }) {
   const icon = LINK_ICONS[`${link.system ?? ''}/${link.kind ?? ''}`] ?? '↗'
   return (
     <a
@@ -68,7 +68,7 @@ export function LinkIcon({ link, stopPropagation }: { link: InstanceLink; stopPr
   )
 }
 
-export function LinkIcons({ links, stopPropagation }: { links?: InstanceLink[]; stopPropagation?: boolean }) {
+export function LinkIcons({ links, stopPropagation }: { links?: WorkflowRunLink[]; stopPropagation?: boolean }) {
   return (
     <>
       {links?.map((l) => (

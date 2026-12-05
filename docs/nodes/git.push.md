@@ -6,7 +6,7 @@ Runs on an edge: commits what is left in the workspace's repository (when it is 
 
 | Key | Type | Required / default | Templated | Meaning |
 |---|---|---|---|---|
-| `message` | string | `<node>#<visit>` | yes | commit message, used only if there is something to commit |
+| `message` | string | `<node>#<number>` | yes | commit message, used only if there is something to commit |
 | `force` | true or false | `false` | yes | push with lease (`--force-with-lease`) instead of a plain push |
 
 ## Ports

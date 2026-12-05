@@ -1,10 +1,10 @@
-// The banner of an instance page by attention state: what blocks, since
+// The banner of a workflow run page by attention state: what blocks, since
 // when and what a human must do; the path when it bubbled from a child.
 import type { ReactNode } from 'react'
-import type { Attention, InstanceDetail, NodeRun } from '../api'
+import type { Attention, WorkflowRunDetail, NodeRun } from '../api'
 import { attentionOf, blockedWhy, currentRun, isFailed, nodeAt, ownFailure, recoveredIn } from '../attention'
 import { Filters, Link, LinkIcon, Since } from '../components'
-import { instancePath } from '../router'
+import { workflowRunPath } from '../router'
 
 function Row({ label, children }: { label?: string; children: ReactNode }) {
   return (
@@ -15,14 +15,14 @@ function Row({ label, children }: { label?: string; children: ReactNode }) {
   )
 }
 
-// Via is the path from this instance's map items down to the origin's node.
+// Via is the path from this workflow run's map items down to the origin's node.
 function Via({ a }: { a: Attention }) {
   if (!a.path?.length) return null
   return (
     <Row label="via">
       {a.path.map((p) => (
-        <span key={p.instance}>
-          <Link to={instancePath(p.instance)} title={p.instance}>
+        <span key={p.workflow_run}>
+          <Link to={workflowRunPath(p.workflow_run)} title={p.workflow_run}>
             <code>
               {p.node}[{p.key}]
             </code>
@@ -35,30 +35,30 @@ function Via({ a }: { a: Attention }) {
   )
 }
 
-// NodeAt is node#visit of the instance's own current run, else the node.
+// NodeAt is node#number of the workflow run's own current run, else the node.
 function NodeAt({ a, run }: { a: Attention; run?: NodeRun }) {
   return run ? (
     <code>
-      {run.node}#{run.visit}
+      {run.node}#{run.number}
     </code>
   ) : (
     <code>{a.node}</code>
   )
 }
 
-// lastError is the latest failed run that no later visit recovered,
-// leaving out the run named by skip (node#visit).
+// lastError is the latest failed run that no later node run recovered,
+// leaving out the run named by skip (node#number).
 function lastError(runs: NodeRun[], skip: string): NodeRun | undefined {
   let last: NodeRun | undefined
   for (const r of runs) {
-    if (!isFailed(r) || `${r.node}#${r.visit}` === skip || recoveredIn(runs, r) !== undefined) continue
+    if (!isFailed(r) || `${r.node}#${r.number}` === skip || recoveredIn(runs, r) !== undefined) continue
     if (!last || r.started_at >= last.started_at) last = r
   }
   return last
 }
 
-export function Banner({ detail }: { detail: InstanceDetail }) {
-  const inst = detail.instance
+export function Banner({ detail }: { detail: WorkflowRunDetail }) {
+  const inst = detail.workflow_run
   const a = attentionOf(inst)
   const bubbled = !!a.path?.length
   const run = bubbled ? undefined : currentRun(detail)
@@ -123,7 +123,7 @@ export function Banner({ detail }: { detail: InstanceDetail }) {
     case 'blocked': {
       const f = ownFailure(detail, a)
       // the error behind an exhausted budget is the last failure not recovered
-      const last = f && lastError(detail.node_runs, f.budget ? `${f.node}#${f.visit}` : '')
+      const last = f && lastError(detail.node_runs, f.budget ? `${f.node}#${f.number}` : '')
       const why = blockedWhy(f, a)
       return (
         <section className="banner blocked">
@@ -135,7 +135,7 @@ export function Banner({ detail }: { detail: InstanceDetail }) {
           {last && (
             <Row label="last error">
               <code>
-                {last.node}#{last.visit}
+                {last.node}#{last.number}
               </code>
               {last.error && last.error !== why ? `: ${last.error}` : ''}
             </Row>

@@ -123,7 +123,7 @@ func TestMessagesBothWays(t *testing.T) {
 	rec := newRecorder()
 	clock := sysmem.NewClock(time.Unix(0, 0))
 	srv, addr := serve(t, clock, rec)
-	job := core.Job{ID: "i/n/1", InstanceID: "i", Kind: "check", Edge: "e1", Params: json.RawMessage(`{"cmd":"true"}`),
+	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Kind: "check", Edge: "e1", Params: json.RawMessage(`{"cmd":"true"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", From: "main", Manifest: "base: x"}}}, CreatedAt: time.Unix(5, 0).UTC()}
 	rec.onConnect = func(ctx context.Context, info core.EdgeInfo) error {
 		return srv.SendTo(ctx, info.ID, core.CPMessage{Job: &job})
@@ -134,7 +134,7 @@ func TestMessagesBothWays(t *testing.T) {
 	_, err := c.Recv(ctx)
 	require.ErrorIs(t, err, core.ErrNotConnected)
 	require.ErrorIs(t, c.Send(ctx, core.EdgeMessage{Accepted: "j"}), core.ErrNotConnected)
-	require.NoError(t, c.Connect(ctx, core.EdgeInfo{ID: "e1", Version: "v", Runners: []string{"claude"}, ActiveJobs: 1}))
+	require.NoError(t, c.Connect(ctx, core.EdgeInfo{ID: "e1", Version: "v", Agents: []string{"claude"}, ActiveJobs: 1}))
 	<-rec.connected
 	m, err := c.Recv(ctx)
 	require.NoError(t, err)

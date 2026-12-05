@@ -276,7 +276,7 @@ type Register struct {
 	EdgeId        string                 `protobuf:"bytes,1,opt,name=edge_id,json=edgeId,proto3" json:"edge_id,omitempty"`
 	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
 	Repos         []string               `protobuf:"bytes,3,rep,name=repos,proto3" json:"repos,omitempty"`
-	Runners       []string               `protobuf:"bytes,4,rep,name=runners,proto3" json:"runners,omitempty"`
+	Agents        []string               `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`
 	ActiveJobs    int32                  `protobuf:"varint,5,opt,name=active_jobs,json=activeJobs,proto3" json:"active_jobs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -333,9 +333,9 @@ func (x *Register) GetRepos() []string {
 	return nil
 }
 
-func (x *Register) GetRunners() []string {
+func (x *Register) GetAgents() []string {
 	if x != nil {
-		return x.Runners
+		return x.Agents
 	}
 	return nil
 }
@@ -837,11 +837,11 @@ func (x *RepoRef) GetManifest() string {
 }
 
 type Job struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	InstanceId string                 `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	Kind       string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
-	Workspace  *Workspace             `protobuf:"bytes,4,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	WorkflowRunId string                 `protobuf:"bytes,2,opt,name=workflow_run_id,json=workflowRunId,proto3" json:"workflow_run_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Workspace     *Workspace             `protobuf:"bytes,4,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	// JSON object.
 	Params            []byte `protobuf:"bytes,5,opt,name=params,proto3" json:"params,omitempty"`
 	Edge              string `protobuf:"bytes,6,opt,name=edge,proto3" json:"edge,omitempty"`
@@ -887,9 +887,9 @@ func (x *Job) GetId() string {
 	return ""
 }
 
-func (x *Job) GetInstanceId() string {
+func (x *Job) GetWorkflowRunId() string {
 	if x != nil {
-		return x.InstanceId
+		return x.WorkflowRunId
 	}
 	return ""
 }
@@ -990,12 +990,12 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\x03job\x18\x01 \x01(\v2\v.orc.v1.JobH\x00R\x03job\x12(\n" +
 	"\x06cancel\x18\x02 \x01(\v2\x0e.orc.v1.CancelH\x00R\x06cancel\x12>\n" +
 	"\x0efeedback_reply\x18\x03 \x01(\v2\x15.orc.v1.FeedbackReplyH\x00R\rfeedbackReplyB\x05\n" +
-	"\x03msg\"\x8e\x01\n" +
+	"\x03msg\"\x8c\x01\n" +
 	"\bRegister\x12\x17\n" +
 	"\aedge_id\x18\x01 \x01(\tR\x06edgeId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x14\n" +
-	"\x05repos\x18\x03 \x03(\tR\x05repos\x12\x18\n" +
-	"\arunners\x18\x04 \x03(\tR\arunners\x12\x1f\n" +
+	"\x05repos\x18\x03 \x03(\tR\x05repos\x12\x16\n" +
+	"\x06agents\x18\x04 \x03(\tR\x06agents\x12\x1f\n" +
 	"\vactive_jobs\x18\x05 \x01(\x05R\n" +
 	"activeJobs\"!\n" +
 	"\bAccepted\x12\x15\n" +
@@ -1033,11 +1033,10 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
 	"\x04from\x18\x03 \x01(\tR\x04from\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
-	"\bmanifest\x18\x05 \x01(\tR\bmanifest\"\xd8\x01\n" +
+	"\bmanifest\x18\x05 \x01(\tR\bmanifest\"\xdf\x01\n" +
 	"\x03Job\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
-	"\vinstance_id\x18\x02 \x01(\tR\n" +
-	"instanceId\x12\x12\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
+	"\x0fworkflow_run_id\x18\x02 \x01(\tR\rworkflowRunId\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12/\n" +
 	"\tworkspace\x18\x04 \x01(\v2\x11.orc.v1.WorkspaceR\tworkspace\x12\x16\n" +
 	"\x06params\x18\x05 \x01(\fR\x06params\x12\x12\n" +

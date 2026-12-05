@@ -77,6 +77,6 @@ func TestVM(t *testing.T) {
 		lines = append(lines, sc.Text())
 	}
 	require.Contains(t, lines, "host got: from stdin")
-	require.Contains(t, lines, time.Now().Format("2006"), "the guest has the host's time")
+	require.Contains(t, lines, time.Now().Format("2006"), "the sandbox has the host's time")
 	require.Contains(t, lines, "docker-ok")
 }

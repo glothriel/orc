@@ -18,7 +18,7 @@ import (
 
 func TestEnsureLabels(t *testing.T) {
 	ctx := context.Background()
-	defs := []core.Definition{{Name: "a", Labels: []string{"x", "y"}}, {Name: "b", Labels: []string{"y", "z"}}, {Name: "c"}}
+	defs := []core.Workflow{{Name: "a", Labels: []string{"x", "y"}}, {Name: "b", Labels: []string{"y", "z"}}, {Name: "c"}}
 	setup := func(t *testing.T) (*fake.GitHub, *integrations) {
 		gh := fake.New(sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), "bot", "tok")
 		t.Cleanup(gh.Close)
@@ -44,7 +44,7 @@ func TestEnsureLabels(t *testing.T) {
 
 	t.Run("no github or no labels makes no call", func(t *testing.T) {
 		ensureLabels(ctx, &integrations{}, defs, slog.New(slog.DiscardHandler))
-		ensureLabelsWith(ctx, failingEnsurer{t}, []core.Definition{{Name: "a"}}, slog.New(slog.DiscardHandler))
+		ensureLabelsWith(ctx, failingEnsurer{t}, []core.Workflow{{Name: "a"}}, slog.New(slog.DiscardHandler))
 	})
 }
 

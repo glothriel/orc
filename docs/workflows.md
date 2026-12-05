@@ -1,30 +1,30 @@
 # Writing workflows
 
-A **workflow definition** is one YAML file in the definitions directory. orc
+A **workflow** is one YAML file in the workflows directory. orc
 runs it as a graph of **nodes**: each node does one thing (an agent turn, a
 check, a GitHub call, a wait for an event, ...) and leaves through a **port**;
 `on` maps ports to the next node. This page documents the file. The node
 types are in [nodes/](nodes/README.md), events in [events.md](events.md), the
 internals in [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md).
 
-Check a definition (or a whole directory) without running anything:
+Check a workflow (or a whole directory) without running anything:
 
 ```sh
-orc validate path/to/definitions        # every definition in the directory
-orc validate path/to/definitions/task.yaml
+orc validate path/to/workflows        # every workflow in the directory
+orc validate path/to/workflows/task.yaml
 ```
 
 Problems are printed as `file:line: message`.
 
-## The definitions directory
+## The workflows directory
 
 ```
-definitions/
-  task.yaml          one definition per file; the name equals the file name
+workflows/
+  task.yaml          one workflow per file; the name equals the file name
   prompts/           text files (referenced by templates and nodes)
   schemas/           JSON schemas (input, agent results)
   lib/               JavaScript helpers, available in templates and scripts
-  projects.yaml      Jira project -> repositories (not a definition)
+  projects.yaml      Jira project -> repositories (not a workflow)
 ```
 
 `projects.yaml` maps a Jira project key to a list of repositories
@@ -32,11 +32,11 @@ definitions/
 
 ### Hash pinning
 
-The hash of a definition covers its YAML **and every file** under
+The hash of a workflow covers its YAML **and every file** under
 `prompts/`, `schemas/`, `lib/` plus `projects.yaml`. When you change any of
-them, new instances start with the new hash; **a running instance stays
+them, new workflow runs start with the new hash; **a running workflow run stays
 pinned to the hash it started with** and never sees the change. To move an
-instance to a new version, start a new one.
+workflow run to a new version, start a new one.
 
 ## The file
 
@@ -59,7 +59,7 @@ nodes:
   bad: { type: end, status: failed }
 ```
 
-Unknown keys are errors. The **first node** in `nodes` is where the instance
+Unknown keys are errors. The **first node** in `nodes` is where the workflow run
 starts; every node must be reachable from it.
 
 ### Top-level keys
@@ -68,14 +68,14 @@ starts; every node must be reachable from it.
 | --- | --- | --- | --- |
 | `version` | number | yes | Must be `1`. |
 | `name` | string | yes | Must equal the file name without `.yaml`/`.yml`. |
-| `title` | string | no | Template of the instance title shown in the UI next to the subject, e.g. `"{{input.event.data.title}}"`. Only `input` is in scope; rendered by the control plane whenever it serves an instance. Empty when absent or when it does not render. |
-| `trigger` | mapping | no | Starts instances from events, see below. |
-| `input` | mapping | no | JSON schema of the instance input, inline or `{ $ref: schemas/x.json }` (the file must exist). Without it any input is accepted. |
-| `vars` | mapping | no | Initial instance variables (`vars.<name>` in expressions); changed by `set` and by `script` results. |
+| `title` | string | no | Template of the workflow run title shown in the UI next to the subject, e.g. `"{{input.event.data.title}}"`. Only `input` is in scope; rendered by the control plane whenever it serves a workflow run. Empty when absent or when it does not render. |
+| `trigger` | mapping | no | Starts workflow runs from events, see below. |
+| `input` | mapping | no | JSON schema of the workflow run input, inline or `{ $ref: schemas/x.json }` (the file must exist). Without it any input is accepted. |
+| `vars` | mapping | no | Initial workflow run variables (`vars.<name>` in expressions); changed by `set` and by `script` results. |
 | `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
 | `defaults` | mapping | no | Only `on` is allowed: ports every node falls back to. |
 | `workspace` | mapping | no | Default workspace of edge nodes, see [Workspace](#workspace). |
-| `output` | mapping | no | Templates rendered when the instance ends; the result of the instance. |
+| `output` | mapping | no | Templates rendered when the workflow run ends; the result of the workflow run. |
 | `nodes` | mapping | yes | Non-empty mapping of node id to node. |
 
 ### `trigger`
@@ -85,17 +85,17 @@ starts; every node must be reachable from it.
 | `on` | string | yes | An [event type](events.md#event-types). |
 | `match` | mapping | no | Filter on the event, see [match syntax](events.md#match). Values may be templates; `event` is the only name in scope. |
 
-When a matching event arrives and the definition has **no running instance
-for the same subject** (e.g. `jira:ABC-1`), orc starts one. The instance
+When a matching event arrives and the workflow has **no running workflow run
+for the same subject** (e.g. `jira:ABC-1`), orc starts one. The workflow run
 `input` is `{ subject, event }`: `input.subject` is the event subject and
 `input.event` the whole [event](events.md#the-event) (`input.event.data.*`).
 An input that the `input` schema rejects starts nothing (it is logged). The
-instance id is deterministic per event, so a redelivered event does not start
-a second instance. The event that started an instance counts as consumed:
-no `wait` of that instance takes it.
+workflow run id is deterministic per event, so a redelivered event does not start
+a second workflow run. The event that started a workflow run counts as consumed:
+no `wait` of that workflow run takes it.
 
-Instances can also be started with `POST /api/instances` or the UI, with an
-input of your own; such definitions may omit `trigger`.
+Workflow runs can also be started with `POST /api/workflow-runs` or the UI, with an
+input of your own; such workflows may omit `trigger`.
 
 ### Node ids
 
@@ -111,7 +111,7 @@ Every node has these keys; the rest depend on the `type`.
 | `on` | mapping port -> node id | per type | Where each port leads. A port the node type has and `on` and `defaults.on` both omit is an error. |
 | `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
 | `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
-| `workspace` | mapping | no | Overrides the definition's workspace for this node (edge nodes only; other types reject it). |
+| `workspace` | mapping | no | Overrides the workflow's workspace for this node (edge nodes only; other types reject it). |
 
 ### Ports
 
@@ -122,11 +122,11 @@ Two ports are special:
 - `failed` / `exhausted` record the `failure` value (below). A later success
   of the same node clears it.
 - `interrupted` exists on **every node except `end`** but is optional: when
-  `orc interrupt` (or the API) stops an instance gracefully, the node in
-  progress leaves through `interrupted`. With no route, the instance ends
+  `orc interrupt` (or the API) stops a workflow run gracefully, the node in
+  progress leaves through `interrupted`. With no route, the workflow run ends
   `interrupted`; with one, the route runs as ordinary nodes (any node, no
-  timeout) and whatever end it reaches, the instance ends `interrupted`.
-  `orc terminate` stops an instance for good and takes no route.
+  timeout) and whatever end it reaches, the workflow run ends `interrupted`.
+  `orc terminate` stops a workflow run for good and takes no route.
 
 ### `defaults.on`
 
@@ -144,10 +144,10 @@ budgets:
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `max` | integer >= 1 | yes | Visits allowed. |
-| `reset_on` | list of node ids | no | Visiting one of these nodes sets the counter back to zero. |
+| `max` | integer >= 1 | yes | Node runs allowed. |
+| `reset_on` | list of node ids | no | Running one of these nodes sets the counter back to zero. |
 
-A node with `budget: fix` counts a visit each time it runs. When the counter
+A node with `budget: fix` counts a node run each time it runs. When the counter
 has reached `max`, the node does **not run**: it leaves through the
 `exhausted` port instead (which must be connected, directly or through
 `defaults.on`) and `failure.budget` says which budget it was. Several nodes
@@ -175,7 +175,7 @@ same way before `set`.
 A cycle (a loop back to an earlier node) must pass through **a `wait` node
 or a node with a `budget`**, otherwise validation fails with
 `cycle without a budget or wait node`. `interrupted` edges do not count as
-cycle edges (an instance takes one at most once). A loop such as
+cycle edges (a workflow run takes one at most once). A loop such as
 `develop -> check -> fix -> check` is typically bounded by a budget on `fix`.
 
 ## Expressions and templates
@@ -200,17 +200,17 @@ label: "round {{vars.round}} of {{vars.max}}"  # mixed: the result is a string
   Keys that are not templated are literal, braces and all.
 - A template is checked while validating (it compiles, and `nodes.X`
   references name existing nodes). Whether it evaluates correctly depends on
-  the data and shows up when the instance runs.
+  the data and shows up when the workflow run runs.
 
 ### Scope
 
 | Name | Value |
 | --- | --- |
-| `input` | The instance input (for a triggered instance `{ subject, event }`). |
-| `vars` | The instance variables: `vars` defaults, `set`, `script` results. |
+| `input` | The workflow run input (for a triggered workflow run `{ subject, event }`). |
+| `vars` | The workflow run variables: `vars` defaults, `set`, `script` results. |
 | `nodes.<id>` | The **last output** of each node that has run (see the node page for its fields). A node not run yet has no entry (`undefined`). For an id with a dash use `nodes["check-plan"]`: `nodes.check-plan` is a subtraction in JavaScript. |
 | `event` | The last event a `wait` took (`type`, `subject`, `actor`, `data`, ...), `null` before that. See [the event](events.md#the-event). |
-| `failure` | The last failure, `null` when there is none: `node`, `visit`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
+| `failure` | The last failure, `null` when there is none: `node`, `number`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
 | `item` | Only inside the keys of a `map` node that are rendered per item (`key`, `needs`, `group`, `with`). |
 
 In `trigger.match` only `event` is in scope, in `title` only `input`.
@@ -250,7 +250,7 @@ check-plan:
 `code` is the body of a function (it needs `return`) with the same scope. It
 returns `{ port, vars?, output? }`: `port` must be a key of the node's `on`,
 `vars` are merged into `vars`, `output` is `nodes.<id>.output`. It runs on the
-CP in a durable step. See [nodes/script.md](nodes/script.md).
+CP as part of a node run. See [nodes/script.md](nodes/script.md).
 
 ### `lib/`
 
@@ -270,13 +270,13 @@ expressions. They are part of the hash.
   sends the finished values, so an edge never sees your expressions or
   `lib/`.
 
-A node is a durable step: after a crash or restart the instance continues at
+A node run is durable: after a crash or restart the workflow run continues at
 the node it was in.
 
 ## Workspace
 
 An edge node runs in a **workspace**: one or more repositories, each either
-writable on a branch or read-only. The definition sets a default; a node may
+writable on a branch or read-only. The workflow sets a default; a node may
 override it. All values are templates.
 
 ```yaml
@@ -319,7 +319,7 @@ with these keys:
 Rules:
 
 - A node that names repositories (`repo` or `repos`) **replaces** the
-  definition's set; other keys (such as `mode`) are merged.
+  workflow's set; other keys (such as `mode`) are merged.
 - With one repository the agent works in the worktree itself; with several, in
   a directory holding each as `<org>__<repo>`. In both cases `ORC_WORKSPACE`
   names a directory with every repository as `<org>__<repo>`, for the agent
@@ -330,7 +330,7 @@ Rules:
 - `check`, `git.push`, `git.sync-base` and `git.rebase` work on **one**
   repository: the only writable one (or the only one). With several writable
   repositories, give such a node its own `workspace` naming one.
-- A branch worktree is shared by every node of the instance, whatever
+- A branch worktree is shared by every node of the workflow run, whatever
   workspace it appears in.
 
 ## Side chats
@@ -340,19 +340,19 @@ did you plan it like this?"). It is not a node: the workflow does not wait for
 it and never sees it unless a human sends feedback.
 
 - **When one opens.** In the UI, on a finished `agent` node run of a
-  **running** instance. It works only when the agent supports forking sessions
-  (the run's output then has `chat_session_id`) and the edge that ran it is
-  connected. When the instance ends, its chats become read-only history.
+  **running** workflow run. It works only when the agent supports forking sessions
+  (the node run's output then has `chat_session_id`) and the edge that ran it is
+  connected. When the workflow run ends, its chats become read-only history.
 - **What the agent sees.** A fork of the session as it was right after that
-  run (even if the workflow continued the session later), and a **read-only
-  snapshot** of the run's repositories at the instance's branches as they are on
+  node run (even if the workflow continued the session later), and a **read-only
+  snapshot** of the workflow run's repositories at the workflow run's branches as they are on
   the edge. Nothing it changes is committed or pushed. Its first prompt says it
   is a side chat and tells it about the one tool it has,
   `send_to_workflow(text)`.
 - **How feedback reaches the workflow.** The agent agrees the exact text with
   the human, waits for an explicit OK, then calls `send_to_workflow`. The CP
   raises a directed [`chat.feedback`](events.md#chatfeedback) event for that
-  instance. A workflow takes it by listing it in a `wait`:
+  workflow run. A workflow takes it by listing it in a `wait`:
 
   ```yaml
   wait-review:
@@ -368,9 +368,9 @@ it and never sees it unless a human sends feedback.
     on: { done: wait-review }
   ```
 
-  If no `wait` of the instance accepts the event when it is sent, the tool
+  If no `wait` of the workflow run accepts the event when it is sent, the tool
   returns an error to the agent (which tells the human) and nothing is stored.
-  The text is `event.data.text`; `data.chat_id`, `data.node` and `data.visit`
+  The text is `event.data.text`; `data.chat_id`, `data.node` and `data.number`
   say where it came from.
 
 ## A complete example

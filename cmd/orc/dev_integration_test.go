@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// devFixture is a definitions dir, configs and one remote repository.
+// devFixture is a workflows dir, configs and one remote repository.
 type devFixture struct {
 	dir, orcYAML, edgeYAML, remotes, bare string
 }
@@ -27,7 +27,7 @@ func newDevFixture(t *testing.T, defs map[string]string, edgeExtra string) devFi
 	writeFiles(t, filepath.Join(dir, "defs"), defs)
 	f.orcYAML = filepath.Join(dir, "orc.yaml")
 	f.edgeYAML = filepath.Join(dir, "edge.yaml")
-	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\ndefinitions_dir: defs\n"), 0o600))
+	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"), 0o600))
 	require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nmax_jobs: 2\ngit_url: \"file://"+f.remotes+"/{repo}.git\"\nrepos: [org/api]\n"+edgeExtra), 0o600))
 	return f
 }
@@ -39,7 +39,7 @@ func (f devFixture) run(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-const gitOnlyDefinition = `version: 1
+const gitOnlyWorkflow = `version: 1
 name: build
 workspace: { repo: org/api, branch: "bot/{{input.issue}}", from: main }
 defaults: { on: { failed: bad } }
@@ -65,10 +65,10 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-// TestDevGitOnlyDefinition: a definition with only
+// TestDevGitOnlyWorkflow: a workflow with only
 // check and git.* nodes passes in orc dev on local repositories.
-func TestDevGitOnlyDefinition(t *testing.T) {
-	f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyDefinition}, "")
+func TestDevGitOnlyWorkflow(t *testing.T) {
+	f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyWorkflow}, "")
 	code, out, errOut := f.run(t, "--start", "build", "--input", "issue=ABC-1", "--exit", "--debug")
 	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
 	require.Contains(t, out, " success ")
@@ -76,10 +76,10 @@ func TestDevGitOnlyDefinition(t *testing.T) {
 	require.Contains(t, out, sha)
 	require.Equal(t, "add hello for ABC-1", gitRun(t, f.bare, "log", "-1", "--format=%s", "bot/ABC-1"))
 	require.Equal(t, "hello", gitRun(t, f.bare, "show", "bot/ABC-1:hello.txt"))
-	require.DirExists(t, filepath.Join(f.dir, "edge-root", "sandboxes"), "the instance's workspace was in its sandbox")
+	require.DirExists(t, filepath.Join(f.dir, "edge-root", "sandboxes"), "the workflow run's workspace was in its sandbox")
 }
 
-// TestDevGitThroughEgress: the workspace lives in the instance's sandbox
+// TestDevGitThroughEgress: the workspace lives in the workflow run's sandbox
 // and reaches the repository only through the sandbox's git service: the
 // clone, fetches and the push go through the CP's egress (with the
 // github token) to GitHub; the push only to the CP's push branches.
@@ -92,9 +92,9 @@ func TestDevGitThroughEgress(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DEV_GH_TOKEN", "gh-token")
-			f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyDefinition}, "")
+			f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyWorkflow}, "")
 			gh := fakeGitHub(t, f.remotes, "gh-token")
-			require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\ndefinitions_dir: defs\n"+
+			require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
 				"github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h }\n"+
 				"egress: { git: { kind: git, url: \""+gh.String()+"\", push_branches: "+tc.pushBranches+" } }\n"), 0o600))
 			// no git_url: https://github.com/{repo}.git, through the sandbox's git service

@@ -27,35 +27,35 @@ type FeedbackSender interface {
 // ChatSnapshots prepares the read-only working directory of a chat
 // (workspace.Git).
 type ChatSnapshots interface {
-	ChatSnapshot(ctx context.Context, instanceID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error)
+	ChatSnapshot(ctx context.Context, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error)
 }
 
 // Chat runs one turn of a side chat (agent.chat): the first turn forks
 // the run's snapshot session, later turns load the chat's own session.
 // Nothing is committed; the agent may send feedback to the workflow.
 type Chat struct {
-	runner    core.AgentRunner
-	sandboxes core.InstanceSandboxes
+	agent     core.Agents
+	sandboxes core.WorkflowRunSandboxes
 	tools     ChatTools
 	snaps     ChatSnapshots
 	feedback  FeedbackSender
 }
 
 // NewChat returns the agent.chat handler; the agent runs in the
-// instance's sandbox.
-func NewChat(runner core.AgentRunner, sandboxes core.InstanceSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
-	return &Chat{runner: runner, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
+// workflow run's sandbox.
+func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
+	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
 }
 
 // ChatParams are the parameters of an agent.chat job.
 type ChatParams struct {
-	ChatID     string         `json:"chat_id"`
-	InstanceID string         `json:"instance_id"`
-	Runner     string         `json:"runner"`
-	ForkFrom   string         `json:"fork_from,omitempty"`
-	SessionID  string         `json:"session_id,omitempty"`
-	Text       string         `json:"text"`
-	Repos      []core.RepoRef `json:"repos"`
+	ChatID        string         `json:"chat_id"`
+	WorkflowRunID string         `json:"workflow_run_id"`
+	Agent         string         `json:"agent"`
+	ForkFrom      string         `json:"fork_from,omitempty"`
+	SessionID     string         `json:"session_id,omitempty"`
+	Text          string         `json:"text"`
+	Repos         []core.RepoRef `json:"repos"`
 }
 
 // Handle runs the turn; the output carries the chat's session_id and the
@@ -69,11 +69,11 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	failed := func(err error) (core.JobResult, error) {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error()}, nil
 	}
-	ws, err := c.snaps.ChatSnapshot(ctx, p.InstanceID, p.ChatID, core.WorkspaceRef{Repos: p.Repos})
+	ws, err := c.snaps.ChatSnapshot(ctx, p.WorkflowRunID, p.ChatID, core.WorkspaceRef{Repos: p.Repos})
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	sb, grant, err := jobGrant(ctx, c.sandboxes, job.InstanceID, job.ID)
+	sb, grant, err := jobGrant(ctx, c.sandboxes, job.WorkflowRunID, job.ID)
 	if err != nil {
 		return failed(err)
 	}
@@ -84,7 +84,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		return core.JobResult{}, fmt.Errorf("chat tools: %w", err)
 	}
 	defer c.tools.Forget(job.ID)
-	spec := core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), MCP: []core.MCPServer{orcMCP(grant)}}
+	spec := core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), MCP: []core.MCPServer{orcMCP(grant)}}
 	prompt := p.Text
 	if p.SessionID != "" {
 		spec.SessionID = p.SessionID
@@ -92,7 +92,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		spec.ForkFrom = p.ForkFrom
 		prompt = chatPreamble(ws) + "\n\n" + p.Text
 	}
-	session, err := c.runner.Open(ctx, spec)
+	session, err := c.agent.Open(ctx, spec)
 	if err != nil {
 		return failed(err)
 	}

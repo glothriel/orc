@@ -24,11 +24,11 @@ func open(t *testing.T) *sqlite.DB {
 }
 
 func TestContracts(t *testing.T) {
-	t.Run("definitions", func(t *testing.T) {
-		contracttest.RunDefinitionStore(t, func(t *testing.T) core.DefinitionStore { return open(t).Definitions() })
+	t.Run("workflows", func(t *testing.T) {
+		contracttest.RunWorkflowStore(t, func(t *testing.T) core.WorkflowStore { return open(t).Workflows() })
 	})
-	t.Run("instances", func(t *testing.T) {
-		contracttest.RunInstanceStore(t, func(t *testing.T) contracttest.InstanceStore { return open(t).Instances() })
+	t.Run("workflow runs", func(t *testing.T) {
+		contracttest.RunWorkflowRunStore(t, func(t *testing.T) contracttest.WorkflowRunStore { return open(t).WorkflowRuns() })
 	})
 	t.Run("node runs", func(t *testing.T) {
 		contracttest.RunNodeRunStore(t, func(t *testing.T) core.NodeRunStore { return open(t).NodeRuns() })
@@ -67,11 +67,11 @@ func TestReopenKeepsDataAndMigrationsOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orc.db")
 	db, err := sqlite.Open(ctx, path)
 	require.NoError(t, err)
-	require.NoError(t, db.Definitions().Put(ctx, core.Definition{Name: "a", Hash: "h"}))
+	require.NoError(t, db.Workflows().Put(ctx, core.Workflow{Name: "a", Hash: "h"}))
 	require.NoError(t, db.Close())
 	db, err = sqlite.Open(ctx, path)
 	require.NoError(t, err)
-	def, err := db.Definitions().Latest(ctx, "a")
+	def, err := db.Workflows().Latest(ctx, "a")
 	require.NoError(t, err)
 	require.Equal(t, "h", def.Hash)
 	require.NoError(t, db.Close())

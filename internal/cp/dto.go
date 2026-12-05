@@ -11,18 +11,18 @@ import (
 // JSON views of the read API and of the SSE messages. Core types carry no
 // JSON tags; the API owns its wire format.
 
-// InstanceView is an instance in the API.
-type InstanceView struct {
+// WorkflowRunView is a workflow run in the API.
+type WorkflowRunView struct {
 	ID         string `json:"id"`
-	Definition string `json:"definition"`
-	Hash       string `json:"definition_hash"`
+	Workflow   string `json:"workflow"`
+	Hash       string `json:"workflow_hash"`
 	Archived   bool   `json:"archived,omitempty"`
 	ParentID   string `json:"parent_id,omitempty"`
 	ParentNode string `json:"parent_node,omitempty"`
 	Key        string `json:"key,omitempty"`
 	Subject    string `json:"subject"`
-	// Title is the definition's title template rendered with the input;
-	// empty when the definition has none.
+	// Title is the workflow's title template rendered with the input;
+	// empty when the workflow has none.
 	Title     string         `json:"title,omitempty"`
 	Input     map[string]any `json:"input,omitempty"`
 	Status    string         `json:"status"`
@@ -30,40 +30,40 @@ type InstanceView struct {
 	Error     string         `json:"error,omitempty"`
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
-	// Attention is nil for an instance without state.
+	// Attention is nil for a workflow run without state.
 	Attention *AttentionView `json:"attention,omitempty"`
 	// Links point to external systems (the subject).
 	Links []core.Link `json:"links,omitempty"`
-	// Tree mode only (GET /api/instances?tree=1): the map descendants, the
+	// Tree mode only (GET /api/workflow-runs?tree=1): the map descendants, the
 	// descendants per attention state and whether the row matches the filter.
-	Children []InstanceView `json:"children,omitempty"`
-	Counts   map[string]int `json:"counts,omitempty"`
-	Matches  *bool          `json:"matches,omitempty"`
+	Children []WorkflowRunView `json:"children,omitempty"`
+	Counts   map[string]int    `json:"counts,omitempty"`
+	Matches  *bool             `json:"matches,omitempty"`
 }
 
-// StateView is the interpreter state of an instance.
+// StateView is the interpreter state of a workflow run.
 type StateView struct {
-	Node    string                    `json:"node"`
-	Steps   int                       `json:"steps"`
-	Visits  map[string]int            `json:"visits"`
-	Budgets map[string]int            `json:"budgets"`
-	Vars    map[string]any            `json:"vars"`
-	Outputs map[string]map[string]any `json:"outputs"`
-	Ports   map[string]string         `json:"ports"`
-	Event   *core.Event               `json:"event"`
-	Failure *core.Failure             `json:"failure"`
+	Node     string                    `json:"node"`
+	Steps    int                       `json:"steps"`
+	NodeRuns map[string]int            `json:"node_runs"`
+	Budgets  map[string]int            `json:"budgets"`
+	Vars     map[string]any            `json:"vars"`
+	Outputs  map[string]map[string]any `json:"outputs"`
+	Ports    map[string]string         `json:"ports"`
+	Event    *core.Event               `json:"event"`
+	Failure  *core.Failure             `json:"failure"`
 	// PendingEvents counts events a wait received but did not take, kept
-	// for the next waits (InstanceState.Pending).
+	// for the next waits (WorkflowRunState.Pending).
 	PendingEvents int `json:"pending_events"`
-	// Interrupted: the instance took an interrupt and follows its
+	// Interrupted: the workflow run took an interrupt and follows its
 	// interrupted route.
 	Interrupted bool `json:"interrupted"`
 }
 
-// NodeRunView is one visit of a node.
+// NodeRunView is one node run of a node.
 type NodeRunView struct {
 	Node   string         `json:"node"`
-	Visit  int            `json:"visit"`
+	Number int            `json:"number"`
 	Status string         `json:"status"`
 	Port   string         `json:"port,omitempty"`
 	Output map[string]any `json:"output,omitempty"`
@@ -98,9 +98,9 @@ type MapItemView struct {
 	Attention *AttentionView `json:"attention,omitempty"`
 }
 
-// DefinitionView is the graph of a definition: nodes with ports and the
+// WorkflowView is the graph of a workflow: nodes with ports and the
 // edges between them.
-type DefinitionView struct {
+type WorkflowView struct {
 	Name  string     `json:"name"`
 	Hash  string     `json:"hash"`
 	Nodes []NodeView `json:"nodes"`
@@ -124,13 +124,13 @@ type EdgeView struct {
 	To   string `json:"to"`
 }
 
-// InstanceDetail is GET /api/instances/{id}.
-type InstanceDetail struct {
-	Instance   InstanceView   `json:"instance"`
-	State      *StateView     `json:"state"`
-	Definition DefinitionView `json:"definition"`
-	NodeRuns   []NodeRunView  `json:"node_runs"`
-	Maps       []MapView      `json:"maps"`
+// WorkflowRunDetail is GET /api/workflow-runs/{id}.
+type WorkflowRunDetail struct {
+	WorkflowRun WorkflowRunView `json:"workflow_run"`
+	State       *StateView      `json:"state"`
+	Workflow    WorkflowView    `json:"workflow"`
+	NodeRuns    []NodeRunView   `json:"node_runs"`
+	Maps        []MapView       `json:"maps"`
 }
 
 // JobEventView is one job progress event.
@@ -146,31 +146,31 @@ type EdgeInfoView struct {
 	ID         string    `json:"id"`
 	Version    string    `json:"version"`
 	Repos      []string  `json:"repos"`
-	Runners    []string  `json:"runners"`
+	Agents     []string  `json:"agents"`
 	Connected  bool      `json:"connected"`
 	ActiveJobs int       `json:"active_jobs"`
 	LastSeen   time.Time `json:"last_seen"`
 }
 
-func instanceView(i core.Instance) InstanceView {
-	return InstanceView{ID: i.ID, Definition: i.DefinitionName, Hash: i.DefinitionHash, ParentID: i.ParentID, ParentNode: i.ParentNode,
+func workflowRunView(i core.WorkflowRun) WorkflowRunView {
+	return WorkflowRunView{ID: i.ID, Workflow: i.WorkflowName, Hash: i.WorkflowHash, ParentID: i.ParentID, ParentNode: i.ParentNode,
 		Key: i.Key, Archived: i.Archived, Subject: i.Subject, Input: i.Input, Status: string(i.Status), Output: i.Output, Error: i.Error,
 		CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 }
 
-func stateView(s core.InstanceState) StateView {
-	return StateView{Node: s.Node, Steps: s.Steps, Visits: s.Visits, Budgets: s.Budgets, Vars: s.Vars,
+func stateView(s core.WorkflowRunState) StateView {
+	return StateView{Node: s.Node, Steps: s.Steps, NodeRuns: s.NodeRuns, Budgets: s.Budgets, Vars: s.Vars,
 		Outputs: s.Outputs, Ports: s.Ports, Event: s.Event, Failure: s.Failure, PendingEvents: len(s.Pending),
 		Interrupted: s.Interrupted}
 }
 
-// nodeRunView sets JobID to the ID a job of this visit has (core.VisitID);
+// nodeRunView sets JobID to the ID a job of this node run has (core.NodeRunID);
 // for nodes that run no job it simply has no events.
 func nodeRunView(r core.NodeRun) NodeRunView {
-	v := NodeRunView{Node: r.NodeID, Visit: r.Visit, Status: string(r.Status), Port: r.Port, Output: r.Output,
+	v := NodeRunView{Node: r.NodeID, Number: r.Number, Status: string(r.Status), Port: r.Port, Output: r.Output,
 		JobID: r.JobID, Edge: r.Edge, Error: r.Error, StartedAt: r.StartedAt}
 	if v.JobID == "" {
-		v.JobID = core.VisitID(r.InstanceID, r.NodeID, r.Visit)
+		v.JobID = core.NodeRunID(r.WorkflowRunID, r.NodeID, r.Number)
 	}
 	if !r.FinishedAt.IsZero() {
 		t := r.FinishedAt
@@ -192,8 +192,8 @@ func mapView(e core.MapExpansion) MapView {
 	return v
 }
 
-func definitionView(d core.Definition) DefinitionView {
-	v := DefinitionView{Name: d.Name, Hash: d.Hash, Nodes: make([]NodeView, 0, len(d.Nodes)), Edges: []EdgeView{}}
+func workflowView(d core.Workflow) WorkflowView {
+	v := WorkflowView{Name: d.Name, Hash: d.Hash, Nodes: make([]NodeView, 0, len(d.Nodes)), Edges: []EdgeView{}}
 	for _, n := range d.Nodes {
 		ports := make([]string, 0, len(n.On))
 		for p := range n.On {
@@ -224,7 +224,7 @@ func jobEventView(e core.JobEvent) JobEventView {
 }
 
 func edgeInfoView(e core.EdgeInfo) EdgeInfoView {
-	return EdgeInfoView{ID: e.ID, Version: e.Version, Repos: nonNil(e.Repos), Runners: nonNil(e.Runners),
+	return EdgeInfoView{ID: e.ID, Version: e.Version, Repos: nonNil(e.Repos), Agents: nonNil(e.Agents),
 		Connected: e.Connected, ActiveJobs: e.ActiveJobs, LastSeen: e.LastSeen}
 }
 
@@ -237,15 +237,15 @@ func nonNil(s []string) []string {
 
 // ChatView is a chat in lists and SSE: without the turns' texts.
 type ChatView struct {
-	ID         string    `json:"id"`
-	InstanceID string    `json:"instance_id"`
-	Node       string    `json:"node"`
-	Visit      int       `json:"visit"`
-	Edge       string    `json:"edge"`
-	CreatedBy  string    `json:"created_by"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	Turns      int       `json:"turns"`
+	ID            string    `json:"id"`
+	WorkflowRunID string    `json:"workflow_run_id"`
+	Node          string    `json:"node"`
+	Number        int       `json:"number"`
+	Edge          string    `json:"edge"`
+	CreatedBy     string    `json:"created_by"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	Turns         int       `json:"turns"`
 	// Status is idle, answering or failed (the last turn).
 	Status string `json:"status"`
 	// Title is the first message, cut.
@@ -272,13 +272,13 @@ type ChatDetail struct {
 	EdgeConnected bool `json:"edge_connected"`
 	// AcceptsFeedback: a step of the workflow waits for chat feedback now.
 	AcceptsFeedback bool `json:"accepts_feedback"`
-	// InstanceRunning: chats are only on running instances; an ended
+	// WorkflowRunRunning: chats are only on running workflow runs; an ended
 	// one's chats are history.
-	InstanceRunning bool `json:"instance_running"`
+	WorkflowRunRunning bool `json:"workflow_run_running"`
 }
 
 func chatSummary(c core.Chat) ChatView {
-	v := ChatView{ID: c.ID, InstanceID: c.InstanceID, Node: c.Node, Visit: c.Visit, Edge: c.Edge, CreatedBy: c.CreatedBy,
+	v := ChatView{ID: c.ID, WorkflowRunID: c.WorkflowRunID, Node: c.Node, Number: c.Number, Edge: c.Edge, CreatedBy: c.CreatedBy,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Turns: len(c.Turns), Status: "idle"}
 	if n := len(c.Turns); n > 0 {
 		switch last := c.Turns[n-1]; {

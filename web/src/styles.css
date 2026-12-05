@@ -317,7 +317,7 @@ button {
   margin: 0 4px 0 0;
 }
 
-/* instance list */
+/* workflow run list */
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -379,7 +379,7 @@ tr.child-row .subject {
   font-weight: 400;
 }
 
-/* instance page */
+/* workflow run page */
 .crumbs {
   font-size: 13px;
   margin-bottom: 6px;
@@ -417,13 +417,13 @@ h1 .title {
   color: var(--muted);
 }
 
-.instance-actions {
+.workflow-run-actions {
   display: flex;
   gap: 8px;
   align-items: center;
 }
 
-.instance-actions button:disabled {
+.workflow-run-actions button:disabled {
   opacity: 0.5;
 }
 
@@ -501,7 +501,7 @@ button.danger {
   color: var(--muted);
 }
 
-.instance-chats summary {
+.workflow-run-chats summary {
   cursor: pointer;
 }
 
@@ -726,7 +726,7 @@ tr.hist.recovered .errtxt {
   font-weight: 600;
 }
 
-.gn .visits {
+.gn .node-runs {
   fill: var(--muted);
   font-size: 11px;
 }
@@ -798,15 +798,15 @@ marker .ar0 {
   margin-left: auto;
 }
 
-.visits {
+.node-runs {
   margin-top: 6px;
 }
 
-.visits tr {
+.node-runs tr {
   cursor: pointer;
 }
 
-.visits tr.picked td {
+.node-runs tr.picked td {
   background: var(--panel);
 }
 

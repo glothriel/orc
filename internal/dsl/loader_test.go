@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeDir creates a definitions directory from path -> content.
+// writeDir creates a workflows directory from path -> content.
 func writeDir(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -98,7 +98,7 @@ nodes:
 		{
 			name:  "not a mapping",
 			files: map[string]string{"m.yaml": "- 1\n"},
-			want:  []string{"m.yaml:1: definition must be a mapping"},
+			want:  []string{"m.yaml:1: workflow must be a mapping"},
 		},
 		{
 			name:  "empty nodes and aliases",

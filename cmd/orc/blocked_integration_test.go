@@ -17,8 +17,8 @@ import (
 	ghfake "orc/internal/integrations/github/fake"
 )
 
-// escalateDefinition runs one stuck child.
-const escalateDefinition = `version: 1
+// escalateWorkflow runs one stuck child.
+const escalateWorkflow = `version: 1
 name: escalate
 input: { type: object, required: [n] }
 nodes:
@@ -33,10 +33,10 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-// stuckDefinition comments on a pull request that does not exist until its
+// stuckWorkflow comments on a pull request that does not exist until its
 // budget runs out, then waits for the resume label; the label sends it to
 // a long check.
-const stuckDefinition = `version: 1
+const stuckWorkflow = `version: 1
 name: stuck
 input: { type: object, required: [n] }
 budgets: { tries: { max: 1 } }
@@ -67,44 +67,44 @@ nodes:
 // child's reason and the path, waiting for the resume label; the label
 // puts both back to working.
 func TestBlockedChildBubblesAndResumes(t *testing.T) {
-	f := newEventsFixtureWith(t, true, map[string]string{"escalate.yaml": escalateDefinition, "stuck.yaml": stuckDefinition})
+	f := newEventsFixtureWith(t, true, map[string]string{"escalate.yaml": escalateWorkflow, "stuck.yaml": stuckWorkflow})
 	n := f.gh.AddIssue("org/api", "stuck", "please resume")
 	code, out, errOut := f.orc("start", "--url", f.base, "--subject", "manual", "--input", fmt.Sprintf("n=%d", n), "escalate")
 	require.Equal(t, 0, code, errOut)
 	id := strings.TrimSpace(strings.TrimPrefix(out, "started "))
 
-	attention := func(id string) cp.InstanceDetail {
+	attention := func(id string) cp.WorkflowRunDetail {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, f.base+"/api/instances/"+strings.ReplaceAll(id, "/", "%2F"), nil)
+		req, err := http.NewRequest(http.MethodGet, f.base+"/api/workflow-runs/"+strings.ReplaceAll(id, "/", "%2F"), nil)
 		require.NoError(t, err)
 		req.SetBasicAuth("admin", "pw")
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
-		var d cp.InstanceDetail
+		var d cp.WorkflowRunDetail
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&d))
 		return d
 	}
-	var parent cp.InstanceDetail
-	require.Eventually(t, func() bool { return len(f.instances("escalate")) == 1 }, 30*time.Second, 50*time.Millisecond)
+	var parent cp.WorkflowRunDetail
+	require.Eventually(t, func() bool { return len(f.workflowRuns("escalate")) == 1 }, 30*time.Second, 50*time.Millisecond)
 	require.Eventually(t, func() bool {
 		parent = attention(id)
-		return parent.Instance.Attention != nil && parent.Instance.Attention.State == cp.AttentionBlocked
+		return parent.WorkflowRun.Attention != nil && parent.WorkflowRun.Attention.State == cp.AttentionBlocked
 	}, 60*time.Second, 100*time.Millisecond, "the parent is blocked by its child")
 
 	child := id + "/fan/a"
-	a := parent.Instance.Attention
+	a := parent.WorkflowRun.Attention
 	require.Contains(t, a.Reason, "build#")
 	require.Contains(t, a.Reason, "exhausted budget tries (max 1)")
 	require.Equal(t, "human", a.Node)
-	require.Equal(t, []cp.PathStep{{Instance: child, Node: "fan", Key: "a"}}, a.Path)
+	require.Equal(t, []cp.PathStep{{WorkflowRun: child, Node: "fan", Key: "a"}}, a.Path)
 	require.Equal(t, []string{fmt.Sprintf(`issue.label_added {"issue":"org/api#%d","label":"orc:resume"}`, n)}, a.WaitingFor)
 	require.False(t, a.Since.IsZero())
 	require.Len(t, parent.Maps, 1)
 	require.Equal(t, cp.AttentionBlocked, parent.Maps[0].Items[0].Attention.State)
 	require.Empty(t, parent.Maps[0].Items[0].Attention.Path)
-	own := attention(child).Instance.Attention
+	own := attention(child).WorkflowRun.Attention
 	require.Equal(t, cp.AttentionBlocked, own.State)
 	require.Equal(t, a.Reason, own.Reason)
 
@@ -113,9 +113,9 @@ func TestBlockedChildBubblesAndResumes(t *testing.T) {
 	f.gh.AddLabel("org/api", n, ghfake.User{Login: "alice"}, "orc:resume")
 	f.githubHook("issues", hook)
 	require.Eventually(t, func() bool {
-		p, c := attention(id).Instance.Attention, attention(child).Instance.Attention
+		p, c := attention(id).WorkflowRun.Attention, attention(child).WorkflowRun.Attention
 		return p != nil && c != nil && p.State == cp.AttentionWorking && c.State == cp.AttentionWorking
 	}, 60*time.Second, 100*time.Millisecond, "the resume label puts both back to working")
-	require.Equal(t, core.InstanceRunning, f.instance(t, id).Status)
-	require.Equal(t, "park", attention(child).Instance.Attention.Node)
+	require.Equal(t, core.WorkflowRunRunning, f.workflowRun(t, id).Status)
+	require.Equal(t, "park", attention(child).WorkflowRun.Attention.Node)
 }

@@ -133,34 +133,34 @@ func TestOpenErrors(t *testing.T) {
 	ctx := context.Background()
 	sb := newSandbox(t)
 	cwd := t.TempDir()
-	r := NewRunner(map[string]RunnerConfig{
+	r := NewAgent(map[string]AgentConfig{
 		"bad":   {Command: "/nonexistent"},
 		"false": {Command: "bash", Args: []string{"-c", "echo broken >&2; exit 1"}, Env: map[string]string{"A": "1"}},
 		"mute":  {Command: "sleep", Args: []string{"300"}},
 	}, nil)
-	_, err := r.Open(ctx, core.AgentSpec{Runner: "missing", Sandbox: sb, Cwd: cwd})
+	_, err := r.Open(ctx, core.AgentSpec{Agent: "missing", Sandbox: sb, Cwd: cwd})
 	require.ErrorIs(t, err, core.ErrNotFound)
-	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Cwd: cwd})
+	_, err = r.Open(ctx, core.AgentSpec{Agent: "false", Cwd: cwd})
 	require.ErrorContains(t, err, "no sandbox")
-	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Sandbox: sb, Cwd: "rel"})
+	_, err = r.Open(ctx, core.AgentSpec{Agent: "false", Sandbox: sb, Cwd: "rel"})
 	require.ErrorContains(t, err, "not absolute")
-	_, err = r.Open(ctx, core.AgentSpec{Runner: "bad", Sandbox: sb, Cwd: cwd})
+	_, err = r.Open(ctx, core.AgentSpec{Agent: "bad", Sandbox: sb, Cwd: cwd})
 	require.Error(t, err)
 
-	_, err = r.Open(ctx, core.AgentSpec{Runner: "false", Sandbox: sb, Cwd: cwd, Env: map[string]string{"A": "grant", "B": "grant"}})
+	_, err = r.Open(ctx, core.AgentSpec{Agent: "false", Sandbox: sb, Cwd: cwd, Env: map[string]string{"A": "grant", "B": "grant"}})
 	require.ErrorContains(t, err, "acp initialize")
 	require.ErrorContains(t, err, "broken")
 	last := sb.runs[len(sb.runs)-1]
 	require.Equal(t, []string{"bash", "-c", "echo broken >&2; exit 1"}, last.Args)
 	require.Equal(t, cwd, last.Dir)
-	require.Equal(t, map[string]string{"A": "1", "B": "grant"}, last.Env, "the runner's environment over the grant's")
+	require.Equal(t, map[string]string{"A": "1", "B": "grant"}, last.Env, "the agent's environment over the grant's")
 
 	// an agent that never answers: Open gives up with ctx, and the
 	// command is killed
 	tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = r.Open(tctx, core.AgentSpec{Runner: "mute", Sandbox: sb, Cwd: cwd})
+	_, err = r.Open(tctx, core.AgentSpec{Agent: "mute", Sandbox: sb, Cwd: cwd})
 	require.Error(t, err)
 	require.Less(t, time.Since(start), 10*time.Second)
 }

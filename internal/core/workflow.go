@@ -2,15 +2,15 @@ package core
 
 import "fmt"
 
-// Definition is a parsed and validated workflow together with its prompts,
+// Workflow is a parsed and validated workflow together with its prompts,
 // schemas and JS library. It is immutable and identified by Hash.
-type Definition struct {
+type Workflow struct {
 	Name    string
 	Hash    string
 	Version int
 	Trigger *Trigger
-	// Title is a template of the instance title, rendered with the input
-	// when the API serves an instance; "" when the definition has none.
+	// Title is a template of the workflow run title, rendered with the input
+	// when the API serves a workflow run; "" when the workflow has none.
 	Title string
 	Input map[string]any
 	Vars  map[string]any
@@ -20,16 +20,16 @@ type Definition struct {
 	Defaults  Defaults
 	Workspace map[string]any
 	Output    map[string]any
-	// Nodes keeps definition order; the first node is the start node.
+	// Nodes keeps workflow order; the first node is the start node.
 	Nodes []NodeSpec
-	// Files maps a path relative to the definitions dir (prompts/x.md,
+	// Files maps a path relative to the workflows dir (prompts/x.md,
 	// schemas/x.json, lib/x.js) to its content.
 	Files map[string]string
 	// Projects maps a Jira project key to its allowed repositories.
 	Projects map[string][]string
 }
 
-// Trigger starts a definition on a domain event.
+// Trigger starts a workflow on a domain event.
 type Trigger struct {
 	On    string
 	Match map[string]any
@@ -41,12 +41,12 @@ type Budget struct {
 	ResetOn []string
 }
 
-// Defaults holds definition-wide defaults.
+// Defaults holds workflow-wide defaults.
 type Defaults struct {
 	On map[string]string
 }
 
-// NodeSpec is one node of a definition. Common attributes are typed
+// NodeSpec is one node of a workflow. Common attributes are typed
 // fields; type-specific attributes stay in Attrs and are interpreted by
 // the node type.
 type NodeSpec struct {

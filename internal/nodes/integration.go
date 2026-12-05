@@ -57,9 +57,9 @@ type ManifestParser func(src []byte) (core.RepoManifest, error)
 const ManifestPath = ".orc/repo.yaml"
 
 // renderAttrs renders the type-specific attributes and the merged
-// workspace (definition default + node override) in <prefix>/render.
+// workspace (workflow default + node override) in <prefix>/render.
 func renderAttrs(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (map[string]any, map[string]any, error) {
-	ws := mergeWorkspace(x.Definition.Workspace, spec.Workspace)
+	ws := mergeWorkspace(x.Workflow.Workspace, spec.Workspace)
 	var out struct {
 		Attrs     map[string]any `json:"attrs"`
 		Workspace map[string]any `json:"workspace"`
@@ -95,9 +95,9 @@ func effect(ctx context.Context, x core.ExecContext, spec core.NodeSpec, name st
 	return out, nil
 }
 
-// marker identifies the comment of one node visit.
+// marker identifies the comment of one node run.
 func marker(x core.ExecContext) string {
-	return core.VisitID(x.Instance.InstanceID, x.Node, x.Visit)
+	return core.NodeRunID(x.WorkflowRun.WorkflowRunID, x.Node, x.Number)
 }
 
 // banner prefixes a comment body with the role it is written as.
@@ -177,7 +177,7 @@ func manifest(ctx context.Context, files RepoFiles, central core.CentralManifest
 	return m, nil
 }
 
-// subjectID strips the source prefix of an instance subject
+// subjectID strips the source prefix of a workflow run subject
 // ("jira:ABC-1" -> "ABC-1").
 func subjectID(subject, source string) string {
 	id, ok := strings.CutPrefix(subject, source+":")

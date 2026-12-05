@@ -45,7 +45,7 @@ func TestParallelSameRepo(t *testing.T) {
 	f.startCP()
 	f.startEdge()
 	f.gh.AddLabel(parallelRepo, n, ghfake.User{Login: "alice"}, "go")
-	id := f.waitInstanceOf("build")
+	id := f.waitWorkflowRunOf("build")
 	require.Regexp(t, `^build/github:org/app#1/[0-9a-f]{8}$`, id)
 	f.requireDone(id)
 
@@ -91,7 +91,7 @@ func TestParallelSameRepo(t *testing.T) {
 
 // newParallelFixture creates the remote org/app (main, and feature one
 // commit ahead), a GitHub App key and the configs with testdata/parallel
-// as the definitions directory and webhooks from the fake. Both configs
+// as the workflows directory and webhooks from the fake. Both configs
 // name the organization (org/*), not the repository: the App's
 // installation, the poller, webhooks and the edge go by the pattern.
 func newParallelFixture(t *testing.T) *demoFixture {
@@ -123,7 +123,7 @@ func newParallelFixture(t *testing.T) *demoFixture {
 	require.NoError(t, lis.Close())
 	orcYAML := filepath.Join(f.dir, "orc.yaml")
 	require.NoError(t, os.WriteFile(orcYAML, []byte(fmt.Sprintf(`data_dir: data
-definitions_dir: %s
+workflows_dir: %s
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github: { api_url: %q, app_id_env: PAR_GH_APP_ID, private_key_env: PAR_GH_APP_KEY, webhook_secret_env: PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
@@ -134,7 +134,7 @@ root: edge-root
 max_jobs: 4
 git_url: "file://%s/{repo}.git"
 repos: ["org/*"]
-runners:
+agents:
   claude: { command: %s, args: [--scenario, %s] }
 `, f.remotes, bin("fakeagent"), f.scenario)), 0o600))
 	f.cpCfg, err = loadCPConfig(orcYAML)
@@ -219,12 +219,12 @@ func gitMerger(remotes string) ghfake.Merger {
 	}
 }
 
-// waitInstanceOf waits for the one instance of a definition.
-func (f *demoFixture) waitInstanceOf(def string) string {
+// waitWorkflowRunOf waits for the one workflow run of a workflow.
+func (f *demoFixture) waitWorkflowRunOf(def string) string {
 	f.t.Helper()
 	var id string
 	require.Eventually(f.t, func() bool {
-		list, err := f.db().db.Instances().List(f.ctx, core.InstanceFilter{Definition: def})
+		list, err := f.db().db.WorkflowRuns().List(f.ctx, core.WorkflowRunFilter{Workflow: def})
 		require.NoError(f.t, err)
 		if len(list) == 1 {
 			id = list[0].ID
@@ -247,11 +247,11 @@ func (f *demoFixture) prByHead(head string) int {
 	return found
 }
 
-// requireDone waits for an instance and requires it to succeed.
+// requireDone waits for a workflow run and requires it to succeed.
 func (f *demoFixture) requireDone(id string) {
 	f.t.Helper()
 	inst := f.wait(id)
-	require.Equal(f.t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(f.t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 }
 
 // bare is the path of the local remote of repo.

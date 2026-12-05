@@ -38,11 +38,11 @@ func (n *ReposCatalog) Execute(ctx context.Context, x core.ExecContext, spec cor
 	}
 	project := str(attrs, "project")
 	if project == "" {
-		if issue := subjectID(x.Instance.Subject, "jira"); issue != "" {
+		if issue := subjectID(x.WorkflowRun.Subject, "jira"); issue != "" {
 			project, _, _ = strings.Cut(issue, "-")
 		}
 	}
-	repos, ok := x.Definition.Projects[project]
+	repos, ok := x.Workflow.Projects[project]
 	if !ok {
 		return core.Outcome{}, fmt.Errorf("node %s: project %q is not in projects.yaml", spec.ID, project)
 	}

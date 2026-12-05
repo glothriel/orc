@@ -115,7 +115,7 @@ func TestRootfsPullAndCacheHit(t *testing.T) {
 	data = append(data, bytes.Repeat([]byte{0}, 1<<20)...)
 	d := reg.addManifest(t, "v1", TypeRootfs, reg.addBlob(zst(t, data), TypeRootfs))
 	p := puller(t)
-	ref := reg.host() + "/o/guest:v1"
+	ref := reg.host() + "/o/sandbox:v1"
 
 	dir, err := p.Rootfs(t.Context(), ref)
 	require.NoError(t, err)
@@ -135,7 +135,7 @@ func TestRootfsPullAndCacheHit(t *testing.T) {
 
 	// by digest, cached: no request at all
 	reqs := reg.requests.Load()
-	_, err = p.Rootfs(t.Context(), reg.host()+"/o/guest@"+d.String())
+	_, err = p.Rootfs(t.Context(), reg.host()+"/o/sandbox@"+d.String())
 	require.NoError(t, err)
 	require.Equal(t, reqs, reg.requests.Load())
 }
@@ -148,7 +148,7 @@ func TestRootfsSparse(t *testing.T) {
 	require.NoError(t, err)
 	reg.addManifest(t, "v1", TypeRootfs, reg.addBlob(zst(t, data), TypeRootfs))
 	p := puller(t)
-	dir, err := p.Rootfs(t.Context(), reg.host()+"/o/guest:v1")
+	dir, err := p.Rootfs(t.Context(), reg.host()+"/o/sandbox:v1")
 	require.NoError(t, err)
 	path := filepath.Join(dir, FileRootfs)
 	fi, err := os.Stat(path)

@@ -1,41 +1,41 @@
 import { useEffect, useState } from 'react'
-import { type Instance, getJSON } from '../api'
+import { type WorkflowRun, getJSON } from '../api'
 import { type AttentionFilter, attentionFilters, attentionOf, matchesFilter } from '../attention'
 import { OneLine } from '../AttentionLine'
 import { Link, LinkIcons, Since, Status } from '../components'
-import { instancePath, navigate } from '../router'
+import { workflowRunPath, navigate } from '../router'
 
 const countOrder = ['blocked', 'failed', 'waiting', 'working', 'done'] as const
 
-function counters(i: Instance): string {
+function counters(i: WorkflowRun): string {
   return countOrder
     .filter((s) => i.counts?.[s])
     .map((s) => `${i.counts?.[s]} ${s}`)
     .join(' · ')
 }
 
-// anyMatch: the instance or a descendant matches the chip.
-function anyMatch(i: Instance, f: AttentionFilter): boolean {
+// anyMatch: the workflow run or a descendant matches the chip.
+function anyMatch(i: WorkflowRun, f: AttentionFilter): boolean {
   return matchesFilter(i, f) || (i.children ?? []).some((c) => anyMatch(c, f))
 }
 
 // descMatch: a descendant matches the chip.
-function descMatch(i: Instance, f: AttentionFilter): boolean {
+function descMatch(i: WorkflowRun, f: AttentionFilter): boolean {
   return (i.children ?? []).some((c) => anyMatch(c, f))
 }
 
-export function InstancesPage() {
+export function WorkflowRunsPage() {
   const [filter, setFilter] = useState<AttentionFilter>('open')
   const [archived, setArchived] = useState(false)
-  const [list, setList] = useState<Instance[] | null>(null)
+  const [list, setList] = useState<WorkflowRun[] | null>(null)
   const [error, setError] = useState('')
-  // the user's choice per instance ID: true opened, false collapsed
+  // the user's choice per workflow run ID: true opened, false collapsed
   const [opened, setOpened] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     const ctl = new AbortController()
     const load = () =>
-      getJSON<Instance[]>('/api/instances?tree=1' + (archived ? '&archived=1' : ''), ctl.signal)
+      getJSON<WorkflowRun[]>('/api/workflow-runs?tree=1' + (archived ? '&archived=1' : ''), ctl.signal)
         .then((l) => {
           setList(l)
           setError('')
@@ -55,13 +55,13 @@ export function InstancesPage() {
   const shown = all.filter((i) => anyMatch(i, filter))
   const needs = all.filter((i) => anyMatch(i, 'needs')).length
 
-  const rows = (i: Instance, depth: number): React.ReactNode[] => {
+  const rows = (i: WorkflowRun, depth: number): React.ReactNode[] => {
     const kids = i.children ?? []
     const open = opened[i.id] ?? descMatch(i, filter)
     const a = attentionOf(i)
     const c = counters(i)
     const out: React.ReactNode[] = [
-      <tr key={i.id} className={'row-link' + (depth > 0 ? ' child-row' : '')} onClick={() => navigate(instancePath(i.id))}>
+      <tr key={i.id} className={'row-link' + (depth > 0 ? ' child-row' : '')} onClick={() => navigate(workflowRunPath(i.id))}>
         <td style={{ paddingLeft: depth ? 10 + depth * 22 : undefined }}>
           <span className="nowrap">
             {kids.length > 0 ? (
@@ -79,7 +79,7 @@ export function InstancesPage() {
             ) : (
               <span className="toggle spacer" />
             )}
-            <Link to={instancePath(i.id)} className="subject" title={i.id}>
+            <Link to={workflowRunPath(i.id)} className="subject" title={i.id}>
               {i.subject || i.id}
             </Link>
             <LinkIcons links={i.links} stopPropagation />
@@ -88,7 +88,7 @@ export function InstancesPage() {
           </span>
           {i.title && <div className="muted small">{i.title}</div>}
         </td>
-        <td>{i.definition}</td>
+        <td>{i.workflow}</td>
         <td>
           <Status status={a.state} />
         </td>
@@ -106,7 +106,7 @@ export function InstancesPage() {
 
   return (
     <main className="page">
-      <h1>Instances</h1>
+      <h1>Workflow runs</h1>
       <div className="chips">
         {attentionFilters.map((f) => (
           <button key={f.value} className={'chip' + (f.value === filter ? ' on' : '')} onClick={() => setFilter(f.value)}>
@@ -122,13 +122,13 @@ export function InstancesPage() {
       {list === null ? (
         <p className="muted">Loading…</p>
       ) : shown.length === 0 ? (
-        <p className="muted">No instances.</p>
+        <p className="muted">No workflowRuns.</p>
       ) : (
         <table>
           <thead>
             <tr>
               <th>Subject</th>
-              <th>Definition</th>
+              <th>Workflow</th>
               <th>Attention</th>
               <th className="grow"></th>
               <th>Since</th>

@@ -74,8 +74,8 @@ type JobHandler interface {
 // Workspaces allocates worktrees on an edge.
 type Workspaces interface {
 	// Acquire prepares the workspace and locks it until release is called.
-	Acquire(ctx context.Context, instanceID string, ref WorkspaceRef) (ws WorkspaceDir, release func(), err error)
-	Release(ctx context.Context, instanceID string) error
+	Acquire(ctx context.Context, workflowRunID string, ref WorkspaceRef) (ws WorkspaceDir, release func(), err error)
+	Release(ctx context.Context, workflowRunID string) error
 }
 
 // AgentSession is an open agent session.
@@ -89,15 +89,15 @@ type AgentSession interface {
 	Close() error
 }
 
-// AgentRunner opens agent sessions (new or resumed).
-type AgentRunner interface {
+// Agents opens agent sessions (new or resumed).
+type Agents interface {
 	Open(ctx context.Context, spec AgentSpec) (AgentSession, error)
 }
 
 // ResultCollector collects submit_result calls of agent jobs.
 type ResultCollector interface {
 	// Expect registers the contract of a job: until Forget, the job's
-	// submit_result is served on OrcService to commands granted the job.
+	// submit_result is served on ToolServer to commands granted the job.
 	Expect(ctx context.Context, jobID string, c ResultContract) error
 	Take(jobID string) (AgentResult, bool)
 	Forget(jobID string)

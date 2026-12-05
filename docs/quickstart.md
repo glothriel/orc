@@ -1,7 +1,7 @@
 # Quick start
 
 One path: `orc dev` (control plane and one edge in a single process) on your
-machine, one GitHub repository, the Claude runner. At the end an agent has
+machine, one GitHub repository, the Claude agent. At the end an agent has
 changed the repository and orc has opened a pull request. Other setups:
 [`setup/`](setup/dev.md).
 
@@ -28,7 +28,7 @@ make build          # bin/orc, with the UI embedded
 ## 2. Create a working directory
 
 ```sh
-mkdir -p ~/orc-quickstart/definitions && cd ~/orc-quickstart
+mkdir -p ~/orc-quickstart/workflows && cd ~/orc-quickstart
 ```
 
 Replace `YOUR-ORG/YOUR-REPO` below with your repository (a throw-away one is
@@ -39,7 +39,7 @@ best: the agent pushes a branch and opens a pull request).
 ```yaml
 listen: { http: "127.0.0.1:8080" }
 data_dir: ./data
-definitions_dir: ./definitions
+workflows_dir: ./workflows
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github:
   token_env: GITHUB_TOKEN
@@ -53,11 +53,11 @@ id: laptop
 root: ./edge
 git_url: "git@github.com:{repo}.git"   # https://github.com/{repo}.git with a credential helper
 repos: [YOUR-ORG/YOUR-REPO]
-runners:
+agents:
   claude: { command: claude-agent-acp }
 ```
 
-`definitions/hello.yaml`: sync with the base branch, one agent turn, push,
+`workflows/hello.yaml`: sync with the base branch, one agent turn, push,
 pull request.
 
 ```yaml
@@ -99,12 +99,12 @@ nodes:
 
 ```sh
 export ORC_UI_PASSWORD=dev GITHUB_TOKEN=ghp_...   # your token
-/path/to/orc/bin/orc validate --config orc.yaml definitions
+/path/to/orc/bin/orc validate --config orc.yaml workflows
 ```
 
-It prints `ok hello <hash>`. Errors carry the line of the definition.
+It prints `ok hello <hash>`. Errors carry the line of the workflow.
 
-## 4. Run an instance
+## 4. Run a workflow run
 
 ```sh
 /path/to/orc/bin/orc dev --config orc.yaml --edge edge.yaml \
@@ -114,13 +114,13 @@ It prints `ok hello <hash>`. Errors carry the line of the definition.
   --input task="Add a line about orc to README.md"
 ```
 
-`orc dev` prints `started <instance-id>` and keeps running; open
+`orc dev` prints `started <workflow-run-id>` and keeps running; open
 <http://localhost:8080> (user `admin`, password `dev`) to see the graph and the
-live agent transcript. When the instance ends, the pull request is on GitHub.
-`Ctrl-C` stops orc; a restart resumes unfinished instances where they stopped.
-Add `--exit` to leave when the instance finishes.
+live agent transcript. When the workflow run ends, the pull request is on GitHub.
+`Ctrl-C` stops orc; a restart resumes unfinished workflow runs where they stopped.
+Add `--exit` to leave when the workflow run finishes.
 
-With `orc dev` already running, start further instances through the API from
+With `orc dev` already running, start further workflow runs through the API from
 another terminal:
 
 ```sh
@@ -132,7 +132,7 @@ ORC_UI_PASSWORD=dev orc start hello --input repo=YOUR-ORG/YOUR-REPO \
 
 - `environment variable ... is not set`: export the variable named by the
   `*_env` key.
-- The agent step fails to start: `claude-agent-acp` is not on `PATH` (or give
+- The `agent` node run fails to start: `claude-agent-acp` is not on `PATH` (or give
   its path in `command`).
 - Clone or push fails: run `git ls-remote git@github.com:YOUR-ORG/YOUR-REPO.git`
   as the same user.

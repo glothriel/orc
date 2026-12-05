@@ -5,51 +5,51 @@ import (
 	"time"
 )
 
-// DefinitionStore keeps immutable definitions by hash.
-type DefinitionStore interface {
-	Put(ctx context.Context, def Definition) error
+// WorkflowStore keeps immutable workflows by hash.
+type WorkflowStore interface {
+	Put(ctx context.Context, def Workflow) error
 	// Get returns ErrNotFound for an unknown hash.
-	Get(ctx context.Context, hash string) (Definition, error)
-	// Latest returns the most recently stored definition with this name.
-	Latest(ctx context.Context, name string) (Definition, error)
+	Get(ctx context.Context, hash string) (Workflow, error)
+	// Latest returns the most recently stored workflow with this name.
+	Latest(ctx context.Context, name string) (Workflow, error)
 }
 
-// InstanceWriter writes instances and their state (engine).
-type InstanceWriter interface {
+// WorkflowRunWriter writes workflow runs and their state (engine).
+type WorkflowRunWriter interface {
 	// Create is idempotent by ID.
-	Create(ctx context.Context, inst Instance) error
-	SaveState(ctx context.Context, st InstanceState) error
-	Finish(ctx context.Context, id string, end InstanceEnd) error
+	Create(ctx context.Context, inst WorkflowRun) error
+	SaveState(ctx context.Context, st WorkflowRunState) error
+	Finish(ctx context.Context, id string, end WorkflowRunEnd) error
 }
 
-// InstanceArchiveWriter sets the archived flag of instances.
-type InstanceArchiveWriter interface {
+// WorkflowRunArchiveWriter sets the archived flag of workflow runs.
+type WorkflowRunArchiveWriter interface {
 	// SetArchived sets the flag on all ids in one transaction, keeping
 	// UpdatedAt. An unknown ID returns ErrNotFound and changes nothing.
 	SetArchived(ctx context.Context, ids []string, archived bool) error
 }
 
-// InstanceReader reads instances and their state.
-type InstanceReader interface {
-	Get(ctx context.Context, id string) (Instance, error)
-	State(ctx context.Context, id string) (InstanceState, error)
-	List(ctx context.Context, f InstanceFilter) ([]Instance, error)
-	// Active returns running instances of a definition for a subject.
-	Active(ctx context.Context, definition, subject string) ([]Instance, error)
+// WorkflowRunReader reads workflow runs and their state.
+type WorkflowRunReader interface {
+	Get(ctx context.Context, id string) (WorkflowRun, error)
+	State(ctx context.Context, id string) (WorkflowRunState, error)
+	List(ctx context.Context, f WorkflowRunFilter) ([]WorkflowRun, error)
+	// Active returns running workflow runs of a workflow for a subject.
+	Active(ctx context.Context, workflow, subject string) ([]WorkflowRun, error)
 }
 
-// NodeRunStore keeps node run projections (upsert by instance+node+visit).
+// NodeRunStore keeps node run projections (upsert by workflow run+node+node run).
 type NodeRunStore interface {
 	Upsert(ctx context.Context, run NodeRun) error
-	List(ctx context.Context, instanceID string) ([]NodeRun, error)
+	List(ctx context.Context, workflowRunID string) ([]NodeRun, error)
 }
 
-// MapStore keeps map expansions (upsert by instance+node).
+// MapStore keeps map expansions (upsert by workflow run+node).
 type MapStore interface {
 	Upsert(ctx context.Context, exp MapExpansion) error
 	// Get returns ErrNotFound when the node was never expanded.
-	Get(ctx context.Context, instanceID, nodeID string) (MapExpansion, error)
-	List(ctx context.Context, instanceID string) ([]MapExpansion, error)
+	Get(ctx context.Context, workflowRunID, nodeID string) (MapExpansion, error)
+	List(ctx context.Context, workflowRunID string) ([]MapExpansion, error)
 }
 
 // JobStore keeps jobs (CP).
@@ -74,13 +74,13 @@ type JobEventStore interface {
 	After(ctx context.Context, jobID string, after int64) ([]JobEvent, error)
 }
 
-// AffinityStore remembers which edge serves an (instance, repo) pair.
+// AffinityStore remembers which edge serves an (workflow run, repo) pair.
 type AffinityStore interface {
 	// Get returns ErrNotFound when no edge was chosen yet.
-	Get(ctx context.Context, instanceID, repo string) (string, error)
-	Put(ctx context.Context, instanceID, repo, edge string) error
-	// Edges returns the distinct edges of an instance, sorted.
-	Edges(ctx context.Context, instanceID string) ([]string, error)
+	Get(ctx context.Context, workflowRunID, repo string) (string, error)
+	Put(ctx context.Context, workflowRunID, repo, edge string) error
+	// Edges returns the distinct edges of a workflow run, sorted.
+	Edges(ctx context.Context, workflowRunID string) ([]string, error)
 }
 
 // SnapshotStore keeps the last known state of external entities.
@@ -98,13 +98,13 @@ type Inbox interface {
 	Since(ctx context.Context, t time.Time) ([]Event, error)
 }
 
-// SubscriptionStore keeps event subscriptions of waiting instances.
+// SubscriptionStore keeps event subscriptions of waiting workflow runs.
 type SubscriptionStore interface {
 	Add(ctx context.Context, sub Subscription) error
 	Remove(ctx context.Context, id string) error
 	Matching(ctx context.Context, ev Event) ([]Subscription, error)
-	// ForInstance returns the instance's stored subscriptions, by ID.
-	ForInstance(ctx context.Context, instanceID string) ([]Subscription, error)
+	// ForWorkflowRun returns the workflow run's stored subscriptions, by ID.
+	ForWorkflowRun(ctx context.Context, workflowRunID string) ([]Subscription, error)
 }
 
 // CursorStore keeps poller cursors.

@@ -19,7 +19,7 @@ import (
 	"orc/internal/nodes"
 )
 
-// errValidation is returned when definitions have problems.
+// errValidation is returned when workflows have problems.
 var errValidation = errors.New("validation failed")
 
 func newApp(stdout, stderr io.Writer) *cli.App {
@@ -36,15 +36,15 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 			sandboxCommand(),
 			{
 				Name:      "validate",
-				Usage:     "validate a definition file or a definitions directory",
+				Usage:     "validate a workflow file or a workflows directory",
 				ArgsUsage: "<file|dir>",
 				Flags: []cli.Flag{&cli.StringFlag{Name: "config",
 					Usage: "orc.yaml: register only the integrations it configures (default: all)"}},
 				Action: validateAction,
 			},
 			startCommand(),
-			stopCommand("terminate", "stop a running instance for good"),
-			stopCommand("interrupt", "stop a running instance gracefully, through its interrupted route"),
+			stopCommand("terminate", "stop a running workflow run for good"),
+			stopCommand("interrupt", "stop a running workflow run gracefully, through its interrupted route"),
 		},
 	}
 }
@@ -66,7 +66,7 @@ func validateAction(c *cli.Context) error {
 		if err != nil {
 			return err
 		}
-		if rel, err := filepath.Rel(cfg.DefinitionsDir, cfg.ManifestsDir); err == nil {
+		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel
 		}
 		if cfg.GitHub != nil {
@@ -84,12 +84,12 @@ func validateAction(c *cli.Context) error {
 		return err
 	}
 	loader := dsl.NewLoader(types, expr.New(0))
-	var defs []core.Definition
+	var defs []core.Workflow
 	var probs []core.Problem
 	if info.IsDir() {
 		defs, probs, err = loader.LoadDir(path)
 	} else {
-		var def core.Definition
+		var def core.Workflow
 		def, probs, err = loader.LoadFile(path)
 		if len(probs) == 0 {
 			defs = append(defs, def)

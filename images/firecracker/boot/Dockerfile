@@ -1,6 +1,6 @@
 # The initrd of the microVM: a static busybox, /init (stage 1), the stage-2
-# script and orc-guest. Exported as a newc cpio by build-boot.sh.
-# The build context holds orc-guest (a static binary built by the caller).
+# script and orc-sandboxd. Exported as a newc cpio by build-boot.sh.
+# The build context holds orc-sandboxd (a static binary built by the caller).
 FROM alpine:3.22
 RUN apk add --no-cache busybox-static
 RUN mkdir -p /rootfs/bin /rootfs/orc /rootfs/proc /rootfs/sys /rootfs/dev \
@@ -11,8 +11,8 @@ RUN mkdir -p /rootfs/bin /rootfs/orc /rootfs/proc /rootfs/sys /rootfs/dev \
 # (/rootfs/bin/busybox), a path the initrd does not have.
 COPY init /rootfs/init
 COPY stage2 /rootfs/orc/stage2
-COPY orc-guest /rootfs/orc/orc-guest
-RUN chmod +x /rootfs/init /rootfs/orc/stage2 /rootfs/orc/orc-guest
+COPY orc-sandboxd /rootfs/orc/orc-sandboxd
+RUN chmod +x /rootfs/init /rootfs/orc/stage2 /rootfs/orc/orc-sandboxd
 # Everything the initrd holds is under /rootfs; the final stage makes it the
 # image's whole filesystem.
 FROM scratch

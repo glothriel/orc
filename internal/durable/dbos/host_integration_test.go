@@ -15,7 +15,7 @@ import (
 	durabledbos "orc/internal/durable/dbos"
 )
 
-func newHost(t *testing.T, dir string, wf core.Workflow) *durabledbos.Host {
+func newHost(t *testing.T, dir string, wf core.WorkflowFunc) *durabledbos.Host {
 	t.Helper()
 	h, err := durabledbos.New(context.Background(), durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, wf)
 	require.NoError(t, err)
@@ -25,7 +25,7 @@ func newHost(t *testing.T, dir string, wf core.Workflow) *durabledbos.Host {
 }
 
 func TestContract(t *testing.T) {
-	contracttest.RunDurable(t, func(t *testing.T, wf core.Workflow) core.WorkflowHost {
+	contracttest.RunDurable(t, func(t *testing.T, wf core.WorkflowFunc) core.WorkflowHost {
 		return newHost(t, t.TempDir(), wf)
 	})
 }
@@ -45,7 +45,7 @@ func TestNondeterminism(t *testing.T) {
 		_, err := d.Recv(ctx, "never", 0, nil)
 		return err
 	})
-	require.NoError(t, first.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, first.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 	<-stepped
 	require.NoError(t, first.Close(ctx))
 
@@ -60,7 +60,7 @@ func TestNondeterminism(t *testing.T) {
 		if _, err := d.Recv(ctx, "x", 0, nil); err == nil {
 			t.Error("recv after divergence must fail")
 		}
-		if err := d.StartChild(ctx, core.RunInput{InstanceID: "c"}); err == nil {
+		if err := d.StartChild(ctx, core.RunInput{WorkflowRunID: "c"}); err == nil {
 			t.Error("start child after divergence must fail")
 		}
 		return d.Send(ctx, "w", "self", out) // DBOS rejects sends to unknown workflows
@@ -69,10 +69,10 @@ func TestNondeterminism(t *testing.T) {
 	require.NoError(t, second.Wait(ctx, "w"))
 }
 
-// TestGracefulStopKeepsInstances: the context the host was created with
-// ends (Ctrl-C of orc dev) and the host is closed while an instance waits;
-// the instance stays pending, the next host recovers it and it finishes.
-func TestGracefulStopKeepsInstances(t *testing.T) {
+// TestGracefulStopKeepsWorkflowRuns: the context the host was created with
+// ends (Ctrl-C of orc dev) and the host is closed while a workflow run waits;
+// the workflow run stays pending, the next host recovers it and it finishes.
+func TestGracefulStopKeepsWorkflowRuns(t *testing.T) {
 	dir := t.TempDir()
 	waiting := make(chan struct{})
 	wf := func(ctx context.Context, d core.Durable, _ core.RunInput) error {
@@ -93,7 +93,7 @@ func TestGracefulStopKeepsInstances(t *testing.T) {
 	first, err := durabledbos.New(sigCtx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, wf)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch(sigCtx))
-	require.NoError(t, first.Start(sigCtx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, first.Start(sigCtx, core.RunInput{WorkflowRunID: "w"}))
 	<-waiting
 	interrupt() // Ctrl-C: the process context ends before Close
 	require.NoError(t, first.Close(context.Background()))
@@ -103,7 +103,7 @@ func TestGracefulStopKeepsInstances(t *testing.T) {
 	require.NoError(t, second.Send(ctx, "w", "go", "on"))
 	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	require.NoError(t, second.Wait(waitCtx, "w"), "the instance was recovered, not cancelled")
+	require.NoError(t, second.Wait(waitCtx, "w"), "the workflow run was recovered, not cancelled")
 }
 
 // TestSendToUnknownWorkflow: DBOS rejects a message to a workflow that does
@@ -116,7 +116,7 @@ func TestSendToUnknownWorkflow(t *testing.T) {
 		return nil
 	})
 	require.ErrorIs(t, h.Send(ctx, "missing", "t", 1), core.ErrNotFound)
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 	require.ErrorIs(t, <-errs, core.ErrNotFound)
 	require.NoError(t, h.Wait(ctx, "w"))
 }
@@ -128,7 +128,7 @@ func TestWaitDeadline(t *testing.T) {
 		_, err := d.Recv(ctx, "never", 0, nil)
 		return err
 	})
-	require.NoError(t, h.Start(context.Background(), core.RunInput{InstanceID: "w"}))
+	require.NoError(t, h.Start(context.Background(), core.RunInput{WorkflowRunID: "w"}))
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -147,7 +147,7 @@ func TestSendWakesRecv(t *testing.T) {
 	received := make(chan string, 2)
 	h, err := durabledbos.New(ctx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(t.TempDir(), "dbos.db"), PollInterval: time.Hour},
 		func(ctx context.Context, d core.Durable, in core.RunInput) error {
-			if in.InstanceID == "sender" {
+			if in.WorkflowRunID == "sender" {
 				return d.Send(ctx, "receiver", "fromwf", "b")
 			}
 			for _, topic := range []string{"outside", "fromwf"} {
@@ -163,7 +163,7 @@ func TestSendWakesRecv(t *testing.T) {
 	require.NoError(t, h.Launch(ctx))
 	t.Cleanup(func() { _ = h.Close(ctx) })
 
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "receiver"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "receiver"}))
 	await := func(want string, send func()) time.Duration {
 		time.Sleep(100 * time.Millisecond) // let the receiver block in Recv
 		start := time.Now()
@@ -177,7 +177,7 @@ func TestSendWakesRecv(t *testing.T) {
 		return time.Since(start)
 	}
 	require.Less(t, await("a", func() { require.NoError(t, h.Send(ctx, "receiver", "outside", "a")) }), budget)
-	require.Less(t, await("b", func() { require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "sender"})) }), budget)
+	require.Less(t, await("b", func() { require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "sender"})) }), budget)
 	require.NoError(t, h.Wait(ctx, "receiver"))
 	require.NoError(t, h.Wait(ctx, "sender"))
 }
@@ -191,7 +191,7 @@ func TestCancel(t *testing.T) {
 	parked := make(chan struct{}, 1)
 	resumed := make(chan struct{}, 1)
 	wf := func(ctx context.Context, d core.Durable, in core.RunInput) error {
-		if in.InstanceID == "quick" {
+		if in.WorkflowRunID == "quick" {
 			return nil
 		}
 		if err := d.Step(ctx, "a", func(context.Context) (any, error) { return nil, nil }, nil); err != nil {
@@ -208,12 +208,12 @@ func TestCancel(t *testing.T) {
 	first, err := durabledbos.New(ctx, durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, wf)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch(ctx))
-	require.NoError(t, first.Start(ctx, core.RunInput{InstanceID: "quick"}))
+	require.NoError(t, first.Start(ctx, core.RunInput{WorkflowRunID: "quick"}))
 	require.NoError(t, first.Wait(ctx, "quick"))
-	require.ErrorIs(t, first.Cancel(ctx, "quick"), core.ErrInstanceEnded)
+	require.ErrorIs(t, first.Cancel(ctx, "quick"), core.ErrWorkflowRunEnded)
 	require.ErrorIs(t, first.Cancel(ctx, "missing"), core.ErrNotFound)
 
-	require.NoError(t, first.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, first.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 	<-parked
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -229,5 +229,5 @@ func TestCancel(t *testing.T) {
 		t.Fatal("a cancelled workflow was recovered")
 	case <-time.After(500 * time.Millisecond):
 	}
-	require.ErrorIs(t, second.Cancel(ctx, "quick"), core.ErrInstanceEnded)
+	require.ErrorIs(t, second.Cancel(ctx, "quick"), core.ErrWorkflowRunEnded)
 }

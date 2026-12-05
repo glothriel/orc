@@ -20,9 +20,9 @@ import (
 	ghfake "orc/internal/integrations/github/fake"
 )
 
-// parkedDefinition works in a worktree on an edge, then waits for the
+// parkedWorkflow works in a worktree on an edge, then waits for the
 // merge of a pull request.
-const parkedDefinition = `version: 1
+const parkedWorkflow = `version: 1
 name: parked
 input: { type: object, required: [n] }
 workspace: { repo: org/api, branch: "parked/{{input.n}}", from: main }
@@ -40,9 +40,9 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-// fanoutDefinition runs slow children in parallel, each with a long check
+// fanoutWorkflow runs slow children in parallel, each with a long check
 // running on the edge.
-const fanoutDefinition = `version: 1
+const fanoutWorkflow = `version: 1
 name: fanout
 nodes:
   fan:
@@ -56,7 +56,7 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-const slowDefinition = `version: 1
+const slowWorkflow = `version: 1
 name: slow
 input: { type: object, required: [key] }
 workspace: { repo: org/api, branch: "slow/{{input.key}}", from: main }
@@ -96,9 +96,9 @@ func (f *eventsFixture) orc(args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-func (f *eventsFixture) instance(t *testing.T, id string) core.Instance {
+func (f *eventsFixture) workflowRun(t *testing.T, id string) core.WorkflowRun {
 	t.Helper()
-	inst, err := f.sys.db.Instances().Get(context.Background(), id)
+	inst, err := f.sys.db.WorkflowRuns().Get(context.Background(), id)
 	require.NoError(t, err)
 	return inst
 }
@@ -116,13 +116,13 @@ func (f *eventsFixture) nodeRun(t *testing.T, id, node string) core.NodeRun {
 	return core.NodeRun{}
 }
 
-// worktreeDir is where an instance's worktrees are: in its sandbox
+// worktreeDir is where a workflow run's worktrees are: in its sandbox
 // (host driver).
 func worktreeDir(f *eventsFixture, id string) string {
-	return filepath.Join(f.dir(), "edge-root", "sandboxes", edge.InstanceSandboxID(id), "work")
+	return filepath.Join(f.dir(), "edge-root", "sandboxes", edge.WorkflowRunSandboxID(id), "work")
 }
 
-// TestTerminateWaiting: an instance waiting for a merge is terminated
+// TestTerminateWaiting: a workflow run waiting for a merge is terminated
 // with orc terminate: it ends terminated, its wait no longer subscribes,
 // its worktree is released, the merge does not wake it, and it stays
 // terminated after a restart. A second terminate is a conflict.
@@ -145,9 +145,9 @@ func TestTerminateWaiting(t *testing.T) {
 	code, out, errOut = f.orc("terminate", "--url", f.base, id)
 	require.Equal(t, 0, code, errOut)
 	require.Equal(t, "terminated "+id+"\n", out)
-	require.Equal(t, core.InstanceTerminated, f.instance(t, id).Status)
+	require.Equal(t, core.WorkflowRunTerminated, f.workflowRun(t, id).Status)
 	require.Equal(t, core.NodeRunTerminated, f.nodeRun(t, id, "human").Status)
-	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE instance_id = '`+id+`'`))
+	require.Empty(t, sqliteQuery(t, f.orcDB, `SELECT id FROM subscriptions WHERE workflow_run_id = '`+id+`'`))
 	require.Eventually(t, func() bool { _, err := os.Stat(worktreeDir(f, id)); return os.IsNotExist(err) },
 		30*time.Second, 50*time.Millisecond, "workspace.release reached the edge")
 
@@ -162,7 +162,7 @@ func TestTerminateWaiting(t *testing.T) {
 	f.gh.MergePR("org/api", n, ghfake.User{Login: "carol"})
 	f.githubHook("pull_request", prHook)
 	require.Len(t, sqliteQuery(t, f.orcDB, `SELECT dedupe_key FROM inbox WHERE dedupe_key LIKE '%pr.merged%'`), 1)
-	st, err := f.sys.db.Instances().State(ctx, id)
+	st, err := f.sys.db.WorkflowRuns().State(ctx, id)
 	require.NoError(t, err)
 	require.Empty(t, st.Consumed)
 
@@ -170,11 +170,11 @@ func TestTerminateWaiting(t *testing.T) {
 	wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	require.Error(t, f.sys.host.Wait(wctx, id), "the workflow is cancelled, not recovered")
-	require.Equal(t, core.InstanceTerminated, f.instance(t, id).Status)
+	require.Equal(t, core.WorkflowRunTerminated, f.workflowRun(t, id).Status)
 	runs, err := f.sys.db.NodeRuns().List(ctx, id)
 	require.NoError(t, err)
 	require.Len(t, runs, 2, "nothing ran after the restart")
-	st, err = f.sys.db.Instances().State(ctx, id)
+	st, err = f.sys.db.WorkflowRuns().State(ctx, id)
 	require.NoError(t, err)
 	require.Empty(t, st.Consumed)
 }
@@ -198,10 +198,10 @@ func TestTerminateMapParent(t *testing.T) {
 	code, out, errOut = f.orc("terminate", "--url", f.base, id)
 	require.Equal(t, 0, code, errOut)
 	require.Equal(t, "terminated "+id+"\n", out)
-	require.Equal(t, core.InstanceTerminated, f.instance(t, id).Status)
+	require.Equal(t, core.WorkflowRunTerminated, f.workflowRun(t, id).Status)
 	require.Equal(t, core.NodeRunTerminated, f.nodeRun(t, id, "fan").Status)
 	for _, c := range children {
-		require.Equal(t, core.InstanceTerminated, f.instance(t, c).Status, c)
+		require.Equal(t, core.WorkflowRunTerminated, f.workflowRun(t, c).Status, c)
 		require.Equal(t, core.NodeRunTerminated, f.nodeRun(t, c, "work").Status, c)
 		job, err := f.sys.db.Jobs().Get(ctx, c+"/work/1")
 		require.NoError(t, err)

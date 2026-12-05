@@ -8,7 +8,7 @@ import (
 	"orc/internal/core"
 )
 
-func waitingDef() core.Definition {
+func waitingDef() core.Workflow {
 	return def("waiting",
 		script("prepare", `return { port: "ok" }`, on("ok", "w", "failed", "bad")),
 		n("w", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}),
@@ -26,11 +26,11 @@ func (h *harness) nodeRuns(id string) map[string]core.NodeRunStatus {
 	return out
 }
 
-// TestTerminateWaiting: an instance waiting for an event is terminated:
+// TestTerminateWaiting: a workflow run waiting for an event is terminated:
 // its workflow stops for good (an event, a crash and a relaunch do not
-// wake it), the wait's subscription and the visit's job are cancelled,
-// the visit and the instance end terminated. A second terminate is
-// ErrInstanceEnded.
+// wake it), the wait's subscription and the node run's job are cancelled,
+// the node run and the workflow run end terminated. A second terminate is
+// ErrWorkflowRunEnded.
 func TestTerminateWaiting(t *testing.T) {
 	h := newHarness(t)
 	h.put(waitingDef())
@@ -40,7 +40,7 @@ func TestTerminateWaiting(t *testing.T) {
 	require.NoError(t, h.eng.Terminate(h.ctx, h.host, "i"))
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceTerminated, inst.Status)
+	require.Equal(t, core.WorkflowRunTerminated, inst.Status)
 	require.Equal(t, map[string]core.NodeRunStatus{"prepare": core.NodeRunDone, "w": core.NodeRunTerminated}, h.nodeRuns("i"))
 	jobs, waits := h.cancelled.get()
 	require.Equal(t, []string{"i/w/1"}, jobs)
@@ -54,9 +54,9 @@ func TestTerminateWaiting(t *testing.T) {
 	require.Equal(t, journal, h.host.Journal("i"), "the workflow never runs again")
 	inst, err = h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceTerminated, inst.Status)
+	require.Equal(t, core.WorkflowRunTerminated, inst.Status)
 
-	require.ErrorIs(t, h.eng.Terminate(h.ctx, h.host, "i"), core.ErrInstanceEnded)
+	require.ErrorIs(t, h.eng.Terminate(h.ctx, h.host, "i"), core.ErrWorkflowRunEnded)
 	require.ErrorIs(t, h.eng.Terminate(h.ctx, h.host, "nope"), core.ErrNotFound)
 }
 
@@ -64,10 +64,10 @@ func TestTerminateEnded(t *testing.T) {
 	h := newHarness(t)
 	h.put(def("quick", end("done")))
 	h.run("q", "quick", nil)
-	require.ErrorIs(t, h.eng.Terminate(h.ctx, h.host, "q"), core.ErrInstanceEnded)
+	require.ErrorIs(t, h.eng.Terminate(h.ctx, h.host, "q"), core.ErrWorkflowRunEnded)
 	inst, err := h.inst.Get(h.ctx, "q")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, inst.Status, "no change")
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, "no change")
 }
 
 // TestTerminateMapParent: terminating a parent terminates its running
@@ -84,12 +84,12 @@ func TestTerminateMapParent(t *testing.T) {
 	h.idle()
 
 	require.NoError(t, h.eng.Terminate(h.ctx, h.host, "p"))
-	require.Equal(t, map[string]core.InstanceStatus{
-		"p/fan/a": core.InstanceSuccess, "p/fan/b": core.InstanceTerminated, "p/fan/c": core.InstanceTerminated,
+	require.Equal(t, map[string]core.WorkflowRunStatus{
+		"p/fan/a": core.WorkflowRunSuccess, "p/fan/b": core.WorkflowRunTerminated, "p/fan/c": core.WorkflowRunTerminated,
 	}, h.children("p"))
 	inst, err := h.inst.Get(h.ctx, "p")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceTerminated, inst.Status)
+	require.Equal(t, core.WorkflowRunTerminated, inst.Status)
 	require.Equal(t, core.NodeRunTerminated, h.nodeRuns("p")["fan"])
 	require.Equal(t, core.NodeRunTerminated, h.nodeRuns("p/fan/b")["w"])
 	_, waits := h.cancelled.get()
@@ -113,7 +113,7 @@ func TestTerminateMapChild(t *testing.T) {
 	require.NoError(t, h.eng.Terminate(h.ctx, h.host, "p/fan/b"))
 	h.event("p/fan/a", "w", 1, core.Event{Type: "go"})
 	inst := h.wait("p")
-	require.Equal(t, core.InstanceFailed, inst.Status)
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	require.Equal(t, "failed", h.state("p").Ports["fan"])
-	require.Equal(t, map[string]core.InstanceStatus{"p/fan/a": core.InstanceSuccess, "p/fan/b": core.InstanceTerminated}, h.children("p"))
+	require.Equal(t, map[string]core.WorkflowRunStatus{"p/fan/a": core.WorkflowRunSuccess, "p/fan/b": core.WorkflowRunTerminated}, h.children("p"))
 }

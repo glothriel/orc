@@ -26,14 +26,14 @@ type harness struct {
 	t     *testing.T
 	ctx   context.Context //nolint:containedctx // test lifetime
 	clock *sysmem.Clock
-	defs  *storemem.Definitions
-	inst  *storemem.Instances
+	defs  *storemem.Workflows
+	inst  *storemem.WorkflowRuns
 	runs  *storemem.NodeRuns
 	maps  *storemem.Maps
 	host  *durablemem.Host
 	types *core.Registry[core.NodeType]
 	eng   *engine.Engine
-	// cancelled records the IDs given to JobRunner.Cancel and
+	// cancelled records the IDs given to JobDispatcher.Cancel and
 	// EventWaiter.Cancel.
 	cancelled *cancelled
 }
@@ -46,8 +46,8 @@ func newHarness(t *testing.T, opts ...option) *harness {
 		t:         t,
 		ctx:       context.Background(),
 		clock:     sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
-		defs:      storemem.NewDefinitions(),
-		inst:      storemem.NewInstances(),
+		defs:      storemem.NewWorkflows(),
+		inst:      storemem.NewWorkflowRuns(),
 		runs:      storemem.NewNodeRuns(),
 		maps:      storemem.NewMaps(),
 		types:     core.NewRegistry[core.NodeType](),
@@ -60,19 +60,19 @@ func newHarness(t *testing.T, opts ...option) *harness {
 		require.NoError(t, h.types.Register(name, typ))
 	}
 	deps := engine.Deps{
-		Types: h.types, Defs: h.defs, Instances: h.inst, Reader: h.inst, NodeRuns: h.runs, Maps: h.maps,
+		Types: h.types, Defs: h.defs, WorkflowRuns: h.inst, Reader: h.inst, NodeRuns: h.runs, Maps: h.maps,
 		Eval: expr.New(0), Jobs: jobs{h.cancelled}, Events: waiter{h.cancelled}, Clock: h.clock,
 	}
 	for _, o := range opts {
 		o(&deps)
 	}
 	h.eng = engine.New(deps)
-	h.host = durablemem.NewHost(h.clock, h.eng.RunInstance)
+	h.host = durablemem.NewHost(h.clock, h.eng.RunWorkflowRun)
 	t.Cleanup(func() { _ = h.host.Close(context.Background()) })
 	return h
 }
 
-func (h *harness) put(defs ...core.Definition) {
+func (h *harness) put(defs ...core.Workflow) {
 	for _, d := range defs {
 		require.NoError(h.t, h.defs.Put(h.ctx, d))
 	}
@@ -82,10 +82,10 @@ func (h *harness) start(id, defName string, input map[string]any) {
 	h.t.Helper()
 	def, err := h.defs.Latest(h.ctx, defName)
 	require.NoError(h.t, err)
-	require.NoError(h.t, h.host.Start(h.ctx, core.RunInput{InstanceID: id, DefinitionHash: def.Hash, Input: input, Subject: "jira:ABC-1"}))
+	require.NoError(h.t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: id, WorkflowHash: def.Hash, Input: input, Subject: "jira:ABC-1"}))
 }
 
-func (h *harness) wait(id string) core.Instance {
+func (h *harness) wait(id string) core.WorkflowRun {
 	h.t.Helper()
 	done, err := h.host.Done(id)
 	require.NoError(h.t, err)
@@ -96,13 +96,13 @@ func (h *harness) wait(id string) core.Instance {
 	return inst
 }
 
-func (h *harness) run(id, defName string, input map[string]any) core.Instance {
+func (h *harness) run(id, defName string, input map[string]any) core.WorkflowRun {
 	h.t.Helper()
 	h.start(id, defName, input)
 	return h.wait(id)
 }
 
-func (h *harness) state(id string) core.InstanceState {
+func (h *harness) state(id string) core.WorkflowRunState {
 	h.t.Helper()
 	st, err := h.inst.State(h.ctx, id)
 	require.NoError(h.t, err)
@@ -114,17 +114,17 @@ func (h *harness) idle() {
 	require.NoError(h.t, h.host.WaitIdle(h.ctx))
 }
 
-func (h *harness) event(instanceID, node string, visit int, ev core.Event) {
+func (h *harness) event(workflowRunID, node string, number int, ev core.Event) {
 	h.t.Helper()
-	sub := fmt.Sprintf("%s/%s/%d", instanceID, node, visit)
-	require.NoError(h.t, h.host.Send(h.ctx, instanceID, "event:"+sub, ev))
+	sub := fmt.Sprintf("%s/%s/%d", workflowRunID, node, number)
+	require.NoError(h.t, h.host.Send(h.ctx, workflowRunID, "event:"+sub, ev))
 }
 
-func (h *harness) children(parent string) map[string]core.InstanceStatus {
+func (h *harness) children(parent string) map[string]core.WorkflowRunStatus {
 	h.t.Helper()
-	list, err := h.inst.List(h.ctx, core.InstanceFilter{ParentID: parent})
+	list, err := h.inst.List(h.ctx, core.WorkflowRunFilter{ParentID: parent})
 	require.NoError(h.t, err)
-	out := map[string]core.InstanceStatus{}
+	out := map[string]core.WorkflowRunStatus{}
 	for _, i := range list {
 		out[i.ID] = i.Status
 	}
@@ -160,7 +160,7 @@ func (c *cancelled) get() (jobs, waits []string) {
 	return slices.Clone(c.jobs), slices.Clone(c.waits)
 }
 
-// jobs is a core.JobRunner without edges: it only records Cancel.
+// jobs is a core.JobDispatcher without edges: it only records Cancel.
 type jobs struct{ c *cancelled }
 
 func (jobs) Run(context.Context, core.Durable, core.JobRequest) (core.JobResult, error) {
@@ -203,10 +203,10 @@ func (waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest) (c
 	}
 }
 
-// ---- definition builders ---------------------------------------------
+// ---- workflow builders ---------------------------------------------
 
-func def(name string, nodes ...core.NodeSpec) core.Definition {
-	return core.Definition{Name: name, Hash: "hash-" + name, Version: 1, Nodes: nodes}
+func def(name string, nodes ...core.NodeSpec) core.Workflow {
+	return core.Workflow{Name: name, Hash: "hash-" + name, Version: 1, Nodes: nodes}
 }
 
 func n(id, typ string, on map[string]string, attrs map[string]any) core.NodeSpec {

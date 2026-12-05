@@ -15,34 +15,34 @@ import (
 	"orc/internal/core"
 )
 
-// InstanceStarter starts instances of the latest definition with a name
-// (events.InstanceStarter in the composition root).
-type InstanceStarter interface {
+// WorkflowRunStarter starts workflow runs of the latest workflow with a name
+// (events.WorkflowRunStarter in the composition root).
+type WorkflowRunStarter interface {
 	Start(ctx context.Context, req core.StartRequest) (string, error)
 }
 
-// InstanceStopper stops running instances (engine.Terminate and
+// WorkflowRunStopper stops running workflow runs (engine.Terminate and
 // engine.Interrupt on the workflow host in the composition root):
-// core.ErrNotFound for an unknown instance, core.ErrInstanceEnded for an
+// core.ErrNotFound for an unknown workflow run, core.ErrWorkflowRunEnded for an
 // ended one.
-type InstanceStopper interface {
-	// Terminate stops an instance for good, at once.
+type WorkflowRunStopper interface {
+	// Terminate stops a workflow run for good, at once.
 	Terminate(ctx context.Context, id string) error
-	// Interrupt asks an instance to stop through its interrupted route.
+	// Interrupt asks a workflow run to stop through its interrupted route.
 	Interrupt(ctx context.Context, id string) error
 }
 
-// InstanceArchiver archives and unarchives root instances (*ArchiveService):
-// core.ErrNotFound for an unknown instance, core.ErrNotArchivable for a
+// WorkflowRunArchiver archives and unarchives root workflow runs (*ArchiveService):
+// core.ErrNotFound for an unknown workflow run, core.ErrNotArchivable for a
 // child or (archive) an unfinished root.
-type InstanceArchiver interface {
+type WorkflowRunArchiver interface {
 	Archive(ctx context.Context, id string) error
 	Unarchive(ctx context.Context, id string) error
 }
 
-// DefinitionGetter reads a definition by hash.
-type DefinitionGetter interface {
-	Get(ctx context.Context, hash string) (core.Definition, error)
+// WorkflowGetter reads a workflow by hash.
+type WorkflowGetter interface {
+	Get(ctx context.Context, hash string) (core.Workflow, error)
 }
 
 // NodeTypeGetter looks up node types by name.
@@ -50,14 +50,14 @@ type NodeTypeGetter interface {
 	Get(name string) (core.NodeType, bool)
 }
 
-// NodeRunLister lists the node runs of an instance.
+// NodeRunLister lists the node runs of a workflow run.
 type NodeRunLister interface {
-	List(ctx context.Context, instanceID string) ([]core.NodeRun, error)
+	List(ctx context.Context, workflowRunID string) ([]core.NodeRun, error)
 }
 
-// MapLister lists the map expansions of an instance.
+// MapLister lists the map expansions of a workflow run.
 type MapLister interface {
-	List(ctx context.Context, instanceID string) ([]core.MapExpansion, error)
+	List(ctx context.Context, workflowRunID string) ([]core.MapExpansion, error)
 }
 
 // JobEventReader reads job progress events after a sequence number.
@@ -133,25 +133,25 @@ type APIConfig struct {
 // APIDeps are the dependencies of the HTTP API. Front serves every path
 // outside /api (nil: 404).
 type APIDeps struct {
-	Starter InstanceStarter
-	Stopper InstanceStopper
+	Starter WorkflowRunStarter
+	Stopper WorkflowRunStopper
 	// Archiver archives finished roots; nil: no archive routes.
-	Archiver    InstanceArchiver
-	Instances   core.InstanceReader
-	Definitions DefinitionGetter
-	NodeRuns    NodeRunLister
-	Maps        MapLister
-	JobEvents   JobEventReader
+	Archiver     WorkflowRunArchiver
+	WorkflowRuns core.WorkflowRunReader
+	Workflows    WorkflowGetter
+	NodeRuns     NodeRunLister
+	Maps         MapLister
+	JobEvents    JobEventReader
 	// Jobs explains why a job waits; nil: no waiting reasons.
 	Jobs core.JobStore
-	// Subscriptions gives the filters a waiting instance holds; nil: no
+	// Subscriptions gives the filters a waiting workflow run holds; nil: no
 	// waiting_for.
 	Subscriptions core.SubscriptionStore
 	// SubjectLinkers give the subject links; NodeTypes the output links of
 	// node runs; both optional.
 	SubjectLinkers []core.SubjectLinker
 	NodeTypes      NodeTypeGetter
-	// Eval renders the instance titles; nil: no titles.
+	// Eval renders the workflow run titles; nil: no titles.
 	Eval        core.Evaluator
 	Edges       EdgeLister
 	Broadcaster Broadcaster
@@ -176,24 +176,24 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
 	a := &API{d: d, cfg: cfg, mux: http.NewServeMux()}
-	a.mux.HandleFunc("POST /api/instances", a.startInstance)
-	a.mux.HandleFunc("GET /api/instances", a.listInstances)
-	a.mux.HandleFunc("GET /api/instances/{id}", a.getInstance)
-	a.mux.HandleFunc("GET /api/instances/{id}/stream", a.streamInstance)
+	a.mux.HandleFunc("POST /api/workflow-runs", a.startWorkflowRun)
+	a.mux.HandleFunc("GET /api/workflow-runs", a.listWorkflowRuns)
+	a.mux.HandleFunc("GET /api/workflow-runs/{id}", a.getWorkflowRun)
+	a.mux.HandleFunc("GET /api/workflow-runs/{id}/stream", a.streamWorkflowRun)
 	if d.Archiver != nil {
-		a.mux.HandleFunc("POST /api/instances/{id}/archive", a.archiveInstance("archive", d.Archiver.Archive))
-		a.mux.HandleFunc("POST /api/instances/{id}/unarchive", a.archiveInstance("unarchive", d.Archiver.Unarchive))
+		a.mux.HandleFunc("POST /api/workflow-runs/{id}/archive", a.archiveWorkflowRun("archive", d.Archiver.Archive))
+		a.mux.HandleFunc("POST /api/workflow-runs/{id}/unarchive", a.archiveWorkflowRun("unarchive", d.Archiver.Unarchive))
 	}
 	if d.Stopper != nil {
-		a.mux.HandleFunc("POST /api/instances/{id}/terminate", a.stopInstance("terminate", d.Stopper.Terminate))
-		a.mux.HandleFunc("POST /api/instances/{id}/interrupt", a.stopInstance("interrupt", d.Stopper.Interrupt))
+		a.mux.HandleFunc("POST /api/workflow-runs/{id}/terminate", a.stopWorkflowRun("terminate", d.Stopper.Terminate))
+		a.mux.HandleFunc("POST /api/workflow-runs/{id}/interrupt", a.stopWorkflowRun("interrupt", d.Stopper.Interrupt))
 	}
 	a.mux.HandleFunc("GET /api/jobs/{id}/events", a.jobEvents)
 	a.mux.HandleFunc("GET /api/jobs/{id}/stream", a.streamJob)
 	a.mux.HandleFunc("GET /api/edges", a.listEdges)
 	if d.Chats != nil {
-		a.mux.HandleFunc("POST /api/instances/{id}/chats", a.openChat)
-		a.mux.HandleFunc("GET /api/instances/{id}/chats", a.listChats)
+		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.openChat)
+		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chats", a.listChats)
 		a.mux.HandleFunc("GET /api/chats", a.listChats)
 		a.mux.HandleFunc("GET /api/chats/stream", a.streamChats)
 		a.mux.HandleFunc("GET /api/chats/{chat}", a.getChat)
@@ -238,25 +238,25 @@ func (a *API) basicOK(r *http.Request) bool {
 		subtle.ConstantTimeCompare([]byte(p), []byte(a.cfg.Password)) == 1
 }
 
-// StartRequest is the body of POST /api/instances.
+// StartRequest is the body of POST /api/workflow-runs.
 type StartRequest struct {
-	Definition string         `json:"definition"`
-	Input      map[string]any `json:"input"`
-	Subject    string         `json:"subject"`
+	Workflow string         `json:"workflow"`
+	Input    map[string]any `json:"input"`
+	Subject  string         `json:"subject"`
 }
 
-// StartResponse is the answer of POST /api/instances.
+// StartResponse is the answer of POST /api/workflow-runs.
 type StartResponse struct {
 	ID string `json:"id"`
 }
 
-func (a *API) startInstance(w http.ResponseWriter, r *http.Request) {
+func (a *API) startWorkflowRun(w http.ResponseWriter, r *http.Request) {
 	var req StartRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || req.Definition == "" {
-		writeError(w, http.StatusBadRequest, "expected {definition, input, subject}")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || req.Workflow == "" {
+		writeError(w, http.StatusBadRequest, "expected {workflow, input, subject}")
 		return
 	}
-	id, err := a.d.Starter.Start(r.Context(), core.StartRequest{Definition: req.Definition, Input: req.Input, Subject: req.Subject})
+	id, err := a.d.Starter.Start(r.Context(), core.StartRequest{Workflow: req.Workflow, Input: req.Input, Subject: req.Subject})
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
@@ -265,88 +265,88 @@ func (a *API) startInstance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:
-		a.d.Logger.Error("start instance", "definition", req.Definition, "err", err)
+		a.d.Logger.Error("start workflow run", "workflow", req.Workflow, "err", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, StartResponse{ID: id})
 }
 
-// archiveInstance handles archive and unarchive: it returns the instance,
+// archiveWorkflowRun handles archive and unarchive: it returns the workflow run,
 // 404 for an unknown one and 409 when it cannot be (un)archived.
-func (a *API) archiveInstance(what string, do func(ctx context.Context, id string) error) http.HandlerFunc {
+func (a *API) archiveWorkflowRun(what string, do func(ctx context.Context, id string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, id := r.Context(), r.PathValue("id")
 		err := do(ctx, id)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
-			writeError(w, http.StatusNotFound, "instance not found")
+			writeError(w, http.StatusNotFound, "workflow run not found")
 			return
 		case errors.Is(err, core.ErrNotArchivable):
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		case err != nil:
-			a.internal(w, what+" instance", err)
+			a.internal(w, what+" workflow run", err)
 			return
 		}
-		inst, err := a.d.Instances.Get(ctx, id)
+		inst, err := a.d.WorkflowRuns.Get(ctx, id)
 		if err != nil {
-			a.internal(w, "get instance", err)
+			a.internal(w, "get workflow run", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, a.newViewer().instanceView(ctx, inst))
+		writeJSON(w, http.StatusOK, a.newViewer().workflowRunView(ctx, inst))
 	}
 }
 
-// stopInstance handles terminate (the instance ends terminated at once)
-// and interrupt (the instance takes the interrupt and goes on through its
-// interrupted route; repeated, it does nothing): it returns the instance,
+// stopWorkflowRun handles terminate (the workflow run ends terminated at once)
+// and interrupt (the workflow run takes the interrupt and goes on through its
+// interrupted route; repeated, it does nothing): it returns the workflow run,
 // 404 for an unknown one and 409 when it already ended.
-func (a *API) stopInstance(what string, stop func(ctx context.Context, id string) error) http.HandlerFunc {
+func (a *API) stopWorkflowRun(what string, stop func(ctx context.Context, id string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, id := r.Context(), r.PathValue("id")
 		err := stop(ctx, id)
 		switch {
 		case errors.Is(err, core.ErrNotFound):
-			writeError(w, http.StatusNotFound, "instance not found")
+			writeError(w, http.StatusNotFound, "workflow run not found")
 			return
-		case errors.Is(err, core.ErrInstanceEnded):
+		case errors.Is(err, core.ErrWorkflowRunEnded):
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		case err != nil:
-			a.internal(w, what+" instance", err)
+			a.internal(w, what+" workflow run", err)
 			return
 		}
-		inst, err := a.d.Instances.Get(ctx, id)
+		inst, err := a.d.WorkflowRuns.Get(ctx, id)
 		if err != nil {
-			a.internal(w, "get instance", err)
+			a.internal(w, "get workflow run", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, a.newViewer().instanceView(ctx, inst))
+		writeJSON(w, http.StatusOK, a.newViewer().workflowRunView(ctx, inst))
 	}
 }
 
-// listInstances lists instances (only roots unless parent is given),
+// listWorkflowRuns lists workflow runs (only roots unless parent is given),
 // most recently updated first, with their attention.
-func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
+func (a *API) listWorkflowRuns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := core.InstanceFilter{Status: core.InstanceStatus(q.Get("status")), Definition: q.Get("definition"), ParentID: q.Get("parent")}
+	f := core.WorkflowRunFilter{Status: core.WorkflowRunStatus(q.Get("status")), Workflow: q.Get("workflow"), ParentID: q.Get("parent")}
 	f.RootsOnly = f.ParentID == ""
-	list, err := a.d.Instances.List(r.Context(), f)
+	list, err := a.d.WorkflowRuns.List(r.Context(), f)
 	if err != nil {
-		a.internal(w, "list instances", err)
+		a.internal(w, "list workflow runs", err)
 		return
 	}
 	if f.RootsOnly {
 		wantArchived := q.Get("archived") == "1"
-		list = slices.DeleteFunc(list, func(i core.Instance) bool { return i.Archived != wantArchived })
+		list = slices.DeleteFunc(list, func(i core.WorkflowRun) bool { return i.Archived != wantArchived })
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
-	out := make([]InstanceView, 0, len(list))
+	out := make([]WorkflowRunView, 0, len(list))
 	att := newAttentionDeriver(a.d)
 	views := a.newViewer()
 	tree := q.Get("tree") == "1" && f.RootsOnly
-	var kids map[string][]core.Instance
+	var kids map[string][]core.WorkflowRun
 	filter := q.Get("filter")
 	if tree {
 		if kids, err = a.descendants(r.Context(), list); err != nil {
@@ -355,7 +355,7 @@ func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, inst := range list {
-		v := views.instanceView(r.Context(), inst)
+		v := views.workflowRunView(r.Context(), inst)
 		if v.Attention, err = att.of(r.Context(), inst); err != nil {
 			a.internal(w, "attention", err)
 			return
@@ -374,16 +374,16 @@ func (a *API) listInstances(w http.ResponseWriter, r *http.Request) {
 // descendants lists the map descendants of the roots with one query,
 // grouped by parent and sorted like roots; only those reachable from the
 // roots are kept.
-func (a *API) descendants(ctx context.Context, roots []core.Instance) (map[string][]core.Instance, error) {
-	all, err := a.d.Instances.List(ctx, core.InstanceFilter{ChildrenOnly: true})
+func (a *API) descendants(ctx context.Context, roots []core.WorkflowRun) (map[string][]core.WorkflowRun, error) {
+	all, err := a.d.WorkflowRuns.List(ctx, core.WorkflowRunFilter{ChildrenOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("list: %w", err)
 	}
-	byParent := map[string][]core.Instance{}
+	byParent := map[string][]core.WorkflowRun{}
 	for _, c := range all {
 		byParent[c.ParentID] = append(byParent[c.ParentID], c)
 	}
-	kept := map[string][]core.Instance{}
+	kept := map[string][]core.WorkflowRun{}
 	var walk func(id string)
 	walk = func(id string) {
 		cs := byParent[id]
@@ -404,7 +404,7 @@ func (a *API) descendants(ctx context.Context, roots []core.Instance) (map[strin
 
 // fillTree sets the children (recursively), the counts and the matches of
 // a row. A root keeps its bubbled attention; children carry their own.
-func (a *API) fillTree(ctx context.Context, v *InstanceView, inst core.Instance, kids map[string][]core.Instance,
+func (a *API) fillTree(ctx context.Context, v *WorkflowRunView, inst core.WorkflowRun, kids map[string][]core.WorkflowRun,
 	att *attentionDeriver, views *viewer, filter string) error {
 	m := matchesFilter(*v, filter)
 	v.Matches = &m
@@ -418,7 +418,7 @@ func (a *API) fillTree(ctx context.Context, v *InstanceView, inst core.Instance,
 		}
 	}
 	for _, c := range kids[inst.ID] {
-		cv := views.instanceView(ctx, c)
+		cv := views.workflowRunView(ctx, c)
 		var err error
 		if cv.Attention, err = att.ownOf(ctx, c); err != nil {
 			return err
@@ -460,15 +460,15 @@ func dedupeLinks(links []core.Link) []core.Link {
 }
 
 // attentionState is the state of a row's attention, made from its status
-// when it has none (an instance without state yet).
-func attentionState(v InstanceView) string {
+// when it has none (a workflow run without state yet).
+func attentionState(v WorkflowRunView) string {
 	if v.Attention != nil {
 		return v.Attention.State
 	}
 	switch v.Status {
-	case string(core.InstanceRunning):
+	case string(core.WorkflowRunRunning):
 		return AttentionWorking
-	case string(core.InstanceFailed):
+	case string(core.WorkflowRunFailed):
 		return AttentionFailed
 	}
 	return AttentionDone
@@ -476,7 +476,7 @@ func attentionState(v InstanceView) string {
 
 // matchesFilter is the chip filter of the UI: open (the default), all,
 // needs, or one attention state.
-func matchesFilter(v InstanceView, filter string) bool {
+func matchesFilter(v WorkflowRunView, filter string) bool {
 	s := attentionState(v)
 	switch filter {
 	case "all":
@@ -489,36 +489,36 @@ func matchesFilter(v InstanceView, filter string) bool {
 	return s == filter
 }
 
-func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
+func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
 	ctx, id := r.Context(), r.PathValue("id")
-	inst, err := a.d.Instances.Get(ctx, id)
+	inst, err := a.d.WorkflowRuns.Get(ctx, id)
 	if errors.Is(err, core.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "instance not found")
+		writeError(w, http.StatusNotFound, "workflow run not found")
 		return
 	}
 	if err != nil {
-		a.internal(w, "get instance", err)
+		a.internal(w, "get workflow run", err)
 		return
 	}
-	detail := InstanceDetail{Instance: a.newViewer().instanceView(ctx, inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
-	st, err := a.d.Instances.State(ctx, id)
+	detail := WorkflowRunDetail{WorkflowRun: a.newViewer().workflowRunView(ctx, inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
+	st, err := a.d.WorkflowRuns.State(ctx, id)
 	switch {
 	case err == nil:
 		sv := stateView(st)
 		detail.State = &sv
 	case !errors.Is(err, core.ErrNotFound):
-		a.internal(w, "instance state", err)
+		a.internal(w, "workflow run state", err)
 		return
 	}
-	def, err := a.d.Definitions.Get(ctx, inst.DefinitionHash)
+	def, err := a.d.Workflows.Get(ctx, inst.WorkflowHash)
 	defFound := err == nil
 	switch {
 	case err == nil:
-		detail.Definition = definitionView(def)
+		detail.Workflow = workflowView(def)
 	case errors.Is(err, core.ErrNotFound):
-		detail.Definition = DefinitionView{Name: inst.DefinitionName, Hash: inst.DefinitionHash, Nodes: []NodeView{}, Edges: []EdgeView{}}
+		detail.Workflow = WorkflowView{Name: inst.WorkflowName, Hash: inst.WorkflowHash, Nodes: []NodeView{}, Edges: []EdgeView{}}
 	default:
-		a.internal(w, "definition", err)
+		a.internal(w, "workflow", err)
 		return
 	}
 	runs, err := a.d.NodeRuns.List(ctx, id)
@@ -542,7 +542,7 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	att := newAttentionDeriver(a.d)
-	if detail.Instance.Attention, err = att.of(ctx, inst); err != nil {
+	if detail.WorkflowRun.Attention, err = att.of(ctx, inst); err != nil {
 		a.internal(w, "attention", err)
 		return
 	}
@@ -552,12 +552,12 @@ func (a *API) getInstance(w http.ResponseWriter, r *http.Request) {
 			if it.ChildID == "" || (it.Status != string(core.MapItemRunning) && it.Status != string(core.MapItemFailed)) {
 				continue
 			}
-			child, err := a.d.Instances.Get(ctx, it.ChildID)
+			child, err := a.d.WorkflowRuns.Get(ctx, it.ChildID)
 			if errors.Is(err, core.ErrNotFound) {
 				continue
 			}
 			if err != nil {
-				a.internal(w, "child instance", err)
+				a.internal(w, "child workflow run", err)
 				return
 			}
 			if mv.Items[i].Attention, err = att.of(ctx, child); err != nil {
@@ -578,7 +578,7 @@ func (a *API) waitingReason(ctx context.Context, jobID string) string {
 		return ""
 	}
 	var params struct {
-		Runner string `json:"runner"`
+		Agent string `json:"agent"`
 	}
 	_ = json.Unmarshal(job.Params, &params)
 	repos := make([]string, 0, len(job.Workspace.Repos))
@@ -586,8 +586,8 @@ func (a *API) waitingReason(ctx context.Context, jobID string) string {
 		repos = append(repos, r.Repo)
 	}
 	msg := "waiting for a connected edge"
-	if job.Kind == "agent" && params.Runner != "" {
-		msg += " with runner " + params.Runner
+	if job.Kind == "agent" && params.Agent != "" {
+		msg += " with agent " + params.Agent
 	}
 	if len(repos) > 0 {
 		msg += " serving " + strings.Join(repos, ", ")
@@ -636,20 +636,20 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// viewer builds the instance views of one request; it keeps the
-// definitions it read.
+// viewer builds the workflow run views of one request; it keeps the
+// workflows it read.
 type viewer struct {
 	a    *API
-	defs map[string]*core.Definition
+	defs map[string]*core.Workflow
 }
 
 func (a *API) newViewer() *viewer {
-	return &viewer{a: a, defs: map[string]*core.Definition{}}
+	return &viewer{a: a, defs: map[string]*core.Workflow{}}
 }
 
-// instanceView adds the subject links and the title to the plain view.
-func (vw *viewer) instanceView(ctx context.Context, inst core.Instance) InstanceView {
-	v := instanceView(inst)
+// workflowRunView adds the subject links and the title to the plain view.
+func (vw *viewer) workflowRunView(ctx context.Context, inst core.WorkflowRun) WorkflowRunView {
+	v := workflowRunView(inst)
 	for _, l := range vw.a.d.SubjectLinkers {
 		if link, ok := l.SubjectLink(inst.Subject); ok {
 			v.Links = append(v.Links, link)
@@ -659,26 +659,26 @@ func (vw *viewer) instanceView(ctx context.Context, inst core.Instance) Instance
 	return v
 }
 
-// def is the definition of the instance, read once per request; nil when
+// def is the workflow of the workflow run, read once per request; nil when
 // it is gone.
-func (vw *viewer) def(ctx context.Context, inst core.Instance) *core.Definition {
-	def, ok := vw.defs[inst.DefinitionHash]
+func (vw *viewer) def(ctx context.Context, inst core.WorkflowRun) *core.Workflow {
+	def, ok := vw.defs[inst.WorkflowHash]
 	if !ok {
-		d, err := vw.a.d.Definitions.Get(ctx, inst.DefinitionHash)
+		d, err := vw.a.d.Workflows.Get(ctx, inst.WorkflowHash)
 		if err == nil {
 			def = &d
 		} else if !errors.Is(err, core.ErrNotFound) {
-			vw.a.d.Logger.Warn("definition", "instance", inst.ID, "err", err)
+			vw.a.d.Logger.Warn("workflow", "workflow_run", inst.ID, "err", err)
 		}
-		vw.defs[inst.DefinitionHash] = def
+		vw.defs[inst.WorkflowHash] = def
 	}
 	return def
 }
 
-// title renders the definition's title template with the instance input
+// title renders the workflow's title template with the workflow run input
 // (only input is in scope); "" when there is none or it does not render.
-func (vw *viewer) title(ctx context.Context, inst core.Instance) string {
-	if vw.a.d.Eval == nil || vw.a.d.Definitions == nil {
+func (vw *viewer) title(ctx context.Context, inst core.WorkflowRun) string {
+	if vw.a.d.Eval == nil || vw.a.d.Workflows == nil {
 		return ""
 	}
 	def := vw.def(ctx, inst)
@@ -687,7 +687,7 @@ func (vw *viewer) title(ctx context.Context, inst core.Instance) string {
 	}
 	out, err := vw.a.d.Eval.Render(ctx, core.EvalEnv{Scope: map[string]any{"input": inst.Input}}, def.Title)
 	if err != nil {
-		vw.a.d.Logger.Debug("title: render", "instance", inst.ID, "err", err)
+		vw.a.d.Logger.Debug("title: render", "workflow_run", inst.ID, "err", err)
 		return ""
 	}
 	switch t := out.(type) {
@@ -703,7 +703,7 @@ func (vw *viewer) title(ctx context.Context, inst core.Instance) string {
 
 // outputLinks returns the link of the output its node type declares as
 // one, when the run's output has it.
-func (a *API) outputLinks(def core.Definition, run core.NodeRun) []core.Link {
+func (a *API) outputLinks(def core.Workflow, run core.NodeRun) []core.Link {
 	if a.d.NodeTypes == nil || run.Output == nil {
 		return nil
 	}

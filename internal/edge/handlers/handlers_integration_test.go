@@ -82,7 +82,7 @@ type fixture struct {
 	remotes string
 	root    string
 	ws      *workspace.Git
-	sbs     *edge.InstanceSandboxes
+	sbs     *edge.WorkflowRunSandboxes
 	sink    *mocks.MockProgressSink
 }
 
@@ -94,18 +94,18 @@ func newFixture(t *testing.T) *fixture {
 	ctrl := gomock.NewController(t)
 	sink := mocks.NewMockProgressSink(ctrl)
 	sink.EXPECT().Emit(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	// the instances' sandboxes on the host driver: their files are on the
+	// the workflow runs' sandboxes on the host driver: their files are on the
 	// host, where the test looks at them
 	root := filepath.Join(t.TempDir(), "root")
-	sbs := edge.NewInstanceSandboxes(edge.ServiceDriver{Driver: host.Driver{Root: root}})
+	sbs := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: host.Driver{Root: root}})
 	return &fixture{ctx: context.Background(), remotes: remotes, root: root, sbs: sbs, sink: sink,
 		ws: workspace.New(sbs, "file://"+remotes+"/{repo}.git", dsl.ParseManifest)}
 }
 
-// release ends an instance as workspace.release does.
-func (f *fixture) release(t *testing.T, instanceID string) {
+// release ends a workflow run as workspace.release does.
+func (f *fixture) release(t *testing.T, workflowRunID string) {
 	t.Helper()
-	_, err := handlers.NewRelease(f.ws, f.sbs).Handle(f.ctx, core.Job{ID: instanceID + "/release", InstanceID: instanceID}, core.WorkspaceDir{}, f.sink)
+	_, err := handlers.NewRelease(f.ws, f.sbs).Handle(f.ctx, core.Job{ID: workflowRunID + "/release", WorkflowRunID: workflowRunID}, core.WorkspaceDir{}, f.sink)
 	require.NoError(t, err)
 }
 
@@ -117,7 +117,7 @@ func (f *fixture) acquire(t *testing.T, ref core.WorkspaceRef) (core.WorkspaceDi
 }
 
 func jobWith(params string) core.Job {
-	return core.Job{ID: "inst/1/n/1", InstanceID: "inst/1", Params: json.RawMessage(params)}
+	return core.Job{ID: "inst/1/n/1", WorkflowRunID: "inst/1", Params: json.RawMessage(params)}
 }
 
 func TestWorkspaceCheckPushRelease(t *testing.T) {
@@ -164,7 +164,7 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	_, err = handlers.NewRelease(f.ws, f.sbs).Handle(f.ctx, jobWith(`{}`), core.WorkspaceDir{}, f.sink)
 	require.NoError(t, err)
 	require.NoDirExists(t, ws.Path)
-	require.NoDirExists(t, filepath.Join(f.root, edge.InstanceSandboxID("inst/1")), "the instance's sandbox goes with its workspace")
+	require.NoDirExists(t, filepath.Join(f.root, edge.WorkflowRunSandboxID("inst/1")), "the workflow run's sandbox goes with its workspace")
 }
 
 func TestSyncBase(t *testing.T) {
@@ -346,7 +346,7 @@ func TestMultiRepoReadOnly(t *testing.T) {
 }
 
 // TestMixedWorkspace: a writable repository on a branch next to a
-// read-only one; the writable worktree is the instance's worktree of that
+// read-only one; the writable worktree is the workflow run's worktree of that
 // repository, shared with single-repository jobs.
 func TestMixedWorkspace(t *testing.T) {
 	f := newFixture(t)
@@ -453,25 +453,25 @@ func TestNoManifest(t *testing.T) {
 	release()
 
 	// a clone made before origin/HEAD was recorded gets it on the next sync
-	clone := filepath.Join(f.root, edge.InstanceSandboxID("inst/1"), "repos", "org/web.git")
+	clone := filepath.Join(f.root, edge.WorkflowRunSandboxID("inst/1"), "repos", "org/web.git")
 	gitRun(t, clone, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 	_, release = f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "bot/w2"}}})
 	release()
 	require.Equal(t, "origin/master", gitRun(t, clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"))
 }
 
-// TestChatSnapshot: a chat's read-only checkout of the instance's
+// TestChatSnapshot: a chat's read-only checkout of the workflow run's
 // branches as the run left them (committed, pushed or not) or the base,
-// outside the instance's locks, kept across turns and removed by the
+// outside the workflow run's locks, kept across turns and removed by the
 // release; a branch not on the edge is an error (chats are only on
-// running instances).
+// running workflow runs).
 func TestChatSnapshot(t *testing.T) {
 	f := newFixture(t)
 	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c"}}})
 	writeFiles(t, ws.Path, map[string]string{"plan.md": "the plan\n"})
 	gitRun(t, ws.Path, "add", "plan.md")
 	gitRun(t, ws.Path, "commit", "-m", "plan")
-	// the instance's worktree stays locked by a running job: the chat does not wait for it
+	// the workflow run's worktree stays locked by a running job: the chat does not wait for it
 
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}
 	chat, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)

@@ -4,6 +4,7 @@ description: >-
   control plane (DBOS on SQLite), edges (git worktrees, checks, agents over
   ACP, sandboxes), GitHub and Jira integrations, a React UI in web/.
   ARCHITECTURE.md describes the components; docs/ the usage and the workflow reference.
+  AGENTS.md has the agent rules and the glossary: new names follow it.
 base: master
 merge: squash
 setup: ["go mod download"]

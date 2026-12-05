@@ -18,7 +18,7 @@ import (
 )
 
 func TestContract(t *testing.T) {
-	contracttest.RunDurable(t, func(t *testing.T, wf core.Workflow) core.WorkflowHost {
+	contracttest.RunDurable(t, func(t *testing.T, wf core.WorkflowFunc) core.WorkflowHost {
 		h := memory.NewHost(sys.NewClock(), wf)
 		t.Cleanup(func() { _ = h.Close(context.Background()) })
 		return h
@@ -38,7 +38,7 @@ func wait(t *testing.T, h *memory.Host, id string) {
 
 // counterWorkflow runs three steps, a recv and a send; it records live
 // executions of each step in calls.
-func counterWorkflow(calls map[string]int, results chan<- int) core.Workflow {
+func counterWorkflow(calls map[string]int, results chan<- int) core.WorkflowFunc {
 	return func(ctx context.Context, d core.Durable, in core.RunInput) error {
 		sum := 0
 		for i := range 3 {
@@ -73,7 +73,7 @@ func TestCrashAndReplay(t *testing.T) {
 			h := memory.NewHost(newClock(), counterWorkflow(calls, results))
 			h.CrashAfter("w", idx)
 			require.NoError(t, h.Send(ctx, "w", "in", 10))
-			require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w"}))
+			require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 			<-h.Crashed()
 			require.NoError(t, h.Launch(ctx))
 			wait(t, h, "w")
@@ -110,7 +110,7 @@ func TestNondeterminism(t *testing.T) {
 		return err
 	})
 	h.CrashAfter("w", 0)
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 	<-h.Crashed()
 	rename = true
 	require.NoError(t, h.Launch(ctx))
@@ -128,7 +128,7 @@ func TestRecvTimeoutWithFakeClock(t *testing.T) {
 		got <- ok
 		return err
 	})
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 	require.NoError(t, h.WaitIdle(ctx))
 	clock.Advance(time.Hour)
 	require.False(t, <-got)
@@ -153,7 +153,7 @@ func TestStepErrorReplayedByMessage(t *testing.T) {
 		return rerr
 	})
 	h.CrashAfter("w", 0)
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 	<-h.Crashed()
 	require.NoError(t, h.Launch(ctx))
 	require.NoError(t, h.WaitIdle(ctx))
@@ -168,11 +168,11 @@ func TestCrashNow(t *testing.T) {
 		_, err := d.Recv(ctx, "x", 0, nil)
 		return err
 	})
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w"}))
 	require.NoError(t, h.WaitIdle(ctx))
 	h.Crash()
 	h.Crash()
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "late"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "late"}))
 	require.NoError(t, h.Launch(ctx))
 	require.NoError(t, h.Send(ctx, "w", "x", 1))
 	require.NoError(t, h.Send(ctx, "late", "x", 1))
@@ -184,13 +184,13 @@ func TestCrashNow(t *testing.T) {
 	require.Nil(t, h.Journal("nope"))
 
 	cctx, cancel := context.WithCancel(ctx)
-	require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "busy"}))
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "busy"}))
 	cancel()
 	h2 := memory.NewHost(newClock(), func(ctx context.Context, d core.Durable, _ core.RunInput) error {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	require.NoError(t, h2.Start(ctx, core.RunInput{InstanceID: "busy"}))
+	require.NoError(t, h2.Start(ctx, core.RunInput{WorkflowRunID: "busy"}))
 	require.Error(t, h2.WaitIdle(cctx))
 	require.NoError(t, h2.Close(ctx))
 	require.NoError(t, h.Close(ctx))
@@ -206,19 +206,19 @@ func TestCancel(t *testing.T) {
 	runs := map[string]int{}
 	h := memory.NewHost(newClock(), func(ctx context.Context, d core.Durable, in core.RunInput) error {
 		mu.Lock()
-		runs[in.InstanceID]++
+		runs[in.WorkflowRunID]++
 		mu.Unlock()
-		if in.InstanceID == "quick" {
+		if in.WorkflowRunID == "quick" {
 			return nil
 		}
 		_, err := d.Recv(ctx, "x", 0, nil)
 		return err
 	})
 	for _, id := range []string{"w", "down", "quick"} {
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: id}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: id}))
 	}
 	wait(t, h, "quick")
-	require.ErrorIs(t, h.Cancel(ctx, "quick"), core.ErrInstanceEnded)
+	require.ErrorIs(t, h.Cancel(ctx, "quick"), core.ErrWorkflowRunEnded)
 	require.NoError(t, h.WaitIdle(ctx))
 	require.NoError(t, h.Cancel(ctx, "w"))
 	wait(t, h, "w")

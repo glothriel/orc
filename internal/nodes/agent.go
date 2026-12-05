@@ -17,8 +17,8 @@ type ContractRenderer interface {
 	Render(verdicts []string) (string, error)
 }
 
-// DefaultRunner is the agent runner of nodes without runner.
-const DefaultRunner = "claude"
+// DefaultAgent is the agent of nodes without agent.
+const DefaultAgent = "claude"
 
 // Agent runs an agent turn on an edge.
 type Agent struct {
@@ -45,7 +45,7 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 		{name: "verdicts", kind: kindStringList},
 		{name: "result", kind: kindMap},
 		{name: "session", kind: kindString},
-		{name: "runner", kind: kindString},
+		{name: "agent", kind: kindString},
 		{name: "commit", kind: kindString},
 	})
 	_, hasRole := spec.Attrs["role"]
@@ -157,17 +157,17 @@ type agentPrompt struct {
 // Execute renders the prompt parts and runs the agent job on an edge.
 func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	verdicts, _ := stringList(spec.Attrs["verdicts"])
-	runner, _ := spec.Attrs["runner"].(string)
-	if runner == "" {
-		runner = DefaultRunner
+	agent, _ := spec.Attrs["agent"].(string)
+	if agent == "" {
+		agent = DefaultAgent
 	}
-	raw := map[string]any{"runner": runner, "verdicts": verdicts}
+	raw := map[string]any{"agent": agent, "verdicts": verdicts}
 	// commit (templated) is the message of the commit of the turn's changes
 	var params map[string]any
 	if c, ok := spec.Attrs["commit"]; ok {
 		params = map[string]any{"commit_message": c}
 	} else {
-		raw["commit_message"] = fmt.Sprintf("%s#%d", x.Node, x.Visit)
+		raw["commit_message"] = fmt.Sprintf("%s#%d", x.Node, x.Number)
 	}
 	if s, ok := spec.Attrs["session"].(string); ok {
 		sessionID, edge, err := continuation(x, s)
@@ -228,7 +228,7 @@ func resultSchema(x core.ExecContext, spec core.NodeSpec) (any, error) {
 	if !ok {
 		return r, nil
 	}
-	src, ok := x.Definition.Files[ref]
+	src, ok := x.Workflow.Files[ref]
 	if !ok {
 		return nil, fmt.Errorf("result $ref %s: %w", ref, core.ErrNotFound)
 	}
@@ -243,7 +243,7 @@ func resultSchema(x core.ExecContext, spec core.NodeSpec) (any, error) {
 func (a Agent) prompt(ctx context.Context, x core.ExecContext, spec core.NodeSpec, verdicts []string) (agentPrompt, error) {
 	var parts agentPrompt
 	if role, ok := spec.Attrs["role"].(string); ok {
-		parts.Role = x.Definition.Files["prompts/"+role+".md"]
+		parts.Role = x.Workflow.Files["prompts/"+role+".md"]
 	}
 	switch p := spec.Attrs["prompt"].(type) {
 	case string:
@@ -263,7 +263,7 @@ func (a Agent) prompt(ctx context.Context, x core.ExecContext, spec core.NodeSpe
 			extra, _ := v.(map[string]any)
 			env = withScope(x.Env, extra)
 		}
-		v, err := x.Eval.Render(ctx, env, x.Definition.Files[file])
+		v, err := x.Eval.Render(ctx, env, x.Workflow.Files[file])
 		if err != nil {
 			return parts, fmt.Errorf("render %s: %w", file, err)
 		}

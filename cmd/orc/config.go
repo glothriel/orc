@@ -20,10 +20,10 @@ type cpConfig struct {
 		HTTP string `yaml:"http"`
 		GRPC string `yaml:"grpc"`
 	} `yaml:"listen"`
-	DataDir        string `yaml:"data_dir"`
-	DefinitionsDir string `yaml:"definitions_dir"`
+	DataDir      string `yaml:"data_dir"`
+	WorkflowsDir string `yaml:"workflows_dir"`
 	// ManifestsDir is the central repository manifests directory, under
-	// definitions_dir (default manifests). Resolved to an absolute path.
+	// workflows_dir (default manifests). Resolved to an absolute path.
 	ManifestsDir string `yaml:"manifests_dir"`
 	Auth         struct {
 		Username    string `yaml:"username"`
@@ -85,8 +85,8 @@ type jiraConfig struct {
 	PollInterval string `yaml:"poll_interval"`
 }
 
-// runnerConfig is one agent runner of edge.yaml.
-type runnerConfig struct {
+// agentConfig is one agent of edge.yaml.
+type agentConfig struct {
 	Command string            `yaml:"command"`
 	Args    []string          `yaml:"args"`
 	Env     map[string]string `yaml:"env"`
@@ -101,14 +101,14 @@ type edgeConfig struct {
 	} `yaml:"cp"`
 	Root    string `yaml:"root"`
 	MaxJobs int    `yaml:"max_jobs"`
-	// GitURL is the clone URL template with {repo}, as the instances'
+	// GitURL is the clone URL template with {repo}, as the workflow runs'
 	// sandboxes see it (default https://github.com/{repo}.git, which the
 	// sandbox's git service carries to the CP; a file:// or local path is
 	// only for the host driver).
-	GitURL  string                  `yaml:"git_url"`
-	Repos   []string                `yaml:"repos"`
-	Runners map[string]runnerConfig `yaml:"runners"`
-	Sandbox sandboxConfig           `yaml:"sandbox"`
+	GitURL  string                 `yaml:"git_url"`
+	Repos   []string               `yaml:"repos"`
+	Agents  map[string]agentConfig `yaml:"agents"`
+	Sandbox sandboxConfig          `yaml:"sandbox"`
 }
 
 func loadYAML(path string, v any) error {
@@ -170,7 +170,7 @@ func loadCPConfig(path string) (cpConfig, error) {
 		c.DataDir = "data"
 	}
 	c.DataDir = resolvePath(path, c.DataDir)
-	c.DefinitionsDir = resolvePath(path, c.DefinitionsDir)
+	c.WorkflowsDir = resolvePath(path, c.WorkflowsDir)
 	if c.GitHub != nil {
 		if c.GitHub.AppDir != "" {
 			return c, fmt.Errorf("config %s: github.app_dir is removed: use github.app_id_env and github.private_key_env (variables holding the App ID and the PEM private key)", path)
@@ -184,16 +184,16 @@ func loadCPConfig(path string) (cpConfig, error) {
 			}
 		}
 	}
-	if c.DefinitionsDir == "" {
-		return c, fmt.Errorf("config %s: definitions_dir is required", path)
+	if c.WorkflowsDir == "" {
+		return c, fmt.Errorf("config %s: workflows_dir is required", path)
 	}
 	if c.ManifestsDir == "" {
 		c.ManifestsDir = "manifests"
 	}
 	if filepath.IsAbs(c.ManifestsDir) || !filepath.IsLocal(c.ManifestsDir) {
-		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under definitions_dir, without \"..\"", path, c.ManifestsDir)
+		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under workflows_dir, without \"..\"", path, c.ManifestsDir)
 	}
-	c.ManifestsDir = filepath.Join(c.DefinitionsDir, c.ManifestsDir)
+	c.ManifestsDir = filepath.Join(c.WorkflowsDir, c.ManifestsDir)
 	if _, err := c.dbosPollInterval(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
@@ -225,9 +225,9 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 		// a local path template ("./remotes/{repo}.git", examples/)
 		c.GitURL = resolvePath(path, c.GitURL)
 	}
-	for name, r := range c.Runners {
+	for name, r := range c.Agents {
 		r.Command = resolveCommand(path, r.Command)
-		c.Runners[name] = r
+		c.Agents[name] = r
 	}
 	return c, nil
 }

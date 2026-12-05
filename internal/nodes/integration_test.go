@@ -67,9 +67,9 @@ func intCtx(t *testing.T, subject string, ws map[string]any) core.ExecContext {
 	d := mocks.NewMockDurable(gomock.NewController(t))
 	passThrough(d)
 	return core.ExecContext{
-		Instance:   core.RunInput{InstanceID: "inst", Subject: subject},
-		Definition: core.Definition{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web", "org/docs"}, "BAD": {"org/bad"}}},
-		Node:       "n", Visit: 2, Prefix: "n#2", Durable: d, Eval: expr.New(0),
+		WorkflowRun: core.RunInput{WorkflowRunID: "inst", Subject: subject},
+		Workflow:    core.Workflow{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web", "org/docs"}, "BAD": {"org/bad"}}},
+		Node:        "n", Number: 2, Prefix: "n#2", Durable: d, Eval: expr.New(0),
 		Env: core.EvalEnv{Scope: map[string]any{"input": map[string]any{"title": "Add X", "n": 1}}},
 	}
 }
@@ -165,7 +165,7 @@ func TestCommentExecute(t *testing.T) {
 	_, err = gc.Execute(ctx, intCtx(t, "", nil), spec("github.comment", map[string]any{"target": fmt.Sprintf("org/api#%d", n), "body": "LGTM 2"}))
 	require.NoError(t, err)
 	bodies := f.gh.Comments("org/api", n)
-	require.Len(t, bodies, 1, "the same node visit writes one comment")
+	require.Len(t, bodies, 1, "the same node number writes one comment")
 	require.True(t, strings.HasPrefix(bodies[0], "LGTM 2"), bodies[0])
 	require.Contains(t, bodies[0], "orc:inst/n/2")
 	_, err = gc.Execute(ctx, intCtx(t, "", nil), spec("github.comment", map[string]any{"target": "x", "body": "b"}))

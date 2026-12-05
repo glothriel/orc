@@ -18,7 +18,7 @@ import (
 )
 
 // WorkflowName is the name of the single registered workflow function.
-const WorkflowName = "orc.RunInstance"
+const WorkflowName = "orc.RunWorkflowRun"
 
 // foreverTimeout is the Recv timeout used in a loop for waits without a
 // natural timeout.
@@ -52,7 +52,7 @@ type Host struct {
 	ctx dbos.Context
 	fn  dbos.Workflow[core.RunInput, string]
 	mu  sync.Mutex
-	// running are the executions of this process, by instance, so Cancel
+	// running are the executions of this process, by workflow run, so Cancel
 	// can interrupt one.
 	running map[string]*execution
 }
@@ -67,7 +67,7 @@ type execution struct {
 var errCancelled = errors.New("workflow cancelled")
 
 // New creates the DBOS context and registers wf. Call Launch before Start.
-func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
+func New(ctx context.Context, cfg Config, wf core.WorkflowFunc) (*Host, error) {
 	if cfg.ApplicationVersion == "" {
 		cfg.ApplicationVersion = "orc-v1"
 	}
@@ -99,7 +99,7 @@ func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
 		// a context of our own: DBOS's cancellation only stops a workflow
 		// at its next step, a parked Recv would not notice it
 		wctx, stop := dbos.WithCancelCause(wctx)
-		defer h.track(in.InstanceID, stop)()
+		defer h.track(in.WorkflowRunID, stop)()
 		d := &durable{h: h, ctx: wctx}
 		if err := wf(wctx, d, in); err != nil {
 			return "", err
@@ -110,22 +110,22 @@ func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
 	return h, nil
 }
 
-// Start starts an instance; an existing ID is a no-op.
+// Start starts a workflow run; an existing ID is a no-op.
 func (h *Host) Start(_ context.Context, in core.RunInput) error {
-	if _, err := dbos.RunWorkflow(h.ctx, h.fn, in, dbos.WithWorkflowID(in.InstanceID)); err != nil {
-		return fmt.Errorf("start %s: %w", in.InstanceID, err)
+	if _, err := dbos.RunWorkflow(h.ctx, h.fn, in, dbos.WithWorkflowID(in.WorkflowRunID)); err != nil {
+		return fmt.Errorf("start %s: %w", in.WorkflowRunID, err)
 	}
 	return nil
 }
 
-// Send delivers a message to an instance.
-func (h *Host) Send(_ context.Context, instanceID, topic string, msg any) error {
+// Send delivers a message to a workflow run.
+func (h *Host) Send(_ context.Context, workflowRunID, topic string, msg any) error {
 	b, err := json.Marshal(msg)
 	if err != nil {
-		return fmt.Errorf("send %s/%s: %w", instanceID, topic, err)
+		return fmt.Errorf("send %s/%s: %w", workflowRunID, topic, err)
 	}
-	if err := dbos.Send(h.ctx, instanceID, json.RawMessage(b), topic); err != nil {
-		return fmt.Errorf("send %s/%s: %w", instanceID, topic, unknownWorkflow(err))
+	if err := dbos.Send(h.ctx, workflowRunID, json.RawMessage(b), topic); err != nil {
+		return fmt.Errorf("send %s/%s: %w", workflowRunID, topic, unknownWorkflow(err))
 	}
 	return nil
 }
@@ -147,27 +147,27 @@ func (h *Host) track(id string, stop context.CancelCauseFunc) func() {
 	}
 }
 
-// Cancel stops an instance for good: DBOS marks its workflow CANCELLED,
+// Cancel stops a workflow run for good: DBOS marks its workflow CANCELLED,
 // so it is never recovered, and the execution of this process, if any, is
 // interrupted; Cancel returns once it stopped.
-func (h *Host) Cancel(ctx context.Context, instanceID string) error {
-	if err := dbos.CancelWorkflow(h.ctx, instanceID); err != nil {
-		return fmt.Errorf("cancel %s: %w", instanceID, unknownWorkflow(err))
+func (h *Host) Cancel(ctx context.Context, workflowRunID string) error {
+	if err := dbos.CancelWorkflow(h.ctx, workflowRunID); err != nil {
+		return fmt.Errorf("cancel %s: %w", workflowRunID, unknownWorkflow(err))
 	}
-	handle, err := dbos.RetrieveWorkflow[string](h.ctx, instanceID)
+	handle, err := dbos.RetrieveWorkflow[string](h.ctx, workflowRunID)
 	if err != nil {
-		return fmt.Errorf("cancel %s: %w", instanceID, unknownWorkflow(err))
+		return fmt.Errorf("cancel %s: %w", workflowRunID, unknownWorkflow(err))
 	}
 	st, err := handle.GetStatus()
 	if err != nil {
-		return fmt.Errorf("cancel %s: %w", instanceID, err)
+		return fmt.Errorf("cancel %s: %w", workflowRunID, err)
 	}
 	if st.Status != dbos.WorkflowStatusCancelled {
 		// a terminal status is kept by CancelWorkflow
-		return fmt.Errorf("cancel %s: %w (%s)", instanceID, core.ErrInstanceEnded, st.Status)
+		return fmt.Errorf("cancel %s: %w (%s)", workflowRunID, core.ErrWorkflowRunEnded, st.Status)
 	}
 	h.mu.Lock()
-	ex := h.running[instanceID]
+	ex := h.running[workflowRunID]
 	h.mu.Unlock()
 	if ex == nil {
 		return nil
@@ -177,7 +177,7 @@ func (h *Host) Cancel(ctx context.Context, instanceID string) error {
 	case <-ex.done:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("cancel %s: %w", instanceID, ctx.Err())
+		return fmt.Errorf("cancel %s: %w", workflowRunID, ctx.Err())
 	}
 }
 
@@ -190,7 +190,7 @@ func unknownWorkflow(err error) error {
 	return err
 }
 
-// Launch starts DBOS and recovers interrupted instances.
+// Launch starts DBOS and recovers interrupted workflow runs.
 func (h *Host) Launch(_ context.Context) error {
 	if err := dbos.Launch(h.ctx); err != nil {
 		return fmt.Errorf("launch: %w", err)
@@ -200,7 +200,7 @@ func (h *Host) Launch(_ context.Context) error {
 
 // Close shuts DBOS down.
 func (h *Host) Close(_ context.Context) error {
-	// Waiting instances stay pending in the system database and are
+	// Waiting workflow runs stay pending in the system database and are
 	// recovered by the next Launch, so there is no point in waiting long.
 	if err := dbos.Shutdown(h.ctx, time.Second); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
@@ -208,21 +208,21 @@ func (h *Host) Close(_ context.Context) error {
 	return nil
 }
 
-// Wait blocks until an instance finishes and returns the error of the
+// Wait blocks until a workflow run finishes and returns the error of the
 // workflow function (tests and orc dev). A deadline of ctx bounds the
 // wait (DBOS takes a timeout, not a context, so cancellation without a
 // deadline is not observed).
-func (h *Host) Wait(ctx context.Context, instanceID string) error {
-	handle, err := dbos.RetrieveWorkflow[string](h.ctx, instanceID)
+func (h *Host) Wait(ctx context.Context, workflowRunID string) error {
+	handle, err := dbos.RetrieveWorkflow[string](h.ctx, workflowRunID)
 	if err != nil {
-		return fmt.Errorf("retrieve %s: %w", instanceID, err)
+		return fmt.Errorf("retrieve %s: %w", workflowRunID, err)
 	}
 	opts := []dbos.GetResultOption{dbos.WithHandlePollingInterval(20 * time.Millisecond)}
 	if dl, ok := ctx.Deadline(); ok {
 		opts = append(opts, dbos.WithHandleTimeout(max(time.Until(dl), time.Millisecond)))
 	}
 	if _, err := handle.GetResult(opts...); err != nil {
-		return fmt.Errorf("result %s: %w", instanceID, err)
+		return fmt.Errorf("result %s: %w", workflowRunID, err)
 	}
 	return nil
 }
@@ -238,7 +238,7 @@ type stepResult struct {
 // durable is the core.Durable of one workflow execution. After a
 // nondeterminism error the execution is diverged: steps run without being
 // journaled and Send goes through the host, so the engine can still
-// record the end of the instance and notify the parent.
+// record the end of the workflow run and notify the parent.
 type durable struct {
 	h        *Host
 	ctx      dbos.Context
@@ -339,21 +339,21 @@ func (d *durable) Recv(_ context.Context, topic string, timeout time.Duration, o
 	}
 }
 
-func (d *durable) Send(ctx context.Context, instanceID, topic string, msg any) error {
+func (d *durable) Send(ctx context.Context, workflowRunID, topic string, msg any) error {
 	if d.isDiverged() {
-		return d.h.Send(ctx, instanceID, topic, msg)
+		return d.h.Send(ctx, workflowRunID, topic, msg)
 	}
 	b, err := json.Marshal(msg)
 	if err != nil {
-		return fmt.Errorf("send %s/%s: %w", instanceID, topic, err)
+		return fmt.Errorf("send %s/%s: %w", workflowRunID, topic, err)
 	}
-	return d.check("send "+instanceID+"/"+topic, unknownWorkflow(dbos.Send(d.ctx, instanceID, json.RawMessage(b), topic)))
+	return d.check("send "+workflowRunID+"/"+topic, unknownWorkflow(dbos.Send(d.ctx, workflowRunID, json.RawMessage(b), topic)))
 }
 
 func (d *durable) StartChild(_ context.Context, in core.RunInput) error {
 	if d.isDiverged() {
-		return fmt.Errorf("start child %s: %w", in.InstanceID, core.ErrNondeterminism)
+		return fmt.Errorf("start child %s: %w", in.WorkflowRunID, core.ErrNondeterminism)
 	}
-	_, err := dbos.RunWorkflow(dbos.WithoutCancel(d.ctx), d.h.fn, in, dbos.WithWorkflowID(in.InstanceID))
-	return d.check("start child "+in.InstanceID, err)
+	_, err := dbos.RunWorkflow(dbos.WithoutCancel(d.ctx), d.h.fn, in, dbos.WithWorkflowID(in.WorkflowRunID))
+	return d.check("start child "+in.WorkflowRunID, err)
 }

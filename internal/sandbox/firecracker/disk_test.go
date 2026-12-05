@@ -40,11 +40,11 @@ fi
 `
 	require.NoError(t, os.WriteFile(docker, []byte(script), 0o700)) //nolint:gosec // test script
 	d := firecracker.New(firecracker.Config{
-		RootfsDir: filepath.Join(dir, "guest"), BootDir: filepath.Join(dir, "init"), Root: filepath.Join(dir, "root"), Sockets: filepath.Join(dir, "socks"),
+		RootfsDir: filepath.Join(dir, "sandbox"), BootDir: filepath.Join(dir, "init"), Root: filepath.Join(dir, "root"), Sockets: filepath.Join(dir, "socks"),
 		Docker: docker, DiskSizeGiB: 1, BootTimeout: time.Second,
 	})
 	_, err := d.Create(context.Background(), core.SandboxSpec{ID: "inst-a"})
-	require.Error(t, err) // no guest answers
+	require.Error(t, err) // no sandbox answers
 
 	b, err := os.ReadFile(filepath.Join(out, "config.json"))
 	require.NoError(t, err)

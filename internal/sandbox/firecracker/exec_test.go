@@ -20,7 +20,7 @@ import (
 )
 
 // fakeVsock plays Firecracker's host socket: CONNECT <port>, OK, then the
-// guest's exec server on the same stream.
+// sandbox's exec server on the same stream.
 func fakeVsock(t *testing.T, dir string) {
 	t.Helper()
 	lis, err := net.Listen("unix", filepath.Join(dir, vsockName))

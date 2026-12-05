@@ -316,9 +316,9 @@ func (m *MockWorkspaces) EXPECT() *MockWorkspacesMockRecorder {
 }
 
 // Acquire mocks base method.
-func (m *MockWorkspaces) Acquire(ctx context.Context, instanceID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
+func (m *MockWorkspaces) Acquire(ctx context.Context, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Acquire", ctx, instanceID, ref)
+	ret := m.ctrl.Call(m, "Acquire", ctx, workflowRunID, ref)
 	ret0, _ := ret[0].(core.WorkspaceDir)
 	ret1, _ := ret[1].(func())
 	ret2, _ := ret[2].(error)
@@ -326,23 +326,23 @@ func (m *MockWorkspaces) Acquire(ctx context.Context, instanceID string, ref cor
 }
 
 // Acquire indicates an expected call of Acquire.
-func (mr *MockWorkspacesMockRecorder) Acquire(ctx, instanceID, ref any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) Acquire(ctx, workflowRunID, ref any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Acquire", reflect.TypeOf((*MockWorkspaces)(nil).Acquire), ctx, instanceID, ref)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Acquire", reflect.TypeOf((*MockWorkspaces)(nil).Acquire), ctx, workflowRunID, ref)
 }
 
 // Release mocks base method.
-func (m *MockWorkspaces) Release(ctx context.Context, instanceID string) error {
+func (m *MockWorkspaces) Release(ctx context.Context, workflowRunID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Release", ctx, instanceID)
+	ret := m.ctrl.Call(m, "Release", ctx, workflowRunID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Release indicates an expected call of Release.
-func (mr *MockWorkspacesMockRecorder) Release(ctx, instanceID any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) Release(ctx, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkspaces)(nil).Release), ctx, instanceID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkspaces)(nil).Release), ctx, workflowRunID)
 }
 
 // MockAgentSession is a mock of AgentSession interface.
@@ -426,32 +426,32 @@ func (mr *MockAgentSessionMockRecorder) Snapshot(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Snapshot", reflect.TypeOf((*MockAgentSession)(nil).Snapshot), ctx)
 }
 
-// MockAgentRunner is a mock of AgentRunner interface.
-type MockAgentRunner struct {
+// MockAgents is a mock of Agents interface.
+type MockAgents struct {
 	ctrl     *gomock.Controller
-	recorder *MockAgentRunnerMockRecorder
+	recorder *MockAgentsMockRecorder
 	isgomock struct{}
 }
 
-// MockAgentRunnerMockRecorder is the mock recorder for MockAgentRunner.
-type MockAgentRunnerMockRecorder struct {
-	mock *MockAgentRunner
+// MockAgentsMockRecorder is the mock recorder for MockAgents.
+type MockAgentsMockRecorder struct {
+	mock *MockAgents
 }
 
-// NewMockAgentRunner creates a new mock instance.
-func NewMockAgentRunner(ctrl *gomock.Controller) *MockAgentRunner {
-	mock := &MockAgentRunner{ctrl: ctrl}
-	mock.recorder = &MockAgentRunnerMockRecorder{mock}
+// NewMockAgents creates a new mock instance.
+func NewMockAgents(ctrl *gomock.Controller) *MockAgents {
+	mock := &MockAgents{ctrl: ctrl}
+	mock.recorder = &MockAgentsMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockAgentRunner) EXPECT() *MockAgentRunnerMockRecorder {
+func (m *MockAgents) EXPECT() *MockAgentsMockRecorder {
 	return m.recorder
 }
 
 // Open mocks base method.
-func (m *MockAgentRunner) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSession, error) {
+func (m *MockAgents) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSession, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Open", ctx, spec)
 	ret0, _ := ret[0].(core.AgentSession)
@@ -460,9 +460,9 @@ func (m *MockAgentRunner) Open(ctx context.Context, spec core.AgentSpec) (core.A
 }
 
 // Open indicates an expected call of Open.
-func (mr *MockAgentRunnerMockRecorder) Open(ctx, spec any) *gomock.Call {
+func (mr *MockAgentsMockRecorder) Open(ctx, spec any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Open", reflect.TypeOf((*MockAgentRunner)(nil).Open), ctx, spec)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Open", reflect.TypeOf((*MockAgents)(nil).Open), ctx, spec)
 }
 
 // MockResultCollector is a mock of ResultCollector interface.

@@ -1,14 +1,14 @@
 # Architecture
 
 orc runs YAML-defined workflows for coding agents. This document goes top
-down: what the service is made of, how an instance runs, how steps reach the
+down: what the service is made of, how a workflow run runs, how jobs reach the
 machines that do the work, how external events drive it, and the decisions
 that are not obvious from the code.
 
 ## 1. The big picture
 
 One Go binary plays two roles. The **control plane (CP)** keeps the state:
-it interprets workflow definitions durably, watches GitHub and Jira, serves
+it interprets workflows durably, watches GitHub and Jira, serves
 the API and UI. **Edges** do the work that needs a machine: git clones and
 worktrees, validation commands, and agents (Claude over ACP). An edge always
 dials out to the CP, so it can run on a laptop behind NAT. `orc dev` runs a
@@ -25,7 +25,7 @@ flowchart TB
   subgraph cp[Control plane: orc cp]
     HTTP[HTTP: /api, UI, /hooks, /healthz]
     EV[events<br/>pollers, webhooks, router]
-    ENG[engine<br/>interprets definitions]
+    ENG[engine<br/>interprets workflows]
     DUR[durable<br/>DBOS on SQLite]
     ST[(store<br/>orc.db)]
     DSP[cp dispatcher + registry<br/>jobs, edge affinity]
@@ -33,7 +33,7 @@ flowchart TB
   end
 
   subgraph edge[Edge: orc edge]
-    WS[workspace in the instance's sandbox<br/>bare clones, worktrees]
+    WS[workspace in the workflow run's sandbox<br/>bare clones, worktrees]
     HD[handlers<br/>check, git, agent]
     AG[agent over ACP<br/>in a sandbox]
   end
@@ -44,7 +44,7 @@ flowchart TB
   ENG <--> DUR
   ENG --> ST
   ENG --> INT --> GH & JI
-  ENG -- edge steps --> DSP
+  ENG -- edge jobs --> DSP
   DSP <-- gRPC stream<br/>edge dials out --> HD
   HD --> WS
   HD --> AG
@@ -57,13 +57,13 @@ flowchart TB
 | Package | Role |
 | --- | --- |
 | `core` | domain types and every boundary (interfaces); stdlib only |
-| `dsl` | loads and statically validates definitions, parses `.orc/repo.yaml` |
+| `dsl` | loads and statically validates workflows, parses `.orc/repo.yaml` |
 | `expr` | `{{ }}` templates and `script` code on goja |
-| `engine` | the interpreter: visits nodes, ports, `set`, budgets, failures |
+| `engine` | the interpreter: runs nodes, ports, `set`, budgets, failures |
 | `nodes` | node types (`agent`, `check`, `map`, `wait`, `git.*`, `github.*`, ...) |
 | `durable/dbos`, `durable/memory` | durable execution (production / tests) |
-| `store/sqlite`, `store/memory` | instances, node runs, maps, jobs, events |
-| `manifests` | central manifests read from the definitions directory |
+| `store/sqlite`, `store/memory` | workflow runs, node runs, maps, jobs, events |
+| `manifests` | central manifests read from the workflows directory |
 | `events` | pollers, webhooks, snapshot diffing, routing to triggers and waits |
 | `integrations/github`, `integrations/jira` | REST clients, sources, differs, fakes |
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
@@ -79,9 +79,9 @@ use fakes from `*/memory` or the `fake` packages.
 
 ## 2. Workflows
 
-A definition is one YAML file in the definitions directory, next to
+A workflow is one YAML file in the workflows directory, next to
 `prompts/`, `schemas/`, `lib/` and `projects.yaml`. Its hash covers the YAML
-and all of these files; a running instance stays pinned to the hash it
+and all of these files; a running workflow run stays pinned to the hash it
 started with.
 
 The reference lives in the docs, not here:
@@ -98,23 +98,23 @@ What matters for the design:
   Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
   `jira.comment`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
   the CP.
-- `orc validate` checks a definition statically (keys, ids, ports,
+- `orc validate` checks a workflow statically (keys, ids, ports,
   reachability, cycles through a `wait` or a budgeted node, `nodes.X`
   references, compiling every template and script, referenced files).
   Problems are printed as `file:line: message`.
 - The expression scope is `input`, `vars`, `nodes.<id>`, `event`, `item`
   and `failure`; the last one lets workflows explain an escalation and
   resume from the last safe node.
-- A definition may list the GitHub labels it uses in a top-level `labels:`
+- A workflow may list the GitHub labels it uses in a top-level `labels:`
   key (a list of non-empty strings). When the control plane loads the
-  definitions it creates the union of these labels, with a colour derived
+  workflows it creates the union of these labels, with a colour derived
   from the name, in the `github.repos` repositories (`org/*` expands to the
   organization's repositories). Existing labels are left as they are; a
   failure is logged as a warning and startup continues.
 - A repository's manifest is optional: a repository without it has the empty
   manifest, and a manifest that exists but does not parse is an error. It may
   instead live in the central config, as
-  `<definitions_dir>/<manifests_dir>/<org>/<repo>.yaml`, and then replaces
+  `<workflows_dir>/<manifests_dir>/<org>/<repo>.yaml`, and then replaces
   `.orc/repo.yaml` entirely. The CP reads it live (package `manifests`, port
   `core.CentralManifests`) for `repos.catalog`, `github.pr` and `github.merge`,
   and `cp.Dispatcher` resolves it once per job and sends its text in
@@ -132,16 +132,16 @@ writable on a branch or read-only (syntax in
   result, every writable repository with changes is committed and pushed
   (except one with a rebase stopped on a conflict: `git.rebase` continues
   it); the rules files of the repositories on branches go into the prompt.
-- A worktree on a branch is shared by every node of the instance in that
+- A worktree on a branch is shared by every node of the workflow run in that
   repository, whatever workspace it appears in: an agent writing the spec
   next to read-only code and a later `git.push` of the spec repository
   see the same files.
 
-## 3. Running an instance
+## 3. Running a workflow run
 
 The engine is a deterministic interpreter running inside one durable
-workflow (`orc.RunInstance`). Every effect is a durable step, so after a
-crash DBOS replays the journal and the instance continues at the node it
+workflow (`orc.RunWorkflowRun`). Every effect is journaled by DBOS, so after a
+crash DBOS replays the journal and the workflow run continues at the node it
 was in.
 
 ```mermaid
@@ -151,13 +151,13 @@ sequenceDiagram
   participant N as node type
   participant D as dispatcher
   participant G as edge
-  T->>E: start(definition hash, input)
+  T->>E: start(workflow hash, input)
   loop until an end node
-    E->>N: Execute(node) as durable steps
+    E->>N: Execute(node) as a node run
     alt CP node (script, github.*, wait, map)
       N-->>E: outcome (port, output)
     else edge node (agent, check, git.*)
-      N->>D: job (render step, then dispatch step)
+      N->>D: job (render, then dispatch)
       D->>G: job over the stream
       G-->>D: result (cached on the edge)
       D-->>N: result via durable Recv
@@ -171,31 +171,31 @@ sequenceDiagram
 - **Ports and failures.** `on` falls back to `defaults.on` for ports the
   node does not map. A `failed` or `exhausted` port (or a port a node marks
   as failed) records `failure`; a later success of the same node clears it.
-  A node type error that is not a port ends the instance `failed`.
+  A node type error that is not a port ends the workflow run `failed`.
   `interrupted` (below) is routed the same way but is not required: with
-  no route the instance ends.
+  no route the workflow run ends.
 - **Budgets** (`budgets: {fix: {max: 2, reset_on: [next-task]}}`) count
-  visits of the nodes that take them; the node leaves through `exhausted`
-  when its budget is used up. Visiting a node listed in `reset_on` sets the
+  node runs of the nodes that take them; the node leaves through `exhausted`
+  when its budget is used up. Running a node listed in `reset_on` sets the
   counter back to zero.
-- **`map`** expands its items into a DAG (`needs`), starts a child instance
-  per item (`<instance>/<node>/<key>`) within the `concurrency` limits (one
+- **`map`** expands its items into a DAG (`needs`), starts a child workflow run
+  per item (`<workflow run>/<node>/<key>`) within the `concurrency` limits (one
   per `group` by default), and leaves through `done`, `failed` or `invalid`.
   Entering it again keeps finished items and only runs new or failed ones.
 - **`wait`** subscribes to events and accepts those observed since a
-  window start of its own node. Its first visit: since the previous node
-  started, so a human who reacts quickly is not missed. A later visit of
-  the same wait node: since that node's previous visit ended (with an
+  window start of its own node. Its first node run: since the previous node
+  started, so a human who reacts quickly is not missed. A later node run of
+  the same wait node: since that node's previous node run ended (with an
   event, `timeout` or `interrupted`), so an event that arrives while the
-  instance works between two visits (a review posted during a long agent
+  workflow run works between two node runs (a review posted during a long agent
   run several nodes before the wait comes back) is not missed, while one
-  the previous visit did not accept is not taken. Another wait's window
+  the previous node run did not accept is not taken. Another wait's window
   is not inherited: what came during earlier nodes is not taken by a
-  wait's first visit. The end of a visit is the journaled start of the
-  visit after it, so a replay computes the same windows. A visit that
+  wait's first node run. The end of a node run is the journaled start of the
+  node run after it, so a replay computes the same windows. A node run that
   takes a pending event (below) looks at nothing new and does not move
-  its node's window. Events an instance already consumed are never
-  delivered to it twice, and the event that started a triggered instance
+  its node's window. Events a workflow run already consumed are never
+  delivered to it twice, and the event that started a triggered workflow run
   counts as consumed from its start. Each event type has its own `match`,
   and the node leaves through the port named
   after the type it took (or `timeout`):
@@ -214,15 +214,15 @@ sequenceDiagram
   A wait takes one event. Others its subscription accepted meanwhile
   (several in one webhook or poll, or queued while orc was down; also one
   that came while a timed-out wait was ending) are not dropped: the wait
-  reports them when it unsubscribes (journaled) and the instance keeps
+  reports them when it unsubscribes (journaled) and the workflow run keeps
   them as **pending events**. The next waits take the earliest pending
   event they accept before subscribing, however old it is; the others stay
-  pending until a wait takes them or the instance ends (the API state shows
-  `pending_events`). Only events delivered to a wait of the instance become
+  pending until a wait takes them or the workflow run ends (the API state shows
+  `pending_events`). Only events delivered to a wait of the workflow run become
   pending: an event no wait accepted (a `resume` label added while the
-  instance waited for something else) is not pending; only a later visit
+  workflow run waited for something else) is not pending; only a later node run
   of a wait node whose window holds it (it came after that node's
-  previous visit ended) can still take it. Example: a
+  previous node run ended) can still take it. Example: a
   final pull request approved and merged in one poll; the wait takes the
   approval, a script ignores it, the wait runs again and takes the pending
   merge.
@@ -230,26 +230,26 @@ sequenceDiagram
   `match` compares `author` (`humans` = not a bot, else the login),
   `subject` and `data.<key>`; a key the event does not have does not
   match; a list accepts any of its values. Its values are templates.
-- **Terminate** (`orc terminate <id>`, `POST /api/instances/{id}/terminate`)
-  stops a running instance for good, from the outside: its durable
+- **Terminate** (`orc terminate <id>`, `POST /api/workflow-runs/{id}/terminate`)
+  stops a running workflow run for good, from the outside: its durable
   workflow is cancelled (DBOS `CancelWorkflow`, plus interrupting the
   execution in this process), so it neither continues nor resumes after a
   restart. Then the running children of its `map` nodes are terminated
   and their items record the children's ends (the cancelled workflow no
-  longer receives them; a terminated child is a failed item), every visit in progress is closed (its job gets an error result, so it
+  longer receives them; a terminated child is a failed item), every node run in progress is closed (its job gets an error result, so it
   is not sent again and a late result is ignored, and the edge is told to
   stop it; its wait subscription is removed; the node run ends
-  `terminated`), and the instance ends with status `terminated` through
+  `terminated`), and the workflow run ends with status `terminated` through
   the same path as any end: workspaces released on the edges, the parent
   notified (a terminated child is a failed item of its map). An ended
-  instance answers 409; repeating a terminate that was cut short
+  workflow run answers 409; repeating a terminate that was cut short
   completes it.
-- **Interrupt** (`orc interrupt <id>`, `POST /api/instances/{id}/interrupt`,
-  same codes) stops a running instance gracefully. The API sends a
+- **Interrupt** (`orc interrupt <id>`, `POST /api/workflow-runs/{id}/interrupt`,
+  same codes) stops a running workflow run gracefully. The API sends a
   durable message to its workflow (topic `interrupt`, it survives a
-  restart). The engine takes it after every node visit and before a node
+  restart). The engine takes it after every node run and before a node
   waits (every `Recv` of a node type first takes a pending interrupt and
-  then does not wait: `ErrInterrupted`); the visit in progress then leaves
+  then does not wait: `ErrInterrupted`); the node run in progress then leaves
   through the port `interrupted`. Nodes that do not wait (`script`,
   `jira.comment`, `github.*`, ...) finish their work first. A node already
   waiting is cut short by the API: its job is cancelled like on terminate
@@ -259,10 +259,10 @@ sequenceDiagram
   are interrupted, each through its own route, while the `map` starts no
   more items and waits for them all. The interrupted route is an ordinary
   workflow (any node, no timeout; terminate still works); whatever end it
-  reaches, the instance ends `interrupted`, a failed item for its parent's
+  reaches, the workflow run ends `interrupted`, a failed item for its parent's
   map. Once taken (`state.interrupted`), another interrupt does nothing
   (200); before that it is sent and cut short again, which is harmless.
-  An instance that ends by itself before taking it keeps its status.
+  A workflow run that ends by itself before taking it keeps its status.
 
 ## 4. Control plane and edges
 
@@ -273,19 +273,19 @@ sequenceDiagram
   participant S as job store
   participant G as edge
   participant A as agent (ACP)
-  N->>R: dispatch job (instance, node, visit)
+  N->>R: dispatch job (workflow run, node, node run)
   R->>S: store job, pick edge by affinity
   R->>G: Job
-  G->>G: worktree for (instance, repo)
+  G->>G: worktree for (workflow run, repo)
   G->>A: prompt (role + node prompt + rules)
-  A->>G: submit_result (MCP, the sandbox's orc service)
+  A->>G: submit_result (MCP, the tool server)
   G->>G: commit + push when the result is valid
   G->>R: Progress (transcript), Result
   R->>S: store result (first one wins)
-  R-->>N: Send to the waiting instance
+  R-->>N: Send to the waiting workflow run
 ```
 
-- **Affinity.** All jobs of an instance that use a repository's worktree
+- **Affinity.** All jobs of a workflow run that use a repository's worktree
   on a branch go to the same edge (the worktree and agent sessions live
   there); a workspace whose branch worktrees ended up on different edges
   fails. Read-only checkouts of the base can be made on any edge. The
@@ -294,7 +294,7 @@ sequenceDiagram
 - **At-least-once, idempotent.** Jobs have deterministic IDs; the edge
   caches results on disk and the CP keeps the first result. After a restart
   of either side, unfinished jobs are sent again and answered from the cache.
-- **Workspaces.** An instance's workspace lives in its sandbox (§8):
+- **Workspaces.** A workflow run's workspace lives in its sandbox (§8):
   everything the edge does there (git, setup and check commands, reading
   manifests and rules, writing `.orc/conflicts.md`) is a command through
   the sandbox's `Exec`, with a grant of the job (read-only git, or push to
@@ -308,19 +308,19 @@ sequenceDiagram
   in `views/<key>/` with a link to each. A job locks every worktree it
   uses, so two jobs never write one worktree at once; changes to a
   clone's administration (fetch, worktree add) are serialised per
-  repository. When an instance ends, the CP sends `workspace.release` to
+  repository. When a workflow run ends, the CP sends `workspace.release` to
   every edge it used, which destroys the sandbox and with it the
   workspace. The edge itself holds no git credentials.
 - **Which repositories.** `edge.yaml` `repos` lists what an edge serves:
   repositories or `org/*` for a whole organization.
-- **Agents.** The edge starts the runner (for example `claude-agent-acp`)
-  per session in its instance's sandbox (§8) through `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
+- **Agents.** The edge starts the agent (for example `claude-agent-acp`)
+  per session in its workflow run's sandbox (§8) through `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
   offers the agent no client file system or terminal: the agent works
   with its own tools inside the sandbox, which is the boundary. The
-  agent's only way to finish is the `submit_result` tool of the edge's
-  own MCP server (streamable HTTP), the sandbox's `orc` service: the
+  agent's only way to finish is the `submit_result` tool of the tool server
+  (the sandbox's `orc` MCP server, streamable HTTP): the
   agent gets it as an ACP `McpServerHttp` with the job's grant token as
-  bearer, which says which job's tools it reaches (runners must support
+  bearer, which says which job's tools it reaches (agents must support
   `mcpCapabilities.http`); its schema is `summary`, `verdict` (when the node has
   `verdicts`) and the node's `result` schema, with no extra fields. An
   invalid result is fixed by the agent in the same turn. `session:
@@ -337,7 +337,7 @@ flowchart LR
   PO[poller<br/>every poll_interval] --> Q
   Q --> F[fetch snapshot] --> DF[diff with the last snapshot] --> IN[(inbox)]
   IN --> RT{router}
-  RT -- trigger matches --> START[start instance]
+  RT -- trigger matches --> START[start workflow run]
   RT -- subscription matches --> WAKE[wake a wait]
 ```
 
@@ -353,9 +353,9 @@ wake a wait for humans even when orc posts with a person's token. Labels
 have no actor (snapshots do not say who added them), so any label counts as
 human. Labels act only when added.
 
-Events raised inside orc for one instance are **directed**: `Event.Instance`
-names the instance, only its waits can receive the event, and it starts no
-instance through a trigger. `chat.feedback` (section 7) is one.
+Events raised inside orc for one workflow run are **directed**: `Event.WorkflowRun`
+names the workflow run, only its waits can receive the event, and it starts no
+workflow run through a trigger. `chat.feedback` (section 7) is one.
 
 `github.repos` in `orc.yaml` takes repositories or `org/*`: the poller
 searches each organization once (`org:X`), webhooks (one organization
@@ -364,7 +364,7 @@ GitHub App finds its installation through the first entry (the
 organization's installation for `org/*`). Nothing in the configuration has
 to list the repositories a plan will touch.
 
-CI is the GitHub Actions workflow runs of a pull request's head commit,
+CI is the GitHub workflow runs of a pull request's head commit,
 the latest run of each workflow. Its state is `none` (no runs), `pending`
 (a run not completed), `failure` (a run failed, timed out or failed to
 start) or `success`; cancelled, skipped and neutral runs are not failures,
@@ -373,7 +373,7 @@ and `pr.ci_passed` are raised when the state turns to failure or success,
 or is failure or success for a new head commit; the first read is a
 baseline. Their actor is a bot; data: `repo`, `number`, `pr`, `sha`, and
 for `pr.ci_failed` `failed: [{workflow, conclusion, url}]`. A run does not
-update its pull request, so the poller also lists the Actions runs of every
+update its pull request, so the poller also lists the GitHub workflow runs of every
 configured repository with an open pull request (found by one `is:pr
 is:open` search over all scopes), created since the cursor minus 6 hours and
 updated since the cursor, and maps them to pull requests through the run's
@@ -384,8 +384,8 @@ search returns at most 1000 results: webhooks are preferable there.
 
 GitHub authenticates with a token or a GitHub App (JWT, installation tokens
 cached until shortly before expiry). Comments written by orc carry a marker
-(`<instance>/<node>/<visit>`, `core.VisitID`, also the ID of the visit's
-job and subscription) in the body, so a replayed step updates its
+(`<workflow run>/<node>/<number>`, `core.NodeRunID`, also the ID of the node run's
+job and subscription) in the body, so a replayed node run updates its
 comment instead of posting a new one: a hidden `<!-- orc:... -->` tag on
 GitHub, a last paragraph "orc" linking to `https://orc.invalid/<marker>`
 on Jira (left out of the comment text). The sources record it in the
@@ -394,22 +394,22 @@ use.
 
 ## 6. API and UI
 
-`/api/` (HTTP Basic) lists instances, their state, node runs, maps and job
-transcripts, starts instances (input validated against the definition's
-schema), terminates and interrupts them. Server-sent events push changes: `instance:<id>` for the graph and
+`/api/` (HTTP Basic) lists workflow runs, their state, node runs, maps and job
+transcripts, starts workflow runs (input validated against the workflow's
+schema), terminates and interrupts them. Server-sent events push changes: `workflow run:<id>` for the graph and
 `job:<id>` for agent transcripts (resumable with `Last-Event-ID`).
 
 | Endpoint | What |
 | --- | --- |
-| `POST /api/instances` | start an instance `{definition, input, subject}` |
-| `GET /api/instances[?status=&definition=&parent=]`, `GET /api/instances/{id}` | instances (with attention, links and the title rendered from the definition's `title`), one with state, node runs, maps, definition |
-| `POST /api/instances/{id}/terminate` | stop a running instance for good (section 3); the instance, 409 when it already ended |
-| `POST /api/instances/{id}/interrupt` | stop a running instance through its `interrupted` route (section 3); the instance, 409 when it already ended |
-| `GET /api/instances/{id}/stream` | SSE: `node_run`, `state`, `map`, `instance`, `chat` |
+| `POST /api/workflow-runs` | start a workflow run `{workflow, input, subject}` |
+| `GET /api/workflow-runs[?status=&workflow=&parent=]`, `GET /api/workflow-runs/{id}` | workflow runs (with attention, links and the title rendered from the workflow's `title`), one with state, node runs, maps, workflow |
+| `POST /api/workflow-runs/{id}/terminate` | stop a running workflow run for good (section 3); the workflow run, 409 when it already ended |
+| `POST /api/workflow-runs/{id}/interrupt` | stop a running workflow run through its `interrupted` route (section 3); the workflow run, 409 when it already ended |
+| `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |
 | `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
 | `GET /api/edges` | edges, connected or not |
-| `POST /api/instances/{id}/chats` `{node, visit}` | open a side chat on an agent run |
-| `GET /api/instances/{id}/chats`, `GET /api/chats` | chats of an instance, all chats (newest change first) |
+| `POST /api/workflow-runs/{id}/chats` `{node, number}` | open a side chat on an `agent` node run |
+| `GET /api/workflow-runs/{id}/chats`, `GET /api/chats` | chats of a workflow run, all chats (newest change first) |
 | `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback` |
 | `POST /api/chats/{id}/messages` `{text}` | next message: `{job_id}` of the turn (409 while answering or with the edge offline) |
 | `GET /api/chats/stream`, `GET /api/chats/{id}/stream` | SSE `chat` on every chat change |
@@ -423,8 +423,8 @@ builds and tests never need Node.
 
 A side chat is a one-off conversation with the agent of one node run ("why
 did you plan it like this?"), next to the workflow, not a node of it. Chats
-are only on running instances: they need the run's workspace and the
-agent's sessions, which go with the instance. When it ends, its chats are
+are only on running workflow runs: they need the run's workspace and the
+agent's sessions, which go with the workflow run. When it ends, its chats are
 history (readable, no new messages; the CP refuses them).
 
 ```mermaid
@@ -433,11 +433,11 @@ sequenceDiagram
   participant C as CP (chats)
   participant E as edge
   participant A as agent (fork)
-  participant W as waiting instance
-  Note over E: after every agent run: session/fork, id = chat_session_id
+  participant W as waiting workflow run
+  Note over E: after every agent turn: session/fork, id = chat_session_id
   U->>C: open chat on plan#2, then a message
   C->>E: agent.chat job (not durable)
-  E->>E: read-only snapshot of the run's branches
+  E->>E: read-only snapshot of the workflow run's branches
   E->>A: first turn: fork chat_session_id, prompt
   A-->>U: answer (job events, transcript)
   U->>A: "OK, send it"
@@ -447,34 +447,34 @@ sequenceDiagram
   C-->>A: sent / refused
 ```
 
-- **Snapshot per run.** Right after every agent turn the edge forks the
+- **Snapshot per turn.** Right after every agent turn the edge forks the
   session (`session/fork`, an unstable ACP method; no prompt) and the node
   output carries the copy as `chat_session_id`. A chat forks that copy, so
-  it sees exactly the run it was opened on, even after the workflow
+  it sees exactly the node run it was opened on, even after the workflow
   continued the session, and the workflow never sees the chat. Agents
   without `sessionCapabilities.fork` leave no `chat_session_id`: no chat.
 - **Turns** are `agent.chat` jobs (`chat/<chat>/<n>`) sent straight to the
-  edge of the run (the agent's transcripts live there): not durable, not in
+  edge of the node run (the agent's transcripts live there): not durable, not in
   the job store; a disconnected edge fails the message at once (409), and a
   turn running when its edge disconnects or the CP restarts ends as an
   error (send it again). The
   first turn forks, later turns load the chat's own session. The edge emits
   the user's message as the first job event, so the job transcript shows
   both sides. Chats and their turns are stored in `chats` (SQLite).
-- **Files.** The chat works in `<instance>/chats/<chat>/`: a detached
-  checkout of every repository of the run at the instance's branch as it
+- **Files.** The chat works in `<workflow run>/chats/<chat>/`: a detached
+  checkout of every repository of the run at the workflow run's branch as it
   is on the edge (pushed or not; the base for a repository without a
-  branch), made once per chat, taking no lock of the instance's worktrees,
-  never committed. The release of the instance removes it.
+  branch), made once per chat, taking no lock of the workflow run's worktrees,
+  never committed. The release of the workflow run removes it.
 - **Feedback.** The chat agent has one MCP tool, `send_to_workflow(text)`;
   its description makes the agent agree on the exact text with the human
   and get an explicit OK before calling it (there is no button). The CP
-  turns it into a directed event `chat.feedback` for the chat's instance
-  (`data`: `text`, `chat_id`, `node`, `visit`; actor: the human who opened
+  turns it into a directed event `chat.feedback` for the chat's workflow run
+  (`data`: `text`, `chat_id`, `node`, `number`; actor: the human who opened
   the chat; dedupe key per chat turn) and routes it like any event. A
   workflow takes it by listing it in a `wait`
   (`- { type: chat.feedback }`, with its own `match` if any). When no wait
-  of the instance takes it, the tool returns an error and nothing is
+  of the workflow run takes it, the tool returns an error and nothing is
   stored; the chat shows `accepts_feedback` either way.
 
 ## 8. Sandboxes and egress
@@ -495,7 +495,7 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
 - **Drivers** (`core.SandboxDriver`) are interchangeable: `host` (a
   process of the edge's user, services on the host's loopback: the
   local mode, no isolation) and `firecracker` (a microVM per sandbox in a
-  runner container; the host reaches it only over vsock, `orc-guest`
+  runner container; the host reaches it only over vsock, `orc-sandboxd`
   inside forwards the service ports and runs commands). A driver moves
   connections and runs commands; it knows nothing of HTTP or tokens.
 - **Services are a decorator.** `edge.ServiceDriver`
@@ -504,12 +504,12 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   (`orc`: the MCP server of the result collector), one gateway server per
   service; they are `core.Sandbox` like any other, and nothing reaches
   into a sandbox but through that interface.
-- **Sandbox per instance.** `edge.InstanceSandboxes` creates an
-  instance's sandbox on its first agent or chat job; its jobs share it,
-  each with a grant of its own, and `workspace.release` (the instance's
+- **Sandbox per workflow run.** `edge.WorkflowRunSandboxes` creates an
+  workflow run's sandbox on its first agent or chat job; its jobs share it,
+  each with a grant of its own, and `workspace.release` (the workflow run's
   end) destroys it. At start the edge sweeps its driver: sandboxes left
   by an earlier process are destroyed (`host`: their directories;
-  `firecracker`: containers, disks, sockets) and their instances get new
+  `firecracker`: containers, disks, sockets) and their workflow runs get new
   ones. A release the edge missed (it was offline) leaves the sandbox
   until the edge restarts.
 - **Isolation is the driver's.** `host` has none on purpose (its
@@ -518,9 +518,9 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   driver confining commands to their sandbox's directory (bubblewrap or
   Landlock) is planned. The workspace lives inside the sandbox, so the
   interface needs no host mounts.
-- **Grants.** A sandbox's services take only the tokens it granted
+- **Grants.** A sandbox's egress services and tool server take only the tokens it granted
   (`Grant(access)`, until `Revoke`): a random token per job's commands,
-  carrying the job it is for. The grant's `Env` holds the services'
+  carrying the job it is for. The grant's `Env` holds the addresses of the services
   addresses (`ORC_SERVICE_<NAME>`) and the variables their clients read
   with the token (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, basic auth in
   git's `insteadOf` for `https://github.com/`); the caller passes it to
@@ -547,7 +547,7 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
 - Not yet: snapshots of a ready VM, egress allowlists for the VM's own
   network (it has NAT for `docker pull`), scoping a grant's services (a
   check's grant also reaches the model APIs). An edge restart sweeps the
-  sandboxes and with them the workspaces: the next job of the instance
+  sandboxes and with them the workspaces: the next job of the workflow run
   clones again from the remote (what was pushed survives; agent sessions
   inside the sandbox do not, so `continue` loses affinity).
 
@@ -561,12 +561,12 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   `replace` once this is upstream.
 - **Pinned DBOS identity.** `ApplicationVersion` (`orc-v1`) and `ExecutorID`
   (`orc`) are fixed; the DBOS default (hash of the binary) would orphan
-  running instances after every rebuild. Renaming `orc.RunInstance` has the
+  running workflow runs after every rebuild. Renaming `orc.RunWorkflowRun` has the
   same effect.
 - **Step errors are data.** A step stores `{out, err}`, so a replay sees the
   same error and DBOS never retries a step on its own. A replay that diverges
-  from the journal (a changed definition or node type) is
-  `ErrNondeterminism`; the instance can still finish and notify its parent.
+  from the journal (a changed workflow or node type) is
+  `ErrNondeterminism`; the workflow run can still finish and notify its parent.
 - **Templates.** One fresh goja runtime per render; `eval`, `Date.now` and
   `Math.random` throw. YAML aliases are rejected.
 - **SQLite.** One `orc.db` (WAL, one connection, embedded migrations) plus

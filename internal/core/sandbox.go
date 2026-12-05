@@ -23,7 +23,7 @@ type SandboxDriver interface {
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the edge; letters, digits, -).
 	ID string
-	// Services are the names of the services reachable inside the
+	// Services are the names of the services (egress services and the tool server) reachable inside the
 	// sandbox, each at its own address (see Sandbox.Listen).
 	Services []string
 }
@@ -55,14 +55,14 @@ type SandboxExec struct {
 	Stderr io.Writer
 }
 
-// OrcService is the edge's own service in every sandbox: an MCP server
+// ToolServer is the name of the tool server, the edge's own server in every sandbox: an MCP server
 // (streamable HTTP) with the tools of the job a grant is for
 // (submit_result, send_to_workflow).
-const OrcService = "orc"
+const ToolServer = "orc"
 
-// ServiceSandboxes creates sandboxes with the edge's services: the egress
-// services (tunnelled to the control plane) and the edge's own
-// (OrcService). Commands reach them only with a grant's token.
+// ServiceSandboxes creates sandboxes with the egress services and the tool server:
+// the egress services (tunnelled to the control plane) and the tool server
+// (core.ToolServer). Commands reach them only with a grant's token.
 type ServiceSandboxes interface {
 	Create(ctx context.Context, spec SandboxSpec) (ServiceSandbox, error)
 }
@@ -77,26 +77,26 @@ type ServiceSandbox interface {
 	Revoke(token string)
 }
 
-// InstanceSandboxes keeps one sandbox per instance on an edge: the
-// instance's jobs share it until the instance's workspaces are released.
-type InstanceSandboxes interface {
-	// Sandbox returns the instance's sandbox, created on first use.
-	Sandbox(ctx context.Context, instanceID string) (ServiceSandbox, error)
-	// Exec runs the edge's own commands (git, checks) in the instance's
+// WorkflowRunSandboxes keeps one sandbox per workflow run on an edge: the
+// workflow run's jobs share it until the workflow run's workspaces are released.
+type WorkflowRunSandboxes interface {
+	// Sandbox returns the workflow run's sandbox, created on first use.
+	Sandbox(ctx context.Context, workflowRunID string) (ServiceSandbox, error)
+	// Exec runs the edge's own commands (git, checks) in the workflow run's
 	// sandbox with a grant of access, in the sandbox's default directory
 	// unless ExecSpec.Dir says otherwise. Call done when the commands are
 	// over: it revokes the grant.
-	Exec(ctx context.Context, instanceID string, access SandboxAccess) (exec Exec, done func(), err error)
-	// Release destroys the instance's sandbox (nothing when it has none);
-	// later calls for the instance fail with ErrReleased.
-	Release(ctx context.Context, instanceID string) error
+	Exec(ctx context.Context, workflowRunID string, access SandboxAccess) (exec Exec, done func(), err error)
+	// Release destroys the workflow run's sandbox (nothing when it has none);
+	// later calls for the workflow run fail with ErrReleased.
+	Release(ctx context.Context, workflowRunID string) error
 }
 
 // SandboxAccess is what the commands of a grant may do through the
 // sandbox's services. It travels with their egress requests to the CP,
 // which enforces it.
 type SandboxAccess struct {
-	// Job is the job the commands work for: OrcService serves its tools
+	// Job is the job the commands work for: ToolServer serves its tools
 	// (none without a job); it labels egress requests.
 	Job string
 	// Push are the branches the commands may push to through the git

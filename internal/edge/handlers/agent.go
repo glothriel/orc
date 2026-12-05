@@ -17,21 +17,21 @@ const NoResultHint = "the agent ended its turn twice without a valid submit_resu
 
 // Agent runs one agent turn (plus one reminder) and collects its result.
 type Agent struct {
-	runner    core.AgentRunner
-	sandboxes core.InstanceSandboxes
+	agent     core.Agents
+	sandboxes core.WorkflowRunSandboxes
 	results   core.ResultCollector
 	reminder  string
 }
 
-// NewAgent returns the agent handler: the agent runs in its instance's
+// NewAgent returns the agent handler: the agent runs in its workflow run's
 // sandbox; reminder is sent when the first turn ends
 // without a valid result.
-func NewAgent(runner core.AgentRunner, sandboxes core.InstanceSandboxes, results core.ResultCollector, reminder string) *Agent {
-	return &Agent{runner: runner, sandboxes: sandboxes, results: results, reminder: reminder}
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, reminder string) *Agent {
+	return &Agent{agent: agent, sandboxes: sandboxes, results: results, reminder: reminder}
 }
 
 type agentParams struct {
-	Runner      string `json:"runner"`
+	Agent       string `json:"agent"`
 	PromptParts struct {
 		Role     string `json:"role"`
 		Node     string `json:"node"`
@@ -51,7 +51,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	}
 	rules, err := a.repoRules(ctx, job, ws)
 	if err != nil {
-		// the instance's sandbox is not there: the job fails like an agent
+		// the workflow run's sandbox is not there: the job fails like an agent
 		// that does not start
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error()}, nil
 	}
@@ -66,7 +66,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	sb, grant, err := jobGrant(ctx, a.sandboxes, job.InstanceID, job.ID)
+	sb, grant, err := jobGrant(ctx, a.sandboxes, job.WorkflowRunID, job.ID)
 	if err != nil {
 		return failed(err)
 	}
@@ -75,7 +75,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
 	}
 	defer a.results.Forget(job.ID)
-	session, err := a.runner.Open(ctx, core.AgentSpec{Runner: p.Runner, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
+	session, err := a.agent.Open(ctx, core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
 	if err != nil {
 		return failed(err)
 	}
@@ -157,7 +157,7 @@ func (a *Agent) commit(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 }
 
 // repoRules reads the rules file of every repository on a branch (the
-// repositories the instance works in; base checkouts are only context).
+// repositories the workflow run works in; base checkouts are only context).
 // Several are headed with their repository.
 func (a *Agent) repoRules(ctx context.Context, job core.Job, ws core.WorkspaceDir) (string, error) {
 	var parts []string

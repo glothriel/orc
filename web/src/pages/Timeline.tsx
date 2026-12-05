@@ -1,10 +1,10 @@
 // The Timeline tab: the Now card of the current node (a map: its items)
 // and the finished node runs, newest first.
-import type { Attention, InstanceDetail, MapExpansion, MapItem, NodeRun } from '../api'
+import type { Attention, WorkflowRunDetail, MapExpansion, MapItem, NodeRun } from '../api'
 import { attentionOf, blockedWhy, currentRun, isFailed, itemState, ownFailure, recoveredIn } from '../attention'
 import { OneLine } from '../AttentionLine'
 import { Filters, Link, LinkIcon, Since, Status, Time } from '../components'
-import { instancePath } from '../router'
+import { workflowRunPath } from '../router'
 import { took } from '../time'
 
 function Kind({ kind }: { kind?: string }) {
@@ -27,7 +27,7 @@ function ItemsTable({ map }: { map: MapExpansion }) {
           <tr key={it.key}>
             <td>
               {it.child_id ? (
-                <Link to={instancePath(it.child_id)} title={it.child_id}>
+                <Link to={workflowRunPath(it.child_id)} title={it.child_id}>
                   <b>{it.key}</b>
                 </Link>
               ) : (
@@ -58,8 +58,8 @@ function ItemsTable({ map }: { map: MapExpansion }) {
 }
 
 // NowCard is the current node: a map's items, else what it does or waits for.
-function NowCard({ detail, run, a }: { detail: InstanceDetail; run: NodeRun; a: Attention }) {
-  const kind = detail.definition.nodes.find((n) => n.id === run.node)?.type
+function NowCard({ detail, run, a }: { detail: WorkflowRunDetail; run: NodeRun; a: Attention }) {
+  const kind = detail.workflow.nodes.find((n) => n.id === run.node)?.type
   const map = kind === 'map' ? detail.maps.find((m) => m.node === run.node) : undefined
   const own = !a.path?.length
   // a map shows the worst of its items; any other node its own state
@@ -69,7 +69,7 @@ function NowCard({ detail, run, a }: { detail: InstanceDetail; run: NodeRun; a: 
     <div className={'card ' + state}>
       <div className="t">
         <code>
-          {run.node}#{run.visit}
+          {run.node}#{run.number}
         </code>
         <Kind kind={kind} />
         <Status status={state} />
@@ -110,7 +110,7 @@ function MapRunItems({ map }: { map: MapExpansion }) {
   const failed = started.filter((it) => it.status === 'failed')
   const rest = started.filter((it) => it.status !== 'failed')
   const link = (it: MapItem) => (
-    <Link to={instancePath(it.child_id!)} title={it.child_id}>
+    <Link to={workflowRunPath(it.child_id!)} title={it.child_id}>
       <b>{it.key}</b>
     </Link>
   )
@@ -140,14 +140,14 @@ function finished(r: NodeRun): boolean {
   return !!r.finished_at && !r.finished_at.startsWith('0001-')
 }
 
-export function Timeline({ detail }: { detail: InstanceDetail }) {
+export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
   const runs = detail.node_runs
   const cur = currentRun(detail)
-  const fail = detail.instance.status === 'running' ? detail.state?.failure : undefined
-  const kind = (n: string) => detail.definition.nodes.find((d) => d.id === n)?.type
-  // a map keeps the expansion of its last visit only
-  const lastVisit = (n: string) => Math.max(...runs.filter((r) => r.node === n).map((r) => r.visit))
-  const mapOf = (r: NodeRun) => (r.visit === lastVisit(r.node) ? detail.maps.find((m) => m.node === r.node) : undefined)
+  const fail = detail.workflow_run.status === 'running' ? detail.state?.failure : undefined
+  const kind = (n: string) => detail.workflow.nodes.find((d) => d.id === n)?.type
+  // a map keeps the expansion of its last node run only
+  const lastNodeRun = (n: string) => Math.max(...runs.filter((r) => r.node === n).map((r) => r.number))
+  const mapOf = (r: NodeRun) => (r.number === lastNodeRun(r.node) ? detail.maps.find((m) => m.node === r.node) : undefined)
   // newest first; runs that started at the same time keep their order
   const history = runs
     .map((r, i) => ({ r, i }))
@@ -160,7 +160,7 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
         <>
           <h2>Now</h2>
           <div className="now-list">
-            <NowCard detail={detail} run={cur} a={attentionOf(detail.instance)} />
+            <NowCard detail={detail} run={cur} a={attentionOf(detail.workflow_run)} />
           </div>
         </>
       )}
@@ -169,7 +169,7 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
         <thead>
           <tr>
             <th>Start</th>
-            <th>Node#visit</th>
+            <th>Node#number</th>
             <th>Port</th>
             <th>Took</th>
             <th>Edge</th>
@@ -179,18 +179,18 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
         <tbody>
           {history.map((r) => {
             const failed = isFailed(r)
-            const blocking = failed && !!fail && fail.node === r.node && fail.visit === r.visit
+            const blocking = failed && !!fail && fail.node === r.node && fail.number === r.number
             const rec = failed && !blocking ? recoveredIn(runs, r) : undefined
             const map = mapOf(r)
             const cls = ['hist', failed ? 'err' : '', rec !== undefined ? 'recovered' : '', blocking ? 'cause' : ''].filter(Boolean).join(' ')
             return (
-              <tr key={`${r.node}#${r.visit}`} className={cls}>
+              <tr key={`${r.node}#${r.number}`} className={cls}>
                 <td>
                   <Time at={r.started_at} />
                 </td>
                 <td>
                   <code>
-                    {r.node}#{r.visit}
+                    {r.node}#{r.number}
                   </code>
                   <Kind kind={kind(r.node)} />
                   {blocking && <span className="tag now">blocking now</span>}

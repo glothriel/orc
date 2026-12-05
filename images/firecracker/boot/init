@@ -27,8 +27,8 @@ mount -t tmpfs tmpfs /newroot/.orc || fail "cannot mount /.orc"
 mkdir -p /newroot/.orc/bin
 cp /bin/busybox /newroot/.orc/bin/busybox || fail "cannot copy busybox"
 for applet in $(/bin/busybox --list); do ln -sf busybox "/newroot/.orc/bin/$applet"; done
-cp /orc/orc-guest /orc/stage2 /newroot/.orc/ || fail "cannot copy orc files"
-chmod +x /newroot/.orc/orc-guest /newroot/.orc/stage2
+cp /orc/orc-sandboxd /orc/stage2 /newroot/.orc/ || fail "cannot copy orc files"
+chmod +x /newroot/.orc/orc-sandboxd /newroot/.orc/stage2
 
 mkdir -p /newroot/proc /newroot/sys /newroot/dev
 mount --move /proc /newroot/proc

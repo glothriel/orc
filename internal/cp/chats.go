@@ -20,7 +20,7 @@ var ErrChatBusy = errors.New("the chat is still answering")
 // FeedbackEvents publishes chat events into the event pipeline
 // (events.Reconcile.Publish and events.EventRouter.Accepting).
 type FeedbackEvents interface {
-	// Accepting reports whether a waiting instance would receive ev now.
+	// Accepting reports whether a waiting workflow run would receive ev now.
 	Accepting(ctx context.Context, ev core.Event) (bool, error)
 	// Publish adds ev to the inbox and routes it.
 	Publish(ctx context.Context, ev core.Event) error
@@ -28,31 +28,31 @@ type FeedbackEvents interface {
 
 // ChatDeps are the dependencies of the chat service.
 type ChatDeps struct {
-	Chats       core.ChatStore
-	Instances   InstanceGetter
-	NodeRuns    NodeRunLister
-	Jobs        core.JobStore
-	Registry    *Registry
-	Server      core.EdgeServer
-	Events      FeedbackEvents
-	Broadcaster Broadcaster
-	Clock       core.Clock
-	IDs         core.IDGen
-	Logger      *slog.Logger
+	Chats        core.ChatStore
+	WorkflowRuns WorkflowRunGetter
+	NodeRuns     NodeRunLister
+	Jobs         core.JobStore
+	Registry     *Registry
+	Server       core.EdgeServer
+	Events       FeedbackEvents
+	Broadcaster  Broadcaster
+	Clock        core.Clock
+	IDs          core.IDGen
+	Logger       *slog.Logger
 }
 
-// InstanceGetter reads an instance (core.InstanceReader).
-type InstanceGetter interface {
-	Get(ctx context.Context, id string) (core.Instance, error)
+// WorkflowRunGetter reads a workflow run (core.WorkflowRunReader).
+type WorkflowRunGetter interface {
+	Get(ctx context.Context, id string) (core.WorkflowRun, error)
 }
 
-// ErrInstanceEnded refuses a chat of an instance that is no longer
+// ErrWorkflowRunEnded refuses a chat of a workflow run that is no longer
 // running: chats live only as long as their run's workspace (and the
 // agent's sessions) do.
-var ErrInstanceEnded = errors.New("the instance has ended; chats are only on running instances")
+var ErrWorkflowRunEnded = errors.New("the workflow run has ended; chats are only on running workflow runs")
 
 // ChatService runs side chats: one-off conversations with the agent of a
-// node run of a running instance, outside the workflow. Turns are edge jobs that are neither
+// node run of a running workflow run, outside the workflow. Turns are edge jobs that are neither
 // durable nor stored as workflow jobs: a turn whose edge is gone fails.
 type ChatService struct {
 	d  ChatDeps
@@ -70,40 +70,40 @@ func NewChatService(d ChatDeps) *ChatService {
 // ChatsTopic is the topic of every chat change (the chat lists).
 const ChatsTopic = "chats"
 
-// Open starts a chat on the agent run node#visit of a running instance.
+// Open starts a chat on the agent run node#number of a running workflow run.
 // The run must have left a snapshot session (chat_session_id).
-func (s *ChatService) Open(ctx context.Context, instanceID, node string, visit int, user string) (core.Chat, error) {
-	if err := s.running(ctx, instanceID); err != nil {
+func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, number int, user string) (core.Chat, error) {
+	if err := s.running(ctx, workflowRunID); err != nil {
 		return core.Chat{}, err
 	}
-	runs, err := s.d.NodeRuns.List(ctx, instanceID)
+	runs, err := s.d.NodeRuns.List(ctx, workflowRunID)
 	if err != nil {
 		return core.Chat{}, fmt.Errorf("node runs: %w", err)
 	}
 	var run *core.NodeRun
 	for i := range runs {
-		if runs[i].NodeID == node && runs[i].Visit == visit {
+		if runs[i].NodeID == node && runs[i].Number == number {
 			run = &runs[i]
 		}
 	}
 	if run == nil {
-		return core.Chat{}, fmt.Errorf("node run %s#%d of %s: %w", node, visit, instanceID, core.ErrNotFound)
+		return core.Chat{}, fmt.Errorf("node run %s#%d of %s: %w", node, number, workflowRunID, core.ErrNotFound)
 	}
 	snap, _ := run.Output["chat_session_id"].(string)
 	if snap == "" {
 		return core.Chat{}, fmt.Errorf("%s#%d left no session to chat with (not an agent run, or the agent cannot fork sessions): %w",
-			node, visit, core.ErrInvalidInput)
+			node, number, core.ErrInvalidInput)
 	}
 	jobID := run.JobID
 	if jobID == "" {
-		jobID = core.VisitID(instanceID, node, visit)
+		jobID = core.NodeRunID(workflowRunID, node, number)
 	}
 	job, err := s.d.Jobs.Get(ctx, jobID)
 	if err != nil {
-		return core.Chat{}, fmt.Errorf("job of %s#%d: %w", node, visit, err)
+		return core.Chat{}, fmt.Errorf("job of %s#%d: %w", node, number, err)
 	}
 	var params struct {
-		Runner string `json:"runner"`
+		Agent string `json:"agent"`
 	}
 	if len(job.Params) > 0 {
 		if err := json.Unmarshal(job.Params, &params); err != nil {
@@ -120,8 +120,8 @@ func (s *ChatService) Open(ctx context.Context, instanceID, node string, visit i
 		ws.Repos = append(ws.Repos, r)
 	}
 	now := s.d.Clock.Now()
-	c := core.Chat{ID: s.d.IDs.NewID(), InstanceID: instanceID, Node: node, Visit: visit, SourceJobID: jobID,
-		SnapshotSessionID: snap, Edge: edge, Runner: params.Runner, Workspace: ws, CreatedBy: user, CreatedAt: now, UpdatedAt: now}
+	c := core.Chat{ID: s.d.IDs.NewID(), WorkflowRunID: workflowRunID, Node: node, Number: number, SourceJobID: jobID,
+		SnapshotSessionID: snap, Edge: edge, Agent: params.Agent, Workspace: ws, CreatedBy: user, CreatedAt: now, UpdatedAt: now}
 	if err := s.d.Chats.Put(ctx, c); err != nil {
 		return core.Chat{}, fmt.Errorf("store chat: %w", err)
 	}
@@ -142,7 +142,7 @@ func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, er
 	if c.Running() {
 		return "", ErrChatBusy
 	}
-	if err := s.running(ctx, c.InstanceID); err != nil {
+	if err := s.running(ctx, c.WorkflowRunID); err != nil {
 		return "", err
 	}
 	if !s.d.Registry.IsConnected(c.Edge) {
@@ -150,7 +150,7 @@ func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, er
 	}
 	n := len(c.Turns) + 1
 	jobID := core.ChatJobID(c.ID, n)
-	params, err := json.Marshal(map[string]any{"chat_id": c.ID, "instance_id": c.InstanceID, "runner": c.Runner,
+	params, err := json.Marshal(map[string]any{"chat_id": c.ID, "workflow_run_id": c.WorkflowRunID, "agent": c.Agent,
 		"fork_from": c.SnapshotSessionID, "session_id": c.SessionID, "text": text, "repos": c.Workspace.Repos})
 	if err != nil {
 		return "", fmt.Errorf("chat params: %w", err)
@@ -161,7 +161,7 @@ func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, er
 	if err := s.d.Chats.Put(ctx, c); err != nil {
 		return "", fmt.Errorf("store chat: %w", err)
 	}
-	job := core.Job{ID: jobID, InstanceID: c.InstanceID, Kind: ChatJobKind, Edge: c.Edge, Params: params, CreatedAt: now}
+	job := core.Job{ID: jobID, WorkflowRunID: c.WorkflowRunID, Kind: ChatJobKind, Edge: c.Edge, Params: params, CreatedAt: now}
 	if err := s.d.Server.SendTo(ctx, c.Edge, core.CPMessage{Job: &job}); err != nil {
 		if ferr := s.finishLocked(ctx, c, n, core.JobResult{Status: core.JobError, Error: "send to edge: " + err.Error()}); ferr != nil {
 			return "", ferr
@@ -172,14 +172,14 @@ func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, er
 	return jobID, nil
 }
 
-// running fails unless the instance is running.
-func (s *ChatService) running(ctx context.Context, instanceID string) error {
-	inst, err := s.d.Instances.Get(ctx, instanceID)
+// running fails unless the workflow run is running.
+func (s *ChatService) running(ctx context.Context, workflowRunID string) error {
+	inst, err := s.d.WorkflowRuns.Get(ctx, workflowRunID)
 	if err != nil {
-		return fmt.Errorf("instance %s: %w", instanceID, err)
+		return fmt.Errorf("workflow run %s: %w", workflowRunID, err)
 	}
-	if inst.Status != core.InstanceRunning {
-		return fmt.Errorf("%s (%s): %w: %w", instanceID, inst.Status, ErrInstanceEnded, core.ErrInvalidInput)
+	if inst.Status != core.WorkflowRunRunning {
+		return fmt.Errorf("%s (%s): %w: %w", workflowRunID, inst.Status, ErrWorkflowRunEnded, core.ErrInvalidInput)
 	}
 	return nil
 }
@@ -249,7 +249,7 @@ func (s *ChatService) EdgeDisconnected(ctx context.Context, edge string) {
 
 // Feedback sends the text of a running chat turn to the chat's workflow
 // as a chat.feedback event (from the human who opened the chat). It is
-// refused when no step of the instance waits for chat feedback.
+// refused when no step of the workflow run waits for chat feedback.
 func (s *ChatService) Feedback(ctx context.Context, fb core.Feedback) core.FeedbackReply {
 	reply := core.FeedbackReply{RequestID: fb.RequestID}
 	chatID, n, ok := core.ChatOfJob(fb.JobID)
@@ -280,7 +280,7 @@ func (s *ChatService) Feedback(ctx context.Context, fb core.Feedback) core.Feedb
 		reply.Error = "send to the workflow: " + err.Error()
 		return reply
 	}
-	s.d.Logger.Info("chat feedback sent", "chat", c.ID, "instance", c.InstanceID)
+	s.d.Logger.Info("chat feedback sent", "chat", c.ID, "workflow_run", c.WorkflowRunID)
 	reply.Message = "Sent to the workflow; it will act on it."
 	return reply
 }
@@ -293,9 +293,9 @@ func (s *ChatService) AcceptsFeedback(ctx context.Context, c core.Chat) (bool, e
 
 func (s *ChatService) feedbackEvent(c core.Chat, text string, turn int) core.Event {
 	return core.Event{Type: core.ChatFeedbackEvent, Subject: "chat:" + c.ID, Actor: core.Actor{Login: c.CreatedBy},
-		Data:      map[string]any{"chat_id": c.ID, "node": c.Node, "visit": c.Visit, "text": text},
-		Instance:  c.InstanceID,
-		DedupeKey: fmt.Sprintf("chat:%s:%d", c.ID, turn), At: s.d.Clock.Now()}
+		Data:        map[string]any{"chat_id": c.ID, "node": c.Node, "number": c.Number, "text": text},
+		WorkflowRun: c.WorkflowRunID,
+		DedupeKey:   fmt.Sprintf("chat:%s:%d", c.ID, turn), At: s.d.Clock.Now()}
 }
 
 // Get returns a chat.
@@ -303,9 +303,9 @@ func (s *ChatService) Get(ctx context.Context, id string) (core.Chat, error) {
 	return s.d.Chats.Get(ctx, id)
 }
 
-// List returns the chats of an instance ("" for all), newest first.
-func (s *ChatService) List(ctx context.Context, instanceID string) ([]core.Chat, error) {
-	return s.d.Chats.List(ctx, instanceID)
+// List returns the chats of a workflow run ("" for all), newest first.
+func (s *ChatService) List(ctx context.Context, workflowRunID string) ([]core.Chat, error) {
+	return s.d.Chats.List(ctx, workflowRunID)
 }
 
 // EdgeConnected reports whether the chat's edge is connected.
@@ -313,7 +313,7 @@ func (s *ChatService) EdgeConnected(c core.Chat) bool { return s.d.Registry.IsCo
 
 func (s *ChatService) publish(c core.Chat) {
 	msg := Message{Event: EventChat, Data: chatSummary(c)}
-	s.d.Broadcaster.Publish(InstanceTopic(c.InstanceID), msg)
+	s.d.Broadcaster.Publish(WorkflowRunTopic(c.WorkflowRunID), msg)
 	s.d.Broadcaster.Publish(ChatsTopic, msg)
 	s.d.Broadcaster.Publish(ChatTopic(c.ID), msg)
 }

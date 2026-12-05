@@ -91,7 +91,7 @@ type expectation struct {
 	send SendFunc
 }
 
-// Collector serves the edge's own sandbox service (core.OrcService): an
+// Collector is the tool server (core.ToolServer): an
 // MCP server over streamable HTTP whose tools are those of the job the
 // request's grant is for, submit_result (core.ResultCollector) or a side
 // chat's send_to_workflow. A grant for one job never reaches another's.

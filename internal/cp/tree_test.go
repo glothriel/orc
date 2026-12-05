@@ -18,55 +18,55 @@ func (f *apiFixture) seedTree(t *testing.T) {
 	ctx := context.Background()
 	types := core.NewRegistry[core.NodeType]()
 	require.NoError(t, types.Register("github.pr", nodes.NewGitHubPR(nil, nil, nil, nil)))
-	f.api = cp.NewAPI(cp.APIDeps{Instances: f.instances, Definitions: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
+	f.api = cp.NewAPI(cp.APIDeps{WorkflowRuns: f.workflowRuns, Workflows: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
 		Subscriptions: f.subs, NodeTypes: types, Broadcaster: f.hub}, cp.APIConfig{Username: "admin", Password: "pw"})
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{
 		{ID: "human", Type: "wait"}, {ID: "build", Type: "check"}, {ID: "pr", Type: "github.pr"}, {ID: "fan", Type: "map"}}}))
-	mk := func(id, parent, hash string, status core.InstanceStatus, upd time.Duration) {
-		require.NoError(t, f.writer.Create(ctx, core.Instance{ID: id, DefinitionName: "kid", DefinitionHash: hash, ParentID: parent,
-			Status: core.InstanceRunning, CreatedAt: t0, UpdatedAt: t0.Add(upd)}))
-		if status != core.InstanceRunning {
-			require.NoError(t, f.writer.Finish(ctx, id, core.InstanceEnd{Status: status, At: t0.Add(upd)}))
+	mk := func(id, parent, hash string, status core.WorkflowRunStatus, upd time.Duration) {
+		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, WorkflowName: "kid", WorkflowHash: hash, ParentID: parent,
+			Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0.Add(upd)}))
+		if status != core.WorkflowRunRunning {
+			require.NoError(t, f.writer.Finish(ctx, id, core.WorkflowRunEnd{Status: status, At: t0.Add(upd)}))
 		}
 	}
 	at := func(id, node string) {
-		require.NoError(t, f.writer.SaveState(ctx, core.InstanceState{InstanceID: id, Node: "x"}))
-		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: id, NodeID: node, Visit: 1, Status: core.NodeRunRunning, StartedAt: t0}))
+		require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: id, Node: "x"}))
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: node, Number: 1, Status: core.NodeRunRunning, StartedAt: t0}))
 	}
-	mk("r/1", "", "hr", core.InstanceRunning, 0)
+	mk("r/1", "", "hr", core.WorkflowRunRunning, 0)
 	at("r/1", "fan")
-	mk("r/1/a", "r/1", "hk", core.InstanceRunning, 5*time.Second)
+	mk("r/1/a", "r/1", "hk", core.WorkflowRunRunning, 5*time.Second)
 	at("r/1/a", "human")
-	mk("r/1/b", "r/1", "hk", core.InstanceRunning, 4*time.Second)
+	mk("r/1/b", "r/1", "hk", core.WorkflowRunRunning, 4*time.Second)
 	at("r/1/b", "human")
-	mk("r/1/c", "r/1", "hk", core.InstanceRunning, 3*time.Second)
+	mk("r/1/c", "r/1", "hk", core.WorkflowRunRunning, 3*time.Second)
 	at("r/1/c", "fan")
-	mk("r/1/c/g", "r/1/c", "hk", core.InstanceRunning, 2*time.Second)
+	mk("r/1/c/g", "r/1/c", "hk", core.WorkflowRunRunning, 2*time.Second)
 	at("r/1/c/g", "build")
-	mk("r/1/d", "r/1", "hk", core.InstanceSuccess, time.Second)
+	mk("r/1/d", "r/1", "hk", core.WorkflowRunSuccess, time.Second)
 	for _, id := range []string{"r/1/a", "r/1/b"} {
-		require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: id + "/human/1", InstanceID: id, Events: []core.EventFilter{{Type: "pr.merged"}}}))
+		require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: id + "/human/1", WorkflowRunID: id, Events: []core.EventFilter{{Type: "pr.merged"}}}))
 	}
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: "r/1/a", NodeID: "pr", Visit: 1, Status: core.NodeRunDone,
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "r/1/a", NodeID: "pr", Number: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"url": "https://github.com/org/repo/pull/9"}, StartedAt: t0}))
 	for id, n := range map[string]string{"r/1/c/g": "10", "r/1/d": "11", "r/1/b": "9"} {
-		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{InstanceID: id, NodeID: "pr", Visit: 1, Status: core.NodeRunDone,
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: "pr", Number: 1, Status: core.NodeRunDone,
 			Output: map[string]any{"url": "https://github.com/org/repo/pull/" + n}, StartedAt: t0}))
 	}
-	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{InstanceID: "r/1", NodeID: "fan", Run: "kid", Items: []core.MapItem{
+	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{WorkflowRunID: "r/1", NodeID: "fan", Run: "kid", Items: []core.MapItem{
 		{Key: "a", ChildID: "r/1/a", Status: core.MapItemRunning}}}))
 }
 
 func TestAPIListTree(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	f.seedTree(t)
-	var list []cp.InstanceView
-	require.Equal(t, http.StatusOK, f.get(t, "/api/instances?tree=1", &list))
+	var list []cp.WorkflowRunView
+	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs?tree=1", &list))
 	require.Len(t, list, 1)
 	root := list[0]
 	require.Equal(t, cp.AttentionWaiting, root.Attention.State, "the root keeps its bubbled attention")
-	require.Equal(t, "r/1/a", root.Attention.Path[0].Instance)
+	require.Equal(t, "r/1/a", root.Attention.Path[0].WorkflowRun)
 	require.True(t, *root.Matches)
 	ids, states := []string{}, map[string]string{}
 	for _, c := range root.Children {
@@ -94,7 +94,7 @@ func TestAPIListTree(t *testing.T) {
 	require.NotContains(t, root.Links, core.Link{Label: "Pull request", URL: "https://github.com/org/repo/pull/11", System: "github", Kind: core.LinkKindPullRequest},
 		"a done child's PR does not bubble")
 
-	f.get(t, "/api/instances?tree=1&filter=done", &list)
+	f.get(t, "/api/workflow-runs?tree=1&filter=done", &list)
 	require.False(t, *list[0].Matches)
 	require.True(t, *list[0].Children[3].Matches)
 }
@@ -102,8 +102,8 @@ func TestAPIListTree(t *testing.T) {
 func TestAPIListNoTree(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	f.seedTree(t)
-	var list []cp.InstanceView
-	require.Equal(t, http.StatusOK, f.get(t, "/api/instances", &list))
+	var list []cp.WorkflowRunView
+	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs", &list))
 	require.Len(t, list, 1)
 	require.Nil(t, list[0].Children)
 	require.Nil(t, list[0].Counts)

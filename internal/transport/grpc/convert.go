@@ -14,7 +14,7 @@ import (
 
 func toPBJob(j core.Job) *pb.Job {
 	return &pb.Job{
-		Id: j.ID, InstanceId: j.InstanceID, Kind: j.Kind, Params: j.Params, Edge: j.Edge,
+		Id: j.ID, WorkflowRunId: j.WorkflowRunID, Kind: j.Kind, Params: j.Params, Edge: j.Edge,
 		CreatedAtUnixNano: j.CreatedAt.UnixNano(),
 		Workspace:         toPBWorkspace(j.Workspace),
 	}
@@ -39,7 +39,7 @@ func fromPBWorkspace(ws *pb.Workspace) core.WorkspaceRef {
 func fromPBJob(j *pb.Job) core.Job {
 	ws := j.GetWorkspace()
 	job := core.Job{
-		ID: j.GetId(), InstanceID: j.GetInstanceId(), Kind: j.GetKind(), Params: j.GetParams(), Edge: j.GetEdge(),
+		ID: j.GetId(), WorkflowRunID: j.GetWorkflowRunId(), Kind: j.GetKind(), Params: j.GetParams(), Edge: j.GetEdge(),
 		Workspace: fromPBWorkspace(ws),
 	}
 	if n := j.GetCreatedAtUnixNano(); n != 0 {
@@ -82,7 +82,7 @@ func toPBRequest(m core.EdgeMessage) (*pb.ConnectRequest, error) {
 	case m.Register != nil:
 		r := m.Register
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Register{Register: &pb.Register{
-			EdgeId: r.ID, Version: r.Version, Repos: r.Repos, Runners: r.Runners, ActiveJobs: int32(r.ActiveJobs)}}}, nil //nolint:gosec // job counts are small
+			EdgeId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs)}}}, nil //nolint:gosec // job counts are small
 	case m.Accepted != "":
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Accepted{Accepted: &pb.Accepted{JobId: m.Accepted}}}, nil
 	case m.Event != nil:
@@ -111,7 +111,7 @@ func fromPBRequest(r *pb.ConnectRequest) (core.EdgeMessage, error) {
 	switch {
 	case r.GetRegister() != nil:
 		g := r.GetRegister()
-		m.Register = &core.EdgeInfo{ID: g.GetEdgeId(), Version: g.GetVersion(), Repos: g.GetRepos(), Runners: g.GetRunners(), ActiveJobs: int(g.GetActiveJobs())}
+		m.Register = &core.EdgeInfo{ID: g.GetEdgeId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs())}
 	case r.GetAccepted() != nil:
 		m.Accepted = r.GetAccepted().GetJobId()
 	case r.GetEvent() != nil:

@@ -9,10 +9,10 @@ import (
 	"orc/internal/core"
 )
 
-// OpenChatRequest is the body of POST /api/instances/{id}/chats.
+// OpenChatRequest is the body of POST /api/workflow-runs/{id}/chats.
 type OpenChatRequest struct {
-	Node  string `json:"node"`
-	Visit int    `json:"visit"`
+	Node   string `json:"node"`
+	Number int    `json:"number"`
 }
 
 // SendChatRequest is the body of POST /api/chats/{id}/messages.
@@ -28,12 +28,12 @@ type SendChatResponse struct {
 
 func (a *API) openChat(w http.ResponseWriter, r *http.Request) {
 	var req OpenChatRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || req.Node == "" || req.Visit < 1 {
-		writeError(w, http.StatusBadRequest, "expected {node, visit}")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || req.Node == "" || req.Number < 1 {
+		writeError(w, http.StatusBadRequest, "expected {node, number}")
 		return
 	}
 	user, _, _ := r.BasicAuth()
-	c, err := a.d.Chats.Open(r.Context(), r.PathValue("id"), req.Node, req.Visit, user)
+	c, err := a.d.Chats.Open(r.Context(), r.PathValue("id"), req.Node, req.Number, user)
 	if a.chatError(w, "open chat", err) {
 		return
 	}
@@ -67,13 +67,13 @@ func (a *API) writeChat(w http.ResponseWriter, r *http.Request, status int, c co
 		a.internal(w, "chat feedback", err)
 		return
 	}
-	inst, err := a.d.Instances.Get(r.Context(), c.InstanceID)
+	inst, err := a.d.WorkflowRuns.Get(r.Context(), c.WorkflowRunID)
 	if err != nil {
-		a.internal(w, "chat instance", err)
+		a.internal(w, "chat workflow run", err)
 		return
 	}
 	d := chatDetail(c, a.d.Chats.EdgeConnected(c), accepts)
-	d.InstanceRunning = inst.Status == core.InstanceRunning
+	d.WorkflowRunRunning = inst.Status == core.WorkflowRunRunning
 	writeJSON(w, status, d)
 }
 

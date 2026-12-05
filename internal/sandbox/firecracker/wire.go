@@ -1,7 +1,7 @@
 // Package firecracker is the sandbox driver on Firecracker microVMs: a
 // VM per sandbox, booted from a root filesystem with dockerd, wrapped in
 // a container of its own (its network namespace, /dev/kvm), and reached
-// over vsock only. Inside, orc-guest (ServeGuest) forwards each service's
+// over vsock only. Inside, orc-sandboxd (ServeSandboxd) forwards each service's
 // 127.0.0.1 port to the host over vsock and runs the host's commands.
 package firecracker
 
@@ -15,14 +15,14 @@ import (
 )
 
 // The exec protocol on a vsock stream: the host sends one JSON line
-// (execRequest), then frames both ways until the guest sends frameExit.
+// (execRequest), then frames both ways until the sandbox sends frameExit.
 // Closing the stream from the host kills the command.
 const (
-	// execPort is the guest's vsock port for commands.
+	// execPort is the sandbox's vsock port for commands.
 	execPort = 1000
-	// hostCID is the vsock address of the host as seen by the guest.
+	// hostCID is the vsock address of the host as seen by the sandbox.
 	hostCID = 2
-	// firstServicePort is the guest TCP port (and host vsock port) of the
+	// firstServicePort is the sandbox TCP port (and host vsock port) of the
 	// first service; the next ones follow.
 	firstServicePort = 10001
 	// maxFrame bounds one frame's payload.
@@ -30,14 +30,14 @@ const (
 )
 
 const (
-	frameStdin    byte = 1 // host to guest
-	frameStdinEOF byte = 2 // host to guest, empty
-	frameStdout   byte = 3 // guest to host
-	frameStderr   byte = 4 // guest to host
-	frameExit     byte = 5 // guest to host: the exit code as 4 bytes, big endian
+	frameStdin    byte = 1 // host to sandbox
+	frameStdinEOF byte = 2 // host to sandbox, empty
+	frameStdout   byte = 3 // sandbox to host
+	frameStderr   byte = 4 // sandbox to host
+	frameExit     byte = 5 // sandbox to host: the exit code as 4 bytes, big endian
 )
 
-// execRequest starts a command in the guest.
+// execRequest starts a command in the sandbox.
 type execRequest struct {
 	Args []string          `json:"args"`
 	Env  map[string]string `json:"env,omitempty"`
@@ -76,7 +76,7 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 }
 
 // bootParams are the kernel command line parameters the driver passes to
-// orc-guest: the service ports to forward, and the time.
+// orc-sandboxd: the service ports to forward, and the time.
 const (
 	paramForward = "orc.forward"
 	paramNow     = "orc.now"
@@ -106,5 +106,5 @@ func parseForward(cmdline string) ([]uint32, error) {
 	return nil, nil
 }
 
-// errNoExit is a stream that ended before the guest sent the exit code.
-var errNoExit = errors.New("the guest closed the command stream without an exit code")
+// errNoExit is a stream that ended before the sandbox sent the exit code.
+var errNoExit = errors.New("the sandbox closed the command stream without an exit code")

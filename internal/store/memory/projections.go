@@ -10,8 +10,8 @@ import (
 )
 
 type runKey struct {
-	instance, node string
-	visit          int
+	workflowRun, node string
+	number            int
 }
 
 // NodeRuns is an in-memory core.NodeRunStore.
@@ -25,7 +25,7 @@ func NewNodeRuns() *NodeRuns {
 	return &NodeRuns{runs: map[runKey]core.NodeRun{}}
 }
 
-// Upsert stores a node run by instance, node and visit.
+// Upsert stores a node run by workflow run, node and node run.
 func (s *NodeRuns) Upsert(_ context.Context, run core.NodeRun) error {
 	c, err := clone(run)
 	if err != nil {
@@ -33,16 +33,16 @@ func (s *NodeRuns) Upsert(_ context.Context, run core.NodeRun) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.runs[runKey{run.InstanceID, run.NodeID, run.Visit}] = c
+	s.runs[runKey{run.WorkflowRunID, run.NodeID, run.Number}] = c
 	return nil
 }
 
-// List returns runs of an instance ordered by start time, node and visit.
-func (s *NodeRuns) List(_ context.Context, instanceID string) ([]core.NodeRun, error) {
+// List returns runs of a workflow run ordered by start time, node and node run.
+func (s *NodeRuns) List(_ context.Context, workflowRunID string) ([]core.NodeRun, error) {
 	s.mu.Lock()
 	var out []core.NodeRun
 	for k, r := range s.runs {
-		if k.instance == instanceID {
+		if k.workflowRun == workflowRunID {
 			out = append(out, r)
 		}
 	}
@@ -55,12 +55,12 @@ func (s *NodeRuns) List(_ context.Context, instanceID string) ([]core.NodeRun, e
 		if a.NodeID != b.NodeID {
 			return a.NodeID < b.NodeID
 		}
-		return a.Visit < b.Visit
+		return a.Number < b.Number
 	})
 	return clone(out)
 }
 
-type mapKey struct{ instance, node string }
+type mapKey struct{ workflowRun, node string }
 
 // Maps is an in-memory core.MapStore.
 type Maps struct {
@@ -73,7 +73,7 @@ func NewMaps() *Maps {
 	return &Maps{exps: map[mapKey]core.MapExpansion{}}
 }
 
-// Upsert stores an expansion by instance and node.
+// Upsert stores an expansion by workflow run and node.
 func (s *Maps) Upsert(_ context.Context, exp core.MapExpansion) error {
 	c, err := clone(exp)
 	if err != nil {
@@ -81,27 +81,27 @@ func (s *Maps) Upsert(_ context.Context, exp core.MapExpansion) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.exps[mapKey{exp.InstanceID, exp.NodeID}] = c
+	s.exps[mapKey{exp.WorkflowRunID, exp.NodeID}] = c
 	return nil
 }
 
 // Get returns the expansion of a map node.
-func (s *Maps) Get(_ context.Context, instanceID, nodeID string) (core.MapExpansion, error) {
+func (s *Maps) Get(_ context.Context, workflowRunID, nodeID string) (core.MapExpansion, error) {
 	s.mu.Lock()
-	exp, ok := s.exps[mapKey{instanceID, nodeID}]
+	exp, ok := s.exps[mapKey{workflowRunID, nodeID}]
 	s.mu.Unlock()
 	if !ok {
-		return core.MapExpansion{}, fmt.Errorf("map %s/%s: %w", instanceID, nodeID, core.ErrNotFound)
+		return core.MapExpansion{}, fmt.Errorf("map %s/%s: %w", workflowRunID, nodeID, core.ErrNotFound)
 	}
 	return clone(exp)
 }
 
-// List returns all expansions of an instance ordered by node.
-func (s *Maps) List(_ context.Context, instanceID string) ([]core.MapExpansion, error) {
+// List returns all expansions of a workflow run ordered by node.
+func (s *Maps) List(_ context.Context, workflowRunID string) ([]core.MapExpansion, error) {
 	s.mu.Lock()
 	var out []core.MapExpansion
 	for k, e := range s.exps {
-		if k.instance == instanceID {
+		if k.workflowRun == workflowRunID {
 			out = append(out, e)
 		}
 	}

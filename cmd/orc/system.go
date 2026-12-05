@@ -47,8 +47,8 @@ type system struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 
-	// stopper terminates and interrupts instances (engine on host).
-	stopper cp.InstanceStopper
+	// stopper terminates and interrupts workflow runs (engine on host).
+	stopper cp.WorkflowRunStopper
 }
 
 func newEmptySystem(ctx context.Context) *system {
@@ -113,7 +113,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
 	central := manifests.NewDir(cpCfg.ManifestsDir)
 	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
-	instances := pub.Instances(cp.NewReleasingInstances(db.Instances(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.Instances())
+	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
 	s.hub, s.registry, s.clock, s.eval = hub, registry, clock, eval
 
 	ints, err := newIntegrations(cpCfg, clock)
@@ -126,30 +126,30 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
-	types, err := newNodeTypes(deps{maps: maps, defs: db.Definitions(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira})
+	types, err := newNodeTypes(deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira})
 	if err != nil {
 		return nil, err
 	}
 	s.types, s.linkers = types, ints.linkers
-	defs, err := loadDefinitions(ctx, cpCfg.DefinitionsDir, types, eval, db.Definitions())
+	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, eval, db.Workflows())
 	if err != nil {
 		return nil, err
 	}
 	ensureLabels(ctx, ints, defs, logger)
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), Instances: instances, Reader: db.Instances(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
+	eng := engine.New(engine.Deps{Types: types, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
 		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results, pub.NodeRuns(db.NodeRuns())), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
 		return nil, err
 	}
-	host, err = durabledbos.New(ctx, durabledbos.Config{DatabaseURL: dbosURL, Logger: logger, PollInterval: poll}, eng.RunInstance)
+	host, err = durabledbos.New(ctx, durabledbos.Config{DatabaseURL: dbosURL, Logger: logger, PollInterval: poll}, eng.RunWorkflowRun)
 	if err != nil {
 		return nil, err
 	}
 	s.host = host
 	s.stopper = stopper{eng: eng, host: host}
 	s.events = newEventsRuntime(db, host, ints, defs, eval, clock, logger)
-	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), Instances: db.Instances(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
+	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), WorkflowRuns: db.WorkflowRuns(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
 		Server: server, Events: s.events, Broadcaster: hub, Clock: clock, IDs: sys.NewIDGen(), Logger: logger})
 	registry.SetChats(s.chats)
 	if err := s.chats.FailRunning(ctx, "", "the control plane restarted during the answer; send the message again"); err != nil {
@@ -179,7 +179,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	// the sandboxes of an earlier process of this edge: their instances'
+	// the sandboxes of an earlier process of this edge: their workflow runs'
 	// jobs start over in new ones
 	swept, err := driver.Sweep(ctx)
 	if err != nil {
@@ -188,15 +188,15 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if len(swept) > 0 {
 		logger.Info("destroyed sandboxes of an earlier edge process", "sandboxes", swept)
 	}
-	sandboxes := edge.NewInstanceSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
-		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger})
+	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
+		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
-	jobHandlers, runners, err := newJobHandlers(ws, sandboxes, collector, feedback, edgeCfg, logger)
+	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Runners: runners, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: sys.NewClock(), Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
@@ -222,23 +222,23 @@ func (s *system) close() {
 	}
 }
 
-// loadDefinitions validates the definitions directory and stores every
-// definition.
-func loadDefinitions(ctx context.Context, dir string, types core.Lookup[core.NodeType], eval *expr.Evaluator, store core.DefinitionStore) ([]core.Definition, error) {
+// loadWorkflows validates the workflows directory and stores every
+// workflow.
+func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
 	defs, probs, err := dsl.NewLoader(types, eval).LoadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("definitions: %w", err)
+		return nil, fmt.Errorf("workflows: %w", err)
 	}
 	if len(probs) > 0 {
 		msg := ""
 		for _, p := range probs {
 			msg += "\n" + p.String()
 		}
-		return nil, fmt.Errorf("%w: definitions in %s:%s", errValidation, dir, msg)
+		return nil, fmt.Errorf("%w: workflows in %s:%s", errValidation, dir, msg)
 	}
 	for _, d := range defs {
 		if err := store.Put(ctx, d); err != nil {
-			return nil, fmt.Errorf("store definition %s: %w", d.Name, err)
+			return nil, fmt.Errorf("store workflow %s: %w", d.Name, err)
 		}
 	}
 	return defs, nil
@@ -251,14 +251,14 @@ type labelEnsurer interface {
 
 // ensureLabels installs the union of the labels of defs in the GitHub
 // repositories; a failure is a warning, startup continues.
-func ensureLabels(ctx context.Context, ints *integrations, defs []core.Definition, logger *slog.Logger) {
+func ensureLabels(ctx context.Context, ints *integrations, defs []core.Workflow, logger *slog.Logger) {
 	if ints.github == nil || ints.github.labels == nil {
 		return
 	}
 	ensureLabelsWith(ctx, ints.github.labels, defs, logger)
 }
 
-func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Definition, logger *slog.Logger) {
+func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Workflow, logger *slog.Logger) {
 	seen := map[string]bool{}
 	var names []string
 	for _, d := range defs {
@@ -278,14 +278,14 @@ func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Definitio
 }
 
 // newJobHandlers registers one handler per job kind; it returns the names
-// of the agent runners.
-func newJobHandlers(ws *workspace.Git, sandboxes core.InstanceSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
-	runnerCfgs := map[string]acp.RunnerConfig{}
-	for name, r := range cfg.Runners {
-		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}
+// of the agents.
+func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+	agentCfgs := map[string]acp.AgentConfig{}
+	for name, r := range cfg.Agents {
+		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
-	runner := acp.NewRunner(runnerCfgs, logger)
-	agentHandler := handlers.NewAgent(runner, sandboxes, collector, result.Reminder)
+	agent := acp.NewAgent(agentCfgs, logger)
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
@@ -297,24 +297,24 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.InstanceSandboxes, collect
 		{"git.push", handlers.NewPush(sandboxes)},
 		{"workspace.release", handlers.NewRelease(ws, sandboxes)},
 		{"agent", agentHandler},
-		{cp.ChatJobKind, handlers.NewChat(runner, sandboxes, collector, ws, feedback)},
+		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback)},
 	} {
 		if err := reg.Register(h.kind, h.h); err != nil {
 			return nil, nil, err
 		}
 	}
-	runners := make([]string, 0, len(cfg.Runners))
-	for name := range cfg.Runners {
-		runners = append(runners, name)
+	agents := make([]string, 0, len(cfg.Agents))
+	for name := range cfg.Agents {
+		agents = append(agents, name)
 	}
-	sort.Strings(runners)
-	return reg, runners, nil
+	sort.Strings(agents)
+	return reg, agents, nil
 }
 
-// stopper is the cp.InstanceStopper: the engine on the workflow host.
+// stopper is the cp.WorkflowRunStopper: the engine on the workflow host.
 type stopper struct {
 	eng  *engine.Engine
-	host core.Workflows
+	host core.WorkflowControl
 }
 
 func (s stopper) Terminate(ctx context.Context, id string) error {

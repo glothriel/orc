@@ -19,12 +19,12 @@ func prEvent(typ, key, pr string, at time.Time) core.Event {
 	return ev
 }
 
-// TestWaitSeesEventsSinceItsLastVisit reproduces do-task's CI loop: the
-// wait takes a CI failure, the instance fixes it for minutes and goes
+// TestWaitSeesEventsSinceItsLastNodeRun reproduces do-task's CI loop: the
+// wait takes a CI failure, the workflow run fixes it for minutes and goes
 // through several nodes before the same wait runs again; a review comment
 // posted during the fix is older than the node before the wait and is
 // still taken.
-func TestWaitSeesEventsSinceItsLastVisit(t *testing.T) {
+func TestWaitSeesEventsSinceItsLastNodeRun(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("fix", actNode{fn: func() {
 		h.clock.Advance(time.Minute)
@@ -43,17 +43,17 @@ func TestWaitSeesEventsSinceItsLastVisit(t *testing.T) {
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.checks_failed", "ci", h.clock.Now()))
 	inst := h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
 	require.Equal(t, "pr.comment_added", st.Ports["wait-review"], "the comment posted during fix-ci is lost")
 	require.Equal(t, []string{"ci", "c1"}, st.Consumed)
 }
 
-// TestFirstVisitIgnoresEventsBeforePreviousNode: the first visit of a wait
+// TestFirstNodeRunIgnoresEventsBeforePreviousNode: the first node run of a wait
 // accepts events since the previous node started, not what came during
 // earlier nodes (demo's merged after a long map: an unrelated merge during
-// the tasks does not end the instance).
-func TestFirstVisitIgnoresEventsBeforePreviousNode(t *testing.T) {
+// the tasks does not end the workflow run).
+func TestFirstNodeRunIgnoresEventsBeforePreviousNode(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("tasks", actNode{fn: func() {
 		h.clock.Advance(time.Minute)
@@ -70,19 +70,19 @@ func TestFirstVisitIgnoresEventsBeforePreviousNode(t *testing.T) {
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceRunning, inst.Status, "the first visit took a merge from before the previous node")
+	require.Equal(t, core.WorkflowRunRunning, inst.Status, "the first number took a merge from before the previous node")
 
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.merged", "merge", h.clock.Now()))
 	inst = h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"merge"}, h.state("i").Consumed)
 }
 
-// TestWaitWindowIsPerNode: the first visit of a wait node does not
-// inherit another wait's window: a comment posted while the instance
+// TestWaitWindowIsPerNode: the first node run of a wait node does not
+// inherit another wait's window: a comment posted while the workflow run
 // worked after an earlier wait (the questions' answer wait) is not taken
-// by a different wait whose first visit starts later.
+// by a different wait whose first node run starts later.
 func TestWaitWindowIsPerNode(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("intent", actNode{fn: func() {
@@ -104,20 +104,20 @@ func TestWaitWindowIsPerNode(t *testing.T) {
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceRunning, inst.Status, "w2 took a review from before the previous node (w1's window)")
+	require.Equal(t, core.WorkflowRunRunning, inst.Status, "w2 took a review from before the previous node (w1's window)")
 
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.review_submitted", "late", h.clock.Now()))
 	inst = h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"c1", "late"}, h.state("i").Consumed)
 }
 
-// TestWaitIgnoresEventsBeforeItsLastVisitEnded: an event that came while
-// the wait's previous visit waited, which that visit did not accept (it
-// waited for another pull request), is not taken by the next visit,
+// TestWaitIgnoresEventsBeforeItsLastNodeRunEnded: an event that came while
+// the wait's previous node run waited, which that node run did not accept (it
+// waited for another pull request), is not taken by the next node run,
 // whether the previous one ended with an event or a timeout.
-func TestWaitIgnoresEventsBeforeItsLastVisitEnded(t *testing.T) {
+func TestWaitIgnoresEventsBeforeItsLastNodeRunEnded(t *testing.T) {
 	for _, ending := range []string{"event", "timeout"} {
 		t.Run(ending, func(t *testing.T) {
 			h := newEventsHarness(t)
@@ -147,22 +147,22 @@ func TestWaitIgnoresEventsBeforeItsLastVisitEnded(t *testing.T) {
 			require.Equal(t, "again", st.Ports["next"], "w waits again for org/api#2")
 			inst, err := h.inst.Get(h.ctx, "i")
 			require.NoError(t, err)
-			require.Equal(t, core.InstanceRunning, inst.Status, "w took the comment that came before its previous visit ended")
+			require.Equal(t, core.WorkflowRunRunning, inst.Status, "w took the comment that came before its previous number ended")
 			require.Empty(t, st.Pending)
 
 			h.clock.Advance(time.Second)
 			h.observe(prEvent("pr.comment_added", "new", "org/api#2", h.clock.Now()))
 			inst = h.wait("i")
-			require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+			require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 			require.Equal(t, "new", h.state("i").Outputs["w"]["dedupe_key"])
 		})
 	}
 }
 
-// TestPendingWaitKeepsTheWindow: a visit that takes a pending event looks
+// TestPendingWaitKeepsTheWindow: a node run that takes a pending event looks
 // at no new event, so the node's window stays at the end of its last
-// visit that subscribed: a review posted while the instance worked before
-// that visit is taken by the node's next visit.
+// node run that subscribed: a review posted while the workflow run worked before
+// that node run is taken by the node's next node run.
 func TestPendingWaitKeepsTheWindow(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("work", actNode{fn: func() {
@@ -186,13 +186,13 @@ func TestPendingWaitKeepsTheWindow(t *testing.T) {
 	}
 	h.start("i", "d", nil)
 	inst := h.wait("i")
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"c1", "c2", "r"}, h.state("i").Consumed, "w#2 took c2 pending; r, posted during work, reaches w#3")
 }
 
-// TestTriggerEventNotTakenByWait: an instance started by an event that
+// TestTriggerEventNotTakenByWait: a workflow run started by an event that
 // waits for the same type (a resume label) does not take the event that
-// started it, even observed at the instance's first visit (same clock).
+// started it, even observed at the workflow run's first node run (same clock).
 func TestTriggerEventNotTakenByWait(t *testing.T) {
 	h := newEventsHarness(t)
 	d := def("d",
@@ -203,8 +203,8 @@ func TestTriggerEventNotTakenByWait(t *testing.T) {
 	d, err := h.defs.Latest(h.ctx, "d")
 	require.NoError(t, err)
 	starter := events.NewStarter(events.StarterDeps{Defs: h.defs, Validator: anyInput{}, Host: h.host})
-	h.router = events.NewRouter(events.RouterDeps{Subscriptions: h.subs, Host: h.host, Instances: h.inst,
-		Triggers: events.NewTriggerIndex([]core.Definition{d}), Starter: starter})
+	h.router = events.NewRouter(events.RouterDeps{Subscriptions: h.subs, Host: h.host, WorkflowRuns: h.inst,
+		Triggers: events.NewTriggerIndex([]core.Workflow{d}), Starter: starter})
 	label := core.Event{Type: "jira.label_added", Subject: "jira:ABC-1", DedupeKey: "label-1", At: h.clock.Now(),
 		Actor: core.Actor{Login: "carol"}, Data: map[string]any{"label": "ai"}}
 	h.observe(label)
@@ -212,32 +212,32 @@ func TestTriggerEventNotTakenByWait(t *testing.T) {
 	id := events.TriggeredID("d", label)
 	inst, err := h.inst.Get(h.ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceRunning, inst.Status, "the wait took the trigger event")
+	require.Equal(t, core.WorkflowRunRunning, inst.Status, "the wait took the trigger event")
 	require.Equal(t, []string{"label-1"}, h.state(id).Consumed)
 
 	resume := label
 	resume.DedupeKey = "label-2"
 	h.observe(resume)
 	inst = h.wait(id)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, "label-2", h.state(id).Outputs["resume"]["dedupe_key"])
 }
 
 type anyInput struct{}
 
-func (anyInput) ValidateInput(core.Definition, map[string]any) error { return nil }
+func (anyInput) ValidateInput(core.Workflow, map[string]any) error { return nil }
 
-// TestEventWindowSurvivesCrash: the windows come from journaled visit
+// TestEventWindowSurvivesCrash: the windows come from journaled node run
 // starts, so a crash after any journal entry replays to the same journal
 // and the same consumed events. The review is observed during the first
-// of two ticks after the wait's first visit: only the window since that
-// visit ended (not the start of the previous node) contains it.
+// of two ticks after the wait's first node run: only the window since that
+// node run ended (not the start of the previous node) contains it.
 func TestEventWindowSurvivesCrash(t *testing.T) {
 	setup := func(t *testing.T) *eventsHarness {
 		h := newEventsHarness(t)
 		require.NoError(t, h.types.Register("work", actNode{fn: func() {
 			h.clock.Advance(30 * time.Second)
-			// a replayed visit runs again: the event is observed once
+			// a replayed node run runs again: the event is observed once
 			ev := humanEvent("pr.review_submitted", "r", h.clock.Now())
 			isNew, err := h.inbox.Add(h.ctx, ev)
 			require.NoError(t, err)
@@ -258,7 +258,7 @@ func TestEventWindowSurvivesCrash(t *testing.T) {
 	}
 	clean := setup(t)
 	clean.start("i", "d", nil)
-	require.Equal(t, core.InstanceSuccess, clean.wait("i").Status)
+	require.Equal(t, core.WorkflowRunSuccess, clean.wait("i").Status)
 	require.Equal(t, []string{"c", "r"}, clean.state("i").Consumed)
 	journal := clean.host.Journal("i")
 	for i := range journal {
@@ -269,7 +269,7 @@ func TestEventWindowSurvivesCrash(t *testing.T) {
 			<-h.host.Crashed()
 			require.NoError(t, h.host.Launch(context.Background()))
 			inst := h.wait("i")
-			require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+			require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 			require.Equal(t, []string{"c", "r"}, h.state("i").Consumed)
 			require.Equal(t, journal, h.host.Journal("i"))
 		})

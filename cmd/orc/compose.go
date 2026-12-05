@@ -12,7 +12,7 @@ import (
 // stores (validation only); orc dev/cp pass the SQLite ones.
 type deps struct {
 	maps     core.MapStore
-	defs     core.DefinitionStore
+	defs     core.WorkflowStore
 	contract nodes.ContractRenderer
 	// manifests are the central repository manifests (nil: none).
 	manifests core.CentralManifests
@@ -25,7 +25,7 @@ type deps struct {
 // newDeps returns validation-only dependencies with every integration
 // present (orc validate without --config).
 func newDeps() deps {
-	return deps{maps: memory.NewMaps(), defs: memory.NewDefinitions(), contract: newContract(), github: &githubDeps{}, jira: &jiraDeps{}}
+	return deps{maps: memory.NewMaps(), defs: memory.NewWorkflows(), contract: newContract(), github: &githubDeps{}, jira: &jiraDeps{}}
 }
 
 // newNodeTypes registers every node type: one line per type.

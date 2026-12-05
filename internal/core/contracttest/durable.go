@@ -14,7 +14,7 @@ import (
 
 // NewHostFunc builds a WorkflowHost running wf. Recv timeouts must elapse
 // in real time (or the factory must arrange for them to fire).
-type NewHostFunc func(t *testing.T, wf core.Workflow) core.WorkflowHost
+type NewHostFunc func(t *testing.T, wf core.WorkflowFunc) core.WorkflowHost
 
 type stepOut struct {
 	N    int
@@ -38,7 +38,7 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 			errs <- d.Step(ctx, "b", func(context.Context) (any, error) { return nil, core.ErrAffinityLost }, nil)
 			return nil
 		})
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w1"}))
 		require.Equal(t, stepOut{N: 7, Text: "x"}, <-got)
 		require.ErrorContains(t, <-errs, core.ErrAffinityLost.Error())
 	})
@@ -53,8 +53,8 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 			done <- struct{}{}
 			return nil
 		})
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w1"}))
 		close(release)
 		<-done
 		require.Equal(t, int32(1), runs.Load())
@@ -71,7 +71,7 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 			got <- msg
 			return nil
 		})
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w1"}))
 		require.NoError(t, h.Send(ctx, "w1", "topic", stepOut{N: 1}))
 		require.Equal(t, stepOut{N: 1}, <-got)
 	})
@@ -83,7 +83,7 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 			got <- ok
 			return err
 		})
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w1"}))
 		require.False(t, <-got)
 	})
 
@@ -104,7 +104,7 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 			got <- msg
 			return nil
 		})
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w1"}))
 		require.Equal(t, stepOut{}, <-got, "nothing pending: no wait")
 		require.NoError(t, h.Send(ctx, "w1", "topic", stepOut{N: 2}))
 		close(sent)
@@ -126,7 +126,7 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 			return nil
 		})
 		require.ErrorIs(t, h.Cancel(ctx, "unknown"), core.ErrNotFound)
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "w1"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "w1"}))
 		<-parked
 		require.NoError(t, h.Cancel(ctx, "w1"), "interrupts the parked execution and waits for it")
 		require.NoError(t, h.Cancel(ctx, "w1"), "cancelling again does nothing")
@@ -142,13 +142,13 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 		got := make(chan core.ChildResult, 1)
 		h := newHost(t, func(ctx context.Context, d core.Durable, in core.RunInput) error {
 			if in.ParentID != "" {
-				return d.Send(ctx, in.ParentID, core.TopicChild, core.ChildResult{InstanceID: in.InstanceID, Key: in.Key, Status: core.InstanceSuccess})
+				return d.Send(ctx, in.ParentID, core.TopicChild, core.ChildResult{WorkflowRunID: in.WorkflowRunID, Key: in.Key, Status: core.WorkflowRunSuccess})
 			}
-			child := core.RunInput{InstanceID: in.InstanceID + "/c", ParentID: in.InstanceID, Key: "k"}
+			child := core.RunInput{WorkflowRunID: in.WorkflowRunID + "/c", ParentID: in.WorkflowRunID, Key: "k"}
 			if err := d.StartChild(ctx, child); err != nil {
 				return err
 			}
-			if err := d.StartChild(ctx, core.RunInput{InstanceID: in.InstanceID + "/c", ParentID: in.InstanceID, Key: "k"}); err != nil {
+			if err := d.StartChild(ctx, core.RunInput{WorkflowRunID: in.WorkflowRunID + "/c", ParentID: in.WorkflowRunID, Key: "k"}); err != nil {
 				return err
 			}
 			var res core.ChildResult
@@ -158,10 +158,10 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 			got <- res
 			return nil
 		})
-		require.NoError(t, h.Start(ctx, core.RunInput{InstanceID: "p"}))
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "p"}))
 		res := <-got
-		require.Equal(t, "p/c", res.InstanceID)
+		require.Equal(t, "p/c", res.WorkflowRunID)
 		require.Equal(t, "k", res.Key)
-		require.Equal(t, core.InstanceSuccess, res.Status)
+		require.Equal(t, core.WorkflowRunSuccess, res.Status)
 	})
 }

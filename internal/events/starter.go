@@ -7,39 +7,39 @@ import (
 	"orc/internal/core"
 )
 
-// StarterDeps are the dependencies of the instance starter.
+// StarterDeps are the dependencies of the workflow run starter.
 type StarterDeps struct {
-	Defs      DefinitionLookup
+	Defs      WorkflowLookup
 	Validator InputValidator
 	Host      Host
 	IDs       core.IDGen
 }
 
-// InstanceStarter starts instances of the latest definition with a name
+// WorkflowRunStarter starts workflow runs of the latest workflow with a name
 // after validating the input against its input schema (triggers and
-// POST /api/instances).
-type InstanceStarter struct {
+// POST /api/workflow-runs).
+type WorkflowRunStarter struct {
 	d StarterDeps
 }
 
 // NewStarter returns the starter.
-func NewStarter(d StarterDeps) *InstanceStarter { return &InstanceStarter{d: d} }
+func NewStarter(d StarterDeps) *WorkflowRunStarter { return &WorkflowRunStarter{d: d} }
 
-// Start starts an instance; the ID is <definition>/<8 chars of a new ID>
+// Start starts a workflow run; the ID is <workflow>/<8 chars of a new ID>
 // unless given.
-func (s *InstanceStarter) Start(ctx context.Context, req core.StartRequest) (string, error) {
-	def, err := s.d.Defs.Latest(ctx, req.Definition)
+func (s *WorkflowRunStarter) Start(ctx context.Context, req core.StartRequest) (string, error) {
+	def, err := s.d.Defs.Latest(ctx, req.Workflow)
 	if err != nil {
-		return "", fmt.Errorf("start %s: %w", req.Definition, err)
+		return "", fmt.Errorf("start %s: %w", req.Workflow, err)
 	}
 	input := req.Input
 	if input == nil {
 		input = map[string]any{}
 	}
 	if err := s.d.Validator.ValidateInput(def, input); err != nil {
-		return "", fmt.Errorf("start %s: %w: %w", req.Definition, core.ErrInvalidInput, err)
+		return "", fmt.Errorf("start %s: %w: %w", req.Workflow, core.ErrInvalidInput, err)
 	}
-	id := req.InstanceID
+	id := req.WorkflowRunID
 	if id == "" {
 		suffix := s.d.IDs.NewID()
 		if len(suffix) > 8 {
@@ -47,7 +47,7 @@ func (s *InstanceStarter) Start(ctx context.Context, req core.StartRequest) (str
 		}
 		id = def.Name + "/" + suffix
 	}
-	if err := s.d.Host.Start(ctx, core.RunInput{InstanceID: id, DefinitionHash: def.Hash, Input: input, Subject: req.Subject, TriggerKey: req.TriggerKey}); err != nil {
+	if err := s.d.Host.Start(ctx, core.RunInput{WorkflowRunID: id, WorkflowHash: def.Hash, Input: input, Subject: req.Subject, TriggerKey: req.TriggerKey}); err != nil {
 		return "", fmt.Errorf("start %s: %w", id, err)
 	}
 	return id, nil

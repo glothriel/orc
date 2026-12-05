@@ -1,30 +1,30 @@
 // A minimal history-API router: a handful of routes, no library.
 import { useEffect, useState } from 'react'
 
-export type InstanceTab = 'timeline' | 'graph'
+export type WorkflowRunTab = 'timeline' | 'graph'
 
 export type Route =
-  | { page: 'instances' }
-  | { page: 'instance'; id: string; tab: InstanceTab }
+  | { page: 'workflow runs' }
+  | { page: 'workflow run'; id: string; tab: WorkflowRunTab }
   | { page: 'edges' }
   | { page: 'chats' }
   | { page: 'chat'; id: string }
   | { page: 'notfound' }
 
 export function parseRoute(pathname: string): Route {
-  if (pathname === '/' || pathname === '') return { page: 'instances' }
+  if (pathname === '/' || pathname === '') return { page: 'workflow runs' }
   if (pathname === '/edges') return { page: 'edges' }
   if (pathname === '/chats') return { page: 'chats' }
   const c = /^\/chats\/([^/]+)$/.exec(pathname)
   if (c) return { page: 'chat', id: decodeURIComponent(c[1]) }
-  const m = /^\/instances\/(.+?)(\/graph)?$/.exec(pathname)
-  if (m) return { page: 'instance', id: decodeURIComponent(m[1]), tab: m[2] ? 'graph' : 'timeline' }
+  const m = /^\/workflow-runs\/(.+?)(\/graph)?$/.exec(pathname)
+  if (m) return { page: 'workflow run', id: decodeURIComponent(m[1]), tab: m[2] ? 'graph' : 'timeline' }
   return { page: 'notfound' }
 }
 
-// instancePath is the page of an instance, on its timeline unless tab is graph.
-export function instancePath(id: string, tab: InstanceTab = 'timeline'): string {
-  return '/instances/' + encodeURIComponent(id) + (tab === 'graph' ? '/graph' : '')
+// workflowRunPath is the page of a workflow run, on its timeline unless tab is graph.
+export function workflowRunPath(id: string, tab: WorkflowRunTab = 'timeline'): string {
+  return '/workflow-runs/' + encodeURIComponent(id) + (tab === 'graph' ? '/graph' : '')
 }
 
 export function chatPath(id: string): string {

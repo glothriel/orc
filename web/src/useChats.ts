@@ -1,14 +1,14 @@
-// Chats of one instance, or all, reloaded on every chat change
+// Chats of one workflow run, or all, reloaded on every chat change
 // (/api/chats/stream).
 import { useEffect, useState } from 'react'
 import { type ChatView, enc, getJSON } from './api'
 
-export function useChats(instanceId?: string): { list: ChatView[] | null; error: string } {
+export function useChats(workflowRunId?: string): { list: ChatView[] | null; error: string } {
   const [list, setList] = useState<ChatView[] | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     const ctl = new AbortController()
-    const path = instanceId ? `/api/instances/${enc(instanceId)}/chats` : '/api/chats'
+    const path = workflowRunId ? `/api/workflow-runs/${enc(workflowRunId)}/chats` : '/api/chats'
     const load = () =>
       getJSON<ChatView[]>(path, ctl.signal)
         .then((l) => {
@@ -22,14 +22,14 @@ export function useChats(instanceId?: string): { list: ChatView[] | null; error:
     es.onopen = load
     es.addEventListener('chat', (ev) => {
       const c = JSON.parse((ev as MessageEvent<string>).data) as ChatView
-      if (!instanceId || c.instance_id === instanceId) load()
+      if (!workflowRunId || c.workflow_run_id === workflowRunId) load()
     })
     load()
     return () => {
       ctl.abort()
       es.close()
     }
-  }, [instanceId])
+  }, [workflowRunId])
   return { list, error }
 }
 

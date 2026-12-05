@@ -1,7 +1,7 @@
 # Waits for a pull request to be merged or closed and, when it gets a merge
 # conflict with its base, merges the base in, lets an agent resolve the
 # conflicts, checks, pushes and goes back to waiting. The conflict-fix loop
-# is budgeted: when the budget runs out the instance ends failed.
+# is budgeted: when the budget runs out the workflow run ends failed.
 version: 1
 name: pr-wait
 title: "{{input.pr}}"

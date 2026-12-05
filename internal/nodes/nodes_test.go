@@ -16,7 +16,7 @@ import (
 	storemem "orc/internal/store/memory"
 )
 
-// vc is a ValidationContext mock that knows a few files, definitions and nodes.
+// vc is a ValidationContext mock that knows a few files, workflows and nodes.
 func vc(t *testing.T) *mocks.MockValidationContext {
 	ctrl := gomock.NewController(t)
 	m := mocks.NewMockValidationContext(ctrl)
@@ -25,7 +25,7 @@ func vc(t *testing.T) *mocks.MockValidationContext {
 		"schemas/reserved.json": `{"type":"object","properties":{"verdict":{"type":"string"},"session_id":{"type":"string"}}}`,
 		"schemas/broken.json":   `{`}
 	m.EXPECT().File(gomock.Any()).DoAndReturn(func(p string) (string, bool) { src, ok := files[p]; return src, ok }).AnyTimes()
-	m.EXPECT().DefinitionExists(gomock.Any()).DoAndReturn(func(n string) bool { return n == "task" }).AnyTimes()
+	m.EXPECT().WorkflowExists(gomock.Any()).DoAndReturn(func(n string) bool { return n == "task" }).AnyTimes()
 	m.EXPECT().Node(gomock.Any()).DoAndReturn(func(id string) (core.NodeSpec, bool) {
 		switch id {
 		case "impl":
@@ -53,7 +53,7 @@ func messages(probs []core.Problem) []string {
 
 func TestValidate(t *testing.T) {
 	maps := storemem.NewMaps()
-	defs := storemem.NewDefinitions()
+	defs := storemem.NewWorkflows()
 	tests := []struct {
 		name string
 		typ  core.NodeType
@@ -89,7 +89,7 @@ func TestValidate(t *testing.T) {
 		{"wait bad duration", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a"}}, "timeout": "xd"}), []string{`node "n": attribute "timeout" must be a duration (e.g. 30m, 14d)`}},
 		{"map ok", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "concurrency": map[string]any{"total": 2.0, "per_group": 1.0}}), nil},
 		{"map bad", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "nope", "concurrency": map[string]any{"total": 0.5, "max": 1.0}}), []string{
-			`node "n": run: definition "nope" does not exist`,
+			`node "n": run: workflow "nope" does not exist`,
 			`node "n": unknown concurrency key "max"`,
 			`node "n": concurrency.total must be a positive integer`,
 		}},
@@ -224,11 +224,11 @@ func TestWaitExecute(t *testing.T) {
 	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	since := started.Add(-time.Minute)
 	waiter.EXPECT().Wait(gomock.Any(), d, core.WaitRequest{
-		SubscriptionID: "i/w/2", InstanceID: "i", Node: "w", Visit: 2, Prefix: "w#2",
+		SubscriptionID: "i/w/2", WorkflowRunID: "i", Node: "w", Number: 2, Prefix: "w#2",
 		Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/a#1"}}, {Type: "pr.closed"}},
 		Since:  since, Exclude: []string{"k1"}, Timeout: 48 * time.Hour,
 	}).Return(core.WaitResult{Event: core.Event{Type: "pr.closed", Data: map[string]any{"pr": "org/a#1"}}}, nil)
-	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Node: "w", Visit: 2, Prefix: "w#2", StartedAt: started,
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Number: 2, Prefix: "w#2", StartedAt: started,
 		EventsSince: since, Consumed: []string{"k1"}, Durable: d, Eval: ev, Events: waiter}
 	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": events, "timeout": "2d"}))
 	require.NoError(t, err)
@@ -290,10 +290,10 @@ func TestScriptExecute(t *testing.T) {
 func TestEndExecute(t *testing.T) {
 	out, err := nodes.NewEnd().Execute(context.Background(), core.ExecContext{}, spec("end", nil))
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, out.Final.Status)
+	require.Equal(t, core.WorkflowRunSuccess, out.Final.Status)
 	out, err = nodes.NewEnd().Execute(context.Background(), core.ExecContext{}, spec("end", map[string]any{"status": "failed"}))
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceFailed, out.Final.Status)
+	require.Equal(t, core.WorkflowRunFailed, out.Final.Status)
 }
 
 func TestMapExpandStoreErrors(t *testing.T) {
@@ -308,11 +308,11 @@ func TestMapExpandStoreErrors(t *testing.T) {
 		return env.Scope["item"], nil
 	}).AnyTimes()
 	maps := mocks.NewMockMapStore(ctrl)
-	defs := mocks.NewMockDefinitionStore(ctrl)
-	defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Definition{Hash: "h"}, nil).AnyTimes()
+	defs := mocks.NewMockWorkflowStore(ctrl)
+	defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Workflow{Hash: "h"}, nil).AnyTimes()
 	s := spec("map", map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task"})
 	s.ID = "m"
-	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
 		Interrupted: func(context.Context) (bool, error) { return false, nil }}
 
 	maps.EXPECT().Get(gomock.Any(), "i", "m").Return(core.MapExpansion{}, errors.New("db down"))
@@ -328,7 +328,7 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
 	d2 := mocks.NewMockDurable(ctrl)
 	passThrough(d2)
-	d2.EXPECT().StartChild(gomock.Any(), core.RunInput{InstanceID: "i/m/a", DefinitionHash: "h", Input: map[string]any{}, ParentID: "i", ParentNode: "m", Key: "a"}).
+	d2.EXPECT().StartChild(gomock.Any(), core.RunInput{WorkflowRunID: "i/m/a", WorkflowHash: "h", Input: map[string]any{}, ParentID: "i", ParentNode: "m", Key: "a"}).
 		Return(errors.New("host down"))
 	x.Durable = d2
 	_, err = nodes.NewMap(maps, defs).Execute(context.Background(), x, s)

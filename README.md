@@ -2,11 +2,11 @@
 
 orc is a durable workflow orchestrator for coding agents. A single Go binary
 runs workflows defined in YAML: a control plane (CP) interprets them durably
-(DBOS on SQLite, so a restart resumes every instance where it stopped) and
-sends steps to edges. Edges run git worktrees, checks and agents (Claude over
+(DBOS on SQLite, so a restart resumes every workflow run where it stopped) and
+sends jobs to edges. Edges run git worktrees, checks and agents (Claude over
 ACP). orc reacts to GitHub and Jira events (webhooks plus pollers) and shows
-instances in a web UI with the graph, expanded `map` nodes and live agent
-transcripts. From any agent run you can open a side chat with that agent
+workflow runs in a web UI with the graph, expanded `map` nodes and live agent
+transcripts. From any `agent` node run you can open a side chat with that agent
 (a fork of its session, invisible to the workflow) and let it send agreed
 feedback back to the workflow.
 
@@ -47,7 +47,7 @@ in `orc dev` (CP and one edge in one process) with nothing external:
   `demo/web`, `demo/worker`) in `examples/.work/`.
 
 Open <http://localhost:8080> (user `admin`, password `$ORC_UI_PASSWORD`, by
-default `dev`). The run takes about 30 seconds: catalog, planner, plan
+default `dev`). The workflow run takes about 30 seconds: catalog, planner, plan
 validation, then a `map` running `demo-task` for `api-T1` and, after it,
 `web-T1` and `worker-T1` in parallel (sync, developer, a failing check fixed in
 the developer's session, push, pull request, review with changes then approval,
@@ -73,6 +73,7 @@ Also published at <https://glothriel.github.io/orc/> (built from `docs/` with
   [nodes](docs/nodes/README.md), [events](docs/events.md),
   [the repository manifest](docs/manifest.md).
 - How it works inside: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+- Vocabulary: the [glossary](AGENTS.md#glossary) in `AGENTS.md`: one name per concept.
 
 ## Layout
 
