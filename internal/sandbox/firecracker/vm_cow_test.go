@@ -40,7 +40,7 @@ func run(t *testing.T, ctx context.Context, sb core.Sandbox, script string) stri
 	return out.String()
 }
 
-// TestCopyOnWrite boots two VMs from one guest dir: a write in one is
+// TestCopyOnWrite boots two VMs from one sandbox dir: a write in one is
 // invisible in the other, the template is untouched, docker works in both,
 // and the create time and real disk bytes per sandbox are logged.
 // go test -tags firecracker -run TestCopyOnWrite ./internal/sandbox/firecracker/
@@ -74,7 +74,7 @@ func TestCopyOnWrite(t *testing.T) {
 	require.Equal(t, "from-a", strings.TrimSpace(run(t, ctx, a, "cat /etc/cow-marker /root/cow-marker | sort -u")))
 	require.Equal(t, "none", strings.TrimSpace(run(t, ctx, b, "ls /etc/cow-marker /root/cow-marker >/dev/null 2>&1 && echo found || echo none")))
 
-	// docker works in both guests
+	// docker works in both sandboxes
 	for _, sb := range sbs {
 		require.Contains(t, run(t, ctx, sb, "docker info --format '{{.ServerVersion}}' >/dev/null && echo docker-ok"), "docker-ok")
 	}

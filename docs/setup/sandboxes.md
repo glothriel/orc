@@ -74,7 +74,7 @@ orc publishes four packages per release, all tagged with the version:
 |---|---|---|
 | `sandbox` | docker image: what the agents have in the VM (dockerd, git, node, the ACP agents) | your own image, `FROM` it |
 | `sandbox-rootfs` | OCI artifact: the `sandbox` image as an ext4 file (zstd) | the edge: the VM's read-only root disk (`rootfs`) |
-| `sandbox-boot` | OCI artifact: the kernel and the initrd (busybox, the init scripts, `orc-guest`) | the edge: VM boot, one per orc version (`boot`) |
+| `sandbox-boot` | OCI artifact: the kernel and the initrd (busybox, the init scripts, `orc-sandboxd`) | the edge: VM boot, one per orc version (`boot`) |
 | `sandbox-runner` | docker image: the host side, one container per VM with the `firecracker` binary | the edge (`runner`) |
 
 A release binary needs no build step: at start the edge pulls the rootfs and

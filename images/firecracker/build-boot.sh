@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the sandbox-boot artifact: the kernel (Firecracker's CI kernel, KERNEL_URL)
-# and the initrd (a newc cpio of the boot image with a static orc-guest).
+# and the initrd (a newc cpio of the boot image with a static orc-sandboxd).
 # Pushes it with oras or places it in the local cache as local:NAME.
 #
 # Usage: build-boot.sh [--push REF | --local NAME] [--cache DIR]
@@ -18,8 +18,8 @@ trap 'rm -rf "$work"; [[ -z $cid ]] || docker rm -f "$cid" >/dev/null' EXIT
 
 mkdir "$work/ctx"
 cp boot/Dockerfile boot/init boot/stage2 "$work/ctx/"
-(cd ../.. && CGO_ENABLED=0 go build -trimpath -o "$work/ctx/orc-guest" ./cmd/orc-guest)
-tag=orc-guest-init-build:$$
+(cd ../.. && CGO_ENABLED=0 go build -trimpath -o "$work/ctx/orc-sandboxd" ./cmd/orc-sandboxd)
+tag=orc-sandboxd-init-build:$$
 docker build -q -t "$tag" "$work/ctx" >/dev/null
 cid=$(docker create "$tag" /init)
 

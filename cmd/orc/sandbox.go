@@ -34,7 +34,7 @@ type sandboxConfig struct {
 
 // firecrackerConfig is the firecracker driver's setup.
 type firecrackerConfig struct {
-	// Rootfs is the guest rootfs artifact: a registry reference or
+	// Rootfs is the sandbox rootfs artifact: a registry reference or
 	// local:<name> (default ghcr.io/glothriel/orc/sandbox-rootfs:<version>, local:sandbox-rootfs
 	// for a dev build).
 	Rootfs string `yaml:"rootfs"`

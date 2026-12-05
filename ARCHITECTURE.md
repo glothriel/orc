@@ -495,7 +495,7 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
 - **Drivers** (`core.SandboxDriver`) are interchangeable: `host` (a
   process of the edge's user, services on the host's loopback: the
   local mode, no isolation) and `firecracker` (a microVM per sandbox in a
-  runner container; the host reaches it only over vsock, `orc-guest`
+  runner container; the host reaches it only over vsock, `orc-sandboxd`
   inside forwards the service ports and runs commands). A driver moves
   connections and runs commands; it knows nothing of HTTP or tokens.
 - **Services are a decorator.** `edge.ServiceDriver`

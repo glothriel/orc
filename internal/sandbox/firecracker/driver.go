@@ -24,7 +24,7 @@ import (
 
 // Config is the driver's setup.
 type Config struct {
-	// RootfsDir holds rootfs.ext4, the guest's filesystem (a sandbox-rootfs artifact).
+	// RootfsDir holds rootfs.ext4, the sandbox's filesystem (a sandbox-rootfs artifact).
 	RootfsDir string
 	// BootDir holds vmlinux and initrd.cpio (a sandbox-boot artifact).
 	BootDir string
@@ -41,7 +41,7 @@ type Config struct {
 	// DiskSizeGiB is the size of each sandbox's sparse writable disk
 	// (default 20).
 	DiskSizeGiB int
-	// BootTimeout bounds the wait for the guest to serve commands.
+	// BootTimeout bounds the wait for the sandbox to serve commands.
 	BootTimeout time.Duration
 	// Docker is the docker command (default "docker").
 	Docker string
@@ -122,12 +122,12 @@ const (
 	rootfsMount = "/rootfs"
 	bootMount   = "/boot"
 	vsockName   = "v.sock"
-	guestCID    = 3
+	sandboxCID  = 3
 	// maxSocketPath is the longest unix socket path (sun_path, with NUL).
 	maxSocketPath = 107
 )
 
-// Create boots a VM and waits until its guest serves commands.
+// Create boots a VM and waits until its sandbox serves commands.
 func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
 	if !validID.MatchString(spec.ID) {
 		return nil, fmt.Errorf("firecracker: bad sandbox id %q", spec.ID)
@@ -155,7 +155,7 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 			_ = s.Destroy(context.WithoutCancel(ctx))
 		}
 	}()
-	// The host side of each service: Firecracker connects a guest's
+	// The host side of each service: Firecracker connects a sandbox's
 	// connection to vsock port P to the socket <uds_path>_P.
 	ports := make([]string, 0, len(spec.Services))
 	for i, svc := range spec.Services {
@@ -167,7 +167,7 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 		s.ports[svc], s.listeners[svc] = p, lis
 		ports = append(ports, strconv.Itoa(int(p)))
 	}
-	// The writable disk is sparse and unformatted: the guest formats it.
+	// The writable disk is sparse and unformatted: the sandbox formats it.
 	if err := createSparse(filepath.Join(dir, diskName), int64(d.cfg.DiskSizeGiB)<<30); err != nil {
 		return nil, fmt.Errorf("firecracker: disk: %w", err)
 	}
@@ -187,7 +187,7 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 		Dev string `json:"host_dev_name"`
 		MAC string `json:"guest_mac"`
 	}{ID: "eth0", Dev: "tap0", MAC: "06:00:ac:10:00:02"})
-	vc.Vsock.CID, vc.Vsock.Path = guestCID, sockDir+"/"+vsockName
+	vc.Vsock.CID, vc.Vsock.Path = sandboxCID, sockDir+"/"+vsockName
 	b, err := json.MarshalIndent(vc, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("firecracker: %w", err)
@@ -250,9 +250,9 @@ func (s *sandbox) Listen(service string) (net.Listener, string, error) {
 	return lis, fmt.Sprintf("127.0.0.1:%d", s.ports[service]), nil
 }
 
-// dialGuest opens a stream to the guest's port through Firecracker's
+// dialSandbox opens a stream to the sandbox's port through Firecracker's
 // vsock socket ("CONNECT <port>" handshake).
-func (s *sandbox) dialGuest(ctx context.Context, port int) (net.Conn, *bufio.Reader, error) {
+func (s *sandbox) dialSandbox(ctx context.Context, port int) (net.Conn, *bufio.Reader, error) {
 	var dl net.Dialer
 	c, err := dl.DialContext(ctx, "unix", filepath.Join(s.socks, vsockName))
 	if err != nil {
@@ -273,7 +273,7 @@ func (s *sandbox) dialGuest(ctx context.Context, port int) (net.Conn, *bufio.Rea
 	return c, br, nil
 }
 
-// waitReady pings the guest until it answers, the container exits or
+// waitReady pings the sandbox until it answers, the container exits or
 // the boot timeout passes.
 func (s *sandbox) waitReady(ctx context.Context) error {
 	deadline := time.Now().Add(s.d.cfg.BootTimeout)
@@ -286,7 +286,7 @@ func (s *sandbox) waitReady(ctx context.Context) error {
 			return fmt.Errorf("firecracker: the VM stopped while booting:\n%s", s.logs(ctx))
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("firecracker: the guest did not start in %s (%w):\n%s", s.d.cfg.BootTimeout, err, s.logs(ctx))
+			return fmt.Errorf("firecracker: the sandbox did not start in %s (%w):\n%s", s.d.cfg.BootTimeout, err, s.logs(ctx))
 		}
 		select {
 		case <-ctx.Done():
@@ -307,9 +307,9 @@ func (s *sandbox) logs(ctx context.Context) string {
 	return string(out)
 }
 
-// Exec runs a command in the guest; no Args is a ping.
+// Exec runs a command in the sandbox; no Args is a ping.
 func (s *sandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
-	c, br, err := s.dialGuest(ctx, execPort)
+	c, br, err := s.dialSandbox(ctx, execPort)
 	if err != nil {
 		return 0, err
 	}
@@ -352,7 +352,7 @@ func (s *sandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) 
 	}
 }
 
-// sendStdin copies r to the guest as frames, then its end.
+// sendStdin copies r to the sandbox as frames, then its end.
 func sendStdin(w io.Writer, r io.Reader) {
 	if r != nil {
 		buf := make([]byte, 32<<10)

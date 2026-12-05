@@ -17,7 +17,7 @@ context=$(cd "${POSITIONAL[0]}" && pwd)
 work=$(mktemp -d)
 cid=
 trap 'rm -rf "$work"; [[ -z $cid ]] || docker rm -f "$cid" >/dev/null' EXIT
-tag=orc-guest-build:$$
+tag=orc-sandboxd-build:$$
 docker build -q -t "$tag" "$context" >/dev/null
 cid=$(docker create "$tag")
 

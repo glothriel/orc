@@ -11,7 +11,7 @@ iptables -t nat -A POSTROUTING -s 172.16.0.0/30 -o eth0 -j MASQUERADE
 iptables -A FORWARD -i tap0 -o eth0 -j ACCEPT
 iptables -A FORWARD -i eth0 -o tap0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 
-# vdb, the guest's writable disk, is formatted here before the VM starts (R6)
+# vdb, the sandbox's writable disk, is formatted here before the VM starts (R6)
 mkfs.ext4 -F -q -E lazy_itable_init=1,nodiscard /vm/disk.ext4
 
 rm -f /sock/v.sock
