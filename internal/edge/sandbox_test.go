@@ -177,7 +177,7 @@ func TestSandboxGateway(t *testing.T) {
 	<-tun.access
 	require.Empty(t, r.Header.Get("Authorization"))
 
-	// the edge's own service: the grant's job, never the token
+	// the tool server: the grant's job, never the token
 	_, body = do(grant.URLs["orc"], "/", map[string]string{"Authorization": "Bearer " + token})
 	require.Equal(t, "job/1:", body)
 	_, body = do(other.URLs["orc"], "/", map[string]string{"Authorization": "Bearer " + other.Token})

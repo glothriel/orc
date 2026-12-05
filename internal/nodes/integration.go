@@ -95,9 +95,9 @@ func effect(ctx context.Context, x core.ExecContext, spec core.NodeSpec, name st
 	return out, nil
 }
 
-// marker identifies the comment of one node visit.
+// marker identifies the comment of one node run.
 func marker(x core.ExecContext) string {
-	return core.VisitID(x.WorkflowRun.WorkflowRunID, x.Node, x.Visit)
+	return core.NodeRunID(x.WorkflowRun.WorkflowRunID, x.Node, x.Number)
 }
 
 // banner prefixes a comment body with the role it is written as.

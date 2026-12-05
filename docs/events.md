@@ -117,7 +117,7 @@ Raised inside orc when a human agreed feedback text with the agent of a
 [side chat](workflows.md#side-chats) and the agent sent it. It is a
 **directed** event: it carries the `workflow run`, only that workflow run's waits can
 take it, and it starts no workflow run through a `trigger`. `data`: `text`,
-`chat_id`, `node`, `visit`; actor: the human who opened the chat. If no
+`chat_id`, `node`, `number`; actor: the human who opened the chat. If no
 `wait` of the workflow run accepts it when sent, the chat agent gets an error and
 nothing is stored.
 
@@ -168,12 +168,12 @@ wait-review:
 Which events a `wait` sees:
 
 - **Window.** A wait accepts events observed since the start of its own
-  window. On its **first visit** that is the start of the *previous node*, so
-  a human who reacts quickly is not missed. On a **later visit of the same
-  wait** it is the end of that node's previous visit: an event that arrived
-  while the workflow run was busy between two visits is still taken; one the
-  previous visit did not accept is not. A different wait's window is not
-  inherited: events from before are not taken by a first visit.
+  window. On its **first node run** that is the start of the *previous node*, so
+  a human who reacts quickly is not missed. On a **later node run of the same
+  wait** it is the end of that node's previous node run: an event that arrived
+  while the workflow run was busy between two node runs is still taken; one the
+  previous node run did not accept is not. A different wait's window is not
+  inherited: events from before are not taken by a first node run.
 - **Once.** An event a workflow run already consumed is never delivered to it
   again, and the event that triggered a workflow run counts as consumed.
 - **Pending events.** A wait takes one event. Others its subscription
@@ -182,7 +182,7 @@ Which events a `wait` sees:
   the earliest pending event they accept before subscribing. Pending events
   go when taken or when the workflow run ends. An event no wait accepted (a label
   added while the workflow run waited for something else) is *not* pending; only a
-  later visit whose window includes it can take it. Example: a pull request
+  later node run whose window includes it can take it. Example: a pull request
   approved and merged in one poll: the wait takes the approval, a script
   ignores it, the wait runs again and takes the pending merge.
 - **Directed events** (`chat.feedback`) reach only their workflow run.

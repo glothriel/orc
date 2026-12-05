@@ -139,7 +139,7 @@ type fakeSandbox struct {
 
 // fakeGrant is the grant of every fakeSandbox, fakeMCP its MCP server.
 func fakeGrant() core.SandboxGrant {
-	return core.SandboxGrant{Token: "tok", URLs: map[string]string{core.OrcService: "http://10.0.0.1:7"}, Env: map[string]string{"ANTHROPIC_API_KEY": "tok"}}
+	return core.SandboxGrant{Token: "tok", URLs: map[string]string{core.ToolServer: "http://10.0.0.1:7"}, Env: map[string]string{"ANTHROPIC_API_KEY": "tok"}}
 }
 
 func fakeMCP() core.MCPServer {

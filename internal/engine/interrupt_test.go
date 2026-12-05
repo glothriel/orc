@@ -24,7 +24,7 @@ func interruptibleDef(route bool) core.Workflow {
 		end("done"), endFailed("bad"))
 }
 
-// ports returns the port of each node's last visit.
+// ports returns the port of each node's last node run.
 func (h *harness) ports(id string) map[string]string {
 	h.t.Helper()
 	runs, err := h.runs.List(h.ctx, id)
@@ -82,7 +82,7 @@ func TestInterruptWithoutRoute(t *testing.T) {
 }
 
 // gate is a node that does not wait (like script or jira.comment) but
-// takes a while: its visit blocks until released.
+// takes a while: its node run blocks until released.
 type gate struct{ entered, release chan struct{} }
 
 func (gate) Ports(core.NodeSpec) []string                                  { return []string{"ok"} }

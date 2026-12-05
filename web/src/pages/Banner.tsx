@@ -35,23 +35,23 @@ function Via({ a }: { a: Attention }) {
   )
 }
 
-// NodeAt is node#visit of the workflow run's own current run, else the node.
+// NodeAt is node#number of the workflow run's own current run, else the node.
 function NodeAt({ a, run }: { a: Attention; run?: NodeRun }) {
   return run ? (
     <code>
-      {run.node}#{run.visit}
+      {run.node}#{run.number}
     </code>
   ) : (
     <code>{a.node}</code>
   )
 }
 
-// lastError is the latest failed run that no later visit recovered,
-// leaving out the run named by skip (node#visit).
+// lastError is the latest failed run that no later node run recovered,
+// leaving out the run named by skip (node#number).
 function lastError(runs: NodeRun[], skip: string): NodeRun | undefined {
   let last: NodeRun | undefined
   for (const r of runs) {
-    if (!isFailed(r) || `${r.node}#${r.visit}` === skip || recoveredIn(runs, r) !== undefined) continue
+    if (!isFailed(r) || `${r.node}#${r.number}` === skip || recoveredIn(runs, r) !== undefined) continue
     if (!last || r.started_at >= last.started_at) last = r
   }
   return last
@@ -123,7 +123,7 @@ export function Banner({ detail }: { detail: WorkflowRunDetail }) {
     case 'blocked': {
       const f = ownFailure(detail, a)
       // the error behind an exhausted budget is the last failure not recovered
-      const last = f && lastError(detail.node_runs, f.budget ? `${f.node}#${f.visit}` : '')
+      const last = f && lastError(detail.node_runs, f.budget ? `${f.node}#${f.number}` : '')
       const why = blockedWhy(f, a)
       return (
         <section className="banner blocked">
@@ -135,7 +135,7 @@ export function Banner({ detail }: { detail: WorkflowRunDetail }) {
           {last && (
             <Row label="last error">
               <code>
-                {last.node}#{last.visit}
+                {last.node}#{last.number}
               </code>
               {last.error && last.error !== why ? `: ${last.error}` : ''}
             </Row>

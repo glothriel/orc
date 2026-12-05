@@ -43,7 +43,7 @@ type EntitySnapshot struct {
 
 // Subscription is a workflow run waiting for event types.
 type Subscription struct {
-	// ID is "<workflow run>/<node>/<visit>".
+	// ID is "<workflow run>/<node>/<number>".
 	ID            string
 	WorkflowRunID string
 	Events        []EventFilter
@@ -82,13 +82,13 @@ func (s Subscription) Filter(typ string) (EventFilter, bool) {
 type WaitRequest struct {
 	SubscriptionID string
 	WorkflowRunID  string
-	// Node and Visit name the wait visit; its node run is marked
+	// Node and Number name the wait node run; its node run is marked
 	// Subscribed when the wait subscribes (when set).
 	Node   string
-	Visit  int
+	Number int
 	Prefix string
 	Events []EventFilter
-	// Since starts the window of the wait visit (see
+	// Since starts the window of the wait node run (see
 	// ExecContext.EventsSince); Exclude are the events the workflow run
 	// already consumed.
 	Since   time.Time

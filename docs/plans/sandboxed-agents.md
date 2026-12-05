@@ -46,7 +46,7 @@ Done (A1):
   the grant's `Env` to the agent. (A grant rather than a token minted
   inside `Exec`: the edge must know the token to put it in the ACP
   `McpServerHttp` headers.)
-- `orc` service: the collector's MCP server over streamable HTTP
+- `orc` tool server: the collector's MCP server over streamable HTTP
   (stateless), tools of the grant's job; the agent gets it as
   `McpServerHttp` with `Authorization: Bearer <token>`; the agent
   requires `mcpCapabilities.http`.

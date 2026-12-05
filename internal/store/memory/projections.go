@@ -11,7 +11,7 @@ import (
 
 type runKey struct {
 	workflowRun, node string
-	visit             int
+	number            int
 }
 
 // NodeRuns is an in-memory core.NodeRunStore.
@@ -25,7 +25,7 @@ func NewNodeRuns() *NodeRuns {
 	return &NodeRuns{runs: map[runKey]core.NodeRun{}}
 }
 
-// Upsert stores a node run by workflow run, node and visit.
+// Upsert stores a node run by workflow run, node and node run.
 func (s *NodeRuns) Upsert(_ context.Context, run core.NodeRun) error {
 	c, err := clone(run)
 	if err != nil {
@@ -33,11 +33,11 @@ func (s *NodeRuns) Upsert(_ context.Context, run core.NodeRun) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.runs[runKey{run.WorkflowRunID, run.NodeID, run.Visit}] = c
+	s.runs[runKey{run.WorkflowRunID, run.NodeID, run.Number}] = c
 	return nil
 }
 
-// List returns runs of a workflow run ordered by start time, node and visit.
+// List returns runs of a workflow run ordered by start time, node and node run.
 func (s *NodeRuns) List(_ context.Context, workflowRunID string) ([]core.NodeRun, error) {
 	s.mu.Lock()
 	var out []core.NodeRun
@@ -55,7 +55,7 @@ func (s *NodeRuns) List(_ context.Context, workflowRunID string) ([]core.NodeRun
 		if a.NodeID != b.NodeID {
 			return a.NodeID < b.NodeID
 		}
-		return a.Visit < b.Visit
+		return a.Number < b.Number
 	})
 	return clone(out)
 }

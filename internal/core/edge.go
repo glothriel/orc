@@ -97,7 +97,7 @@ type Agents interface {
 // ResultCollector collects submit_result calls of agent jobs.
 type ResultCollector interface {
 	// Expect registers the contract of a job: until Forget, the job's
-	// submit_result is served on OrcService to commands granted the job.
+	// submit_result is served on ToolServer to commands granted the job.
 	Expect(ctx context.Context, jobID string, c ResultContract) error
 	Take(jobID string) (AgentResult, bool)
 	Forget(jobID string)

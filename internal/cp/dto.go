@@ -43,15 +43,15 @@ type WorkflowRunView struct {
 
 // StateView is the interpreter state of a workflow run.
 type StateView struct {
-	Node    string                    `json:"node"`
-	Steps   int                       `json:"steps"`
-	Visits  map[string]int            `json:"visits"`
-	Budgets map[string]int            `json:"budgets"`
-	Vars    map[string]any            `json:"vars"`
-	Outputs map[string]map[string]any `json:"outputs"`
-	Ports   map[string]string         `json:"ports"`
-	Event   *core.Event               `json:"event"`
-	Failure *core.Failure             `json:"failure"`
+	Node     string                    `json:"node"`
+	Steps    int                       `json:"steps"`
+	NodeRuns map[string]int            `json:"node_runs"`
+	Budgets  map[string]int            `json:"budgets"`
+	Vars     map[string]any            `json:"vars"`
+	Outputs  map[string]map[string]any `json:"outputs"`
+	Ports    map[string]string         `json:"ports"`
+	Event    *core.Event               `json:"event"`
+	Failure  *core.Failure             `json:"failure"`
 	// PendingEvents counts events a wait received but did not take, kept
 	// for the next waits (WorkflowRunState.Pending).
 	PendingEvents int `json:"pending_events"`
@@ -60,10 +60,10 @@ type StateView struct {
 	Interrupted bool `json:"interrupted"`
 }
 
-// NodeRunView is one visit of a node.
+// NodeRunView is one node run of a node.
 type NodeRunView struct {
 	Node   string         `json:"node"`
-	Visit  int            `json:"visit"`
+	Number int            `json:"number"`
 	Status string         `json:"status"`
 	Port   string         `json:"port,omitempty"`
 	Output map[string]any `json:"output,omitempty"`
@@ -159,18 +159,18 @@ func workflowRunView(i core.WorkflowRun) WorkflowRunView {
 }
 
 func stateView(s core.WorkflowRunState) StateView {
-	return StateView{Node: s.Node, Steps: s.Steps, Visits: s.Visits, Budgets: s.Budgets, Vars: s.Vars,
+	return StateView{Node: s.Node, Steps: s.Steps, NodeRuns: s.NodeRuns, Budgets: s.Budgets, Vars: s.Vars,
 		Outputs: s.Outputs, Ports: s.Ports, Event: s.Event, Failure: s.Failure, PendingEvents: len(s.Pending),
 		Interrupted: s.Interrupted}
 }
 
-// nodeRunView sets JobID to the ID a job of this visit has (core.VisitID);
+// nodeRunView sets JobID to the ID a job of this node run has (core.NodeRunID);
 // for nodes that run no job it simply has no events.
 func nodeRunView(r core.NodeRun) NodeRunView {
-	v := NodeRunView{Node: r.NodeID, Visit: r.Visit, Status: string(r.Status), Port: r.Port, Output: r.Output,
+	v := NodeRunView{Node: r.NodeID, Number: r.Number, Status: string(r.Status), Port: r.Port, Output: r.Output,
 		JobID: r.JobID, Edge: r.Edge, Error: r.Error, StartedAt: r.StartedAt}
 	if v.JobID == "" {
-		v.JobID = core.VisitID(r.WorkflowRunID, r.NodeID, r.Visit)
+		v.JobID = core.NodeRunID(r.WorkflowRunID, r.NodeID, r.Number)
 	}
 	if !r.FinishedAt.IsZero() {
 		t := r.FinishedAt
@@ -240,7 +240,7 @@ type ChatView struct {
 	ID            string    `json:"id"`
 	WorkflowRunID string    `json:"workflow_run_id"`
 	Node          string    `json:"node"`
-	Visit         int       `json:"visit"`
+	Number        int       `json:"number"`
 	Edge          string    `json:"edge"`
 	CreatedBy     string    `json:"created_by"`
 	CreatedAt     time.Time `json:"created_at"`
@@ -278,7 +278,7 @@ type ChatDetail struct {
 }
 
 func chatSummary(c core.Chat) ChatView {
-	v := ChatView{ID: c.ID, WorkflowRunID: c.WorkflowRunID, Node: c.Node, Visit: c.Visit, Edge: c.Edge, CreatedBy: c.CreatedBy,
+	v := ChatView{ID: c.ID, WorkflowRunID: c.WorkflowRunID, Node: c.Node, Number: c.Number, Edge: c.Edge, CreatedBy: c.CreatedBy,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Turns: len(c.Turns), Status: "idle"}
 	if n := len(c.Turns); n > 0 {
 		switch last := c.Turns[n-1]; {

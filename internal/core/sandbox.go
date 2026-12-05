@@ -23,7 +23,7 @@ type SandboxDriver interface {
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the edge; letters, digits, -).
 	ID string
-	// Services are the names of the services reachable inside the
+	// Services are the names of the services (egress services and the tool server) reachable inside the
 	// sandbox, each at its own address (see Sandbox.Listen).
 	Services []string
 }
@@ -55,14 +55,14 @@ type SandboxExec struct {
 	Stderr io.Writer
 }
 
-// OrcService is the edge's own service in every sandbox: an MCP server
+// ToolServer is the name of the tool server, the edge's own server in every sandbox: an MCP server
 // (streamable HTTP) with the tools of the job a grant is for
 // (submit_result, send_to_workflow).
-const OrcService = "orc"
+const ToolServer = "orc"
 
-// ServiceSandboxes creates sandboxes with the edge's services: the egress
-// services (tunnelled to the control plane) and the edge's own
-// (OrcService). Commands reach them only with a grant's token.
+// ServiceSandboxes creates sandboxes with the egress services and the tool server:
+// the egress services (tunnelled to the control plane) and the tool server
+// (core.ToolServer). Commands reach them only with a grant's token.
 type ServiceSandboxes interface {
 	Create(ctx context.Context, spec SandboxSpec) (ServiceSandbox, error)
 }
@@ -96,7 +96,7 @@ type WorkflowRunSandboxes interface {
 // sandbox's services. It travels with their egress requests to the CP,
 // which enforces it.
 type SandboxAccess struct {
-	// Job is the job the commands work for: OrcService serves its tools
+	// Job is the job the commands work for: ToolServer serves its tools
 	// (none without a job); it labels egress requests.
 	Job string
 	// Push are the branches the commands may push to through the git

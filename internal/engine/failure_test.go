@@ -24,14 +24,14 @@ func TestFailureBudget(t *testing.T) {
 	inst := h.run("i", "d", nil)
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
-	require.Equal(t, &core.Failure{Node: "loop", Visit: 3, Port: engine.PortExhausted, Budget: &core.FailureBudget{Name: "b", Max: 2},
+	require.Equal(t, &core.Failure{Node: "loop", Number: 3, Port: engine.PortExhausted, Budget: &core.FailureBudget{Name: "b", Max: 2},
 		Error: "budget exhausted: b (2/2)"}, st.Failure, "kept after other nodes succeeded")
-	require.Equal(t, map[string]any{"node": "loop", "visit": 3.0, "port": "exhausted", "budget": map[string]any{"name": "b", "max": 2.0},
+	require.Equal(t, map[string]any{"node": "loop", "number": 3.0, "port": "exhausted", "budget": map[string]any{"name": "b", "max": 2.0},
 		"error": "budget exhausted: b (2/2)"}, st.Vars["seen"])
 }
 
 // TestFailureReplacedAndCleared: a failed node records its error, a later
-// failure replaces it, and a later visit of the failed node leaving
+// failure replaces it, and a later node run of the failed node leaving
 // through another port clears it.
 func TestFailureReplacedAndCleared(t *testing.T) {
 	h := newHarness(t)
@@ -51,7 +51,7 @@ func TestFailureReplacedAndCleared(t *testing.T) {
 	require.Equal(t, "failed", first["port"])
 	require.Nil(t, first["budget"])
 	require.Contains(t, first["error"], "boom")
-	require.Equal(t, 1, st.Visits["check"], "a succeeded on its second visit and cleared the failure")
+	require.Equal(t, 1, st.NodeRuns["check"], "a succeeded on its second number and cleared the failure")
 	second := st.Vars["second"].(map[string]any)
 	require.Equal(t, "b", second["node"], "a set render error is a failure")
 	require.Contains(t, second["error"], "render set")

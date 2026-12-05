@@ -61,7 +61,7 @@ export function ChatPage({ id }: { id: string }) {
   return (
     <main className="page chat">
       <header className="chat-head">
-        <h1>Chat with {chat.node}#{chat.visit}</h1>
+        <h1>Chat with {chat.node}#{chat.number}</h1>
         <Status status={chat.status} />
         <span className="muted">
           <Link to={workflowRunPath(chat.workflow_run_id)}>{chat.workflow_run_id}</Link> · {chat.repos.join(', ')} · edge {chat.edge} ·

@@ -37,8 +37,8 @@ export type Attention = {
   waiting_for?: string[]
   since?: string
   node?: string
-  // the node's failed visit, when the state comes from a failure
-  visit?: number
+  // the node's failed node run, when the state comes from a failure
+  number?: number
   path?: PathStep[]
 }
 
@@ -47,7 +47,7 @@ export type WorkflowRunLink = { label: string; url: string; system?: string; kin
 export type State = {
   node: string
   steps: number
-  visits: Record<string, number> | null
+  nodeRuns: Record<string, number> | null
   budgets: Record<string, number> | null
   vars: Record<string, unknown> | null
   outputs: Record<string, Record<string, unknown>> | null
@@ -55,13 +55,13 @@ export type State = {
   event: unknown
   // the workflow run took an interrupt: its interrupted route runs
   interrupted?: boolean
-  // the last failed node visit, set while a wait after it blocks
+  // the last failed node run, set while a wait after it blocks
   failure?: Failure | null
 }
 
 export type Failure = {
   node: string
-  visit: number
+  number: number
   port: string
   budget?: { name: string; max: number } | null
   error?: string
@@ -69,7 +69,7 @@ export type Failure = {
 
 export type NodeRun = {
   node: string
-  visit: number
+  number: number
   status: string
   port?: string
   output?: Record<string, unknown>
@@ -134,7 +134,7 @@ export type ChatView = {
   id: string
   workflow_run_id: string
   node: string
-  visit: number
+  number: number
   edge: string
   created_by: string
   created_at: string

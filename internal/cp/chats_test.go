@@ -75,10 +75,10 @@ func newChatFixture(t *testing.T) *chatFixture {
 	t.Cleanup(func() { cancel(); <-done })
 
 	require.NoError(t, f.insts.Create(f.ctx, core.WorkflowRun{ID: "i", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
-	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, JobID: "i/plan/1",
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "plan", Number: 1, Status: core.NodeRunDone, JobID: "i/plan/1",
 		Output: map[string]any{"session_id": "s1", "chat_session_id": "snap1"}}))
-	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "wait", Visit: 1, Status: core.NodeRunRunning}))
-	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "lost", Visit: 1, Status: core.NodeRunDone,
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "wait", Number: 1, Status: core.NodeRunRunning}))
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "lost", Number: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"chat_session_id": "snap2"}}))
 	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/1", WorkflowRunID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"agent":"claude"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/1", From: "main", Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}}}))
@@ -124,15 +124,15 @@ func TestChatAPI(t *testing.T) {
 		code int
 	}{
 		{`{}`, http.StatusBadRequest},
-		{`{"node":"nope","visit":1}`, http.StatusNotFound},
-		{`{"node":"wait","visit":1}`, http.StatusBadRequest},
-		{`{"node":"lost","visit":1}`, http.StatusNotFound},
+		{`{"node":"nope","number":1}`, http.StatusNotFound},
+		{`{"node":"wait","number":1}`, http.StatusBadRequest},
+		{`{"node":"lost","number":1}`, http.StatusNotFound},
 	} {
 		require.Equal(t, tc.code, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", tc.body, nil), tc.body)
 	}
 
 	var d cp.ChatDetail
-	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","visit":1}`, &d))
+	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, &d))
 	require.Equal(t, "c1", d.ID)
 	require.Equal(t, "admin", d.CreatedBy)
 	require.Equal(t, "idle", d.Status)
@@ -187,7 +187,7 @@ func TestChatAPI(t *testing.T) {
 	require.Equal(t, "admin", ev.Actor.Login)
 	require.Equal(t, "chat:c1:1", ev.DedupeKey)
 	require.Equal(t, "i", ev.WorkflowRun, "directed to the chat's workflow run")
-	require.Equal(t, map[string]any{"chat_id": "c1", "node": "plan", "visit": 1, "text": "use X"}, ev.Data)
+	require.Equal(t, map[string]any{"chat_id": "c1", "node": "plan", "number": 1, "text": "use X"}, ev.Data)
 	require.Contains(t, feedback("i/plan/1").Error, "not a chat job")
 	require.Contains(t, feedback("chat/zz/1").Error, "unknown chat")
 	require.Contains(t, feedback("chat/c1/7").Error, "turn is over")
@@ -252,10 +252,10 @@ func TestChatAPI(t *testing.T) {
 func TestChatOnEndedWorkflowRun(t *testing.T) {
 	f := newChatFixture(t)
 	var d cp.ChatDetail
-	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","visit":1}`, &d))
+	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, &d))
 	f.edge(t)
 	require.NoError(t, f.insts.Finish(f.ctx, "i", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
-	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","visit":1}`, nil))
+	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, nil))
 	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/chats/"+d.ID+"/messages", `{"text":"hi"}`, nil))
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+d.ID, "", &d), "an ended workflow run's chats stay readable")
 	require.False(t, d.WorkflowRunRunning)

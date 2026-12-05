@@ -15,7 +15,7 @@ export type Layout = { width: number; height: number; nodes: NodeBox[]; edges: L
 
 const elk = new ELK()
 
-// nodeWidth fits the id and the ×N visit count at 12px.
+// nodeWidth fits the id and the ×N node run count at 12px.
 export function nodeWidth(id: string): number {
   return Math.max(120, Math.round(id.length * 7.4) + 44)
 }

@@ -13,8 +13,8 @@ import (
 // step; raw params are added as they are.
 func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind string, params, raw map[string]any) (core.JobRequest, error) {
 	req := core.JobRequest{
-		ID:            core.VisitID(x.WorkflowRun.WorkflowRunID, x.Node, x.Visit),
-		WorkflowRunID: x.WorkflowRun.WorkflowRunID, Node: x.Node, Visit: x.Visit, Kind: kind,
+		ID:            core.NodeRunID(x.WorkflowRun.WorkflowRunID, x.Node, x.Number),
+		WorkflowRunID: x.WorkflowRun.WorkflowRunID, Node: x.Node, Number: x.Number, Kind: kind,
 	}
 	tmpl := mergeWorkspace(x.Workflow.Workspace, spec.Workspace)
 	var rendered struct {

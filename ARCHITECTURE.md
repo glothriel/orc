@@ -59,7 +59,7 @@ flowchart TB
 | `core` | domain types and every boundary (interfaces); stdlib only |
 | `dsl` | loads and statically validates workflows, parses `.orc/repo.yaml` |
 | `expr` | `{{ }}` templates and `script` code on goja |
-| `engine` | the interpreter: visits nodes, ports, `set`, budgets, failures |
+| `engine` | the interpreter: runs nodes, ports, `set`, budgets, failures |
 | `nodes` | node types (`agent`, `check`, `map`, `wait`, `git.*`, `github.*`, ...) |
 | `durable/dbos`, `durable/memory` | durable execution (production / tests) |
 | `store/sqlite`, `store/memory` | workflow runs, node runs, maps, jobs, events |
@@ -175,24 +175,24 @@ sequenceDiagram
   `interrupted` (below) is routed the same way but is not required: with
   no route the workflow run ends.
 - **Budgets** (`budgets: {fix: {max: 2, reset_on: [next-task]}}`) count
-  visits of the nodes that take them; the node leaves through `exhausted`
-  when its budget is used up. Visiting a node listed in `reset_on` sets the
+  node runs of the nodes that take them; the node leaves through `exhausted`
+  when its budget is used up. Running a node listed in `reset_on` sets the
   counter back to zero.
 - **`map`** expands its items into a DAG (`needs`), starts a child workflow run
   per item (`<workflow run>/<node>/<key>`) within the `concurrency` limits (one
   per `group` by default), and leaves through `done`, `failed` or `invalid`.
   Entering it again keeps finished items and only runs new or failed ones.
 - **`wait`** subscribes to events and accepts those observed since a
-  window start of its own node. Its first visit: since the previous node
-  started, so a human who reacts quickly is not missed. A later visit of
-  the same wait node: since that node's previous visit ended (with an
+  window start of its own node. Its first node run: since the previous node
+  started, so a human who reacts quickly is not missed. A later node run of
+  the same wait node: since that node's previous node run ended (with an
   event, `timeout` or `interrupted`), so an event that arrives while the
-  workflow run works between two visits (a review posted during a long agent
+  workflow run works between two node runs (a review posted during a long agent
   run several nodes before the wait comes back) is not missed, while one
-  the previous visit did not accept is not taken. Another wait's window
+  the previous node run did not accept is not taken. Another wait's window
   is not inherited: what came during earlier nodes is not taken by a
-  wait's first visit. The end of a visit is the journaled start of the
-  visit after it, so a replay computes the same windows. A visit that
+  wait's first node run. The end of a node run is the journaled start of the
+  node run after it, so a replay computes the same windows. A node run that
   takes a pending event (below) looks at nothing new and does not move
   its node's window. Events a workflow run already consumed are never
   delivered to it twice, and the event that started a triggered workflow run
@@ -220,9 +220,9 @@ sequenceDiagram
   pending until a wait takes them or the workflow run ends (the API state shows
   `pending_events`). Only events delivered to a wait of the workflow run become
   pending: an event no wait accepted (a `resume` label added while the
-  workflow run waited for something else) is not pending; only a later visit
+  workflow run waited for something else) is not pending; only a later node run
   of a wait node whose window holds it (it came after that node's
-  previous visit ended) can still take it. Example: a
+  previous node run ended) can still take it. Example: a
   final pull request approved and merged in one poll; the wait takes the
   approval, a script ignores it, the wait runs again and takes the pending
   merge.
@@ -236,7 +236,7 @@ sequenceDiagram
   execution in this process), so it neither continues nor resumes after a
   restart. Then the running children of its `map` nodes are terminated
   and their items record the children's ends (the cancelled workflow no
-  longer receives them; a terminated child is a failed item), every visit in progress is closed (its job gets an error result, so it
+  longer receives them; a terminated child is a failed item), every node run in progress is closed (its job gets an error result, so it
   is not sent again and a late result is ignored, and the edge is told to
   stop it; its wait subscription is removed; the node run ends
   `terminated`), and the workflow run ends with status `terminated` through
@@ -247,9 +247,9 @@ sequenceDiagram
 - **Interrupt** (`orc interrupt <id>`, `POST /api/workflow-runs/{id}/interrupt`,
   same codes) stops a running workflow run gracefully. The API sends a
   durable message to its workflow (topic `interrupt`, it survives a
-  restart). The engine takes it after every node visit and before a node
+  restart). The engine takes it after every node run and before a node
   waits (every `Recv` of a node type first takes a pending interrupt and
-  then does not wait: `ErrInterrupted`); the visit in progress then leaves
+  then does not wait: `ErrInterrupted`); the node run in progress then leaves
   through the port `interrupted`. Nodes that do not wait (`script`,
   `jira.comment`, `github.*`, ...) finish their work first. A node already
   waiting is cut short by the API: its job is cancelled like on terminate
@@ -273,12 +273,12 @@ sequenceDiagram
   participant S as job store
   participant G as edge
   participant A as agent (ACP)
-  N->>R: dispatch job (workflow run, node, visit)
+  N->>R: dispatch job (workflow run, node, node run)
   R->>S: store job, pick edge by affinity
   R->>G: Job
   G->>G: worktree for (workflow run, repo)
   G->>A: prompt (role + node prompt + rules)
-  A->>G: submit_result (MCP, the sandbox's orc service)
+  A->>G: submit_result (MCP, the tool server)
   G->>G: commit + push when the result is valid
   G->>R: Progress (transcript), Result
   R->>S: store result (first one wins)
@@ -317,8 +317,8 @@ sequenceDiagram
   per session in its workflow run's sandbox (§8) through `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
   offers the agent no client file system or terminal: the agent works
   with its own tools inside the sandbox, which is the boundary. The
-  agent's only way to finish is the `submit_result` tool of the edge's
-  own MCP server (streamable HTTP), the sandbox's `orc` service: the
+  agent's only way to finish is the `submit_result` tool of the tool server
+  (the sandbox's `orc` MCP server, streamable HTTP): the
   agent gets it as an ACP `McpServerHttp` with the job's grant token as
   bearer, which says which job's tools it reaches (agents must support
   `mcpCapabilities.http`); its schema is `summary`, `verdict` (when the node has
@@ -384,7 +384,7 @@ search returns at most 1000 results: webhooks are preferable there.
 
 GitHub authenticates with a token or a GitHub App (JWT, installation tokens
 cached until shortly before expiry). Comments written by orc carry a marker
-(`<workflow run>/<node>/<visit>`, `core.VisitID`, also the ID of the visit's
+(`<workflow run>/<node>/<number>`, `core.NodeRunID`, also the ID of the node run's
 job and subscription) in the body, so a replayed step updates its
 comment instead of posting a new one: a hidden `<!-- orc:... -->` tag on
 GitHub, a last paragraph "orc" linking to `https://orc.invalid/<marker>`
@@ -408,7 +408,7 @@ schema), terminates and interrupts them. Server-sent events push changes: `workf
 | `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |
 | `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
 | `GET /api/edges` | edges, connected or not |
-| `POST /api/workflow-runs/{id}/chats` `{node, visit}` | open a side chat on an agent run |
+| `POST /api/workflow-runs/{id}/chats` `{node, number}` | open a side chat on an agent run |
 | `GET /api/workflow-runs/{id}/chats`, `GET /api/chats` | chats of a workflow run, all chats (newest change first) |
 | `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback` |
 | `POST /api/chats/{id}/messages` `{text}` | next message: `{job_id}` of the turn (409 while answering or with the edge offline) |
@@ -470,7 +470,7 @@ sequenceDiagram
   its description makes the agent agree on the exact text with the human
   and get an explicit OK before calling it (there is no button). The CP
   turns it into a directed event `chat.feedback` for the chat's workflow run
-  (`data`: `text`, `chat_id`, `node`, `visit`; actor: the human who opened
+  (`data`: `text`, `chat_id`, `node`, `number`; actor: the human who opened
   the chat; dedupe key per chat turn) and routes it like any event. A
   workflow takes it by listing it in a `wait`
   (`- { type: chat.feedback }`, with its own `match` if any). When no wait

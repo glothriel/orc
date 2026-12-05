@@ -167,7 +167,7 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 	if c, ok := spec.Attrs["commit"]; ok {
 		params = map[string]any{"commit_message": c}
 	} else {
-		raw["commit_message"] = fmt.Sprintf("%s#%d", x.Node, x.Visit)
+		raw["commit_message"] = fmt.Sprintf("%s#%d", x.Node, x.Number)
 	}
 	if s, ok := spec.Attrs["session"].(string); ok {
 		sessionID, edge, err := continuation(x, s)

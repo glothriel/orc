@@ -189,7 +189,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 		logger.Info("destroyed sandboxes of an earlier edge process", "sandboxes", swept)
 	}
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
-		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger})
+		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
 	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, edgeCfg, logger)

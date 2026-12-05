@@ -42,7 +42,7 @@ func TestAPILinks(t *testing.T) {
 	mk("d/1", "github:org/repo#7")
 	mk("d/2", "ABC-1")
 	run := func(node string, out map[string]any) {
-		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "d/1", NodeID: node, Visit: 1, Status: core.NodeRunDone, Output: out, StartedAt: t0.Add(time.Second)}))
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "d/1", NodeID: node, Number: 1, Status: core.NodeRunDone, Output: out, StartedAt: t0.Add(time.Second)}))
 	}
 	run("pr", map[string]any{"url": "https://github.com/org/repo/pull/9"})
 	run("other", map[string]any{"url": "https://x"})

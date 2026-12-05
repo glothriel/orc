@@ -188,7 +188,7 @@ func TestBudgets(t *testing.T) {
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
 	require.InDelta(t, 6.0, st.Vars["calls"], 0, "3 executions per round, budget reset by reset_on")
-	require.Equal(t, 8, st.Visits["loop"], "4 visits per round: 3 executions and one exhausted")
+	require.Equal(t, 8, st.NodeRuns["loop"], "4 node runs per round: 3 executions and one exhausted")
 	require.Equal(t, 3, st.Budgets["b"])
 	require.Equal(t, engine.PortExhausted, st.Ports["loop"])
 
@@ -236,7 +236,7 @@ func TestExecContext(t *testing.T) {
 	typ.EXPECT().Execute(gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 			require.Equal(t, "a#1", x.Prefix)
-			require.Equal(t, 1, x.Visit)
+			require.Equal(t, 1, x.Number)
 			require.Equal(t, "i", x.WorkflowRun.WorkflowRunID)
 			require.Equal(t, []string{"function lib() {}"}, x.Env.Lib)
 			require.Equal(t, map[string]any{"k": "v"}, x.Env.Scope["input"])
@@ -270,7 +270,7 @@ func TestUndeclaredPortIsNodeFailure(t *testing.T) {
 	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	st := h.state("i")
 	require.Equal(t, engine.PortFailed, st.Ports["a"], "left through failed, not a dead workflow run")
-	require.Equal(t, 1, st.Visits["bad"])
+	require.Equal(t, 1, st.NodeRuns["bad"])
 	require.Contains(t, st.Outputs["a"]["error"], core.ErrUndeclaredPort.Error())
 	require.Contains(t, st.Outputs["a"]["error"], `"clear" (declared: done, failed)`)
 }

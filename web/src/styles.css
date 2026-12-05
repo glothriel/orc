@@ -726,7 +726,7 @@ tr.hist.recovered .errtxt {
   font-weight: 600;
 }
 
-.gn .visits {
+.gn .node-runs {
   fill: var(--muted);
   font-size: 11px;
 }
@@ -798,15 +798,15 @@ marker .ar0 {
   margin-left: auto;
 }
 
-.visits {
+.node-runs {
   margin-top: 6px;
 }
 
-.visits tr {
+.node-runs tr {
   cursor: pointer;
 }
 
-.visits tr.picked td {
+.node-runs tr.picked td {
   background: var(--panel);
 }
 

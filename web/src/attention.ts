@@ -42,13 +42,13 @@ export function itemState(it: MapItem): string {
   return (it.status === 'running' && it.attention?.state) || it.status
 }
 
-// nodeAt is the attention's node, with its visit when it is a failed one.
+// nodeAt is the attention's node, with its node run when it is a failed one.
 export function nodeAt(a: Attention): string {
-  return a.visit ? `${a.node}#${a.visit}` : (a.node ?? '')
+  return a.number ? `${a.node}#${a.number}` : (a.node ?? '')
 }
 
 // currentRun is the node run a workflow run is at: the latest running one,
-// else the last visit of the state's node. undefined when it ended.
+// else the last node run of the state's node. undefined when it ended.
 export function currentRun(d: WorkflowRunDetail): NodeRun | undefined {
   if (d.workflow_run.status !== 'running') return undefined
   let cur: NodeRun | undefined
@@ -57,7 +57,7 @@ export function currentRun(d: WorkflowRunDetail): NodeRun | undefined {
   }
   if (cur) return cur
   for (const r of d.node_runs) {
-    if (r.node === d.state?.node && (!cur || r.visit >= cur.visit)) cur = r
+    if (r.node === d.state?.node && (!cur || r.number >= cur.number)) cur = r
   }
   return cur
 }
@@ -67,12 +67,12 @@ export function isFailed(r: NodeRun): boolean {
   return r.status === 'failed' || !!r.error
 }
 
-// recoveredIn is the visit of the same node that succeeded after a failed
+// recoveredIn is the node run of the same node that succeeded after a failed
 // run, if any.
 export function recoveredIn(runs: NodeRun[], r: NodeRun): number | undefined {
   let v: number | undefined
   for (const x of runs) {
-    if (x.node === r.node && x.visit > r.visit && x.status === 'done' && !x.error && (v === undefined || x.visit < v)) v = x.visit
+    if (x.node === r.node && x.number > r.number && x.status === 'done' && !x.error && (v === undefined || x.number < v)) v = x.number
   }
   return v
 }

@@ -69,8 +69,8 @@ type run struct {
 	idx map[string]core.NodeSpec
 	lib []string
 	st  core.WorkflowRunState
-	// waited is the node of the last visit when it was a wait that
-	// subscribed (Outcome.Waited): the next visit's start is the end of
+	// waited is the node of the last node run when it was a wait that
+	// subscribed (Outcome.Waited): the next node run's start is the end of
 	// that wait (WorkflowRunState.WaitEnded).
 	waited string
 }
@@ -100,7 +100,7 @@ func (e *Engine) RunWorkflowRun(ctx context.Context, d core.Durable, in core.Run
 	r.st = core.WorkflowRunState{
 		WorkflowRunID: in.WorkflowRunID,
 		Node:          def.Nodes[0].ID,
-		Visits:        map[string]int{},
+		NodeRuns:      map[string]int{},
 		Budgets:       map[string]int{},
 		Vars:          copyMap(def.Vars),
 		Outputs:       map[string]map[string]any{},
@@ -150,7 +150,7 @@ func (r *run) loop(ctx context.Context) error {
 		if r.st.Steps > r.e.d.MaxSteps {
 			return r.finish(ctx, core.WorkflowRunFailed, fmt.Sprintf("%v: %d node transitions", core.ErrStepLimit, r.e.d.MaxSteps))
 		}
-		out, err := r.visit(ctx, spec)
+		out, err := r.runNode(ctx, spec)
 		if err != nil {
 			return r.abort(ctx, err)
 		}
@@ -173,13 +173,13 @@ func (r *run) loop(ctx context.Context) error {
 	}
 }
 
-// visit executes one visit of a node; a returned error aborts the workflow run.
-func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, error) {
-	visit := r.st.Visits[spec.ID] + 1
-	r.st.Visits[spec.ID] = visit
-	r.e.d.Logger.Debug("node visit", "workflow_run", r.in.WorkflowRunID, "node", spec.ID, "visit", visit)
-	prefix := fmt.Sprintf("%s#%d", spec.ID, visit)
-	nr := core.NodeRun{WorkflowRunID: r.in.WorkflowRunID, NodeID: spec.ID, Visit: visit, Status: core.NodeRunRunning}
+// runNode executes one node run of a node; a returned error aborts the workflow run.
+func (r *run) runNode(ctx context.Context, spec core.NodeSpec) (core.Outcome, error) {
+	number := r.st.NodeRuns[spec.ID] + 1
+	r.st.NodeRuns[spec.ID] = number
+	r.e.d.Logger.Debug("node run", "workflow_run", r.in.WorkflowRunID, "node", spec.ID, "number", number)
+	prefix := fmt.Sprintf("%s#%d", spec.ID, number)
+	nr := core.NodeRun{WorkflowRunID: r.in.WorkflowRunID, NodeID: spec.ID, Number: number, Status: core.NodeRunRunning}
 	if err := r.d.Step(ctx, prefix+"/start", func(ctx context.Context) (any, error) {
 		nr.StartedAt = r.e.d.Clock.Now()
 		if err := r.e.d.NodeRuns.Upsert(ctx, nr); err != nil {
@@ -190,7 +190,7 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 		return core.Outcome{}, err
 	}
 	if r.waited != "" {
-		// the wait before this visit ended when this visit started
+		// the wait before this node run ended when this node run started
 		// (journaled above)
 		r.st.WaitEnded[r.waited] = nr.StartedAt
 		r.waited = ""
@@ -205,7 +205,7 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 	r.st.LastStartedAt = nr.StartedAt
 
 	interrupted := r.st.Interrupted
-	out, exhausted, err := r.execute(ctx, spec, visit, prefix, nr.StartedAt, since)
+	out, exhausted, err := r.execute(ctx, spec, number, prefix, nr.StartedAt, since)
 	if err != nil {
 		return core.Outcome{}, err
 	}
@@ -219,7 +219,7 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 			return core.Outcome{}, err
 		}
 	}
-	// the visit in progress when the workflow run took an interrupt leaves
+	// the node run in progress when the workflow run took an interrupt leaves
 	// through interrupted, whatever its own port
 	cut := !interrupted && r.st.Interrupted && out.Final == nil
 	if cut {
@@ -241,7 +241,7 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 	if out.Waited {
 		r.waited = spec.ID
 	}
-	r.recordFailure(spec.ID, visit, out, exhausted)
+	r.recordFailure(spec.ID, number, out, exhausted)
 	if len(spec.Set) > 0 {
 		var set map[string]any
 		err := r.d.Step(ctx, prefix+"/set", func(ctx context.Context) (any, error) {
@@ -261,7 +261,7 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 			}
 			r.st.Outputs[spec.ID] = out.Output
 			r.st.Ports[spec.ID] = out.Port
-			r.recordFailure(spec.ID, visit, out, nil)
+			r.recordFailure(spec.ID, number, out, nil)
 		}
 		for k, v := range set {
 			r.st.Vars[k] = v
@@ -292,7 +292,7 @@ func (r *run) visit(ctx context.Context, spec core.NodeSpec) (core.Outcome, erro
 }
 
 // execute runs the node type; the budget is returned when it ran out.
-func (r *run) execute(ctx context.Context, spec core.NodeSpec, visit int, prefix string, started, since time.Time) (core.Outcome, *core.FailureBudget, error) {
+func (r *run) execute(ctx context.Context, spec core.NodeSpec, number int, prefix string, started, since time.Time) (core.Outcome, *core.FailureBudget, error) {
 	for name, b := range r.def.Budgets {
 		for _, n := range b.ResetOn {
 			if n == spec.ID {
@@ -314,7 +314,7 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, visit int, prefix
 		return failed(fmt.Errorf("unknown node type %q", spec.Type)), nil, nil
 	}
 	x := core.ExecContext{
-		WorkflowRun: r.in, Workflow: r.def, Node: spec.ID, Visit: visit, Prefix: prefix,
+		WorkflowRun: r.in, Workflow: r.def, Node: spec.ID, Number: number, Prefix: prefix,
 		StartedAt: started, EventsSince: since, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
 		Durable: interruptible{Durable: r.d, r: r}, Jobs: r.e.d.Jobs, Events: r.e.d.Events, Eval: r.e.d.Eval,
 		Interrupted: r.interrupted,
@@ -357,7 +357,7 @@ func (r *run) interrupted(ctx context.Context) (bool, error) {
 // interruptible is the Durable of node types: a Recv takes a pending
 // interrupt first and then does not wait (core.ErrInterrupted). An
 // interrupt that comes while it waits reaches it through Engine.Interrupt,
-// which cuts the wait short (the visit's job or subscription is
+// which cuts the wait short (the node run's job or subscription is
 // cancelled, the workflow run's children are interrupted).
 type interruptible struct {
 	core.Durable
@@ -382,13 +382,13 @@ func isFailure(out core.Outcome) bool {
 	return out.Final == nil && (out.Port == PortFailed || out.Port == PortExhausted || out.Failed)
 }
 
-// recordFailure keeps the last failed visit in the state (failure in the
+// recordFailure keeps the last failed node run in the state (failure in the
 // scope) and clears it when the node it names leaves through another
 // port. An end node neither records nor clears.
-func (r *run) recordFailure(node string, visit int, out core.Outcome, exhausted *core.FailureBudget) {
+func (r *run) recordFailure(node string, number int, out core.Outcome, exhausted *core.FailureBudget) {
 	switch {
 	case isFailure(out):
-		f := &core.Failure{Node: node, Visit: visit, Port: out.Port}
+		f := &core.Failure{Node: node, Number: number, Port: out.Port}
 		if out.Port == PortExhausted {
 			f.Budget = exhausted
 		}
@@ -499,8 +499,8 @@ func (e *Engine) end(ctx context.Context, id string, end core.WorkflowRunEnd, st
 // Terminate stops a running workflow run from the outside, for good: its
 // workflow is cancelled (w), so it neither continues nor resumes after a
 // restart. Then the running children of its map nodes are terminated,
-// their items settled (settleMaps), the visits in progress are closed
-// (closeVisits), the workflow run ends with
+// their items settled (settleMaps), the node runs in progress are closed
+// (closeNodeRuns), the workflow run ends with
 // status terminated (end: its workspaces are released) and its parent, if
 // any, is notified like at any end. A terminated child is a failed item
 // for its parent's map. ErrWorkflowRunEnded when the workflow run already ended;
@@ -530,7 +530,7 @@ func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id strin
 	if err := e.settleMaps(ctx, id); err != nil {
 		return fmt.Errorf("terminate %s: %w", id, err)
 	}
-	if err := e.closeVisits(ctx, id); err != nil {
+	if err := e.closeNodeRuns(ctx, id); err != nil {
 		return fmt.Errorf("terminate %s: %w", id, err)
 	}
 	// the workflow may have recorded its own end right before it was
@@ -601,27 +601,27 @@ func (e *Engine) settleMaps(ctx context.Context, id string) error {
 	return nil
 }
 
-// closeVisits ends the node visits a terminated workflow run had in progress:
-// each is cut short (cutVisit) and its run is marked terminated.
-func (e *Engine) closeVisits(ctx context.Context, id string) error {
-	runs, err := e.runningVisits(ctx, id)
+// closeNodeRuns ends the node runs a terminated workflow run had in progress:
+// each is cut short (cutNodeRun) and its run is marked terminated.
+func (e *Engine) closeNodeRuns(ctx context.Context, id string) error {
+	runs, err := e.runningNodeRuns(ctx, id)
 	if err != nil {
 		return err
 	}
 	for _, nr := range runs {
-		if err := e.cutVisit(ctx, nr); err != nil {
+		if err := e.cutNodeRun(ctx, nr); err != nil {
 			return err
 		}
 		nr.Status, nr.FinishedAt = core.NodeRunTerminated, e.d.Clock.Now()
 		if err := e.d.NodeRuns.Upsert(ctx, nr); err != nil {
-			return fmt.Errorf("node %s: %w", core.VisitID(id, nr.NodeID, nr.Visit), err)
+			return fmt.Errorf("node %s: %w", core.NodeRunID(id, nr.NodeID, nr.Number), err)
 		}
 	}
 	return nil
 }
 
-// runningVisits returns the node runs of a workflow run in progress.
-func (e *Engine) runningVisits(ctx context.Context, id string) ([]core.NodeRun, error) {
+// runningNodeRuns returns the node runs of a workflow run in progress.
+func (e *Engine) runningNodeRuns(ctx context.Context, id string) ([]core.NodeRun, error) {
 	runs, err := e.d.NodeRuns.List(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("node runs: %w", err)
@@ -635,17 +635,17 @@ func (e *Engine) runningVisits(ctx context.Context, id string) ([]core.NodeRun, 
 	return out, nil
 }
 
-// cutVisit cuts a node visit short: its job and its subscription (both
-// identified by core.VisitID) are cancelled, so no edge runs the job any
+// cutNodeRun cuts a node run short: its job and its subscription (both
+// identified by core.NodeRunID) are cancelled, so no edge runs the job any
 // more and no event is delivered to the wait; a workflow waiting for
 // either gets the cancellation.
-func (e *Engine) cutVisit(ctx context.Context, nr core.NodeRun) error {
-	visit := core.VisitID(nr.WorkflowRunID, nr.NodeID, nr.Visit)
-	if err := e.d.Jobs.Cancel(ctx, visit); err != nil {
-		return fmt.Errorf("node %s: %w", visit, err)
+func (e *Engine) cutNodeRun(ctx context.Context, nr core.NodeRun) error {
+	jobID := core.NodeRunID(nr.WorkflowRunID, nr.NodeID, nr.Number)
+	if err := e.d.Jobs.Cancel(ctx, jobID); err != nil {
+		return fmt.Errorf("node %s: %w", jobID, err)
 	}
-	if err := e.d.Events.Cancel(ctx, nr.WorkflowRunID, visit); err != nil {
-		return fmt.Errorf("node %s: %w", visit, err)
+	if err := e.d.Events.Cancel(ctx, nr.WorkflowRunID, jobID); err != nil {
+		return fmt.Errorf("node %s: %w", jobID, err)
 	}
 	return nil
 }
@@ -656,7 +656,7 @@ func (e *Engine) cutVisit(ctx context.Context, nr core.NodeRun) error {
 // the port interrupted, routed like any port (on, then defaults.on), and
 // the workflow run ends with status interrupted wherever that route ends
 // (at once without one). A node waiting is cut short: its job or
-// subscription is cancelled (cutVisit) and the running children of the
+// subscription is cancelled (cutNodeRun) and the running children of the
 // workflow run are interrupted, each ending through its own route, so a map
 // waits for them. ErrWorkflowRunEnded when the workflow run already ended. Once
 // the workflow run took an interrupt, another does nothing; until then it
@@ -679,7 +679,7 @@ func (e *Engine) Interrupt(ctx context.Context, w core.WorkflowControl, id strin
 	e.d.Logger.Info("workflow run interrupt sent", "workflow_run", id)
 	// what is in progress now started before the send: either it waits
 	// and is cut short below, or it takes the interrupt itself
-	runs, err := e.runningVisits(ctx, id)
+	runs, err := e.runningNodeRuns(ctx, id)
 	if err != nil {
 		return fmt.Errorf("interrupt %s: %w", id, err)
 	}
@@ -692,7 +692,7 @@ func (e *Engine) Interrupt(ctx context.Context, w core.WorkflowControl, id strin
 		return err
 	}
 	for _, nr := range runs {
-		if err := e.cutVisit(ctx, nr); err != nil {
+		if err := e.cutNodeRun(ctx, nr); err != nil {
 			return fmt.Errorf("interrupt %s: %w", id, err)
 		}
 	}

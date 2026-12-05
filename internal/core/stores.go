@@ -38,7 +38,7 @@ type WorkflowRunReader interface {
 	Active(ctx context.Context, workflow, subject string) ([]WorkflowRun, error)
 }
 
-// NodeRunStore keeps node run projections (upsert by workflow run+node+visit).
+// NodeRunStore keeps node run projections (upsert by workflow run+node+node run).
 type NodeRunStore interface {
 	Upsert(ctx context.Context, run NodeRun) error
 	List(ctx context.Context, workflowRunID string) ([]NodeRun, error)
