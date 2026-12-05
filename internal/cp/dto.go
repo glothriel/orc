@@ -50,7 +50,6 @@ type StateView struct {
 	Vars     map[string]any            `json:"vars"`
 	Outputs  map[string]map[string]any `json:"outputs"`
 	Ports    map[string]string         `json:"ports"`
-	Event    *core.Event               `json:"event"`
 	Failure  *core.Failure             `json:"failure"`
 	// PendingEvents counts events a wait received but did not take, kept
 	// for the next waits (WorkflowRunState.Pending).
@@ -160,7 +159,7 @@ func workflowRunView(i core.WorkflowRun) WorkflowRunView {
 
 func stateView(s core.WorkflowRunState) StateView {
 	return StateView{Node: s.Node, Steps: s.Steps, NodeRuns: s.NodeRuns, Budgets: s.Budgets, Vars: s.Vars,
-		Outputs: s.Outputs, Ports: s.Ports, Event: s.Event, Failure: s.Failure, PendingEvents: len(s.Pending),
+		Outputs: s.Outputs, Ports: s.Ports, Failure: s.Failure, PendingEvents: len(s.Pending),
 		Interrupted: s.Interrupted}
 }
 
