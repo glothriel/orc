@@ -15,3 +15,7 @@ nodes:
 - The parameters are templated like other node values; a value that is exactly one template keeps its type.
 - The tools run in the edge process and are served only to the grant of that job; another job's grant does not reach them.
 - Capability names are checked when the job starts on the edge, because the edge registers them. An unknown name, parameters the capability rejects, or a tool named like another tool (for example `submit_result`) make the node leave through `failed` with the reason.
+
+## Available capabilities
+
+- [`github.ci-logs`](github.ci-logs.md): the logs of the failed jobs of failed GitHub workflow runs.

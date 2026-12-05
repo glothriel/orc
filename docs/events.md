@@ -82,7 +82,7 @@ The state is `pending` while a run has not completed; a failure (failed, timed
 out, failed to start) is reported only once **every** run has finished;
 cancelled, skipped and neutral runs are not failures. The first read of CI is
 a baseline. The poller also checks GitHub workflow runs of open pull requests (the
-token needs `actions: read`); on a large `org/*` scope prefer webhooks.
+token needs `actions: read`); the capability [`github.ci-logs`](capabilities/github.ci-logs.md) gives an agent the logs of the `failed` runs; on a large `org/*` scope prefer webhooks.
 
 A push to the base branch does not update a pull request, so the poller also
 reads every open pull request once per pass (one `GET /pulls/{n}` each, which
