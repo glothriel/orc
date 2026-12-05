@@ -13,6 +13,7 @@ Runs one turn of a coding agent (over ACP) on an edge, in the workflow run's wor
 | `session` | string `continue(<agent node>)` | new session | no | continues the agent session of another agent node on the same edge |
 | `agent` | string | `claude` | no | which agent the edge starts |
 | `commit` | string | `<node>#<number>` | yes | message of the commit of the turn's changes |
+| `capabilities` | mapping of name to mapping | none | yes | [capabilities](../capabilities/README.md) granted to the agent: each adds MCP tools to the `orc` tool server. Unknown names fail the node through `failed` |
 
 ## Ports
 

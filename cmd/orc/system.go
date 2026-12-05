@@ -285,7 +285,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
 	agent := acp.NewAgent(agentCfgs, logger)
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, result.Reminder)
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, map[string]core.Capability{}, result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string

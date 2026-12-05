@@ -12,6 +12,8 @@ var (
 	ErrAffinityLost = errors.New("affinity lost")
 	// ErrNoResult means an agent finished without a valid submit_result.
 	ErrNoResult = errors.New("no submit_result")
+	// ErrInvalidTools means the tools of an agent job's capabilities cannot be served.
+	ErrInvalidTools = errors.New("invalid tools")
 	// ErrStepLimit means a workflow run exceeded the node transition fuse.
 	ErrStepLimit = errors.New("step limit exceeded")
 	// ErrNotFound means a requested entity does not exist.
