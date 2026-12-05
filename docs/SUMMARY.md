@@ -37,6 +37,7 @@
   - [`script`](nodes/script.md)
   - [`wait`](nodes/wait.md)
 - [Capabilities](capabilities/README.md)
+  - [`github.ci-logs`](capabilities/github.ci-logs.md)
 - [Events](events.md)
 - [Repository manifest](manifest.md)
 

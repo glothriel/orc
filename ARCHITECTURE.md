@@ -69,6 +69,7 @@ flowchart TB
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
 | `edge` (`handlers`, `workspace`) | job execution on the edge machine |
 | `agent/acp`, `agent/result` | ACP client for the agent, `submit_result` MCP server |
+| `edge/capabilities` | capabilities of agent nodes (`github.ci-logs`: failed job logs through the egress tunnel) |
 | `transport/grpc`, `transport/inproc` | CP-edge protocol (`proto/orc/v1`), egress tunnel |
 | `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
 | `sys` | real clock, IDs and process execution (fakes in `sys/memory`) |
