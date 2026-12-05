@@ -36,6 +36,7 @@
   - [`repos.catalog`](nodes/repos.catalog.md)
   - [`script`](nodes/script.md)
   - [`wait`](nodes/wait.md)
+- [Capabilities](capabilities/README.md)
 - [Events](events.md)
 - [Repository manifest](manifest.md)
 
