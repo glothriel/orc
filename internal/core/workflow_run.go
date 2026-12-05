@@ -84,7 +84,6 @@ type WorkflowRunState struct {
 	Outputs       map[string]map[string]any
 	// Ports holds the port taken by the last node run of each node.
 	Ports map[string]string
-	Event *Event
 	// LastStartedAt is when the last node run started. WaitEnded maps
 	// a wait node to the end of its last node run that subscribed (the start
 	// of the node run after it): the windows of waits

@@ -103,7 +103,7 @@ What matters for the design:
   reachability, cycles through a `wait` or a budgeted node, `nodes.X`
   references, compiling every template and script, referenced files).
   Problems are printed as `file:line: message`.
-- The expression scope is `input`, `vars`, `nodes.<id>`, `event`, `item`
+- The expression scope is `input`, `vars`, `nodes.<id>`, `item`
   and `failure`; the last one lets workflows explain an escalation and
   resume from the last safe node.
 - A workflow may list the GitHub labels it uses in a top-level `labels:`

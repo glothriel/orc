@@ -232,7 +232,6 @@ func (r *run) runNode(ctx context.Context, spec core.NodeSpec) (core.Outcome, er
 	}
 	if out.Event != nil {
 		ev := *out.Event
-		r.st.Event = &ev
 		if ev.DedupeKey != "" {
 			r.st.Consumed = append(r.st.Consumed, ev.DedupeKey)
 		}
@@ -722,10 +721,7 @@ func (r *run) env() core.EvalEnv {
 	for k, v := range r.st.Outputs {
 		nodes[k] = v
 	}
-	scope := map[string]any{"input": r.in.Input, "vars": r.st.Vars, "nodes": nodes, "event": nil, "failure": nil}
-	if r.st.Event != nil {
-		scope["event"] = r.st.Event
-	}
+	scope := map[string]any{"input": r.in.Input, "vars": r.st.Vars, "nodes": nodes, "failure": nil}
 	if r.st.Failure != nil {
 		scope["failure"] = r.st.Failure
 	}

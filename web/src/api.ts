@@ -52,7 +52,6 @@ export type State = {
   vars: Record<string, unknown> | null
   outputs: Record<string, Record<string, unknown>> | null
   ports: Record<string, string> | null
-  event: unknown
   // the workflow run took an interrupt: its interrupted route runs
   interrupted?: boolean
   // the last failed node run, set while a wait after it blocks
