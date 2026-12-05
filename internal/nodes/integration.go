@@ -57,9 +57,9 @@ type ManifestParser func(src []byte) (core.RepoManifest, error)
 const ManifestPath = ".orc/repo.yaml"
 
 // renderAttrs renders the type-specific attributes and the merged
-// workspace (definition default + node override) in <prefix>/render.
+// workspace (workflow default + node override) in <prefix>/render.
 func renderAttrs(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (map[string]any, map[string]any, error) {
-	ws := mergeWorkspace(x.Definition.Workspace, spec.Workspace)
+	ws := mergeWorkspace(x.Workflow.Workspace, spec.Workspace)
 	var out struct {
 		Attrs     map[string]any `json:"attrs"`
 		Workspace map[string]any `json:"workspace"`

@@ -15,7 +15,7 @@ Rules for both files:
 ```yaml
 listen: { http: "127.0.0.1:8080", grpc: "127.0.0.1:9090" }
 data_dir: data
-definitions_dir: definitions
+workflows_dir: workflows
 manifests_dir: manifests
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 edges:
@@ -31,8 +31,8 @@ dbos: { poll_interval: 1s }
 | `listen.http` | none | Address of the HTTP API, the UI, `/hooks/` and `/healthz`. |
 | `listen.grpc` | `:9090` | gRPC address edges connect to (`orc cp`; `orc dev` runs the edge in-process). |
 | `data_dir` | `data` | SQLite database and DBOS state. |
-| `definitions_dir` | required | Workflow definitions, `lib/`, `projects.yaml` and central manifests. Usually a checkout of the config repository. |
-| `manifests_dir` | `manifests` | Central [manifests](manifest.md), relative to `definitions_dir`, no `..`. |
+| `workflows_dir` | required | Workflows, `lib/`, `projects.yaml` and central manifests. Usually a checkout of the config repository. |
+| `manifests_dir` | `manifests` | Central [manifests](manifest.md), relative to `workflows_dir`, no `..`. |
 | `auth.username` | none | HTTP Basic user for the API and UI. |
 | `auth.password_env` | required unless `auth.proxy` is set | Variable with the password. Without it, Basic is off. |
 | `auth.proxy` | none | Trust an authenticating proxy: `email_header` (e.g. `X-Forwarded-Email`), `groups_header`, `emails`, `groups`. A request carrying the email header is allowed when its email or a group is listed; both lists empty allows any email. orc trusts these headers, so run it only behind the proxy and pass `/hooks/` through unauthenticated (webhooks carry their own secrets). |
@@ -152,4 +152,4 @@ Only the CP holds GitHub, Jira and provider credentials; an edge holds only its 
 
 **`github.app_id_env needs github.repos`**: the installation is looked up through the first repository (or organization) of the list.
 
-**Nothing starts for a pull request or issue**: the trigger's `match` does not hold, or the repository is not in `github.repos`; see [events](events.md). Run `orc validate <dir> --config orc.yaml` to check definitions.
+**Nothing starts for a pull request or issue**: the trigger's `match` does not hold, or the repository is not in `github.repos`; see [events](events.md). Run `orc validate <dir> --config orc.yaml` to check workflows.

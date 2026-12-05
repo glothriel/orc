@@ -18,13 +18,13 @@ func (f *apiFixture) seedTree(t *testing.T) {
 	ctx := context.Background()
 	types := core.NewRegistry[core.NodeType]()
 	require.NoError(t, types.Register("github.pr", nodes.NewGitHubPR(nil, nil, nil, nil)))
-	f.api = cp.NewAPI(cp.APIDeps{WorkflowRuns: f.workflowRuns, Definitions: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
+	f.api = cp.NewAPI(cp.APIDeps{WorkflowRuns: f.workflowRuns, Workflows: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
 		Subscriptions: f.subs, NodeTypes: types, Broadcaster: f.hub}, cp.APIConfig{Username: "admin", Password: "pw"})
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{
 		{ID: "human", Type: "wait"}, {ID: "build", Type: "check"}, {ID: "pr", Type: "github.pr"}, {ID: "fan", Type: "map"}}}))
 	mk := func(id, parent, hash string, status core.WorkflowRunStatus, upd time.Duration) {
-		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, DefinitionName: "kid", DefinitionHash: hash, ParentID: parent,
+		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, WorkflowName: "kid", WorkflowHash: hash, ParentID: parent,
 			Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0.Add(upd)}))
 		if status != core.WorkflowRunRunning {
 			require.NoError(t, f.writer.Finish(ctx, id, core.WorkflowRunEnd{Status: status, At: t0.Add(upd)}))

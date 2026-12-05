@@ -207,8 +207,8 @@ type eventsRuntime struct {
 	starter   *events.WorkflowRunStarter
 }
 
-func newEventsRuntime(db *sqlite.DB, host events.Host, ints *integrations, defs []core.Definition, eval core.Evaluator, clock core.Clock, logger *slog.Logger) *eventsRuntime {
-	starter := events.NewStarter(events.StarterDeps{Defs: db.Definitions(), Validator: dsl.NewInputValidator(), Host: host, IDs: sys.NewIDGen()})
+func newEventsRuntime(db *sqlite.DB, host events.Host, ints *integrations, defs []core.Workflow, eval core.Evaluator, clock core.Clock, logger *slog.Logger) *eventsRuntime {
+	starter := events.NewStarter(events.StarterDeps{Defs: db.Workflows(), Validator: dsl.NewInputValidator(), Host: host, IDs: sys.NewIDGen()})
 	router := events.NewRouter(events.RouterDeps{Subscriptions: db.Subscriptions(), Host: host, Triggers: events.NewTriggerIndex(defs),
 		WorkflowRuns: db.WorkflowRuns(), Starter: starter, Eval: eval, Logger: logger})
 	rec := events.NewReconcile(events.ReconcileDeps{Sources: ints.sources, Differs: ints.differs, Snapshots: db.Snapshots(),
@@ -262,7 +262,7 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Archiver: cp.NewArchiveService(s.db.WorkflowRuns(), s.db.WorkflowRuns()), WorkflowRuns: s.db.WorkflowRuns(), Definitions: s.db.Definitions(),
+	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Archiver: cp.NewArchiveService(s.db.WorkflowRuns(), s.db.WorkflowRuns()), WorkflowRuns: s.db.WorkflowRuns(), Workflows: s.db.Workflows(),
 		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Subscriptions: s.db.Subscriptions(), SubjectLinkers: s.linkers, NodeTypes: s.types, Eval: s.eval, Edges: s.registry,
 		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
 		apiCfg)

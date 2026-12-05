@@ -101,7 +101,7 @@ Every `poll_interval` the CP searches the `repos` (`org:` or `repo:` qualifiers)
 ## 5. Check it
 
 ```
-bin/orc validate definitions/ --config orc.yaml
+bin/orc validate workflows/ --config orc.yaml
 ```
 
 reads the repositories' manifests through the client and warns when a client or read fails. See [events](../events.md) for what `wait` and triggers receive and [troubleshooting](../configuration.md#troubleshooting) when nothing arrives.

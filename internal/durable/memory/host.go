@@ -45,7 +45,7 @@ type workflow struct {
 type Host struct {
 	mu      sync.Mutex
 	clock   core.Clock
-	wf      core.Workflow
+	wf      core.WorkflowFunc
 	flows   map[string]*workflow
 	order   []string
 	queues  map[string]map[string][]json.RawMessage
@@ -59,7 +59,7 @@ type Host struct {
 }
 
 // NewHost returns a host that runs wf for every workflow run.
-func NewHost(clock core.Clock, wf core.Workflow) *Host {
+func NewHost(clock core.Clock, wf core.WorkflowFunc) *Host {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Host{
 		clock:   clock,

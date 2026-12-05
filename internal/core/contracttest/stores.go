@@ -17,8 +17,8 @@ type WorkflowRunStore interface {
 	core.WorkflowRunArchiveWriter
 }
 
-// RunDefinitionStore runs the DefinitionStore battery.
-func RunDefinitionStore(t *testing.T, newStore func(t *testing.T) core.DefinitionStore) {
+// RunWorkflowStore runs the WorkflowStore battery.
+func RunWorkflowStore(t *testing.T, newStore func(t *testing.T) core.WorkflowStore) {
 	t.Helper()
 	ctx := context.Background()
 	t.Run("get unknown", func(t *testing.T) {
@@ -29,8 +29,8 @@ func RunDefinitionStore(t *testing.T, newStore func(t *testing.T) core.Definitio
 	})
 	t.Run("put get latest", func(t *testing.T) {
 		s := newStore(t)
-		v1 := core.Definition{Name: "a", Hash: "h1", Version: 1, Nodes: []core.NodeSpec{{ID: "x", Type: "end"}}}
-		v2 := core.Definition{Name: "a", Hash: "h2", Version: 1, Vars: map[string]any{"k": "v"}}
+		v1 := core.Workflow{Name: "a", Hash: "h1", Version: 1, Nodes: []core.NodeSpec{{ID: "x", Type: "end"}}}
+		v2 := core.Workflow{Name: "a", Hash: "h2", Version: 1, Vars: map[string]any{"k": "v"}}
 		require.NoError(t, s.Put(ctx, v1))
 		require.NoError(t, s.Put(ctx, v2))
 		got, err := s.Get(ctx, "h1")
@@ -72,7 +72,7 @@ func RunWorkflowRunStore(t *testing.T, newStore func(t *testing.T) WorkflowRunSt
 	})
 	t.Run("create is idempotent", func(t *testing.T) {
 		s := newStore(t)
-		inst := core.WorkflowRun{ID: "i1", DefinitionName: "d", Status: core.WorkflowRunRunning, Subject: "s", CreatedAt: at}
+		inst := core.WorkflowRun{ID: "i1", WorkflowName: "d", Status: core.WorkflowRunRunning, Subject: "s", CreatedAt: at}
 		require.NoError(t, s.Create(ctx, inst))
 		inst.Subject = "other"
 		require.NoError(t, s.Create(ctx, inst))
@@ -105,10 +105,10 @@ func RunWorkflowRunStore(t *testing.T, newStore func(t *testing.T) WorkflowRunSt
 	t.Run("finish list active", func(t *testing.T) {
 		s := newStore(t)
 		for _, inst := range []core.WorkflowRun{
-			{ID: "a", DefinitionName: "d", Subject: "s1", Status: core.WorkflowRunRunning, CreatedAt: at},
-			{ID: "b", DefinitionName: "d", Subject: "s1", Status: core.WorkflowRunRunning, CreatedAt: at},
-			{ID: "c", DefinitionName: "d", Subject: "s2", Status: core.WorkflowRunRunning, CreatedAt: at},
-			{ID: "a/m/k", DefinitionName: "t", ParentID: "a", Status: core.WorkflowRunRunning, CreatedAt: at},
+			{ID: "a", WorkflowName: "d", Subject: "s1", Status: core.WorkflowRunRunning, CreatedAt: at},
+			{ID: "b", WorkflowName: "d", Subject: "s1", Status: core.WorkflowRunRunning, CreatedAt: at},
+			{ID: "c", WorkflowName: "d", Subject: "s2", Status: core.WorkflowRunRunning, CreatedAt: at},
+			{ID: "a/m/k", WorkflowName: "t", ParentID: "a", Status: core.WorkflowRunRunning, CreatedAt: at},
 		} {
 			require.NoError(t, s.Create(ctx, inst))
 		}
@@ -135,7 +135,7 @@ func RunWorkflowRunStore(t *testing.T, newStore func(t *testing.T) WorkflowRunSt
 			{"children", core.WorkflowRunFilter{ChildrenOnly: true}, []string{"a/m/k"}},
 			{"parent", core.WorkflowRunFilter{ParentID: "a"}, []string{"a/m/k"}},
 			{"status", core.WorkflowRunFilter{Status: core.WorkflowRunSuccess}, []string{"b"}},
-			{"definition", core.WorkflowRunFilter{Definition: "t"}, []string{"a/m/k"}},
+			{"workflow", core.WorkflowRunFilter{Workflow: "t"}, []string{"a/m/k"}},
 		}
 		for _, tt := range tests {
 			list, err := s.List(ctx, tt.f)

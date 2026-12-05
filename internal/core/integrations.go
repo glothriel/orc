@@ -39,11 +39,11 @@ type Comment struct {
 	URL string
 }
 
-// StartRequest starts a workflow run of the latest definition with a name.
+// StartRequest starts a workflow run of the latest workflow with a name.
 type StartRequest struct {
-	Definition string
-	Subject    string
-	Input      map[string]any
+	Workflow string
+	Subject  string
+	Input    map[string]any
 	// WorkflowRunID is generated when empty.
 	WorkflowRunID string
 	// TriggerKey is the dedupe key of the starting event (RunInput).

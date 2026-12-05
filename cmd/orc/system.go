@@ -126,17 +126,17 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
-	types, err := newNodeTypes(deps{maps: maps, defs: db.Definitions(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira})
+	types, err := newNodeTypes(deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira})
 	if err != nil {
 		return nil, err
 	}
 	s.types, s.linkers = types, ints.linkers
-	defs, err := loadDefinitions(ctx, cpCfg.DefinitionsDir, types, eval, db.Definitions())
+	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, eval, db.Workflows())
 	if err != nil {
 		return nil, err
 	}
 	ensureLabels(ctx, ints, defs, logger)
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Definitions(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
+	eng := engine.New(engine.Deps{Types: types, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
 		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results, pub.NodeRuns(db.NodeRuns())), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
@@ -222,23 +222,23 @@ func (s *system) close() {
 	}
 }
 
-// loadDefinitions validates the definitions directory and stores every
-// definition.
-func loadDefinitions(ctx context.Context, dir string, types core.Lookup[core.NodeType], eval *expr.Evaluator, store core.DefinitionStore) ([]core.Definition, error) {
+// loadWorkflows validates the workflows directory and stores every
+// workflow.
+func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
 	defs, probs, err := dsl.NewLoader(types, eval).LoadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("definitions: %w", err)
+		return nil, fmt.Errorf("workflows: %w", err)
 	}
 	if len(probs) > 0 {
 		msg := ""
 		for _, p := range probs {
 			msg += "\n" + p.String()
 		}
-		return nil, fmt.Errorf("%w: definitions in %s:%s", errValidation, dir, msg)
+		return nil, fmt.Errorf("%w: workflows in %s:%s", errValidation, dir, msg)
 	}
 	for _, d := range defs {
 		if err := store.Put(ctx, d); err != nil {
-			return nil, fmt.Errorf("store definition %s: %w", d.Name, err)
+			return nil, fmt.Errorf("store workflow %s: %w", d.Name, err)
 		}
 	}
 	return defs, nil
@@ -251,14 +251,14 @@ type labelEnsurer interface {
 
 // ensureLabels installs the union of the labels of defs in the GitHub
 // repositories; a failure is a warning, startup continues.
-func ensureLabels(ctx context.Context, ints *integrations, defs []core.Definition, logger *slog.Logger) {
+func ensureLabels(ctx context.Context, ints *integrations, defs []core.Workflow, logger *slog.Logger) {
 	if ints.github == nil || ints.github.labels == nil {
 		return
 	}
 	ensureLabelsWith(ctx, ints.github.labels, defs, logger)
 }
 
-func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Definition, logger *slog.Logger) {
+func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Workflow, logger *slog.Logger) {
 	seen := map[string]bool{}
 	var names []string
 	for _, d := range defs {
@@ -314,7 +314,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 // stopper is the cp.WorkflowRunStopper: the engine on the workflow host.
 type stopper struct {
 	eng  *engine.Engine
-	host core.Workflows
+	host core.WorkflowControl
 }
 
 func (s stopper) Terminate(ctx context.Context, id string) error {

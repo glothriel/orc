@@ -29,14 +29,14 @@ var (
 	ErrInterrupted = errors.New("workflow run interrupted")
 	// ErrNotImplemented marks functionality scheduled for a later milestone.
 	ErrNotImplemented = errors.New("not implemented")
-	// ErrInvalidDefinition means a definition failed static validation.
-	ErrInvalidDefinition = errors.New("invalid definition")
+	// ErrInvalidWorkflow means a workflow failed static validation.
+	ErrInvalidWorkflow = errors.New("invalid workflow")
 	// ErrNotConnected means the peer (edge or control plane) is not connected.
 	ErrNotConnected = errors.New("not connected")
 	// ErrUnauthorized means a request failed authentication (webhook
 	// signature or token, API credentials).
 	ErrUnauthorized = errors.New("unauthorized")
-	// ErrInvalidInput means a workflow run input does not match the definition
+	// ErrInvalidInput means a workflow run input does not match the workflow
 	// input schema or a request is malformed.
 	ErrInvalidInput = errors.New("invalid input")
 	// ErrPortNotConnected means a node exited through a port with no target.

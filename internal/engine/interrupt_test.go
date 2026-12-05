@@ -9,10 +9,10 @@ import (
 	"orc/internal/core"
 )
 
-// interruptible is a definition waiting for an event; its wait routes
+// interruptible is a workflow waiting for an event; its wait routes
 // interrupted to a handler: a comment (script), then an end node. route
 // false leaves interrupted unconnected.
-func interruptibleDef(route bool) core.Definition {
+func interruptibleDef(route bool) core.Workflow {
 	waitOn := on("go", "done")
 	if route {
 		waitOn[core.PortInterrupted] = "comment"
@@ -118,7 +118,7 @@ func TestInterruptShortNode(t *testing.T) {
 
 // handlerChild waits for go; interrupted, its handler waits for cleaned
 // (it may take as long as it needs), then ends.
-func handlerChild() core.Definition {
+func handlerChild() core.Workflow {
 	return def("child",
 		n("w", "wait", on("go", "done", core.PortInterrupted, "cleanup"), map[string]any{"event": []any{map[string]any{"type": "go"}}}),
 		n("cleanup", "wait", on("cleaned", "done"), map[string]any{"event": []any{map[string]any{"type": "cleaned"}}}),
@@ -176,7 +176,7 @@ func TestInterruptMapChild(t *testing.T) {
 }
 
 // handlerDef: interrupted, the workflow run waits for cleaned in its handler.
-func handlerDef() core.Definition {
+func handlerDef() core.Workflow {
 	d := handlerChild()
 	d.Name, d.Hash = "handler", "hash-handler"
 	return d

@@ -29,7 +29,7 @@ func TestEdgeProcessHelper(t *testing.T) {
 
 // TestSeparateProcesses runs "orc cp" (in this process) and "orc edge"
 // (a separate process) connected over gRPC with a bearer token: the
-// git-only definition succeeds, and the finished workflow run's worktree is
+// git-only workflow succeeds, and the finished workflow run's worktree is
 // released on the edge.
 func TestSeparateProcesses(t *testing.T) {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -37,9 +37,9 @@ func TestSeparateProcesses(t *testing.T) {
 	addr := lis.Addr().String()
 	require.NoError(t, lis.Close())
 
-	f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyDefinition},
+	f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyWorkflow},
 		"cp: { addr: \""+addr+"\", token_env: ORC_TEST_EDGE_TOKEN }\n")
-	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\ndefinitions_dir: defs\n"+
+	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
 		"listen: { grpc: \""+addr+"\" }\nedges: [{ id: laptop, token_env: ORC_TEST_EDGE_TOKEN }]\n"), 0o600))
 	t.Setenv("ORC_TEST_EDGE_TOKEN", "s3cret")
 

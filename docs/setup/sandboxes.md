@@ -1,6 +1,6 @@
 # Setup: sandboxes
 
-Agents, checks and git steps run in a sandbox: one per workflow workflow run,
+Agents, checks and git steps run in a sandbox: one per workflow run,
 created at its first agent or chat job and destroyed when the workflow run ends.
 `sandbox.driver` in `edge.yaml` chooses where it lives. Internals:
 [`ARCHITECTURE.md`](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md) (sandboxes).
@@ -110,7 +110,7 @@ the version), `registry`. The secrets `registry-username` and
 `registry-password` default to the actor and the workflow token (ghcr.io).
 Then point the edge at it: `rootfs: ghcr.io/acme/orc-sandbox-rootfs:latest`.
 
-Without GitHub Actions, run the script yourself (needs `docker`, no root):
+Without a GitHub workflow, run the script yourself (needs `docker`, no root):
 
 ```sh
 images/firecracker/build-rootfs.sh --push ghcr.io/acme/orc-sandbox-rootfs:latest sandbox/

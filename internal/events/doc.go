@@ -41,29 +41,29 @@ type Sender interface {
 	Send(ctx context.Context, workflowRunID, topic string, msg any) error
 }
 
-// Starter starts workflow runs of the latest definition with a name.
+// Starter starts workflow runs of the latest workflow with a name.
 type Starter interface {
 	// Start returns the workflow run ID; it is idempotent by WorkflowRunID.
 	Start(ctx context.Context, req core.StartRequest) (string, error)
 }
 
-// Triggers lists the latest definitions whose trigger.on is an event type.
+// Triggers lists the latest workflows whose trigger.on is an event type.
 type Triggers interface {
-	Triggered(eventType string) []core.Definition
+	Triggered(eventType string) []core.Workflow
 }
 
-// ActiveWorkflowRuns finds running workflow runs of a definition for a subject.
+// ActiveWorkflowRuns finds running workflow runs of a workflow for a subject.
 type ActiveWorkflowRuns interface {
-	Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error)
+	Active(ctx context.Context, workflow, subject string) ([]core.WorkflowRun, error)
 }
 
-// DefinitionLookup finds the latest definition with a name.
-type DefinitionLookup interface {
-	Latest(ctx context.Context, name string) (core.Definition, error)
+// WorkflowLookup finds the latest workflow with a name.
+type WorkflowLookup interface {
+	Latest(ctx context.Context, name string) (core.Workflow, error)
 }
 
-// InputValidator validates a workflow run input against the definition
+// InputValidator validates a workflow run input against the workflow
 // input schema.
 type InputValidator interface {
-	ValidateInput(def core.Definition, input map[string]any) error
+	ValidateInput(def core.Workflow, input map[string]any) error
 }

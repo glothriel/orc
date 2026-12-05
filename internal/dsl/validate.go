@@ -19,7 +19,7 @@ const portExhausted = "exhausted"
 // budget (rule 6).
 const cycleBreakerType = "wait"
 
-// validator builds and validates one definition file.
+// validator builds and validates one workflow file.
 type validator struct {
 	l     *Loader
 	dc    *dirContext
@@ -41,14 +41,14 @@ func (v *validator) add(line int, format string, args ...any) {
 	v.probs = append(v.probs, core.Problem{File: v.file, Line: line, Message: fmt.Sprintf(format, args...)})
 }
 
-// build converts the YAML tree into a Definition, checking keys and types
+// build converts the YAML tree into a Workflow, checking keys and types
 // (rule 1).
-func (v *validator) build(root *ynode) core.Definition {
-	def := core.Definition{}
+func (v *validator) build(root *ynode) core.Workflow {
+	def := core.Workflow{}
 	v.ownOn, v.onLines = map[string]map[string]string{}, map[string]map[string]int{}
 	v.top, v.resetLines, v.defaultLines = map[string]int{}, map[string]int{}, map[string]int{}
 	if !root.isMap {
-		v.add(root.line, "definition must be a mapping")
+		v.add(root.line, "workflow must be a mapping")
 		return def
 	}
 	for _, p := range root.pairs {
@@ -322,8 +322,8 @@ func (v *validator) node(p ypair) core.NodeSpec {
 	return spec
 }
 
-// validate runs rules 2-9 on a structurally valid definition.
-func (v *validator) validate(def *core.Definition) {
+// validate runs rules 2-9 on a structurally valid workflow.
+func (v *validator) validate(def *core.Workflow) {
 	v.nodes = map[string]core.NodeSpec{}
 	for _, n := range def.Nodes {
 		if !nodeIDRe.MatchString(n.ID) {
@@ -344,7 +344,7 @@ func (v *validator) validate(def *core.Definition) {
 	}
 }
 
-func (v *validator) checkBudgets(def *core.Definition) {
+func (v *validator) checkBudgets(def *core.Workflow) {
 	for _, name := range sortedKeys(def.Budgets) {
 		for _, n := range def.Budgets[name].ResetOn {
 			if _, ok := v.nodes[n]; !ok {
@@ -354,7 +354,7 @@ func (v *validator) checkBudgets(def *core.Definition) {
 	}
 }
 
-func (v *validator) checkDefaults(def *core.Definition) {
+func (v *validator) checkDefaults(def *core.Workflow) {
 	for _, port := range sortedKeys(def.Defaults.On) {
 		if _, ok := v.nodes[def.Defaults.On[port]]; !ok {
 			v.add(v.defaultLines[port], "defaults.on.%s: node %q does not exist", port, def.Defaults.On[port])
@@ -364,7 +364,7 @@ func (v *validator) checkDefaults(def *core.Definition) {
 
 // checkNode runs rules 3 (type), 4 (ports) and 8 (budget) for one node
 // and returns the node with on merged with defaults.
-func (v *validator) checkNode(def *core.Definition, n core.NodeSpec) core.NodeSpec {
+func (v *validator) checkNode(def *core.Workflow, n core.NodeSpec) core.NodeSpec {
 	if n.Type == "" {
 		return n // reported while building
 	}
@@ -433,7 +433,7 @@ func (v *validator) checkNode(def *core.Definition, n core.NodeSpec) core.NodeSp
 	return n
 }
 
-func (v *validator) checkInput(def *core.Definition) {
+func (v *validator) checkInput(def *core.Workflow) {
 	if def.Input == nil {
 		return
 	}
@@ -454,7 +454,7 @@ func (v *validator) checkInput(def *core.Definition) {
 
 // checkTemplates compiles every template (rule 9) and checks node
 // references (rule 7).
-func (v *validator) checkTemplates(def *core.Definition) {
+func (v *validator) checkTemplates(def *core.Workflow) {
 	for _, n := range def.Nodes {
 		for _, k := range sortedKeys(n.Attrs) {
 			v.walk(n.Lines[k], fmt.Sprintf("node %q: %s", n.ID, k), n.Attrs[k])
@@ -524,7 +524,7 @@ func (v *validator) refs(line int, where string, refs []string) {
 }
 
 // checkGraph runs rules 5 (reachability) and 6 (cycles).
-func (v *validator) checkGraph(def *core.Definition) {
+func (v *validator) checkGraph(def *core.Workflow) {
 	first := def.Nodes[0].ID
 	seen := map[string]bool{first: true}
 	queue := []string{first}
@@ -552,7 +552,7 @@ func (v *validator) checkGraph(def *core.Definition) {
 // unguardedCycles returns the strongly connected components (with at
 // least one edge) of the graph without budget and wait nodes, and without
 // interrupted edges: a workflow run takes one at most once.
-func (v *validator) unguardedCycles(def *core.Definition) [][]string {
+func (v *validator) unguardedCycles(def *core.Workflow) [][]string {
 	guard := func(id string) bool {
 		n := v.nodes[id]
 		return n.Budget != "" || n.Type == cycleBreakerType
@@ -622,7 +622,7 @@ func selfLoop(n core.NodeSpec) bool {
 // vctx is the core.ValidationContext handed to node types.
 type vctx struct {
 	v   *validator
-	def *core.Definition
+	def *core.Workflow
 }
 
 func (c *vctx) File(path string) (string, bool) {
@@ -630,7 +630,7 @@ func (c *vctx) File(path string) (string, bool) {
 	return src, ok
 }
 
-func (c *vctx) DefinitionExists(name string) bool {
+func (c *vctx) WorkflowExists(name string) bool {
 	return c.v.dc.defNames[name]
 }
 

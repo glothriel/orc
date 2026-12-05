@@ -1,5 +1,5 @@
 // Package expr implements core.Evaluator and core.ExprAnalyzer on goja:
-// {{...}} templates, scripts and the JS library of a definition. Every
+// {{...}} templates, scripts and the JS library of a workflow. Every
 // evaluation runs in a fresh goja.Runtime with an interrupt timeout and
 // without Date.now, Math.random and eval.
 package expr

@@ -64,7 +64,7 @@ func startCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "start",
 		Usage:     "start a workflow run through the control plane API (POST /api/workflow-runs)",
-		ArgsUsage: "<definition>",
+		ArgsUsage: "<workflow>",
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "subject"},
 			&cli.StringSliceFlag{Name: "input", Usage: "k=v (v as JSON when valid)"},
@@ -75,7 +75,7 @@ func startCommand() *cli.Command {
 
 func startAction(c *cli.Context) error {
 	if c.NArg() != 1 {
-		return fmt.Errorf("start: expected one <definition> argument, got %d", c.NArg())
+		return fmt.Errorf("start: expected one <workflow> argument, got %d", c.NArg())
 	}
 	input, err := parseInput(c.StringSlice("input"))
 	if err != nil {
@@ -84,7 +84,7 @@ func startAction(c *cli.Context) error {
 	var res struct {
 		ID string `json:"id"`
 	}
-	body := map[string]any{"definition": c.Args().First(), "subject": c.String("subject"), "input": input}
+	body := map[string]any{"workflow": c.Args().First(), "subject": c.String("subject"), "input": input}
 	if err := apiPost(c, "/api/workflow-runs", body, http.StatusCreated, &res); err != nil {
 		return fmt.Errorf("start: %w", err)
 	}

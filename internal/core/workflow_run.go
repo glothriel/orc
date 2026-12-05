@@ -4,13 +4,13 @@ import "time"
 
 // RunInput is the input of the single durable workflow function.
 type RunInput struct {
-	WorkflowRunID  string
-	DefinitionHash string
-	Input          map[string]any
-	ParentID       string
-	ParentNode     string
-	Key            string
-	Subject        string
+	WorkflowRunID string
+	WorkflowHash  string
+	Input         map[string]any
+	ParentID      string
+	ParentNode    string
+	Key           string
+	Subject       string
 	// TriggerKey is the dedupe key of the event that started the
 	// workflow run (a trigger), consumed from its start: none of its waits
 	// takes it.
@@ -34,19 +34,19 @@ const (
 	WorkflowRunInterrupted WorkflowRunStatus = "interrupted"
 )
 
-// WorkflowRun is one run of a definition.
+// WorkflowRun is one run of a workflow.
 type WorkflowRun struct {
-	ID             string
-	DefinitionName string
-	DefinitionHash string
-	ParentID       string
-	ParentNode     string
-	Key            string
-	Subject        string
-	Input          map[string]any
-	Status         WorkflowRunStatus
-	Output         map[string]any
-	Error          string
+	ID           string
+	WorkflowName string
+	WorkflowHash string
+	ParentID     string
+	ParentNode   string
+	Key          string
+	Subject      string
+	Input        map[string]any
+	Status       WorkflowRunStatus
+	Output       map[string]any
+	Error        string
 	// Archived hides a finished root (and its descendants) from the default
 	// list; it is set by the archive service.
 	Archived  bool `json:",omitempty"`
@@ -64,9 +64,9 @@ type WorkflowRunEnd struct {
 
 // WorkflowRunFilter selects workflow runs in WorkflowRunReader.List.
 type WorkflowRunFilter struct {
-	Status     WorkflowRunStatus
-	Definition string
-	ParentID   string
+	Status   WorkflowRunStatus
+	Workflow string
+	ParentID string
 	// RootsOnly limits the result to workflow runs without a parent.
 	RootsOnly bool
 	// ChildrenOnly limits the result to workflow runs with a parent.

@@ -8,7 +8,7 @@ import (
 	"orc/internal/core"
 )
 
-func waitingDef() core.Definition {
+func waitingDef() core.Workflow {
 	return def("waiting",
 		script("prepare", `return { port: "ok" }`, on("ok", "w", "failed", "bad")),
 		n("w", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}),

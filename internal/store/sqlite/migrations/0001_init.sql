@@ -1,21 +1,21 @@
-CREATE TABLE definitions (
+CREATE TABLE workflows (
   seq  INTEGER PRIMARY KEY AUTOINCREMENT,
   hash TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   data TEXT NOT NULL
 );
-CREATE INDEX definitions_name ON definitions (name, seq);
+CREATE INDEX workflows_name ON workflows (name, seq);
 
 CREATE TABLE workflow_runs (
   id          TEXT PRIMARY KEY,
-  definition  TEXT NOT NULL,
+  workflow  TEXT NOT NULL,
   parent_id   TEXT NOT NULL,
   subject     TEXT NOT NULL,
   status      TEXT NOT NULL,
   data        TEXT NOT NULL
 );
 CREATE INDEX workflow_runs_parent ON workflow_runs (parent_id);
-CREATE INDEX workflow_runs_active ON workflow_runs (definition, subject, status);
+CREATE INDEX workflow_runs_active ON workflow_runs (workflow, subject, status);
 
 CREATE TABLE workflow_run_states (
   workflow_run_id TEXT PRIMARY KEY,

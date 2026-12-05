@@ -2,13 +2,13 @@
 
 export type WorkflowRun = {
   id: string
-  definition: string
-  definition_hash: string
+  workflow: string
+  workflow_hash: string
   parent_id?: string
   parent_node?: string
   key?: string
   subject: string
-  // rendered from the definition's title template; absent without one
+  // rendered from the workflow's title template; absent without one
   title?: string
   input?: Record<string, unknown>
   status: string
@@ -107,12 +107,12 @@ export type DefNode = {
 
 export type DefEdge = { from: string; port: string; to: string }
 
-export type Definition = { name: string; hash: string; nodes: DefNode[]; edges: DefEdge[] }
+export type Workflow = { name: string; hash: string; nodes: DefNode[]; edges: DefEdge[] }
 
 export type WorkflowRunDetail = {
   workflow_run: WorkflowRun
   state: State | null
-  definition: Definition
+  workflow: Workflow
   node_runs: NodeRun[]
   maps: MapExpansion[]
 }

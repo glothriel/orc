@@ -1,8 +1,8 @@
-// Graph layout with elkjs: layered top-down in definition order (an edge
+// Graph layout with elkjs: layered top-down in workflow order (an edge
 // back to an earlier node is a loop), spline edges, parallel edges between
 // two nodes merged into one.
 import ELK, { type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk.bundled.js'
-import type { Definition } from '../api'
+import type { Workflow } from '../api'
 
 export const NODE_H = 30
 
@@ -21,11 +21,11 @@ export function nodeWidth(id: string): number {
 }
 
 // layoutKey changes only when the shape of the graph does.
-export function layoutKey(def: Definition): string {
+export function layoutKey(def: Workflow): string {
   return JSON.stringify([def.hash, def.nodes.map((n) => n.id), def.edges])
 }
 
-export async function layout(def: Definition): Promise<Layout> {
+export async function layout(def: Workflow): Promise<Layout> {
   const ids = new Set(def.nodes.map((n) => n.id))
   const merged = new Map<string, LaidEdge>()
   for (const e of def.edges) {

@@ -16,8 +16,8 @@ import (
 	sysmem "orc/internal/sys/memory"
 )
 
-func issueDef(match map[string]any) core.Definition {
-	return core.Definition{Name: "issue", Hash: "h1", Trigger: &core.Trigger{On: "jira.label_added", Match: match}}
+func issueDef(match map[string]any) core.Workflow {
+	return core.Workflow{Name: "issue", Hash: "h1", Trigger: &core.Trigger{On: "jira.label_added", Match: match}}
 }
 
 type routerFixture struct {
@@ -28,7 +28,7 @@ type routerFixture struct {
 	router       *events.EventRouter
 }
 
-func newRouterFixture(t *testing.T, defs ...core.Definition) *routerFixture {
+func newRouterFixture(t *testing.T, defs ...core.Workflow) *routerFixture {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	f := &routerFixture{host: mocks.NewMockHost(ctrl), starter: mocks.NewMockStarter(ctrl),
@@ -44,12 +44,12 @@ func labelEvent() core.Event {
 
 func TestTriggerStartsWorkflowRun(t *testing.T) {
 	ctx := context.Background()
-	f := newRouterFixture(t, issueDef(map[string]any{"label": "agent", "author": "humans"}), core.Definition{Name: "other", Hash: "h2"})
+	f := newRouterFixture(t, issueDef(map[string]any{"label": "agent", "author": "humans"}), core.Workflow{Name: "other", Hash: "h2"})
 	e := labelEvent()
 	id := events.TriggeredID("issue", e)
 	require.Regexp(t, `^issue/jira:ABC-1/[0-9a-f]{8}$`, id)
 	f.starter.EXPECT().Start(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, req core.StartRequest) (string, error) {
-		require.Equal(t, "issue", req.Definition)
+		require.Equal(t, "issue", req.Workflow)
 		require.Equal(t, "jira:ABC-1", req.Subject)
 		require.Equal(t, id, req.WorkflowRunID)
 		require.Equal(t, "jira:ABC-1", req.Input["subject"])
@@ -69,7 +69,7 @@ func TestTriggerStartsWorkflowRun(t *testing.T) {
 }
 
 // TestDirectedEventStartsNothing: an event for one workflow run never starts
-// a triggered definition, even when its type and match fit.
+// a triggered workflow, even when its type and match fit.
 func TestDirectedEventStartsNothing(t *testing.T) {
 	ctx := context.Background()
 	f := newRouterFixture(t, issueDef(map[string]any{"label": "agent"}))
@@ -81,7 +81,7 @@ func TestDirectedEventStartsNothing(t *testing.T) {
 func TestTriggerDoesNotStartSecondWorkflowRun(t *testing.T) {
 	ctx := context.Background()
 	f := newRouterFixture(t, issueDef(map[string]any{"label": "agent"}))
-	require.NoError(t, f.workflowRuns.Create(ctx, core.WorkflowRun{ID: "issue/jira:ABC-1/aaaaaaaa", DefinitionName: "issue",
+	require.NoError(t, f.workflowRuns.Create(ctx, core.WorkflowRun{ID: "issue/jira:ABC-1/aaaaaaaa", WorkflowName: "issue",
 		Subject: "jira:ABC-1", Status: core.WorkflowRunRunning, CreatedAt: t0}))
 	require.NoError(t, f.router.Route(ctx, labelEvent()), "an active workflow run: no Start expected")
 
@@ -124,17 +124,17 @@ func TestRouteToSubscriptions(t *testing.T) {
 	require.Error(t, f.router.Route(ctx, e))
 }
 
-type validatorFunc func(core.Definition, map[string]any) error
+type validatorFunc func(core.Workflow, map[string]any) error
 
-func (f validatorFunc) ValidateInput(d core.Definition, in map[string]any) error { return f(d, in) }
+func (f validatorFunc) ValidateInput(d core.Workflow, in map[string]any) error { return f(d, in) }
 
 func TestStarter(t *testing.T) {
 	ctx := context.Background()
 	ctrl := gomock.NewController(t)
 	host := mocks.NewMockHost(ctrl)
-	defs := storemem.NewDefinitions()
-	require.NoError(t, defs.Put(ctx, core.Definition{Name: "smoke", Hash: "h1"}))
-	valid := validatorFunc(func(_ core.Definition, in map[string]any) error {
+	defs := storemem.NewWorkflows()
+	require.NoError(t, defs.Put(ctx, core.Workflow{Name: "smoke", Hash: "h1"}))
+	valid := validatorFunc(func(_ core.Workflow, in map[string]any) error {
 		if in["bad"] != nil {
 			return errors.New("bad is not allowed")
 		}
@@ -142,24 +142,24 @@ func TestStarter(t *testing.T) {
 	})
 	s := events.NewStarter(events.StarterDeps{Defs: defs, Validator: valid, Host: host, IDs: sysmem.NewIDGen("abcdefghijk")})
 
-	host.EXPECT().Start(ctx, core.RunInput{WorkflowRunID: "smoke/abcdefgh", DefinitionHash: "h1", Input: map[string]any{}, Subject: "s"}).Return(nil)
-	id, err := s.Start(ctx, core.StartRequest{Definition: "smoke", Subject: "s"})
+	host.EXPECT().Start(ctx, core.RunInput{WorkflowRunID: "smoke/abcdefgh", WorkflowHash: "h1", Input: map[string]any{}, Subject: "s"}).Return(nil)
+	id, err := s.Start(ctx, core.StartRequest{Workflow: "smoke", Subject: "s"})
 	require.NoError(t, err)
 	require.Equal(t, "smoke/abcdefgh", id)
 
-	host.EXPECT().Start(ctx, core.RunInput{WorkflowRunID: "fixed", DefinitionHash: "h1", Input: map[string]any{"a": 1}}).Return(nil)
-	id, err = s.Start(ctx, core.StartRequest{Definition: "smoke", Input: map[string]any{"a": 1}, WorkflowRunID: "fixed"})
+	host.EXPECT().Start(ctx, core.RunInput{WorkflowRunID: "fixed", WorkflowHash: "h1", Input: map[string]any{"a": 1}}).Return(nil)
+	id, err = s.Start(ctx, core.StartRequest{Workflow: "smoke", Input: map[string]any{"a": 1}, WorkflowRunID: "fixed"})
 	require.NoError(t, err)
 	require.Equal(t, "fixed", id)
 
 	short := events.NewStarter(events.StarterDeps{Defs: defs, Validator: valid, Host: host, IDs: sysmem.NewIDGen("x")})
 	host.EXPECT().Start(ctx, gomock.Any()).Return(errors.New("host down"))
-	_, err = short.Start(ctx, core.StartRequest{Definition: "smoke"})
+	_, err = short.Start(ctx, core.StartRequest{Workflow: "smoke"})
 	require.Error(t, err)
 
-	_, err = s.Start(ctx, core.StartRequest{Definition: "nope"})
+	_, err = s.Start(ctx, core.StartRequest{Workflow: "nope"})
 	require.ErrorIs(t, err, core.ErrNotFound)
-	_, err = s.Start(ctx, core.StartRequest{Definition: "smoke", Input: map[string]any{"bad": true}})
+	_, err = s.Start(ctx, core.StartRequest{Workflow: "smoke", Input: map[string]any{"bad": true}})
 	require.ErrorIs(t, err, core.ErrInvalidInput)
 }
 

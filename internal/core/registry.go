@@ -30,7 +30,7 @@ func (r *Registry[T]) Register(name string, v T) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if name == "" {
-		return fmt.Errorf("register: empty name: %w", ErrInvalidDefinition)
+		return fmt.Errorf("register: empty name: %w", ErrInvalidWorkflow)
 	}
 	if _, ok := r.items[name]; ok {
 		return fmt.Errorf("register %q: %w", name, ErrAlreadyExists)

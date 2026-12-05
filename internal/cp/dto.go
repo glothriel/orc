@@ -14,15 +14,15 @@ import (
 // WorkflowRunView is a workflow run in the API.
 type WorkflowRunView struct {
 	ID         string `json:"id"`
-	Definition string `json:"definition"`
-	Hash       string `json:"definition_hash"`
+	Workflow   string `json:"workflow"`
+	Hash       string `json:"workflow_hash"`
 	Archived   bool   `json:"archived,omitempty"`
 	ParentID   string `json:"parent_id,omitempty"`
 	ParentNode string `json:"parent_node,omitempty"`
 	Key        string `json:"key,omitempty"`
 	Subject    string `json:"subject"`
-	// Title is the definition's title template rendered with the input;
-	// empty when the definition has none.
+	// Title is the workflow's title template rendered with the input;
+	// empty when the workflow has none.
 	Title     string         `json:"title,omitempty"`
 	Input     map[string]any `json:"input,omitempty"`
 	Status    string         `json:"status"`
@@ -98,9 +98,9 @@ type MapItemView struct {
 	Attention *AttentionView `json:"attention,omitempty"`
 }
 
-// DefinitionView is the graph of a definition: nodes with ports and the
+// WorkflowView is the graph of a workflow: nodes with ports and the
 // edges between them.
-type DefinitionView struct {
+type WorkflowView struct {
 	Name  string     `json:"name"`
 	Hash  string     `json:"hash"`
 	Nodes []NodeView `json:"nodes"`
@@ -128,7 +128,7 @@ type EdgeView struct {
 type WorkflowRunDetail struct {
 	WorkflowRun WorkflowRunView `json:"workflow_run"`
 	State       *StateView      `json:"state"`
-	Definition  DefinitionView  `json:"definition"`
+	Workflow    WorkflowView    `json:"workflow"`
 	NodeRuns    []NodeRunView   `json:"node_runs"`
 	Maps        []MapView       `json:"maps"`
 }
@@ -153,7 +153,7 @@ type EdgeInfoView struct {
 }
 
 func workflowRunView(i core.WorkflowRun) WorkflowRunView {
-	return WorkflowRunView{ID: i.ID, Definition: i.DefinitionName, Hash: i.DefinitionHash, ParentID: i.ParentID, ParentNode: i.ParentNode,
+	return WorkflowRunView{ID: i.ID, Workflow: i.WorkflowName, Hash: i.WorkflowHash, ParentID: i.ParentID, ParentNode: i.ParentNode,
 		Key: i.Key, Archived: i.Archived, Subject: i.Subject, Input: i.Input, Status: string(i.Status), Output: i.Output, Error: i.Error,
 		CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 }
@@ -192,8 +192,8 @@ func mapView(e core.MapExpansion) MapView {
 	return v
 }
 
-func definitionView(d core.Definition) DefinitionView {
-	v := DefinitionView{Name: d.Name, Hash: d.Hash, Nodes: make([]NodeView, 0, len(d.Nodes)), Edges: []EdgeView{}}
+func workflowView(d core.Workflow) WorkflowView {
+	v := WorkflowView{Name: d.Name, Hash: d.Hash, Nodes: make([]NodeView, 0, len(d.Nodes)), Edges: []EdgeView{}}
 	for _, n := range d.Nodes {
 		ports := make([]string, 0, len(n.On))
 		for p := range n.On {

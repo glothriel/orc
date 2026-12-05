@@ -2,7 +2,7 @@
 
 Events are how the outside world (GitHub, Jira, a human in a side chat) moves
 workflows. An event can **start a workflow run** (`trigger` in the
-[definition](workflows.md#trigger)) or **wake a `wait` node**
+[workflow](workflows.md#trigger)) or **wake a `wait` node**
 ([nodes/wait.md](nodes/wait.md)). Internals: [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md).
 
 ## Sources: webhooks and pollers
@@ -77,11 +77,11 @@ when orc posts with a person's token.
 | `pr.ci_passed` | CI turned to success, or is success for a new head commit | `sha` | bot |
 | `pr.conflicted` | an open PR got a merge conflict with its base (`mergeable_state` `dirty`), once per head commit | `sha` | bot |
 
-CI means the latest GitHub Actions run of each workflow on the head commit.
+CI means the latest GitHub workflow run of each GitHub workflow on the head commit.
 The state is `pending` while a run has not completed; a failure (failed, timed
 out, failed to start) is reported only once **every** run has finished;
 cancelled, skipped and neutral runs are not failures. The first read of CI is
-a baseline. The poller also checks Actions runs of open pull requests (the
+a baseline. The poller also checks GitHub workflow runs of open pull requests (the
 token needs `actions: read`); on a large `org/*` scope prefer webhooks.
 
 A push to the base branch does not update a pull request, so the poller also

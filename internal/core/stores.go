@@ -5,13 +5,13 @@ import (
 	"time"
 )
 
-// DefinitionStore keeps immutable definitions by hash.
-type DefinitionStore interface {
-	Put(ctx context.Context, def Definition) error
+// WorkflowStore keeps immutable workflows by hash.
+type WorkflowStore interface {
+	Put(ctx context.Context, def Workflow) error
 	// Get returns ErrNotFound for an unknown hash.
-	Get(ctx context.Context, hash string) (Definition, error)
-	// Latest returns the most recently stored definition with this name.
-	Latest(ctx context.Context, name string) (Definition, error)
+	Get(ctx context.Context, hash string) (Workflow, error)
+	// Latest returns the most recently stored workflow with this name.
+	Latest(ctx context.Context, name string) (Workflow, error)
 }
 
 // WorkflowRunWriter writes workflow runs and their state (engine).
@@ -34,8 +34,8 @@ type WorkflowRunReader interface {
 	Get(ctx context.Context, id string) (WorkflowRun, error)
 	State(ctx context.Context, id string) (WorkflowRunState, error)
 	List(ctx context.Context, f WorkflowRunFilter) ([]WorkflowRun, error)
-	// Active returns running workflow runs of a definition for a subject.
-	Active(ctx context.Context, definition, subject string) ([]WorkflowRun, error)
+	// Active returns running workflow runs of a workflow for a subject.
+	Active(ctx context.Context, workflow, subject string) ([]WorkflowRun, error)
 }
 
 // NodeRunStore keeps node run projections (upsert by workflow run+node+visit).

@@ -43,15 +43,15 @@ repository.
 ## In the central config
 
 To keep a repository free of any orc file, put its manifest in the
-definitions directory:
+workflows directory:
 
 ```
-<definitions_dir>/<manifests_dir>/<org>/<repo>.yaml
+<workflows_dir>/<manifests_dir>/<org>/<repo>.yaml
 ```
 
 `manifests_dir` is an optional `orc.yaml` key, default `manifests`. It is
-relative to `definitions_dir` and may not be absolute or contain `..`.
-For `acme/shop`, with the default: `<definitions_dir>/manifests/acme/shop.yaml`.
+relative to `workflows_dir` and may not be absolute or contain `..`.
+For `acme/shop`, with the default: `<workflows_dir>/manifests/acme/shop.yaml`.
 The file has the same keys as `.orc/repo.yaml`; unknown keys are errors.
 
 ### Precedence

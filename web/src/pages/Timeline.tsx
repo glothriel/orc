@@ -59,7 +59,7 @@ function ItemsTable({ map }: { map: MapExpansion }) {
 
 // NowCard is the current node: a map's items, else what it does or waits for.
 function NowCard({ detail, run, a }: { detail: WorkflowRunDetail; run: NodeRun; a: Attention }) {
-  const kind = detail.definition.nodes.find((n) => n.id === run.node)?.type
+  const kind = detail.workflow.nodes.find((n) => n.id === run.node)?.type
   const map = kind === 'map' ? detail.maps.find((m) => m.node === run.node) : undefined
   const own = !a.path?.length
   // a map shows the worst of its items; any other node its own state
@@ -144,7 +144,7 @@ export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
   const runs = detail.node_runs
   const cur = currentRun(detail)
   const fail = detail.workflow_run.status === 'running' ? detail.state?.failure : undefined
-  const kind = (n: string) => detail.definition.nodes.find((d) => d.id === n)?.type
+  const kind = (n: string) => detail.workflow.nodes.find((d) => d.id === n)?.type
   // a map keeps the expansion of its last visit only
   const lastVisit = (n: string) => Math.max(...runs.filter((r) => r.node === n).map((r) => r.visit))
   const mapOf = (r: NodeRun) => (r.visit === lastVisit(r.node) ? detail.maps.find((m) => m.node === r.node) : undefined)

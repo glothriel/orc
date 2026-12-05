@@ -8,7 +8,7 @@ that are not obvious from the code.
 ## 1. The big picture
 
 One Go binary plays two roles. The **control plane (CP)** keeps the state:
-it interprets workflow definitions durably, watches GitHub and Jira, serves
+it interprets workflows durably, watches GitHub and Jira, serves
 the API and UI. **Edges** do the work that needs a machine: git clones and
 worktrees, validation commands, and agents (Claude over ACP). An edge always
 dials out to the CP, so it can run on a laptop behind NAT. `orc dev` runs a
@@ -25,7 +25,7 @@ flowchart TB
   subgraph cp[Control plane: orc cp]
     HTTP[HTTP: /api, UI, /hooks, /healthz]
     EV[events<br/>pollers, webhooks, router]
-    ENG[engine<br/>interprets definitions]
+    ENG[engine<br/>interprets workflows]
     DUR[durable<br/>DBOS on SQLite]
     ST[(store<br/>orc.db)]
     DSP[cp dispatcher + registry<br/>jobs, edge affinity]
@@ -57,13 +57,13 @@ flowchart TB
 | Package | Role |
 | --- | --- |
 | `core` | domain types and every boundary (interfaces); stdlib only |
-| `dsl` | loads and statically validates definitions, parses `.orc/repo.yaml` |
+| `dsl` | loads and statically validates workflows, parses `.orc/repo.yaml` |
 | `expr` | `{{ }}` templates and `script` code on goja |
 | `engine` | the interpreter: visits nodes, ports, `set`, budgets, failures |
 | `nodes` | node types (`agent`, `check`, `map`, `wait`, `git.*`, `github.*`, ...) |
 | `durable/dbos`, `durable/memory` | durable execution (production / tests) |
 | `store/sqlite`, `store/memory` | workflow runs, node runs, maps, jobs, events |
-| `manifests` | central manifests read from the definitions directory |
+| `manifests` | central manifests read from the workflows directory |
 | `events` | pollers, webhooks, snapshot diffing, routing to triggers and waits |
 | `integrations/github`, `integrations/jira` | REST clients, sources, differs, fakes |
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
@@ -79,7 +79,7 @@ use fakes from `*/memory` or the `fake` packages.
 
 ## 2. Workflows
 
-A definition is one YAML file in the definitions directory, next to
+A workflow is one YAML file in the workflows directory, next to
 `prompts/`, `schemas/`, `lib/` and `projects.yaml`. Its hash covers the YAML
 and all of these files; a running workflow run stays pinned to the hash it
 started with.
@@ -98,23 +98,23 @@ What matters for the design:
   Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
   `jira.comment`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
   the CP.
-- `orc validate` checks a definition statically (keys, ids, ports,
+- `orc validate` checks a workflow statically (keys, ids, ports,
   reachability, cycles through a `wait` or a budgeted node, `nodes.X`
   references, compiling every template and script, referenced files).
   Problems are printed as `file:line: message`.
 - The expression scope is `input`, `vars`, `nodes.<id>`, `event`, `item`
   and `failure`; the last one lets workflows explain an escalation and
   resume from the last safe node.
-- A definition may list the GitHub labels it uses in a top-level `labels:`
+- A workflow may list the GitHub labels it uses in a top-level `labels:`
   key (a list of non-empty strings). When the control plane loads the
-  definitions it creates the union of these labels, with a colour derived
+  workflows it creates the union of these labels, with a colour derived
   from the name, in the `github.repos` repositories (`org/*` expands to the
   organization's repositories). Existing labels are left as they are; a
   failure is logged as a warning and startup continues.
 - A repository's manifest is optional: a repository without it has the empty
   manifest, and a manifest that exists but does not parse is an error. It may
   instead live in the central config, as
-  `<definitions_dir>/<manifests_dir>/<org>/<repo>.yaml`, and then replaces
+  `<workflows_dir>/<manifests_dir>/<org>/<repo>.yaml`, and then replaces
   `.orc/repo.yaml` entirely. The CP reads it live (package `manifests`, port
   `core.CentralManifests`) for `repos.catalog`, `github.pr` and `github.merge`,
   and `cp.Dispatcher` resolves it once per job and sends its text in
@@ -151,7 +151,7 @@ sequenceDiagram
   participant N as node type
   participant D as dispatcher
   participant G as edge
-  T->>E: start(definition hash, input)
+  T->>E: start(workflow hash, input)
   loop until an end node
     E->>N: Execute(node) as durable steps
     alt CP node (script, github.*, wait, map)
@@ -364,7 +364,7 @@ GitHub App finds its installation through the first entry (the
 organization's installation for `org/*`). Nothing in the configuration has
 to list the repositories a plan will touch.
 
-CI is the GitHub Actions workflow runs of a pull request's head commit,
+CI is the GitHub workflow runs of a pull request's head commit,
 the latest run of each workflow. Its state is `none` (no runs), `pending`
 (a run not completed), `failure` (a run failed, timed out or failed to
 start) or `success`; cancelled, skipped and neutral runs are not failures,
@@ -373,7 +373,7 @@ and `pr.ci_passed` are raised when the state turns to failure or success,
 or is failure or success for a new head commit; the first read is a
 baseline. Their actor is a bot; data: `repo`, `number`, `pr`, `sha`, and
 for `pr.ci_failed` `failed: [{workflow, conclusion, url}]`. A run does not
-update its pull request, so the poller also lists the Actions runs of every
+update its pull request, so the poller also lists the GitHub workflow runs of every
 configured repository with an open pull request (found by one `is:pr
 is:open` search over all scopes), created since the cursor minus 6 hours and
 updated since the cursor, and maps them to pull requests through the run's
@@ -395,14 +395,14 @@ use.
 ## 6. API and UI
 
 `/api/` (HTTP Basic) lists workflow runs, their state, node runs, maps and job
-transcripts, starts workflow runs (input validated against the definition's
+transcripts, starts workflow runs (input validated against the workflow's
 schema), terminates and interrupts them. Server-sent events push changes: `workflow run:<id>` for the graph and
 `job:<id>` for agent transcripts (resumable with `Last-Event-ID`).
 
 | Endpoint | What |
 | --- | --- |
-| `POST /api/workflow-runs` | start a workflow run `{definition, input, subject}` |
-| `GET /api/workflow-runs[?status=&definition=&parent=]`, `GET /api/workflow-runs/{id}` | workflow runs (with attention, links and the title rendered from the definition's `title`), one with state, node runs, maps, definition |
+| `POST /api/workflow-runs` | start a workflow run `{workflow, input, subject}` |
+| `GET /api/workflow-runs[?status=&workflow=&parent=]`, `GET /api/workflow-runs/{id}` | workflow runs (with attention, links and the title rendered from the workflow's `title`), one with state, node runs, maps, workflow |
 | `POST /api/workflow-runs/{id}/terminate` | stop a running workflow run for good (section 3); the workflow run, 409 when it already ended |
 | `POST /api/workflow-runs/{id}/interrupt` | stop a running workflow run through its `interrupted` route (section 3); the workflow run, 409 when it already ended |
 | `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |
@@ -565,7 +565,7 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   same effect.
 - **Step errors are data.** A step stores `{out, err}`, so a replay sees the
   same error and DBOS never retries a step on its own. A replay that diverges
-  from the journal (a changed definition or node type) is
+  from the journal (a changed workflow or node type) is
   `ErrNondeterminism`; the workflow run can still finish and notify its parent.
 - **Templates.** One fresh goja runtime per render; `eval`, `Date.now` and
   `Math.random` throw. YAML aliases are rejected.

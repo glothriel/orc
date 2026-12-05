@@ -88,7 +88,7 @@ export function WorkflowRunsPage() {
           </span>
           {i.title && <div className="muted small">{i.title}</div>}
         </td>
-        <td>{i.definition}</td>
+        <td>{i.workflow}</td>
         <td>
           <Status status={a.state} />
         </td>
@@ -128,7 +128,7 @@ export function WorkflowRunsPage() {
           <thead>
             <tr>
               <th>Subject</th>
-              <th>Definition</th>
+              <th>Workflow</th>
               <th>Attention</th>
               <th className="grow"></th>
               <th>Since</th>

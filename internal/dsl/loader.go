@@ -1,4 +1,4 @@
-// Package dsl parses workflow definitions (YAML) into core.Definition and
+// Package dsl parses workflows (YAML) into core.Workflow and
 // validates them statically.
 package dsl
 
@@ -19,10 +19,10 @@ import (
 	"orc/internal/core"
 )
 
-// ProjectsFile maps Jira projects to repositories; it is not a definition.
+// ProjectsFile maps Jira projects to repositories; it is not a workflow.
 const ProjectsFile = "projects.yaml"
 
-// Loader loads and validates definitions from a definitions directory.
+// Loader loads and validates workflows from a workflows directory.
 type Loader struct {
 	types    core.Lookup[core.NodeType]
 	analyzer core.ExprAnalyzer
@@ -34,7 +34,7 @@ func NewLoader(types core.Lookup[core.NodeType], analyzer core.ExprAnalyzer) *Lo
 	return &Loader{types: types, analyzer: analyzer}
 }
 
-// dirContext is the shared content of a definitions directory.
+// dirContext is the shared content of a workflows directory.
 type dirContext struct {
 	dir         string
 	files       map[string]string
@@ -45,17 +45,17 @@ type dirContext struct {
 	problems    []core.Problem
 }
 
-// LoadDir loads and validates every definition in dir. Definitions with
+// LoadDir loads and validates every workflow in dir. Workflows with
 // problems are not returned.
-func (l *Loader) LoadDir(dir string) ([]core.Definition, []core.Problem, error) {
+func (l *Loader) LoadDir(dir string) ([]core.Workflow, []core.Problem, error) {
 	dc, err := l.loadContext(dir)
 	if err != nil {
 		return nil, nil, err
 	}
 	probs := append([]core.Problem(nil), dc.problems...)
-	var defs []core.Definition
+	var defs []core.Workflow
 	for _, f := range dc.defFiles {
-		def, p, err := l.loadDefinition(dc, f)
+		def, p, err := l.loadWorkflow(dc, f)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -67,16 +67,16 @@ func (l *Loader) LoadDir(dir string) ([]core.Definition, []core.Problem, error) 
 	return defs, probs, nil
 }
 
-// LoadFile loads and validates one definition file. Other definitions in
+// LoadFile loads and validates one workflow file. Other workflows in
 // the same directory are known by name (map.run).
-func (l *Loader) LoadFile(path string) (core.Definition, []core.Problem, error) {
+func (l *Loader) LoadFile(path string) (core.Workflow, []core.Problem, error) {
 	dc, err := l.loadContext(filepath.Dir(path))
 	if err != nil {
-		return core.Definition{}, nil, err
+		return core.Workflow{}, nil, err
 	}
-	def, probs, err := l.loadDefinition(dc, filepath.Base(path))
+	def, probs, err := l.loadWorkflow(dc, filepath.Base(path))
 	if err != nil {
-		return core.Definition{}, nil, err
+		return core.Workflow{}, nil, err
 	}
 	return def, append(append([]core.Problem(nil), dc.problems...), probs...), nil
 }
@@ -85,7 +85,7 @@ func (l *Loader) loadContext(dir string) (*dirContext, error) {
 	dc := &dirContext{dir: dir, files: map[string]string{}, defNames: map[string]bool{}}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read definitions dir: %w", err)
+		return nil, fmt.Errorf("read workflows dir: %w", err)
 	}
 	for _, e := range entries {
 		name := e.Name()
@@ -197,20 +197,20 @@ func compileSchema(name string, src []byte) error {
 	return nil
 }
 
-func (l *Loader) loadDefinition(dc *dirContext, file string) (core.Definition, []core.Problem, error) {
+func (l *Loader) loadWorkflow(dc *dirContext, file string) (core.Workflow, []core.Problem, error) {
 	src, err := os.ReadFile(filepath.Join(dc.dir, file))
 	if err != nil {
-		return core.Definition{}, nil, fmt.Errorf("read definition: %w", err)
+		return core.Workflow{}, nil, fmt.Errorf("read workflow: %w", err)
 	}
 	root, err := parseYAML(src)
 	if err != nil {
-		return core.Definition{}, []core.Problem{yamlProblem(file, err)}, nil
+		return core.Workflow{}, []core.Problem{yamlProblem(file, err)}, nil
 	}
 	v := &validator{l: l, dc: dc, file: file}
 	def := v.build(root)
 	def.Files = dc.files
 	def.Projects = dc.projects
-	def.Hash = hashDefinition(src, dc)
+	def.Hash = hashWorkflow(src, dc)
 	v.validate(&def)
 	sort.SliceStable(v.probs, func(i, j int) bool { return v.probs[i].Line < v.probs[j].Line })
 	return def, v.probs, nil
@@ -224,8 +224,8 @@ func yamlProblem(file string, err error) core.Problem {
 	return core.Problem{File: file, Line: 1, Message: err.Error()}
 }
 
-// hashDefinition hashes the definition source and every file it may use.
-func hashDefinition(src []byte, dc *dirContext) string {
+// hashWorkflow hashes the workflow source and every file it may use.
+func hashWorkflow(src []byte, dc *dirContext) string {
 	h := sha256.New()
 	write := func(parts ...string) {
 		for _, p := range parts {
@@ -233,7 +233,7 @@ func hashDefinition(src []byte, dc *dirContext) string {
 			h.Write([]byte{0})
 		}
 	}
-	write("definition", string(src))
+	write("workflow", string(src))
 	for _, name := range sortedKeys(dc.files) {
 		write(name, dc.files[name])
 	}

@@ -55,14 +55,14 @@ type agentState struct {
 }
 
 // agentFixture runs orc dev with fakeagent as the claude runner.
-func agentFixture(t *testing.T, definition string, scenario map[string]any) (devFixture, string) {
+func agentFixture(t *testing.T, workflow string, scenario map[string]any) (devFixture, string) {
 	t.Helper()
 	scenarioPath := filepath.Join(t.TempDir(), "scenario.json")
 	b, err := json.Marshal(scenario)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(scenarioPath, b, 0o600))
 	extra := fmt.Sprintf("runners:\n  claude: { command: %s, args: [--scenario, %s] }\n", bin("fakeagent"), scenarioPath)
-	return newDevFixture(t, map[string]string{"work.yaml": definition, "schemas/count.json": `{"type":"object","required":["count"],"properties":{"count":{"type":"integer"}}}`}, extra), scenarioPath
+	return newDevFixture(t, map[string]string{"work.yaml": workflow, "schemas/count.json": `{"type":"object","required":["count"],"properties":{"count":{"type":"integer"}}}`}, extra), scenarioPath
 }
 
 func readState(t *testing.T, scenarioPath string) agentState {
@@ -74,7 +74,7 @@ func readState(t *testing.T, scenarioPath string) agentState {
 	return st
 }
 
-const agentDefinition = `version: 1
+const agentWorkflow = `version: 1
 name: work
 workspace: { repo: org/api, branch: bot/agent }
 defaults: { on: { failed: bad } }
@@ -97,7 +97,7 @@ func submit(summary string, count any) map[string]any {
 // TestAgentReminderThenSuccess: no submit_result, the reminder in the same
 // session, then a valid result. The agent's file is committed and pushed.
 func TestAgentReminderThenSuccess(t *testing.T) {
-	f, sc := agentFixture(t, agentDefinition, map[string]any{"rules": []any{
+	f, sc := agentFixture(t, agentWorkflow, map[string]any{"rules": []any{
 		map[string]any{"match": "Implement the task for ABC-1", "actions": []any{
 			map[string]any{"write_file": map[string]any{"path": "feature.txt", "content": "done\n"}},
 			map[string]any{"permission": "Edit feature.txt"},
@@ -125,7 +125,7 @@ func TestAgentReminderThenSuccess(t *testing.T) {
 // TestAgentNoResultAfterReminder: still no result after the reminder
 // gives the failed port.
 func TestAgentNoResultAfterReminder(t *testing.T) {
-	f, sc := agentFixture(t, agentDefinition, map[string]any{"rules": []any{
+	f, sc := agentFixture(t, agentWorkflow, map[string]any{"rules": []any{
 		map[string]any{"match": ".", "actions": []any{map[string]any{"message": "thinking"}}},
 	}})
 	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
@@ -140,7 +140,7 @@ func TestAgentNoResultAfterReminder(t *testing.T) {
 // TestAgentInvalidResultCorrected: a result rejected by the schema is
 // corrected in the same turn.
 func TestAgentInvalidResultCorrected(t *testing.T) {
-	f, sc := agentFixture(t, agentDefinition, map[string]any{"rules": []any{
+	f, sc := agentFixture(t, agentWorkflow, map[string]any{"rules": []any{
 		map[string]any{"match": "Implement", "actions": []any{submit("first", "three"), submit("second", 3)}},
 	}})
 	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
@@ -151,7 +151,7 @@ func TestAgentInvalidResultCorrected(t *testing.T) {
 	require.Contains(t, events, "invalid result", "the agent saw the validation error")
 }
 
-const continueDefinition = `version: 1
+const continueWorkflow = `version: 1
 name: work
 workspace: { repo: org/api, branch: bot/agent }
 defaults: { on: { failed: bad } }
@@ -171,7 +171,7 @@ nodes:
 
 // TestAgentSessionLoad: continue(X) resumes the session with session/load.
 func TestAgentSessionLoad(t *testing.T) {
-	f, sc := agentFixture(t, continueDefinition, map[string]any{"load_session": true, "rules": []any{
+	f, sc := agentFixture(t, continueWorkflow, map[string]any{"load_session": true, "rules": []any{
 		map[string]any{"match": "it", "actions": []any{map[string]any{"submit": map[string]any{"summary": "ok"}}}},
 	}})
 	code, out, errOut := f.run(t, "--start", "work", "--exit")
@@ -187,7 +187,7 @@ func TestAgentSessionLoad(t *testing.T) {
 // TestAgentWithoutLoadSession: an agent without loadSession fails the
 // continuing node with ErrAffinityLost.
 func TestAgentWithoutLoadSession(t *testing.T) {
-	f, _ := agentFixture(t, continueDefinition, map[string]any{"load_session": false, "rules": []any{
+	f, _ := agentFixture(t, continueWorkflow, map[string]any{"load_session": false, "rules": []any{
 		map[string]any{"match": "it", "actions": []any{map[string]any{"submit": map[string]any{"summary": "ok"}}}},
 	}})
 	code, _, _ := f.run(t, "--start", "work", "--exit")
@@ -218,7 +218,7 @@ func jobEvents(t *testing.T, f devFixture, node string) string {
 	return strings.Join(rows, "\n")
 }
 
-const specDefinition = `version: 1
+const specWorkflow = `version: 1
 name: work
 workspace:
   repos:
@@ -251,7 +251,7 @@ nodes:
 // sees the same worktree. org/docs has no manifest and the default branch
 // master: the agent and a check read it at master.
 func TestAgentMixedWorkspace(t *testing.T) {
-	f, sc := agentFixture(t, specDefinition, map[string]any{"rules": []any{
+	f, sc := agentFixture(t, specWorkflow, map[string]any{"rules": []any{
 		map[string]any{"match": "Write the spec for ABC-1", "actions": []any{
 			map[string]any{"write_file": map[string]any{"path": "org__specs/spec.md", "content": "# Spec of ABC-1\n"}},
 			map[string]any{"write_file": map[string]any{"path": "org__api/stray.txt", "content": "not pushed\n"}},

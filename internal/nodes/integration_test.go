@@ -68,7 +68,7 @@ func intCtx(t *testing.T, subject string, ws map[string]any) core.ExecContext {
 	passThrough(d)
 	return core.ExecContext{
 		WorkflowRun: core.RunInput{WorkflowRunID: "inst", Subject: subject},
-		Definition:  core.Definition{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web", "org/docs"}, "BAD": {"org/bad"}}},
+		Workflow:    core.Workflow{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web", "org/docs"}, "BAD": {"org/bad"}}},
 		Node:        "n", Visit: 2, Prefix: "n#2", Durable: d, Eval: expr.New(0),
 		Env: core.EvalEnv{Scope: map[string]any{"input": map[string]any{"title": "Add X", "n": 1}}},
 	}

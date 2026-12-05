@@ -30,14 +30,14 @@ func TestAPILinks(t *testing.T) {
 	types := core.NewRegistry[core.NodeType]()
 	require.NoError(t, types.Register("github.pr", nodes.NewGitHubPR(nil, nil, nil, nil)))
 	require.NoError(t, types.Register("wait", nodes.NewWait()))
-	api := cp.NewAPI(cp.APIDeps{WorkflowRuns: f.workflowRuns, Definitions: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
+	api := cp.NewAPI(cp.APIDeps{WorkflowRuns: f.workflowRuns, Workflows: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
 		SubjectLinkers: []core.SubjectLinker{subjectLinker{}}, NodeTypes: types, Broadcaster: f.hub},
 		cp.APIConfig{Username: "admin", Password: "pw"})
 	f.api = api
 	ctx := context.Background()
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "pr", Type: "github.pr"}, {ID: "other", Type: "unknown"}, {ID: "w", Type: "wait"}}}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "pr", Type: "github.pr"}, {ID: "other", Type: "unknown"}, {ID: "w", Type: "wait"}}}))
 	mk := func(id, subject string) {
-		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, DefinitionName: "d", DefinitionHash: "h", Subject: subject, Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
+		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, WorkflowName: "d", WorkflowHash: "h", Subject: subject, Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	}
 	mk("d/1", "github:org/repo#7")
 	mk("d/2", "ABC-1")

@@ -226,7 +226,7 @@ type reviewComment struct {
 	Body         string `json:"body"`
 }
 
-// workflowRun is a GitHub Actions workflow run; the API returns its latest
+// workflowRun is a GitHub workflow run; the API returns its latest
 // attempt (a rerun keeps the ID and raises RunAttempt). PullRequests are
 // the pull requests of its head commit GitHub links it to (empty for a
 // pull request from a fork and for some push runs).

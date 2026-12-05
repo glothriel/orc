@@ -14,7 +14,7 @@ None. For that reason `end` has no `interrupted` port either.
 
 ## Output
 
-`nodes.<id>.status`. The workflow run's `output` mapping of the definition is evaluated at the end.
+`nodes.<id>.status`. The workflow run's `output` mapping of the workflow is evaluated at the end.
 
 ## Pitfalls
 

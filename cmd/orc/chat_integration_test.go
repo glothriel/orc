@@ -16,7 +16,7 @@ import (
 	"orc/internal/cp"
 )
 
-const chatDefinition = `version: 1
+const chatWorkflow = `version: 1
 name: chatflow
 workspace: { repo: org/api, branch: bot/chat }
 defaults: { on: { failed: bad } }
@@ -52,7 +52,7 @@ func TestSideChat(t *testing.T) {
 	f := newFlowFixture(t)
 	makeRemote(t, f.remotes, "org/api", map[string]string{".orc/repo.yaml": "description: api\nbase: main\n", "README.md": "api\n"})
 	defs := filepath.Join(f.dir, "defs")
-	writeFiles(t, defs, map[string]string{"chatflow.yaml": chatDefinition})
+	writeFiles(t, defs, map[string]string{"chatflow.yaml": chatWorkflow})
 	f.scenario = filepath.Join(f.dir, "scenario.json")
 	sc, err := json.Marshal(map[string]any{"load_session": true, "rules": []any{
 		map[string]any{"match": "^Plan the feature", "actions": []any{map[string]any{"submit": map[string]any{"summary": "plan v1"}}}},

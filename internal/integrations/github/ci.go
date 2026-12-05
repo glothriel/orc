@@ -16,7 +16,7 @@ const (
 	ciSuccess = "success"
 )
 
-// ci is the GitHub Actions result of a pull request's head commit: SHA is
+// ci is the GitHub workflow run result of a pull request's head commit: SHA is
 // the commit, State one of none, pending, failure and success, Failed the
 // failed workflows (empty unless State is failure).
 type ci struct {

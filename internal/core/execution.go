@@ -26,7 +26,7 @@ type Interrupt struct {
 // Every side effect goes through Durable, Jobs or Events.
 type ExecContext struct {
 	WorkflowRun RunInput
-	Definition  Definition
+	Workflow    Workflow
 	Node        string
 	Visit       int
 	// Prefix is "<node>#<visit>", the prefix of durable step names.
