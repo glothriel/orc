@@ -204,7 +204,7 @@ func TestTriggerEventNotTakenByWait(t *testing.T) {
 	require.NoError(t, err)
 	starter := events.NewStarter(events.StarterDeps{Defs: h.defs, Validator: anyInput{}, Host: h.host})
 	h.router = events.NewRouter(events.RouterDeps{Subscriptions: h.subs, Host: h.host, WorkflowRuns: h.inst,
-		Triggers: events.NewTriggerIndex([]core.Definition{d}), Starter: starter})
+		Triggers: events.NewTriggerIndex([]core.Workflow{d}), Starter: starter})
 	label := core.Event{Type: "jira.label_added", Subject: "jira:ABC-1", DedupeKey: "label-1", At: h.clock.Now(),
 		Actor: core.Actor{Login: "carol"}, Data: map[string]any{"label": "ai"}}
 	h.observe(label)
@@ -225,7 +225,7 @@ func TestTriggerEventNotTakenByWait(t *testing.T) {
 
 type anyInput struct{}
 
-func (anyInput) ValidateInput(core.Definition, map[string]any) error { return nil }
+func (anyInput) ValidateInput(core.Workflow, map[string]any) error { return nil }
 
 // TestEventWindowSurvivesCrash: the windows come from journaled visit
 // starts, so a crash after any journal entry replays to the same journal

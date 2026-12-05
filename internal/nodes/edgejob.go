@@ -8,7 +8,7 @@ import (
 	"orc/internal/core"
 )
 
-// jobRequest renders the workspace (definition default merged with the
+// jobRequest renders the workspace (workflow default merged with the
 // node override) and the templated params of an edge job in a durable
 // step; raw params are added as they are.
 func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind string, params, raw map[string]any) (core.JobRequest, error) {
@@ -16,7 +16,7 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 		ID:            core.VisitID(x.WorkflowRun.WorkflowRunID, x.Node, x.Visit),
 		WorkflowRunID: x.WorkflowRun.WorkflowRunID, Node: x.Node, Visit: x.Visit, Kind: kind,
 	}
-	tmpl := mergeWorkspace(x.Definition.Workspace, spec.Workspace)
+	tmpl := mergeWorkspace(x.Workflow.Workspace, spec.Workspace)
 	var rendered struct {
 		Workspace map[string]any `json:"workspace"`
 		Params    map[string]any `json:"params"`
@@ -49,8 +49,8 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 	return req, nil
 }
 
-// mergeWorkspace merges a node's workspace over the definition's. A node
-// naming repositories (repo or repos) replaces the definition's set
+// mergeWorkspace merges a node's workspace over the workflow's. A node
+// naming repositories (repo or repos) replaces the workflow's set
 // (repo, branch, from, repos); other keys (mode) are merged.
 func mergeWorkspace(def, node map[string]any) map[string]any {
 	out := map[string]any{}

@@ -20,10 +20,10 @@ type cpConfig struct {
 		HTTP string `yaml:"http"`
 		GRPC string `yaml:"grpc"`
 	} `yaml:"listen"`
-	DataDir        string `yaml:"data_dir"`
-	DefinitionsDir string `yaml:"definitions_dir"`
+	DataDir      string `yaml:"data_dir"`
+	WorkflowsDir string `yaml:"workflows_dir"`
 	// ManifestsDir is the central repository manifests directory, under
-	// definitions_dir (default manifests). Resolved to an absolute path.
+	// workflows_dir (default manifests). Resolved to an absolute path.
 	ManifestsDir string `yaml:"manifests_dir"`
 	Auth         struct {
 		Username    string `yaml:"username"`
@@ -170,7 +170,7 @@ func loadCPConfig(path string) (cpConfig, error) {
 		c.DataDir = "data"
 	}
 	c.DataDir = resolvePath(path, c.DataDir)
-	c.DefinitionsDir = resolvePath(path, c.DefinitionsDir)
+	c.WorkflowsDir = resolvePath(path, c.WorkflowsDir)
 	if c.GitHub != nil {
 		if c.GitHub.AppDir != "" {
 			return c, fmt.Errorf("config %s: github.app_dir is removed: use github.app_id_env and github.private_key_env (variables holding the App ID and the PEM private key)", path)
@@ -184,16 +184,16 @@ func loadCPConfig(path string) (cpConfig, error) {
 			}
 		}
 	}
-	if c.DefinitionsDir == "" {
-		return c, fmt.Errorf("config %s: definitions_dir is required", path)
+	if c.WorkflowsDir == "" {
+		return c, fmt.Errorf("config %s: workflows_dir is required", path)
 	}
 	if c.ManifestsDir == "" {
 		c.ManifestsDir = "manifests"
 	}
 	if filepath.IsAbs(c.ManifestsDir) || !filepath.IsLocal(c.ManifestsDir) {
-		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under definitions_dir, without \"..\"", path, c.ManifestsDir)
+		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under workflows_dir, without \"..\"", path, c.ManifestsDir)
 	}
-	c.ManifestsDir = filepath.Join(c.DefinitionsDir, c.ManifestsDir)
+	c.ManifestsDir = filepath.Join(c.WorkflowsDir, c.ManifestsDir)
 	if _, err := c.dbosPollInterval(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}

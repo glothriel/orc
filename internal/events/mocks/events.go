@@ -283,10 +283,10 @@ func (m *MockTriggers) EXPECT() *MockTriggersMockRecorder {
 }
 
 // Triggered mocks base method.
-func (m *MockTriggers) Triggered(eventType string) []core.Definition {
+func (m *MockTriggers) Triggered(eventType string) []core.Workflow {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Triggered", eventType)
-	ret0, _ := ret[0].([]core.Definition)
+	ret0, _ := ret[0].([]core.Workflow)
 	return ret0
 }
 
@@ -321,57 +321,57 @@ func (m *MockActiveWorkflowRuns) EXPECT() *MockActiveWorkflowRunsMockRecorder {
 }
 
 // Active mocks base method.
-func (m *MockActiveWorkflowRuns) Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error) {
+func (m *MockActiveWorkflowRuns) Active(ctx context.Context, workflow, subject string) ([]core.WorkflowRun, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Active", ctx, definition, subject)
+	ret := m.ctrl.Call(m, "Active", ctx, workflow, subject)
 	ret0, _ := ret[0].([]core.WorkflowRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Active indicates an expected call of Active.
-func (mr *MockActiveWorkflowRunsMockRecorder) Active(ctx, definition, subject any) *gomock.Call {
+func (mr *MockActiveWorkflowRunsMockRecorder) Active(ctx, workflow, subject any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockActiveWorkflowRuns)(nil).Active), ctx, definition, subject)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockActiveWorkflowRuns)(nil).Active), ctx, workflow, subject)
 }
 
-// MockDefinitionLookup is a mock of DefinitionLookup interface.
-type MockDefinitionLookup struct {
+// MockWorkflowLookup is a mock of WorkflowLookup interface.
+type MockWorkflowLookup struct {
 	ctrl     *gomock.Controller
-	recorder *MockDefinitionLookupMockRecorder
+	recorder *MockWorkflowLookupMockRecorder
 	isgomock struct{}
 }
 
-// MockDefinitionLookupMockRecorder is the mock recorder for MockDefinitionLookup.
-type MockDefinitionLookupMockRecorder struct {
-	mock *MockDefinitionLookup
+// MockWorkflowLookupMockRecorder is the mock recorder for MockWorkflowLookup.
+type MockWorkflowLookupMockRecorder struct {
+	mock *MockWorkflowLookup
 }
 
-// NewMockDefinitionLookup creates a new mock instance.
-func NewMockDefinitionLookup(ctrl *gomock.Controller) *MockDefinitionLookup {
-	mock := &MockDefinitionLookup{ctrl: ctrl}
-	mock.recorder = &MockDefinitionLookupMockRecorder{mock}
+// NewMockWorkflowLookup creates a new mock instance.
+func NewMockWorkflowLookup(ctrl *gomock.Controller) *MockWorkflowLookup {
+	mock := &MockWorkflowLookup{ctrl: ctrl}
+	mock.recorder = &MockWorkflowLookupMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockDefinitionLookup) EXPECT() *MockDefinitionLookupMockRecorder {
+func (m *MockWorkflowLookup) EXPECT() *MockWorkflowLookupMockRecorder {
 	return m.recorder
 }
 
 // Latest mocks base method.
-func (m *MockDefinitionLookup) Latest(ctx context.Context, name string) (core.Definition, error) {
+func (m *MockWorkflowLookup) Latest(ctx context.Context, name string) (core.Workflow, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Latest", ctx, name)
-	ret0, _ := ret[0].(core.Definition)
+	ret0, _ := ret[0].(core.Workflow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Latest indicates an expected call of Latest.
-func (mr *MockDefinitionLookupMockRecorder) Latest(ctx, name any) *gomock.Call {
+func (mr *MockWorkflowLookupMockRecorder) Latest(ctx, name any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Latest", reflect.TypeOf((*MockDefinitionLookup)(nil).Latest), ctx, name)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Latest", reflect.TypeOf((*MockWorkflowLookup)(nil).Latest), ctx, name)
 }
 
 // MockInputValidator is a mock of InputValidator interface.
@@ -399,7 +399,7 @@ func (m *MockInputValidator) EXPECT() *MockInputValidatorMockRecorder {
 }
 
 // ValidateInput mocks base method.
-func (m *MockInputValidator) ValidateInput(def core.Definition, input map[string]any) error {
+func (m *MockInputValidator) ValidateInput(def core.Workflow, input map[string]any) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ValidateInput", def, input)
 	ret0, _ := ret[0].(error)

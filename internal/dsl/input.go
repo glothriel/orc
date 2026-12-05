@@ -12,7 +12,7 @@ import (
 	"orc/internal/core"
 )
 
-// InputValidator validates workflow run inputs against the definition input
+// InputValidator validates workflow run inputs against the workflow input
 // schema (inline, or a $ref to schemas/).
 type InputValidator struct{}
 
@@ -20,8 +20,8 @@ type InputValidator struct{}
 func NewInputValidator() InputValidator { return InputValidator{} }
 
 // ValidateInput returns an error describing why input does not match the
-// input schema; a definition without input accepts anything.
-func (InputValidator) ValidateInput(def core.Definition, input map[string]any) error {
+// input schema; a workflow without input accepts anything.
+func (InputValidator) ValidateInput(def core.Workflow, input map[string]any) error {
 	if def.Input == nil {
 		return nil
 	}

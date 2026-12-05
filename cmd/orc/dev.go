@@ -23,7 +23,7 @@ var errWorkflowRunFailed = errors.New("workflow run failed")
 // startFlags start one workflow run without the HTTP API (orc dev, orc cp).
 func startFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "start", Usage: "start a workflow run of this definition after launch"},
+		&cli.StringFlag{Name: "start", Usage: "start a workflow run of this workflow after launch"},
 		&cli.StringFlag{Name: "subject", Usage: "subject of the started workflow run"},
 		&cli.StringSliceFlag{Name: "input", Usage: "input of the started workflow run, k=v (v as JSON when valid)"},
 		&cli.BoolFlag{Name: "exit", Usage: "exit when the started workflow run finishes"},
@@ -137,9 +137,9 @@ func (s *system) launch(ctx context.Context) error {
 	return nil
 }
 
-// start starts a workflow run of the latest definition with a name.
+// start starts a workflow run of the latest workflow with a name.
 func (s *system) start(ctx context.Context, name, subject string, input map[string]any) (string, error) {
-	return s.events.starter.Start(ctx, core.StartRequest{Definition: name, Subject: subject, Input: input})
+	return s.events.starter.Start(ctx, core.StartRequest{Workflow: name, Subject: subject, Input: input})
 }
 
 // report waits for a workflow run and prints its status and output.

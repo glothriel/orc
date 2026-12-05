@@ -26,7 +26,7 @@ import (
 	"orc/internal/sys"
 )
 
-const flowDefinition = `version: 1
+const flowWorkflow = `version: 1
 name: flow
 trigger:
   on: jira.label_added
@@ -69,7 +69,7 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-const helloDefinition = `version: 1
+const helloWorkflow = `version: 1
 name: hello
 input:
   type: object
@@ -80,10 +80,10 @@ nodes:
   done: { type: end }
 `
 
-// finalDefinition waits on a final pull request like wormhole's
+// finalWorkflow waits on a final pull request like wormhole's
 // wait-human: a review is triaged (here always ignored) and the wait runs
 // again; the merge ends the workflow run.
-const finalDefinition = `version: 1
+const finalWorkflow = `version: 1
 name: final
 nodes:
   human:
@@ -118,7 +118,7 @@ func newEventsFixture(t *testing.T, botAccounts bool) *eventsFixture {
 	return newEventsFixtureWith(t, botAccounts, nil)
 }
 
-// newEventsFixtureWith adds definition files (name to text) to the usual ones.
+// newEventsFixtureWith adds workflow files (name to text) to the usual ones.
 func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]string) *eventsFixture {
 	t.Helper()
 	clock := sys.NewClock()
@@ -138,9 +138,9 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 	require.NoError(t, lis.Close())
 	f.base = "http://" + addr
 
-	defs := map[string]string{"flow.yaml": flowDefinition, "hello.yaml": helloDefinition, "final.yaml": finalDefinition, "projects.yaml": "ABC: [org/api]\n",
-		"parked.yaml": parkedDefinition, "fanout.yaml": fanoutDefinition, "slow.yaml": slowDefinition,
-		"interruptible.yaml": interruptibleDefinition, "stages.yaml": stagesDefinition}
+	defs := map[string]string{"flow.yaml": flowWorkflow, "hello.yaml": helloWorkflow, "final.yaml": finalWorkflow, "projects.yaml": "ABC: [org/api]\n",
+		"parked.yaml": parkedWorkflow, "fanout.yaml": fanoutWorkflow, "slow.yaml": slowWorkflow,
+		"interruptible.yaml": interruptibleWorkflow, "stages.yaml": stagesWorkflow}
 	for k, v := range extra {
 		defs[k] = v
 	}
@@ -150,7 +150,7 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 		ghBot, jiraBot = "bot_login: my-bot, ", "bot_account_id: bot-id, "
 	}
 	cfg := fmt.Sprintf(`data_dir: data
-definitions_dir: defs
+workflows_dir: defs
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github: { api_url: %q, token_env: GH_TOKEN, %swebhook_secret_env: GH_SECRET, repos: [org/api] }
@@ -201,7 +201,7 @@ func (f *eventsFixture) githubHook(event, body string) {
 
 func (f *eventsFixture) workflowRuns(def string) []core.WorkflowRun {
 	f.t.Helper()
-	list, err := f.sys.db.WorkflowRuns().List(context.Background(), core.WorkflowRunFilter{Definition: def})
+	list, err := f.sys.db.WorkflowRuns().List(context.Background(), core.WorkflowRunFilter{Workflow: def})
 	require.NoError(f.t, err)
 	return list
 }

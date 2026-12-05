@@ -11,8 +11,8 @@ import (
 	"orc/internal/core"
 )
 
-// Definitions returns the core.DefinitionStore.
-func (d *DB) Definitions() *Definitions { return &Definitions{d: d} }
+// Workflows returns the core.WorkflowStore.
+func (d *DB) Workflows() *Workflows { return &Workflows{d: d} }
 
 // WorkflowRuns returns the core.WorkflowRunReader and core.WorkflowRunWriter.
 func (d *DB) WorkflowRuns() *WorkflowRuns { return &WorkflowRuns{d: d} }
@@ -32,30 +32,30 @@ func (d *DB) JobEvents() *JobEvents { return &JobEvents{d: d} }
 // Affinity returns the core.AffinityStore.
 func (d *DB) Affinity() *Affinity { return &Affinity{d: d} }
 
-// Definitions is the SQLite core.DefinitionStore.
-type Definitions struct{ d *DB }
+// Workflows is the SQLite core.WorkflowStore.
+type Workflows struct{ d *DB }
 
-// Put stores a definition; the latest put of a name wins.
-func (s *Definitions) Put(ctx context.Context, def core.Definition) error {
+// Put stores a workflow; the latest put of a name wins.
+func (s *Workflows) Put(ctx context.Context, def core.Workflow) error {
 	data, err := encode(def)
 	if err != nil {
 		return err
 	}
-	return s.d.exec(ctx, "put definition",
-		`INSERT INTO definitions (hash, name, data) VALUES (?, ?, ?)
-		 ON CONFLICT (hash) DO UPDATE SET seq = (SELECT MAX(seq) + 1 FROM definitions), data = excluded.data`,
+	return s.d.exec(ctx, "put workflow",
+		`INSERT INTO workflows (hash, name, data) VALUES (?, ?, ?)
+		 ON CONFLICT (hash) DO UPDATE SET seq = (SELECT MAX(seq) + 1 FROM workflows), data = excluded.data`,
 		def.Hash, def.Name, data)
 }
 
-// Get returns a definition by hash.
-func (s *Definitions) Get(ctx context.Context, hash string) (core.Definition, error) {
-	return one[core.Definition](s.d.db.QueryRowContext(ctx, `SELECT data FROM definitions WHERE hash = ?`, hash), "definition "+hash)
+// Get returns a workflow by hash.
+func (s *Workflows) Get(ctx context.Context, hash string) (core.Workflow, error) {
+	return one[core.Workflow](s.d.db.QueryRowContext(ctx, `SELECT data FROM workflows WHERE hash = ?`, hash), "workflow "+hash)
 }
 
-// Latest returns the most recently stored definition with a name.
-func (s *Definitions) Latest(ctx context.Context, name string) (core.Definition, error) {
-	return one[core.Definition](s.d.db.QueryRowContext(ctx,
-		`SELECT data FROM definitions WHERE name = ? ORDER BY seq DESC LIMIT 1`, name), "definition "+name)
+// Latest returns the most recently stored workflow with a name.
+func (s *Workflows) Latest(ctx context.Context, name string) (core.Workflow, error) {
+	return one[core.Workflow](s.d.db.QueryRowContext(ctx,
+		`SELECT data FROM workflows WHERE name = ? ORDER BY seq DESC LIMIT 1`, name), "workflow "+name)
 }
 
 // WorkflowRuns is the SQLite core.WorkflowRunReader and core.WorkflowRunWriter.
@@ -71,9 +71,9 @@ func (s *WorkflowRuns) Create(ctx context.Context, inst core.WorkflowRun) error 
 		return err
 	}
 	return s.d.exec(ctx, "create workflow run",
-		`INSERT INTO workflow_runs (id, definition, parent_id, subject, status, data) VALUES (?, ?, ?, ?, ?, ?)
+		`INSERT INTO workflow_runs (id, workflow, parent_id, subject, status, data) VALUES (?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (id) DO NOTHING`,
-		inst.ID, inst.DefinitionName, inst.ParentID, inst.Subject, string(inst.Status), data)
+		inst.ID, inst.WorkflowName, inst.ParentID, inst.Subject, string(inst.Status), data)
 }
 
 // SaveState replaces the state of a workflow run.
@@ -156,9 +156,9 @@ func (s *WorkflowRuns) List(ctx context.Context, f core.WorkflowRunFilter) ([]co
 		q += ` AND status = ?`
 		args = append(args, string(f.Status))
 	}
-	if f.Definition != "" {
-		q += ` AND definition = ?`
-		args = append(args, f.Definition)
+	if f.Workflow != "" {
+		q += ` AND workflow = ?`
+		args = append(args, f.Workflow)
 	}
 	if f.ParentID != "" {
 		q += ` AND parent_id = ?`
@@ -175,11 +175,11 @@ func (s *WorkflowRuns) List(ctx context.Context, f core.WorkflowRunFilter) ([]co
 	return many[core.WorkflowRun](rows, err)
 }
 
-// Active returns running workflow runs of a definition for a subject.
-func (s *WorkflowRuns) Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error) {
+// Active returns running workflow runs of a workflow for a subject.
+func (s *WorkflowRuns) Active(ctx context.Context, workflow, subject string) ([]core.WorkflowRun, error) {
 	rows, err := s.d.db.QueryContext(ctx,
-		`SELECT data FROM workflow_runs WHERE definition = ? AND subject = ? AND status = ? ORDER BY id`,
-		definition, subject, string(core.WorkflowRunRunning))
+		`SELECT data FROM workflow_runs WHERE workflow = ? AND subject = ? AND status = ? ORDER BY id`,
+		workflow, subject, string(core.WorkflowRunRunning))
 	return many[core.WorkflowRun](rows, err)
 }
 

@@ -18,7 +18,7 @@ Runs in the control plane: lists the repositories of a project from `projects.ya
 
 ## Pitfalls
 
-- A project that is not in `projects.yaml` (next to the definitions) makes the node error, as does a workflow run without a `project` and without a Jira subject.
+- A project that is not in `projects.yaml` (next to the workflows) makes the node error, as does a workflow run without a `project` and without a Jira subject.
 - `base` and `description` fall back to the repository's default branch and GitHub description when the manifest has none; a repository without a manifest gives an otherwise empty one.
 - Typical use is `set: { catalog: "{{nodes.repos.repos}}" }`, then `workspace.repos: "{{vars.catalog.map(r => r.repo)}}"` with `mode: read-only` for a planning agent.
 - It does not accept `workspace`.

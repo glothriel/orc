@@ -28,7 +28,7 @@ make build          # bin/orc, with the UI embedded
 ## 2. Create a working directory
 
 ```sh
-mkdir -p ~/orc-quickstart/definitions && cd ~/orc-quickstart
+mkdir -p ~/orc-quickstart/workflows && cd ~/orc-quickstart
 ```
 
 Replace `YOUR-ORG/YOUR-REPO` below with your repository (a throw-away one is
@@ -39,7 +39,7 @@ best: the agent pushes a branch and opens a pull request).
 ```yaml
 listen: { http: "127.0.0.1:8080" }
 data_dir: ./data
-definitions_dir: ./definitions
+workflows_dir: ./workflows
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github:
   token_env: GITHUB_TOKEN
@@ -57,7 +57,7 @@ runners:
   claude: { command: claude-agent-acp }
 ```
 
-`definitions/hello.yaml`: sync with the base branch, one agent turn, push,
+`workflows/hello.yaml`: sync with the base branch, one agent turn, push,
 pull request.
 
 ```yaml
@@ -99,10 +99,10 @@ nodes:
 
 ```sh
 export ORC_UI_PASSWORD=dev GITHUB_TOKEN=ghp_...   # your token
-/path/to/orc/bin/orc validate --config orc.yaml definitions
+/path/to/orc/bin/orc validate --config orc.yaml workflows
 ```
 
-It prints `ok hello <hash>`. Errors carry the line of the definition.
+It prints `ok hello <hash>`. Errors carry the line of the workflow.
 
 ## 4. Run a workflow run
 

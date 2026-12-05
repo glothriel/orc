@@ -13,9 +13,9 @@ import (
 	"orc/internal/core"
 )
 
-// interruptibleDefinition waits for the merge of a pull request; an
+// interruptibleWorkflow waits for the merge of a pull request; an
 // interrupt (defaults.on) comments on it and ends.
-const interruptibleDefinition = `version: 1
+const interruptibleWorkflow = `version: 1
 name: interruptible
 input: { type: object, required: [n] }
 defaults: { on: { interrupted: goodbye } }

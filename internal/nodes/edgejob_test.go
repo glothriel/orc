@@ -32,7 +32,7 @@ func execCtx(t *testing.T, jobs core.JobRunner) core.ExecContext {
 	passThrough(d)
 	return core.ExecContext{
 		WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "n", Visit: 2, Prefix: "n#2",
-		Definition: core.Definition{
+		Workflow: core.Workflow{
 			Workspace: map[string]any{"repo": "org/api", "branch": "bot/{{input.issue}}", "from": "main"},
 			Files: map[string]string{
 				"prompts/dev.md":    "You are a developer.",
@@ -132,9 +132,9 @@ func TestWorkspaceResolution(t *testing.T) {
 			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/specs", Branch: "s", From: "main"}, {Repo: "org/api", ReadOnly: true}}}, ""},
 		{"mode applies to entries", nil, map[string]any{"mode": "read-only", "repos": []any{map[string]any{"repo": "org/a", "branch": "b"}}},
 			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/a", Branch: "b", ReadOnly: true}}}, ""},
-		{"node repos replace the definition's repo", map[string]any{"repo": "org/api", "branch": "a", "from": "main"}, map[string]any{"repos": []any{"org/web"}},
+		{"node repos replace the workflow's repo", map[string]any{"repo": "org/api", "branch": "a", "from": "main"}, map[string]any{"repos": []any{"org/web"}},
 			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", ReadOnly: true}}}, ""},
-		{"node repo replaces the definition's repos", map[string]any{"repos": []any{"org/web"}, "mode": "read-only"}, map[string]any{"repo": "org/api", "branch": "a"},
+		{"node repo replaces the workflow's repos", map[string]any{"repos": []any{"org/web"}, "mode": "read-only"}, map[string]any{"repo": "org/api", "branch": "a"},
 			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "a", ReadOnly: true}}}, ""},
 		{"writable entry without branch", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a"}}}, core.WorkspaceRef{}, "needs a branch"},
 		{"from without branch", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a", "mode": "read-only", "from": "x"}}}, core.WorkspaceRef{}, "from needs a branch"},
@@ -150,7 +150,7 @@ func TestWorkspaceResolution(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			jobs := mocks.NewMockJobRunner(gomock.NewController(t))
 			x := execCtx(t, jobs)
-			x.Definition.Workspace = tt.def
+			x.Workflow.Workspace = tt.def
 			s := spec("git.push", nil)
 			s.Workspace = tt.node
 			if tt.wantErr == "" {

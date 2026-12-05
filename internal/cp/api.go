@@ -15,7 +15,7 @@ import (
 	"orc/internal/core"
 )
 
-// WorkflowRunStarter starts workflow runs of the latest definition with a name
+// WorkflowRunStarter starts workflow runs of the latest workflow with a name
 // (events.WorkflowRunStarter in the composition root).
 type WorkflowRunStarter interface {
 	Start(ctx context.Context, req core.StartRequest) (string, error)
@@ -40,9 +40,9 @@ type WorkflowRunArchiver interface {
 	Unarchive(ctx context.Context, id string) error
 }
 
-// DefinitionGetter reads a definition by hash.
-type DefinitionGetter interface {
-	Get(ctx context.Context, hash string) (core.Definition, error)
+// WorkflowGetter reads a workflow by hash.
+type WorkflowGetter interface {
+	Get(ctx context.Context, hash string) (core.Workflow, error)
 }
 
 // NodeTypeGetter looks up node types by name.
@@ -138,7 +138,7 @@ type APIDeps struct {
 	// Archiver archives finished roots; nil: no archive routes.
 	Archiver     WorkflowRunArchiver
 	WorkflowRuns core.WorkflowRunReader
-	Definitions  DefinitionGetter
+	Workflows    WorkflowGetter
 	NodeRuns     NodeRunLister
 	Maps         MapLister
 	JobEvents    JobEventReader
@@ -240,9 +240,9 @@ func (a *API) basicOK(r *http.Request) bool {
 
 // StartRequest is the body of POST /api/workflow-runs.
 type StartRequest struct {
-	Definition string         `json:"definition"`
-	Input      map[string]any `json:"input"`
-	Subject    string         `json:"subject"`
+	Workflow string         `json:"workflow"`
+	Input    map[string]any `json:"input"`
+	Subject  string         `json:"subject"`
 }
 
 // StartResponse is the answer of POST /api/workflow-runs.
@@ -252,11 +252,11 @@ type StartResponse struct {
 
 func (a *API) startWorkflowRun(w http.ResponseWriter, r *http.Request) {
 	var req StartRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || req.Definition == "" {
-		writeError(w, http.StatusBadRequest, "expected {definition, input, subject}")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || req.Workflow == "" {
+		writeError(w, http.StatusBadRequest, "expected {workflow, input, subject}")
 		return
 	}
-	id, err := a.d.Starter.Start(r.Context(), core.StartRequest{Definition: req.Definition, Input: req.Input, Subject: req.Subject})
+	id, err := a.d.Starter.Start(r.Context(), core.StartRequest{Workflow: req.Workflow, Input: req.Input, Subject: req.Subject})
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
@@ -265,7 +265,7 @@ func (a *API) startWorkflowRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:
-		a.d.Logger.Error("start workflow run", "definition", req.Definition, "err", err)
+		a.d.Logger.Error("start workflow run", "workflow", req.Workflow, "err", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -330,7 +330,7 @@ func (a *API) stopWorkflowRun(what string, stop func(ctx context.Context, id str
 // most recently updated first, with their attention.
 func (a *API) listWorkflowRuns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := core.WorkflowRunFilter{Status: core.WorkflowRunStatus(q.Get("status")), Definition: q.Get("definition"), ParentID: q.Get("parent")}
+	f := core.WorkflowRunFilter{Status: core.WorkflowRunStatus(q.Get("status")), Workflow: q.Get("workflow"), ParentID: q.Get("parent")}
 	f.RootsOnly = f.ParentID == ""
 	list, err := a.d.WorkflowRuns.List(r.Context(), f)
 	if err != nil {
@@ -510,15 +510,15 @@ func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "workflow run state", err)
 		return
 	}
-	def, err := a.d.Definitions.Get(ctx, inst.DefinitionHash)
+	def, err := a.d.Workflows.Get(ctx, inst.WorkflowHash)
 	defFound := err == nil
 	switch {
 	case err == nil:
-		detail.Definition = definitionView(def)
+		detail.Workflow = workflowView(def)
 	case errors.Is(err, core.ErrNotFound):
-		detail.Definition = DefinitionView{Name: inst.DefinitionName, Hash: inst.DefinitionHash, Nodes: []NodeView{}, Edges: []EdgeView{}}
+		detail.Workflow = WorkflowView{Name: inst.WorkflowName, Hash: inst.WorkflowHash, Nodes: []NodeView{}, Edges: []EdgeView{}}
 	default:
-		a.internal(w, "definition", err)
+		a.internal(w, "workflow", err)
 		return
 	}
 	runs, err := a.d.NodeRuns.List(ctx, id)
@@ -637,14 +637,14 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 // viewer builds the workflow run views of one request; it keeps the
-// definitions it read.
+// workflows it read.
 type viewer struct {
 	a    *API
-	defs map[string]*core.Definition
+	defs map[string]*core.Workflow
 }
 
 func (a *API) newViewer() *viewer {
-	return &viewer{a: a, defs: map[string]*core.Definition{}}
+	return &viewer{a: a, defs: map[string]*core.Workflow{}}
 }
 
 // workflowRunView adds the subject links and the title to the plain view.
@@ -659,26 +659,26 @@ func (vw *viewer) workflowRunView(ctx context.Context, inst core.WorkflowRun) Wo
 	return v
 }
 
-// def is the definition of the workflow run, read once per request; nil when
+// def is the workflow of the workflow run, read once per request; nil when
 // it is gone.
-func (vw *viewer) def(ctx context.Context, inst core.WorkflowRun) *core.Definition {
-	def, ok := vw.defs[inst.DefinitionHash]
+func (vw *viewer) def(ctx context.Context, inst core.WorkflowRun) *core.Workflow {
+	def, ok := vw.defs[inst.WorkflowHash]
 	if !ok {
-		d, err := vw.a.d.Definitions.Get(ctx, inst.DefinitionHash)
+		d, err := vw.a.d.Workflows.Get(ctx, inst.WorkflowHash)
 		if err == nil {
 			def = &d
 		} else if !errors.Is(err, core.ErrNotFound) {
-			vw.a.d.Logger.Warn("definition", "workflow_run", inst.ID, "err", err)
+			vw.a.d.Logger.Warn("workflow", "workflow_run", inst.ID, "err", err)
 		}
-		vw.defs[inst.DefinitionHash] = def
+		vw.defs[inst.WorkflowHash] = def
 	}
 	return def
 }
 
-// title renders the definition's title template with the workflow run input
+// title renders the workflow's title template with the workflow run input
 // (only input is in scope); "" when there is none or it does not render.
 func (vw *viewer) title(ctx context.Context, inst core.WorkflowRun) string {
-	if vw.a.d.Eval == nil || vw.a.d.Definitions == nil {
+	if vw.a.d.Eval == nil || vw.a.d.Workflows == nil {
 		return ""
 	}
 	def := vw.def(ctx, inst)
@@ -703,7 +703,7 @@ func (vw *viewer) title(ctx context.Context, inst core.WorkflowRun) string {
 
 // outputLinks returns the link of the output its node type declares as
 // one, when the run's output has it.
-func (a *API) outputLinks(def core.Definition, run core.NodeRun) []core.Link {
+func (a *API) outputLinks(def core.Workflow, run core.NodeRun) []core.Link {
 	if a.d.NodeTypes == nil || run.Output == nil {
 		return nil
 	}

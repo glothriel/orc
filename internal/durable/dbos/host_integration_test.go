@@ -15,7 +15,7 @@ import (
 	durabledbos "orc/internal/durable/dbos"
 )
 
-func newHost(t *testing.T, dir string, wf core.Workflow) *durabledbos.Host {
+func newHost(t *testing.T, dir string, wf core.WorkflowFunc) *durabledbos.Host {
 	t.Helper()
 	h, err := durabledbos.New(context.Background(), durabledbos.Config{DatabaseURL: "sqlite:" + filepath.Join(dir, "dbos.db")}, wf)
 	require.NoError(t, err)
@@ -25,7 +25,7 @@ func newHost(t *testing.T, dir string, wf core.Workflow) *durabledbos.Host {
 }
 
 func TestContract(t *testing.T) {
-	contracttest.RunDurable(t, func(t *testing.T, wf core.Workflow) core.WorkflowHost {
+	contracttest.RunDurable(t, func(t *testing.T, wf core.WorkflowFunc) core.WorkflowHost {
 		return newHost(t, t.TempDir(), wf)
 	})
 }

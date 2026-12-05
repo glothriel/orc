@@ -17,8 +17,8 @@ import (
 	ghfake "orc/internal/integrations/github/fake"
 )
 
-// escalateDefinition runs one stuck child.
-const escalateDefinition = `version: 1
+// escalateWorkflow runs one stuck child.
+const escalateWorkflow = `version: 1
 name: escalate
 input: { type: object, required: [n] }
 nodes:
@@ -33,10 +33,10 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-// stuckDefinition comments on a pull request that does not exist until its
+// stuckWorkflow comments on a pull request that does not exist until its
 // budget runs out, then waits for the resume label; the label sends it to
 // a long check.
-const stuckDefinition = `version: 1
+const stuckWorkflow = `version: 1
 name: stuck
 input: { type: object, required: [n] }
 budgets: { tries: { max: 1 } }
@@ -67,7 +67,7 @@ nodes:
 // child's reason and the path, waiting for the resume label; the label
 // puts both back to working.
 func TestBlockedChildBubblesAndResumes(t *testing.T) {
-	f := newEventsFixtureWith(t, true, map[string]string{"escalate.yaml": escalateDefinition, "stuck.yaml": stuckDefinition})
+	f := newEventsFixtureWith(t, true, map[string]string{"escalate.yaml": escalateWorkflow, "stuck.yaml": stuckWorkflow})
 	n := f.gh.AddIssue("org/api", "stuck", "please resume")
 	code, out, errOut := f.orc("start", "--url", f.base, "--subject", "manual", "--input", fmt.Sprintf("n=%d", n), "escalate")
 	require.Equal(t, 0, code, errOut)

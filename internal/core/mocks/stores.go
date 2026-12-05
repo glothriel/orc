@@ -18,62 +18,62 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
-// MockDefinitionStore is a mock of DefinitionStore interface.
-type MockDefinitionStore struct {
+// MockWorkflowStore is a mock of WorkflowStore interface.
+type MockWorkflowStore struct {
 	ctrl     *gomock.Controller
-	recorder *MockDefinitionStoreMockRecorder
+	recorder *MockWorkflowStoreMockRecorder
 	isgomock struct{}
 }
 
-// MockDefinitionStoreMockRecorder is the mock recorder for MockDefinitionStore.
-type MockDefinitionStoreMockRecorder struct {
-	mock *MockDefinitionStore
+// MockWorkflowStoreMockRecorder is the mock recorder for MockWorkflowStore.
+type MockWorkflowStoreMockRecorder struct {
+	mock *MockWorkflowStore
 }
 
-// NewMockDefinitionStore creates a new mock instance.
-func NewMockDefinitionStore(ctrl *gomock.Controller) *MockDefinitionStore {
-	mock := &MockDefinitionStore{ctrl: ctrl}
-	mock.recorder = &MockDefinitionStoreMockRecorder{mock}
+// NewMockWorkflowStore creates a new mock instance.
+func NewMockWorkflowStore(ctrl *gomock.Controller) *MockWorkflowStore {
+	mock := &MockWorkflowStore{ctrl: ctrl}
+	mock.recorder = &MockWorkflowStoreMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockDefinitionStore) EXPECT() *MockDefinitionStoreMockRecorder {
+func (m *MockWorkflowStore) EXPECT() *MockWorkflowStoreMockRecorder {
 	return m.recorder
 }
 
 // Get mocks base method.
-func (m *MockDefinitionStore) Get(ctx context.Context, hash string) (core.Definition, error) {
+func (m *MockWorkflowStore) Get(ctx context.Context, hash string) (core.Workflow, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Get", ctx, hash)
-	ret0, _ := ret[0].(core.Definition)
+	ret0, _ := ret[0].(core.Workflow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockDefinitionStoreMockRecorder) Get(ctx, hash any) *gomock.Call {
+func (mr *MockWorkflowStoreMockRecorder) Get(ctx, hash any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockDefinitionStore)(nil).Get), ctx, hash)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockWorkflowStore)(nil).Get), ctx, hash)
 }
 
 // Latest mocks base method.
-func (m *MockDefinitionStore) Latest(ctx context.Context, name string) (core.Definition, error) {
+func (m *MockWorkflowStore) Latest(ctx context.Context, name string) (core.Workflow, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Latest", ctx, name)
-	ret0, _ := ret[0].(core.Definition)
+	ret0, _ := ret[0].(core.Workflow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Latest indicates an expected call of Latest.
-func (mr *MockDefinitionStoreMockRecorder) Latest(ctx, name any) *gomock.Call {
+func (mr *MockWorkflowStoreMockRecorder) Latest(ctx, name any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Latest", reflect.TypeOf((*MockDefinitionStore)(nil).Latest), ctx, name)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Latest", reflect.TypeOf((*MockWorkflowStore)(nil).Latest), ctx, name)
 }
 
 // Put mocks base method.
-func (m *MockDefinitionStore) Put(ctx context.Context, def core.Definition) error {
+func (m *MockWorkflowStore) Put(ctx context.Context, def core.Workflow) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Put", ctx, def)
 	ret0, _ := ret[0].(error)
@@ -81,9 +81,9 @@ func (m *MockDefinitionStore) Put(ctx context.Context, def core.Definition) erro
 }
 
 // Put indicates an expected call of Put.
-func (mr *MockDefinitionStoreMockRecorder) Put(ctx, def any) *gomock.Call {
+func (mr *MockWorkflowStoreMockRecorder) Put(ctx, def any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Put", reflect.TypeOf((*MockDefinitionStore)(nil).Put), ctx, def)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Put", reflect.TypeOf((*MockWorkflowStore)(nil).Put), ctx, def)
 }
 
 // MockWorkflowRunWriter is a mock of WorkflowRunWriter interface.
@@ -215,18 +215,18 @@ func (m *MockWorkflowRunReader) EXPECT() *MockWorkflowRunReaderMockRecorder {
 }
 
 // Active mocks base method.
-func (m *MockWorkflowRunReader) Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error) {
+func (m *MockWorkflowRunReader) Active(ctx context.Context, workflow, subject string) ([]core.WorkflowRun, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Active", ctx, definition, subject)
+	ret := m.ctrl.Call(m, "Active", ctx, workflow, subject)
 	ret0, _ := ret[0].([]core.WorkflowRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Active indicates an expected call of Active.
-func (mr *MockWorkflowRunReaderMockRecorder) Active(ctx, definition, subject any) *gomock.Call {
+func (mr *MockWorkflowRunReaderMockRecorder) Active(ctx, workflow, subject any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockWorkflowRunReader)(nil).Active), ctx, definition, subject)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockWorkflowRunReader)(nil).Active), ctx, workflow, subject)
 }
 
 // Get mocks base method.

@@ -14,20 +14,20 @@ import (
 // childRecvTimeout is the Recv timeout of the map scheduler loop.
 const childRecvTimeout = 24 * time.Hour
 
-// DefinitionLookup finds the latest definition by name.
-type DefinitionLookup interface {
-	Latest(ctx context.Context, name string) (core.Definition, error)
+// WorkflowLookup finds the latest workflow by name.
+type WorkflowLookup interface {
+	Latest(ctx context.Context, name string) (core.Workflow, error)
 }
 
 // Map runs a subflow per element of a runtime list, optionally as a DAG
 // (needs) with concurrency limits (total, per group).
 type Map struct {
 	maps core.MapStore
-	defs DefinitionLookup
+	defs WorkflowLookup
 }
 
 // NewMap returns the map node type.
-func NewMap(maps core.MapStore, defs DefinitionLookup) *Map {
+func NewMap(maps core.MapStore, defs WorkflowLookup) *Map {
 	return &Map{maps: maps, defs: defs}
 }
 
@@ -47,8 +47,8 @@ func (*Map) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Probl
 		{name: "run", kind: kindString, required: true},
 		{name: "with", kind: kindMap},
 	})
-	if run, ok := spec.Attrs["run"].(string); ok && !vc.DefinitionExists(run) {
-		probs = append(probs, problem(spec, "run", "run: definition %q does not exist", run))
+	if run, ok := spec.Attrs["run"].(string); ok && !vc.WorkflowExists(run) {
+		probs = append(probs, problem(spec, "run", "run: workflow %q does not exist", run))
 	}
 	if c, ok := spec.Attrs["concurrency"].(map[string]any); ok {
 		for _, k := range sortedKeys(c) {
@@ -96,7 +96,7 @@ func (m *Map) expand(ctx context.Context, x core.ExecContext, spec core.NodeSpec
 	run, _ := spec.Attrs["run"].(string)
 	def, err := m.defs.Latest(ctx, run)
 	if err != nil {
-		return expandResult{}, fmt.Errorf("definition %q: %w", run, err)
+		return expandResult{}, fmt.Errorf("workflow %q: %w", run, err)
 	}
 	rendered, err := x.Eval.Render(ctx, x.Env, spec.Attrs["items"])
 	if err != nil {

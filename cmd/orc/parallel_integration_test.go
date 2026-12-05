@@ -91,7 +91,7 @@ func TestParallelSameRepo(t *testing.T) {
 
 // newParallelFixture creates the remote org/app (main, and feature one
 // commit ahead), a GitHub App key and the configs with testdata/parallel
-// as the definitions directory and webhooks from the fake. Both configs
+// as the workflows directory and webhooks from the fake. Both configs
 // name the organization (org/*), not the repository: the App's
 // installation, the poller, webhooks and the edge go by the pattern.
 func newParallelFixture(t *testing.T) *demoFixture {
@@ -123,7 +123,7 @@ func newParallelFixture(t *testing.T) *demoFixture {
 	require.NoError(t, lis.Close())
 	orcYAML := filepath.Join(f.dir, "orc.yaml")
 	require.NoError(t, os.WriteFile(orcYAML, []byte(fmt.Sprintf(`data_dir: data
-definitions_dir: %s
+workflows_dir: %s
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github: { api_url: %q, app_id_env: PAR_GH_APP_ID, private_key_env: PAR_GH_APP_KEY, webhook_secret_env: PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
@@ -219,12 +219,12 @@ func gitMerger(remotes string) ghfake.Merger {
 	}
 }
 
-// waitWorkflowRunOf waits for the one workflow run of a definition.
+// waitWorkflowRunOf waits for the one workflow run of a workflow.
 func (f *demoFixture) waitWorkflowRunOf(def string) string {
 	f.t.Helper()
 	var id string
 	require.Eventually(f.t, func() bool {
-		list, err := f.db().db.WorkflowRuns().List(f.ctx, core.WorkflowRunFilter{Definition: def})
+		list, err := f.db().db.WorkflowRuns().List(f.ctx, core.WorkflowRunFilter{Workflow: def})
 		require.NoError(f.t, err)
 		if len(list) == 1 {
 			id = list[0].ID

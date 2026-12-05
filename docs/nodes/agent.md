@@ -6,8 +6,8 @@ Runs one turn of a coding agent (over ACP) on an edge, in the workflow run's wor
 
 | Key | Type | Required / default | Templated | Meaning |
 |---|---|---|---|---|
-| `role` | string | one of `role` or `prompt` is required | no | name of a role file `prompts/<role>.md` in the definitions directory; its text goes first in the prompt |
-| `prompt` | string, or `{file, with}` | see `role` | yes | the task. A string is a template. `file` is a template file in the definitions directory, `with` a mapping of extra scope variables for it |
+| `role` | string | one of `role` or `prompt` is required | no | name of a role file `prompts/<role>.md` in the workflows directory; its text goes first in the prompt |
+| `prompt` | string, or `{file, with}` | see `role` | yes | the task. A string is a template. `file` is a template file in the workflows directory, `with` a mapping of extra scope variables for it |
 | `verdicts` | list of strings | none: the single port `done` | no | the decisions the agent chooses from; each is a port. Unique, non-empty, not `failed` |
 | `result` | mapping | none | no | JSON Schema of extra fields the agent returns, inline or `{$ref: schemas/x.json}` |
 | `session` | string `continue(<agent node>)` | new session | no | continues the agent session of another agent node on the same edge |

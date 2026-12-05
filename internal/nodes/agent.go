@@ -228,7 +228,7 @@ func resultSchema(x core.ExecContext, spec core.NodeSpec) (any, error) {
 	if !ok {
 		return r, nil
 	}
-	src, ok := x.Definition.Files[ref]
+	src, ok := x.Workflow.Files[ref]
 	if !ok {
 		return nil, fmt.Errorf("result $ref %s: %w", ref, core.ErrNotFound)
 	}
@@ -243,7 +243,7 @@ func resultSchema(x core.ExecContext, spec core.NodeSpec) (any, error) {
 func (a Agent) prompt(ctx context.Context, x core.ExecContext, spec core.NodeSpec, verdicts []string) (agentPrompt, error) {
 	var parts agentPrompt
 	if role, ok := spec.Attrs["role"].(string); ok {
-		parts.Role = x.Definition.Files["prompts/"+role+".md"]
+		parts.Role = x.Workflow.Files["prompts/"+role+".md"]
 	}
 	switch p := spec.Attrs["prompt"].(type) {
 	case string:
@@ -263,7 +263,7 @@ func (a Agent) prompt(ctx context.Context, x core.ExecContext, spec core.NodeSpe
 			extra, _ := v.(map[string]any)
 			env = withScope(x.Env, extra)
 		}
-		v, err := x.Eval.Render(ctx, env, x.Definition.Files[file])
+		v, err := x.Eval.Render(ctx, env, x.Workflow.Files[file])
 		if err != nil {
 			return parts, fmt.Errorf("render %s: %w", file, err)
 		}

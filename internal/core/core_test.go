@@ -13,7 +13,7 @@ func TestRegistry(t *testing.T) {
 	require.NoError(t, r.Register("b", 2))
 	require.NoError(t, r.Register("a", 1))
 	require.ErrorIs(t, r.Register("a", 3), core.ErrAlreadyExists)
-	require.ErrorIs(t, r.Register("", 3), core.ErrInvalidDefinition)
+	require.ErrorIs(t, r.Register("", 3), core.ErrInvalidWorkflow)
 	v, ok := r.Get("a")
 	require.True(t, ok)
 	require.Equal(t, 1, v)

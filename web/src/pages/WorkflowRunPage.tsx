@@ -30,7 +30,7 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           id <code>{inst.id}</code>
         </span>
         <span>
-          definition <b>{inst.definition}</b>
+          workflow <b>{inst.workflow}</b>
         </span>
         <span>
           status <Status status={inst.status} />
@@ -71,7 +71,7 @@ function Crumbs({ inst }: { inst: WorkflowRun }) {
       <code>
         {inst.parent_node}[{inst.key}]
       </code>
-      {' ▸ '}this {inst.definition}
+      {' ▸ '}this {inst.workflow}
     </div>
   )
 }
@@ -92,7 +92,7 @@ function useSubject(id: string): string {
 // Budgets shows each budget as name used/max, red when full.
 function Budgets({ detail }: { detail: WorkflowRunDetail }) {
   const used = detail.state?.budgets ?? {}
-  const items = detail.definition.nodes
+  const items = detail.workflow.nodes
     .filter((n) => n.budget && n.budget_max)
     .map((n) => ({ name: n.budget as string, max: n.budget_max as number }))
     .filter((b, i, all) => all.findIndex((x) => x.name === b.name) === i)

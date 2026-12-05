@@ -44,7 +44,7 @@ type apiFixture struct {
 	hub          *cp.Hub
 	clock        *sysmemory.Clock
 	workflowRuns *memory.WorkflowRuns
-	defs         *memory.Definitions
+	defs         *memory.Workflows
 	runs         core.NodeRunStore
 	maps         core.MapStore
 	jobEvents    core.JobEventStore
@@ -55,7 +55,7 @@ type apiFixture struct {
 
 func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
 	t.Helper()
-	f := &apiFixture{hub: cp.NewHub(), clock: sysmemory.NewClock(t0), workflowRuns: memory.NewWorkflowRuns(), defs: memory.NewDefinitions()}
+	f := &apiFixture{hub: cp.NewHub(), clock: sysmemory.NewClock(t0), workflowRuns: memory.NewWorkflowRuns(), defs: memory.NewWorkflows()}
 	pub := cp.NewPublishing(f.hub, nil)
 	f.runs = pub.NodeRuns(memory.NewNodeRuns())
 	f.maps = pub.Maps(memory.NewMaps())
@@ -66,7 +66,7 @@ func newAPIFixture(t *testing.T, front http.Handler) *apiFixture {
 	f.api = cp.NewAPI(cp.APIDeps{
 		Starter:       starterFunc(func(context.Context, core.StartRequest) (string, error) { return "x/1", nil }),
 		WorkflowRuns:  f.workflowRuns,
-		Definitions:   f.defs,
+		Workflows:     f.defs,
 		NodeRuns:      f.runs,
 		Maps:          f.maps,
 		JobEvents:     f.jobEvents,
@@ -99,7 +99,7 @@ func (f *apiFixture) get(t *testing.T, path string, out any) int {
 func (f *apiFixture) seed(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "demo", Hash: "h1",
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "demo", Hash: "h1",
 		Budgets: map[string]core.Budget{"fix": {Max: 3}},
 		Nodes: []core.NodeSpec{
 			{ID: "plan", Type: "agent", On: map[string]string{"done": "fan", "failed": "bad"}, Attrs: map[string]any{"role": "planner"}},
@@ -107,7 +107,7 @@ func (f *apiFixture) seed(t *testing.T) {
 			{ID: "end", Type: "end"},
 			{ID: "bad", Type: "end"},
 		}}))
-	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "demo/1", DefinitionName: "demo", DefinitionHash: "h1", Subject: "ABC-1", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0.Add(time.Minute)}))
+	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "demo/1", WorkflowName: "demo", WorkflowHash: "h1", Subject: "ABC-1", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0.Add(time.Minute)}))
 	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "demo/1", Node: "fan", Visits: map[string]int{"plan": 1, "fan": 1}, Budgets: map[string]int{"fix": 1}, Ports: map[string]string{"plan": "done"}}))
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, Port: "done", JobID: "demo/1/plan/1", StartedAt: t0, FinishedAt: t0.Add(time.Second)}))
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0.Add(2 * time.Second)}))
@@ -115,9 +115,9 @@ func (f *apiFixture) seed(t *testing.T) {
 		{Key: "T1", ChildID: "demo/1/fan/T1", Status: core.MapItemDone, Output: map[string]any{"ok": true}},
 		{Key: "T2", Needs: []string{"T1"}, Group: "org/api", ChildID: "demo/1/fan/T2", Status: core.MapItemRunning},
 	}}))
-	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "demo/1/fan/T1", DefinitionName: "task", DefinitionHash: "gone", ParentID: "demo/1", ParentNode: "fan", Key: "T1", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "demo/1/fan/T1", WorkflowName: "task", WorkflowHash: "gone", ParentID: "demo/1", ParentNode: "fan", Key: "T1", Status: core.WorkflowRunRunning, CreatedAt: t0}))
 	require.NoError(t, f.writer.Finish(ctx, "demo/1/fan/T1", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0.Add(time.Minute)}))
-	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "other/2", DefinitionName: "other", DefinitionHash: "h2", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "other/2", WorkflowName: "other", WorkflowHash: "h2", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	require.NoError(t, f.writer.Finish(ctx, "other/2", core.WorkflowRunEnd{Status: core.WorkflowRunFailed, Error: "boom", At: t0.Add(2 * time.Minute)}))
 	for seq := int64(1); seq <= 3; seq++ {
 		require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: "demo/1/plan/1", Seq: seq, Kind: "agent_message", Data: json.RawMessage(fmt.Sprintf(`{"n":%d}`, seq)), At: t0}))
@@ -137,7 +137,7 @@ func TestAPIStopWorkflowRun(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			ctx := context.Background()
 			workflowRuns := memory.NewWorkflowRuns()
-			require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "i/1", DefinitionName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+			require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "i/1", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
 			api := cp.NewAPI(cp.APIDeps{WorkflowRuns: workflowRuns, Stopper: stopper(func(ctx context.Context, got, id string) error {
 				require.Equal(t, action, got)
 				switch id {
@@ -176,7 +176,7 @@ func TestAPIStartWorkflowRun(t *testing.T) {
 	var got core.StartRequest
 	api := cp.NewAPI(cp.APIDeps{Starter: starterFunc(func(_ context.Context, r core.StartRequest) (string, error) {
 		got = r
-		switch r.Definition {
+		switch r.Workflow {
 		case "nope":
 			return "", fmt.Errorf("x: %w", core.ErrNotFound)
 		case "bad":
@@ -184,21 +184,21 @@ func TestAPIStartWorkflowRun(t *testing.T) {
 		case "boom":
 			return "", errors.New("boom")
 		}
-		return r.Definition + "/1234", nil
+		return r.Workflow + "/1234", nil
 	})}, cp.APIConfig{Username: "admin", Password: "pw"})
 	for _, tc := range []struct {
 		name, user, pass, method, body string
 		code                           int
 	}{
-		{"ok", "admin", "pw", http.MethodPost, `{"definition":"smoke","subject":"s","input":{"k":"v"}}`, http.StatusCreated},
-		{"no auth", "", "", http.MethodPost, `{"definition":"smoke"}`, http.StatusUnauthorized},
-		{"bad password", "admin", "x", http.MethodPost, `{"definition":"smoke"}`, http.StatusUnauthorized},
-		{"bad user", "root", "pw", http.MethodPost, `{"definition":"smoke"}`, http.StatusUnauthorized},
+		{"ok", "admin", "pw", http.MethodPost, `{"workflow":"smoke","subject":"s","input":{"k":"v"}}`, http.StatusCreated},
+		{"no auth", "", "", http.MethodPost, `{"workflow":"smoke"}`, http.StatusUnauthorized},
+		{"bad password", "admin", "x", http.MethodPost, `{"workflow":"smoke"}`, http.StatusUnauthorized},
+		{"bad user", "root", "pw", http.MethodPost, `{"workflow":"smoke"}`, http.StatusUnauthorized},
 		{"bad json", "admin", "pw", http.MethodPost, `{`, http.StatusBadRequest},
-		{"no definition", "admin", "pw", http.MethodPost, `{}`, http.StatusBadRequest},
-		{"unknown", "admin", "pw", http.MethodPost, `{"definition":"nope"}`, http.StatusNotFound},
-		{"invalid input", "admin", "pw", http.MethodPost, `{"definition":"bad"}`, http.StatusBadRequest},
-		{"error", "admin", "pw", http.MethodPost, `{"definition":"boom"}`, http.StatusInternalServerError},
+		{"no workflow", "admin", "pw", http.MethodPost, `{}`, http.StatusBadRequest},
+		{"unknown", "admin", "pw", http.MethodPost, `{"workflow":"nope"}`, http.StatusNotFound},
+		{"invalid input", "admin", "pw", http.MethodPost, `{"workflow":"bad"}`, http.StatusBadRequest},
+		{"error", "admin", "pw", http.MethodPost, `{"workflow":"boom"}`, http.StatusInternalServerError},
 		{"put", "admin", "pw", http.MethodPut, ``, http.StatusMethodNotAllowed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -211,14 +211,14 @@ func TestAPIStartWorkflowRun(t *testing.T) {
 			require.Equal(t, tc.code, rr.Code, rr.Body.String())
 		})
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/workflow-runs", bytes.NewBufferString(`{"definition":"smoke","subject":"s","input":{"k":"v"}}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/workflow-runs", bytes.NewBufferString(`{"workflow":"smoke","subject":"s","input":{"k":"v"}}`))
 	req.SetBasicAuth("admin", "pw")
 	rr := httptest.NewRecorder()
 	api.ServeHTTP(rr, req)
 	var res cp.StartResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &res))
 	require.Equal(t, "smoke/1234", res.ID)
-	require.Equal(t, core.StartRequest{Definition: "smoke", Subject: "s", Input: map[string]any{"k": "v"}}, got)
+	require.Equal(t, core.StartRequest{Workflow: "smoke", Subject: "s", Input: map[string]any{"k": "v"}}, got)
 
 	noPass := cp.NewAPI(cp.APIDeps{}, cp.APIConfig{Username: "admin"})
 	req = httptest.NewRequest(http.MethodPost, "/api/workflow-runs", nil)
@@ -237,7 +237,7 @@ func TestAPIListWorkflowRuns(t *testing.T) {
 	}{
 		{"roots, most recent first", "", []string{"other/2", "demo/1"}},
 		{"status", "?status=running", []string{"demo/1"}},
-		{"definition", "?definition=other", []string{"other/2"}},
+		{"workflow", "?workflow=other", []string{"other/2"}},
 		{"children of a parent", "?parent=demo/1", []string{"demo/1/fan/T1"}},
 		{"none", "?status=success", []string{}},
 	} {
@@ -271,14 +271,14 @@ func TestAPIGetWorkflowRun(t *testing.T) {
 	require.Equal(t, map[string]int{"fix": 1}, d.State.Budgets)
 	require.Equal(t, "done", d.State.Ports["plan"])
 
-	require.Equal(t, "demo", d.Definition.Name)
-	require.Len(t, d.Definition.Nodes, 4)
-	fan := d.Definition.Nodes[1]
+	require.Equal(t, "demo", d.Workflow.Name)
+	require.Len(t, d.Workflow.Nodes, 4)
+	fan := d.Workflow.Nodes[1]
 	require.Equal(t, cp.NodeView{ID: "fan", Type: "map", Ports: []string{"done", "exhausted", "invalid"}, Budget: "fix", BudgetMax: 3, Attrs: map[string]any{"run": "task"}}, fan)
 	require.Equal(t, []cp.EdgeView{
 		{From: "plan", Port: "done", To: "fan"}, {From: "plan", Port: "failed", To: "bad"},
 		{From: "fan", Port: "done", To: "end"}, {From: "fan", Port: "invalid", To: "bad"},
-	}, d.Definition.Edges, "ports without a target have no edge")
+	}, d.Workflow.Edges, "ports without a target have no edge")
 
 	require.Len(t, d.NodeRuns, 2)
 	require.Equal(t, "plan", d.NodeRuns[0].Node)
@@ -291,14 +291,14 @@ func TestAPIGetWorkflowRun(t *testing.T) {
 	require.Equal(t, []string{}, d.Maps[0].Items[0].Needs)
 	require.Equal(t, cp.MapItemView{Key: "T2", Needs: []string{"T1"}, Group: "org/api", ChildID: "demo/1/fan/T2", Status: "running"}, d.Maps[0].Items[1])
 
-	// a child whose definition is unknown still renders (empty graph), without state
+	// a child whose workflow is unknown still renders (empty graph), without state
 	var child cp.WorkflowRunDetail
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/"+url.PathEscape("demo/1/fan/T1"), &child))
 	require.Equal(t, "success", child.WorkflowRun.Status)
 	require.Equal(t, "demo/1", child.WorkflowRun.ParentID)
 	require.Nil(t, child.State)
-	require.Equal(t, "task", child.Definition.Name)
-	require.Empty(t, child.Definition.Nodes)
+	require.Equal(t, "task", child.Workflow.Name)
+	require.Empty(t, child.Workflow.Nodes)
 	require.Empty(t, child.NodeRuns)
 	require.Empty(t, child.Maps)
 
@@ -544,56 +544,56 @@ func TestAPIStreamJob(t *testing.T) {
 
 func TestAPIStoreErrors(t *testing.T) {
 	boom := errors.New("boom")
-	inst := core.WorkflowRun{ID: "x", DefinitionHash: "h", Status: core.WorkflowRunRunning}
+	inst := core.WorkflowRun{ID: "x", WorkflowHash: "h", Status: core.WorkflowRunRunning}
 	for _, tc := range []struct {
 		name, path string
-		setup      func(i *mocks.MockWorkflowRunReader, d *mocks.MockDefinitionStore, r *mocks.MockNodeRunStore, m *mocks.MockMapStore, e *mocks.MockJobEventStore)
+		setup      func(i *mocks.MockWorkflowRunReader, d *mocks.MockWorkflowStore, r *mocks.MockNodeRunStore, m *mocks.MockMapStore, e *mocks.MockJobEventStore)
 	}{
-		{"list", "/api/workflow-runs", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+		{"list", "/api/workflow-runs", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
 			i.EXPECT().List(gomock.Any(), gomock.Any()).Return(nil, boom)
 		}},
-		{"list state", "/api/workflow-runs", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+		{"list state", "/api/workflow-runs", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
 			i.EXPECT().List(gomock.Any(), gomock.Any()).Return([]core.WorkflowRun{inst}, nil)
 			i.EXPECT().State(gomock.Any(), "x").Return(core.WorkflowRunState{}, boom)
 		}},
-		{"get", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+		{"get", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
 			i.EXPECT().Get(gomock.Any(), "x").Return(core.WorkflowRun{}, boom)
 		}},
-		{"state", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+		{"state", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
 			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
 			i.EXPECT().State(gomock.Any(), "x").Return(core.WorkflowRunState{}, boom)
 		}},
-		{"definition", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, d *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+		{"workflow", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, d *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
 			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
 			i.EXPECT().State(gomock.Any(), "x").Return(core.WorkflowRunState{}, core.ErrNotFound)
-			d.EXPECT().Get(gomock.Any(), "h").Return(core.Definition{}, boom)
+			d.EXPECT().Get(gomock.Any(), "h").Return(core.Workflow{}, boom)
 		}},
-		{"node runs", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, d *mocks.MockDefinitionStore, r *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+		{"node runs", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, d *mocks.MockWorkflowStore, r *mocks.MockNodeRunStore, _ *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
 			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
 			i.EXPECT().State(gomock.Any(), "x").Return(core.WorkflowRunState{}, core.ErrNotFound)
-			d.EXPECT().Get(gomock.Any(), "h").Return(core.Definition{}, nil)
+			d.EXPECT().Get(gomock.Any(), "h").Return(core.Workflow{}, nil)
 			r.EXPECT().List(gomock.Any(), "x").Return(nil, boom)
 		}},
-		{"maps", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, d *mocks.MockDefinitionStore, r *mocks.MockNodeRunStore, m *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
+		{"maps", "/api/workflow-runs/x", func(i *mocks.MockWorkflowRunReader, d *mocks.MockWorkflowStore, r *mocks.MockNodeRunStore, m *mocks.MockMapStore, _ *mocks.MockJobEventStore) {
 			i.EXPECT().Get(gomock.Any(), "x").Return(inst, nil)
 			i.EXPECT().State(gomock.Any(), "x").Return(core.WorkflowRunState{}, core.ErrNotFound)
-			d.EXPECT().Get(gomock.Any(), "h").Return(core.Definition{}, nil)
+			d.EXPECT().Get(gomock.Any(), "h").Return(core.Workflow{}, nil)
 			r.EXPECT().List(gomock.Any(), "x").Return(nil, nil)
 			m.EXPECT().List(gomock.Any(), "x").Return(nil, boom)
 		}},
-		{"job events", "/api/jobs/x/events", func(_ *mocks.MockWorkflowRunReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
+		{"job events", "/api/jobs/x/events", func(_ *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
 			e.EXPECT().After(gomock.Any(), "x", int64(0)).Return(nil, boom)
 		}},
-		{"job stream", "/api/jobs/x/stream", func(_ *mocks.MockWorkflowRunReader, _ *mocks.MockDefinitionStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
+		{"job stream", "/api/jobs/x/stream", func(_ *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
 			e.EXPECT().After(gomock.Any(), "x", int64(0)).Return(nil, boom)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			i, d, r := mocks.NewMockWorkflowRunReader(ctrl), mocks.NewMockDefinitionStore(ctrl), mocks.NewMockNodeRunStore(ctrl)
+			i, d, r := mocks.NewMockWorkflowRunReader(ctrl), mocks.NewMockWorkflowStore(ctrl), mocks.NewMockNodeRunStore(ctrl)
 			m, e := mocks.NewMockMapStore(ctrl), mocks.NewMockJobEventStore(ctrl)
 			tc.setup(i, d, r, m, e)
-			api := cp.NewAPI(cp.APIDeps{WorkflowRuns: i, Definitions: d, NodeRuns: r, Maps: m, JobEvents: e, Broadcaster: cp.NewHub()},
+			api := cp.NewAPI(cp.APIDeps{WorkflowRuns: i, Workflows: d, NodeRuns: r, Maps: m, JobEvents: e, Broadcaster: cp.NewHub()},
 				cp.APIConfig{Username: "admin", Password: "pw"})
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 			req.SetBasicAuth("admin", "pw")
@@ -685,12 +685,12 @@ func (f *apiFixture) seedAttention(t *testing.T) {
 	ctx := context.Background()
 	wait := core.NodeSpec{ID: "human", Type: "wait"}
 	work := core.NodeSpec{ID: "build", Type: "check"}
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{wait, work}}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{wait, work}}))
 	running := func(id, parent, key string) {
-		inst := core.WorkflowRun{ID: id, DefinitionName: "kid", DefinitionHash: "hk", ParentID: parent, Key: key, Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}
+		inst := core.WorkflowRun{ID: id, WorkflowName: "kid", WorkflowHash: "hk", ParentID: parent, Key: key, Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}
 		if parent == "" {
-			inst.DefinitionName, inst.DefinitionHash = "root", "hr"
+			inst.WorkflowName, inst.WorkflowHash = "root", "hr"
 		}
 		require.NoError(t, f.writer.Create(ctx, inst))
 	}
@@ -770,9 +770,9 @@ func TestAPIAttentionEnded(t *testing.T) {
 func TestAPIAttentionFailed(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	ctx := context.Background()
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "implement", Type: "map"}, {ID: "agent", Type: "agent"}}}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "implement", Type: "map"}, {ID: "agent", Type: "agent"}}}))
 	failed := func(id, parent, key string, at time.Duration, failure *core.Failure) {
-		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, DefinitionName: "d", DefinitionHash: "h", ParentID: parent, Key: key,
+		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, WorkflowName: "d", WorkflowHash: "h", ParentID: parent, Key: key,
 			Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 		if failure != nil {
 			require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: id, Node: "bad", Failure: failure}))
@@ -832,13 +832,13 @@ func TestAPIAttentionFailed(t *testing.T) {
 func TestAPIArchive(t *testing.T) {
 	ctx := context.Background()
 	workflowRuns := memory.NewWorkflowRuns()
-	require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "a/1", DefinitionName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "a/1", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	require.NoError(t, workflowRuns.Finish(ctx, "a/1", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
-	require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "a/1/m/k", DefinitionName: "t", ParentID: "a/1", ParentNode: "m", Key: "k", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+	require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "a/1/m/k", WorkflowName: "t", ParentID: "a/1", ParentNode: "m", Key: "k", Status: core.WorkflowRunRunning, CreatedAt: t0}))
 	require.NoError(t, workflowRuns.Finish(ctx, "a/1/m/k", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
-	require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "run/1", DefinitionName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, workflowRuns.Create(ctx, core.WorkflowRun{ID: "run/1", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	cfg := cp.APIConfig{Username: "admin", Password: "pw"}
-	api := cp.NewAPI(cp.APIDeps{WorkflowRuns: workflowRuns, Definitions: memory.NewDefinitions(), NodeRuns: memory.NewNodeRuns(), Maps: memory.NewMaps(), Jobs: memory.NewJobs(), Subscriptions: memory.NewSubscriptions(),
+	api := cp.NewAPI(cp.APIDeps{WorkflowRuns: workflowRuns, Workflows: memory.NewWorkflows(), NodeRuns: memory.NewNodeRuns(), Maps: memory.NewMaps(), Jobs: memory.NewJobs(), Subscriptions: memory.NewSubscriptions(),
 		Archiver: cp.NewArchiveService(workflowRuns, workflowRuns)}, cfg)
 	call := func(h http.Handler, method, path string, out any) int {
 		req := httptest.NewRequest(method, path, nil)
@@ -891,8 +891,8 @@ func TestAPIArchive(t *testing.T) {
 func TestAPIAttentionBeforeSubscribe(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	ctx := context.Background()
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
-	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "i/1", DefinitionName: "kid", DefinitionHash: "hk", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
+	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "i/1", WorkflowName: "kid", WorkflowHash: "hk", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "i/1", Node: "build",
 		Failure: &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "boom"}}))
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "i/1", NodeID: "human", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0}))
@@ -916,8 +916,8 @@ func TestAPIAttentionBeforeSubscribe(t *testing.T) {
 func TestAPIAttentionAfterSubscription(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	ctx := context.Background()
-	require.NoError(t, f.defs.Put(ctx, core.Definition{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
-	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "i/1", DefinitionName: "kid", DefinitionHash: "hk", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
+	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "i/1", WorkflowName: "kid", WorkflowHash: "hk", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "i/1", Node: "build",
 		Failure: &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "boom"}}))
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "i/1", NodeID: "human", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0, Subscribed: true}))

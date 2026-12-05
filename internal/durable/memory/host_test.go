@@ -18,7 +18,7 @@ import (
 )
 
 func TestContract(t *testing.T) {
-	contracttest.RunDurable(t, func(t *testing.T, wf core.Workflow) core.WorkflowHost {
+	contracttest.RunDurable(t, func(t *testing.T, wf core.WorkflowFunc) core.WorkflowHost {
 		h := memory.NewHost(sys.NewClock(), wf)
 		t.Cleanup(func() { _ = h.Close(context.Background()) })
 		return h
@@ -38,7 +38,7 @@ func wait(t *testing.T, h *memory.Host, id string) {
 
 // counterWorkflow runs three steps, a recv and a send; it records live
 // executions of each step in calls.
-func counterWorkflow(calls map[string]int, results chan<- int) core.Workflow {
+func counterWorkflow(calls map[string]int, results chan<- int) core.WorkflowFunc {
 	return func(ctx context.Context, d core.Durable, in core.RunInput) error {
 		sum := 0
 		for i := range 3 {

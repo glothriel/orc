@@ -26,7 +26,7 @@ type harness struct {
 	t     *testing.T
 	ctx   context.Context //nolint:containedctx // test lifetime
 	clock *sysmem.Clock
-	defs  *storemem.Definitions
+	defs  *storemem.Workflows
 	inst  *storemem.WorkflowRuns
 	runs  *storemem.NodeRuns
 	maps  *storemem.Maps
@@ -46,7 +46,7 @@ func newHarness(t *testing.T, opts ...option) *harness {
 		t:         t,
 		ctx:       context.Background(),
 		clock:     sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
-		defs:      storemem.NewDefinitions(),
+		defs:      storemem.NewWorkflows(),
 		inst:      storemem.NewWorkflowRuns(),
 		runs:      storemem.NewNodeRuns(),
 		maps:      storemem.NewMaps(),
@@ -72,7 +72,7 @@ func newHarness(t *testing.T, opts ...option) *harness {
 	return h
 }
 
-func (h *harness) put(defs ...core.Definition) {
+func (h *harness) put(defs ...core.Workflow) {
 	for _, d := range defs {
 		require.NoError(h.t, h.defs.Put(h.ctx, d))
 	}
@@ -82,7 +82,7 @@ func (h *harness) start(id, defName string, input map[string]any) {
 	h.t.Helper()
 	def, err := h.defs.Latest(h.ctx, defName)
 	require.NoError(h.t, err)
-	require.NoError(h.t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: id, DefinitionHash: def.Hash, Input: input, Subject: "jira:ABC-1"}))
+	require.NoError(h.t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: id, WorkflowHash: def.Hash, Input: input, Subject: "jira:ABC-1"}))
 }
 
 func (h *harness) wait(id string) core.WorkflowRun {
@@ -203,10 +203,10 @@ func (waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest) (c
 	}
 }
 
-// ---- definition builders ---------------------------------------------
+// ---- workflow builders ---------------------------------------------
 
-func def(name string, nodes ...core.NodeSpec) core.Definition {
-	return core.Definition{Name: name, Hash: "hash-" + name, Version: 1, Nodes: nodes}
+func def(name string, nodes ...core.NodeSpec) core.Workflow {
+	return core.Workflow{Name: name, Hash: "hash-" + name, Version: 1, Nodes: nodes}
 }
 
 func n(id, typ string, on map[string]string, attrs map[string]any) core.NodeSpec {

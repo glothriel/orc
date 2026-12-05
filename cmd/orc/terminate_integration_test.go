@@ -20,9 +20,9 @@ import (
 	ghfake "orc/internal/integrations/github/fake"
 )
 
-// parkedDefinition works in a worktree on an edge, then waits for the
+// parkedWorkflow works in a worktree on an edge, then waits for the
 // merge of a pull request.
-const parkedDefinition = `version: 1
+const parkedWorkflow = `version: 1
 name: parked
 input: { type: object, required: [n] }
 workspace: { repo: org/api, branch: "parked/{{input.n}}", from: main }
@@ -40,9 +40,9 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-// fanoutDefinition runs slow children in parallel, each with a long check
+// fanoutWorkflow runs slow children in parallel, each with a long check
 // running on the edge.
-const fanoutDefinition = `version: 1
+const fanoutWorkflow = `version: 1
 name: fanout
 nodes:
   fan:
@@ -56,7 +56,7 @@ nodes:
   bad: { type: end, status: failed }
 `
 
-const slowDefinition = `version: 1
+const slowWorkflow = `version: 1
 name: slow
 input: { type: object, required: [key] }
 workspace: { repo: org/api, branch: "slow/{{input.key}}", from: main }

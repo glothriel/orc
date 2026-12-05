@@ -1,4 +1,4 @@
-// The Graph tab: the definition laid out top-down, colored by what
+// The Graph tab: the workflow laid out top-down, colored by what
 // happened (legend), with the visits of a clicked node beside it.
 import { useEffect, useMemo, useState } from 'react'
 import type { WorkflowRunDetail } from '../api'
@@ -74,7 +74,7 @@ function GraphSVG({ detail, lay, selected, onSelect }: { detail: WorkflowRunDeta
       {lay.nodes.map((b) => {
         const n = info.nodes.get(b.id)
         if (!n) return null
-        const kind = detail.definition.nodes.find((x) => x.id === b.id)?.type ?? ''
+        const kind = detail.workflow.nodes.find((x) => x.id === b.id)?.type ?? ''
         return (
           <g key={b.id} className={'gn ' + n.state} onClick={() => onSelect(b.id)}>
             <title>{`${b.id} (${kind})`}</title>
@@ -107,19 +107,19 @@ export function GraphView({ detail }: { detail: WorkflowRunDetail }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [lay, setLay] = useState<{ key: string; layout: Layout } | null>(null)
   // laid out once per graph shape, not on every status change
-  const key = layoutKey(detail.definition)
+  const key = layoutKey(detail.workflow)
   useEffect(() => {
     let cancelled = false
-    layout(detail.definition).then((l) => {
+    layout(detail.workflow).then((l) => {
       if (!cancelled) setLay({ key, layout: l })
     })
     return () => {
       cancelled = true
     }
-    // the definition object changes on every update; key captures its shape
+    // the workflow object changes on every update; key captures its shape
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  const node = selected ? detail.definition.nodes.find((n) => n.id === selected) : undefined
+  const node = selected ? detail.workflow.nodes.find((n) => n.id === selected) : undefined
   return (
     <>
       <Legend />

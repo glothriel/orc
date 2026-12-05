@@ -38,7 +38,7 @@ Select the issue created/updated and comment created/updated events, with the sa
 
 ## 4. projects.yaml
 
-`repos.catalog` and the Jira workflows need to know which repositories a Jira project concerns. Put `projects.yaml` next to the workflow definitions (it is not a definition):
+`repos.catalog` and the Jira workflows need to know which repositories a Jira project concerns. Put `projects.yaml` next to the workflows (it is not a workflow):
 
 ```yaml
 # Jira project key -> repositories

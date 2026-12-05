@@ -67,7 +67,7 @@ type execution struct {
 var errCancelled = errors.New("workflow cancelled")
 
 // New creates the DBOS context and registers wf. Call Launch before Start.
-func New(ctx context.Context, cfg Config, wf core.Workflow) (*Host, error) {
+func New(ctx context.Context, cfg Config, wf core.WorkflowFunc) (*Host, error) {
 	if cfg.ApplicationVersion == "" {
 		cfg.ApplicationVersion = "orc-v1"
 	}

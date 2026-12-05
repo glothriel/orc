@@ -74,7 +74,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	go func() { _ = f.edges.Serve(ctx, f.registry); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	require.NoError(t, f.insts.Create(f.ctx, core.WorkflowRun{ID: "i", DefinitionName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+	require.NoError(t, f.insts.Create(f.ctx, core.WorkflowRun{ID: "i", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, JobID: "i/plan/1",
 		Output: map[string]any{"session_id": "s1", "chat_session_id": "snap1"}}))
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "wait", Visit: 1, Status: core.NodeRunRunning}))

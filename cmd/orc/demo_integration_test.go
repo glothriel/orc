@@ -174,7 +174,7 @@ func newFlowFixture(t *testing.T) *demoFixture {
 	return f
 }
 
-// configure writes orc.yaml (definitions dir defs, a free HTTP port, the
+// configure writes orc.yaml (workflows dir defs, a free HTTP port, the
 // fakes) and edge.yaml (repos from f.remotes, fakeagent with f.scenario),
 // loads both and connects the fakes' webhooks when webhooks is set.
 func (f *demoFixture) configure(defs, repos, jql string, webhooks bool) {
@@ -190,7 +190,7 @@ func (f *demoFixture) configure(defs, repos, jql string, webhooks bool) {
 	}
 	orcYAML := filepath.Join(f.dir, "orc.yaml")
 	require.NoError(t, os.WriteFile(orcYAML, []byte(fmt.Sprintf(`data_dir: data
-definitions_dir: %s
+workflows_dir: %s
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github: { api_url: %q, token_env: DEMO_GH_TOKEN, bot_login: orc-bot, webhook_secret_env: DEMO_GH_SECRET, repos: [%s], poll_interval: %s }
@@ -302,7 +302,7 @@ func (f *demoFixture) start() string {
 	f.jira.AddLabel("DEMO-1", "agent")
 	var id string
 	require.Eventually(f.t, func() bool {
-		list, err := f.db().db.WorkflowRuns().List(f.ctx, core.WorkflowRunFilter{Definition: "demo"})
+		list, err := f.db().db.WorkflowRuns().List(f.ctx, core.WorkflowRunFilter{Workflow: "demo"})
 		require.NoError(f.t, err)
 		if len(list) == 1 {
 			id = list[0].ID

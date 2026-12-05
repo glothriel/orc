@@ -28,7 +28,7 @@ export function visitInfo(d: WorkflowRunDetail): VisitInfo {
   const f = running ? d.state?.failure : undefined
   const a = attentionOf(d.workflow_run)
   const nodes = new Map<string, NodeInfo>()
-  for (const n of d.definition.nodes) {
+  for (const n of d.workflow.nodes) {
     const vs = runs.get(n.id) ?? []
     const last = vs[vs.length - 1]
     const info: NodeInfo = { state: 'none', visits: vs.length, fails: 0, current: false }

@@ -3,5 +3,5 @@ rule8-references.yaml:5: budget "b": reset_on node "nobody" does not exist
 rule8-references.yaml:11: node "dev": role file prompts/tester.md does not exist
 rule8-references.yaml:12: node "dev": prompt file prompts/missing.md does not exist
 rule8-references.yaml:13: node "dev": result $ref schemas/nope.json does not exist
-rule8-references.yaml:19: node "fan": run: definition "no-such-flow" does not exist
+rule8-references.yaml:19: node "fan": run: workflow "no-such-flow" does not exist
 rule8-references.yaml:20: node "fan": budget "missing" does not exist

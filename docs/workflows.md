@@ -1,30 +1,30 @@
 # Writing workflows
 
-A **workflow definition** is one YAML file in the definitions directory. orc
+A **workflow** is one YAML file in the workflows directory. orc
 runs it as a graph of **nodes**: each node does one thing (an agent turn, a
 check, a GitHub call, a wait for an event, ...) and leaves through a **port**;
 `on` maps ports to the next node. This page documents the file. The node
 types are in [nodes/](nodes/README.md), events in [events.md](events.md), the
 internals in [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md).
 
-Check a definition (or a whole directory) without running anything:
+Check a workflow (or a whole directory) without running anything:
 
 ```sh
-orc validate path/to/definitions        # every definition in the directory
-orc validate path/to/definitions/task.yaml
+orc validate path/to/workflows        # every workflow in the directory
+orc validate path/to/workflows/task.yaml
 ```
 
 Problems are printed as `file:line: message`.
 
-## The definitions directory
+## The workflows directory
 
 ```
-definitions/
-  task.yaml          one definition per file; the name equals the file name
+workflows/
+  task.yaml          one workflow per file; the name equals the file name
   prompts/           text files (referenced by templates and nodes)
   schemas/           JSON schemas (input, agent results)
   lib/               JavaScript helpers, available in templates and scripts
-  projects.yaml      Jira project -> repositories (not a definition)
+  projects.yaml      Jira project -> repositories (not a workflow)
 ```
 
 `projects.yaml` maps a Jira project key to a list of repositories
@@ -32,7 +32,7 @@ definitions/
 
 ### Hash pinning
 
-The hash of a definition covers its YAML **and every file** under
+The hash of a workflow covers its YAML **and every file** under
 `prompts/`, `schemas/`, `lib/` plus `projects.yaml`. When you change any of
 them, new workflow runs start with the new hash; **a running workflow run stays
 pinned to the hash it started with** and never sees the change. To move an
@@ -85,7 +85,7 @@ starts; every node must be reachable from it.
 | `on` | string | yes | An [event type](events.md#event-types). |
 | `match` | mapping | no | Filter on the event, see [match syntax](events.md#match). Values may be templates; `event` is the only name in scope. |
 
-When a matching event arrives and the definition has **no running workflow run
+When a matching event arrives and the workflow has **no running workflow run
 for the same subject** (e.g. `jira:ABC-1`), orc starts one. The workflow run
 `input` is `{ subject, event }`: `input.subject` is the event subject and
 `input.event` the whole [event](events.md#the-event) (`input.event.data.*`).
@@ -95,7 +95,7 @@ a second workflow run. The event that started a workflow run counts as consumed:
 no `wait` of that workflow run takes it.
 
 WorkflowRuns can also be started with `POST /api/workflow-runs` or the UI, with an
-input of your own; such definitions may omit `trigger`.
+input of your own; such workflows may omit `trigger`.
 
 ### Node ids
 
@@ -111,7 +111,7 @@ Every node has these keys; the rest depend on the `type`.
 | `on` | mapping port -> node id | per type | Where each port leads. A port the node type has and `on` and `defaults.on` both omit is an error. |
 | `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
 | `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
-| `workspace` | mapping | no | Overrides the definition's workspace for this node (edge nodes only; other types reject it). |
+| `workspace` | mapping | no | Overrides the workflow's workspace for this node (edge nodes only; other types reject it). |
 
 ### Ports
 
@@ -276,7 +276,7 @@ the node it was in.
 ## Workspace
 
 An edge node runs in a **workspace**: one or more repositories, each either
-writable on a branch or read-only. The definition sets a default; a node may
+writable on a branch or read-only. The workflow sets a default; a node may
 override it. All values are templates.
 
 ```yaml
@@ -319,7 +319,7 @@ with these keys:
 Rules:
 
 - A node that names repositories (`repo` or `repos`) **replaces** the
-  definition's set; other keys (such as `mode`) are merged.
+  workflow's set; other keys (such as `mode`) are merged.
 - With one repository the agent works in the worktree itself; with several, in
   a directory holding each as `<org>__<repo>`. In both cases `ORC_WORKSPACE`
   names a directory with every repository as `<org>__<repo>`, for the agent

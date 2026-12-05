@@ -161,7 +161,7 @@ func TestFetchAndDiff(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestFetchCI: the snapshot carries the GitHub Actions result of the head
+// TestFetchCI: the snapshot carries the GitHub workflow run result of the head
 // commit; runs of other commits are ignored, every page of runs is read,
 // and a run does not update the pull request.
 func TestFetchCI(t *testing.T) {

@@ -19,7 +19,7 @@ import (
 func TestEndAndScriptPorts(t *testing.T) {
 	tests := []struct {
 		name       string
-		def        core.Definition
+		def        core.Workflow
 		input      map[string]any
 		wantStatus core.WorkflowRunStatus
 		wantOutput map[string]any
@@ -29,7 +29,7 @@ func TestEndAndScriptPorts(t *testing.T) {
 	}{
 		{
 			name: "end success renders output",
-			def: func() core.Definition {
+			def: func() core.Workflow {
 				d := def("d", script("a", `return { port: "next", vars: { x: input.n * 2 }, output: { hello: "world" } }`, on("next", "done", "failed", "bad")),
 					end("done"), endFailed("bad"))
 				d.Output = map[string]any{"x": "{{vars.x}}", "hello": "{{nodes.a.output.hello}}"}
@@ -104,7 +104,7 @@ func TestEndAndScriptPorts(t *testing.T) {
 		},
 		{
 			name: "output render error fails the workflow run",
-			def: func() core.Definition {
+			def: func() core.Workflow {
 				d := def("d", end("done"))
 				d.Output = map[string]any{"x": "{{nope.x}}"}
 				return d
@@ -117,7 +117,7 @@ func TestEndAndScriptPorts(t *testing.T) {
 			name:       "no nodes",
 			def:        def("d"),
 			wantStatus: core.WorkflowRunFailed,
-			wantErr:    "definition has no nodes",
+			wantErr:    "workflow has no nodes",
 		},
 	}
 	for _, tt := range tests {
@@ -142,16 +142,16 @@ func TestEndAndScriptPorts(t *testing.T) {
 	}
 }
 
-func TestUnknownDefinition(t *testing.T) {
+func TestUnknownWorkflow(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "c", DefinitionHash: "missing", ParentID: "p", Key: "k"}))
+	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "c", WorkflowHash: "missing", ParentID: "p", Key: "k"}))
 	done, err := h.host.Done("c")
 	require.NoError(t, err)
 	<-done
 	msgs := h.childMessages("p")
 	require.Len(t, msgs, 1)
 	require.Equal(t, core.WorkflowRunFailed, msgs[0].Status)
-	require.Contains(t, msgs[0].Error, "load definition")
+	require.Contains(t, msgs[0].Error, "load workflow")
 }
 
 func TestSet(t *testing.T) {
@@ -218,7 +218,7 @@ func TestStepFuse(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.types.Register("loop", loop))
 	h.put(def("d", n("a", "loop", on("again", "a"), nil)))
-	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "i", DefinitionHash: "hash-d", ParentID: "p", Key: "k"}))
+	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "i", WorkflowHash: "hash-d", ParentID: "p", Key: "k"}))
 	inst := h.wait("i")
 	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	require.Contains(t, inst.Error, core.ErrStepLimit.Error())
@@ -349,7 +349,7 @@ func TestWaitFailedWhenWaiterFails(t *testing.T) {
 func TestParentLearnsEveryEnding(t *testing.T) {
 	tests := []struct {
 		name       string
-		def        core.Definition
+		def        core.Workflow
 		wantStatus core.WorkflowRunStatus
 	}{
 		{"success", def("d", end("done")), core.WorkflowRunSuccess},
@@ -360,7 +360,7 @@ func TestParentLearnsEveryEnding(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.put(tt.def)
-			require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "p/m/k", DefinitionHash: "hash-d", ParentID: "p", ParentNode: "m", Key: "k"}))
+			require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "p/m/k", WorkflowHash: "hash-d", ParentID: "p", ParentNode: "m", Key: "k"}))
 			inst := h.wait("p/m/k")
 			require.Equal(t, tt.wantStatus, inst.Status)
 			msgs := h.childMessages("p")
@@ -370,13 +370,13 @@ func TestParentLearnsEveryEnding(t *testing.T) {
 	}
 }
 
-// TestNondeterminism changes the definition behind a hash while an
+// TestNondeterminism changes the workflow behind a hash while an
 // workflow run is suspended: the replay diverges, the workflow run fails and the
 // parent is notified.
 func TestNondeterminism(t *testing.T) {
 	h := newHarness(t)
 	h.put(def("d", n("w", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}), end("done")))
-	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "c", DefinitionHash: "hash-d", ParentID: "p", Key: "k"}))
+	require.NoError(t, h.host.Start(h.ctx, core.RunInput{WorkflowRunID: "c", WorkflowHash: "hash-d", ParentID: "p", Key: "k"}))
 	h.idle()
 	h.host.Crash()
 	// a different graph under the same hash
@@ -417,9 +417,9 @@ func (h *harness) snapshot(root string) string {
 	return string(b)
 }
 
-// crashDefinition exercises every core node type, a budget, set and a map
+// crashWorkflow exercises every core node type, a budget, set and a map
 // with needs.
-func crashDefinitions() []core.Definition {
+func crashWorkflows() []core.Workflow {
 	child := def("child",
 		script("work", `return { port: input.fail ? "fail" : "ok", output: input.key + ":" + Object.keys(input.up || {}).join(",") }`,
 			on("ok", "done", "fail", "bad", "failed", "bad")),
@@ -441,7 +441,7 @@ func crashDefinitions() []core.Definition {
 		end("done"), endFailed("bad"))
 	parent.Budgets = map[string]core.Budget{"loop": {Max: 2}}
 	parent.Output = map[string]any{"d": "{{nodes.fan.results.d.value}}"}
-	return []core.Definition{child, parent}
+	return []core.Workflow{child, parent}
 }
 
 // TestCrashAfterEveryStep: a crash after any journal entry of the root
@@ -450,7 +450,7 @@ func crashDefinitions() []core.Definition {
 func TestCrashAfterEveryStep(t *testing.T) {
 	goEvent := core.Event{Type: "go", Data: map[string]any{}}
 	clean := newHarness(t)
-	clean.put(crashDefinitions()...)
+	clean.put(crashWorkflows()...)
 	clean.event("p", "w", 1, goEvent)
 	inst := clean.run("p", "parent", nil)
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
@@ -462,7 +462,7 @@ func TestCrashAfterEveryStep(t *testing.T) {
 	for i := range journal {
 		t.Run(fmt.Sprintf("%02d %s", i, journal[i]), func(t *testing.T) {
 			h := newHarness(t)
-			h.put(crashDefinitions()...)
+			h.put(crashWorkflows()...)
 			h.event("p", "w", 1, goEvent)
 			h.host.CrashAfter("p", i)
 			h.start("p", "parent", nil)

@@ -5,7 +5,7 @@
 # admin, password from ORC_UI_PASSWORD (make dev uses "dev" when unset).
 listen: { http: "127.0.0.1:8080" }
 data_dir: ../.work/data
-definitions_dir: ..
+workflows_dir: ..
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github:
   api_url: http://127.0.0.1:8091

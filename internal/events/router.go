@@ -29,7 +29,7 @@ type RouterDeps struct {
 }
 
 // EventRouter delivers events to waiting workflow runs and starts triggered
-// definitions.
+// workflows.
 type EventRouter struct {
 	d RouterDeps
 }
@@ -43,7 +43,7 @@ func NewRouter(d RouterDeps) *EventRouter {
 }
 
 // Route sends the event to every accepting subscription, then starts
-// every triggered definition with no active workflow run for the subject
+// every triggered workflow with no active workflow run for the subject
 // (not for a directed event).
 func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 	subs, err := r.d.Subscriptions.Matching(ctx, ev)
@@ -92,20 +92,20 @@ func (r *EventRouter) Accepting(ctx context.Context, ev core.Event) (bool, error
 }
 
 // TriggeredID is the deterministic ID of a workflow run started by an event:
-// <definition>/<subject>/<8 hex of sha256(DedupeKey)>.
-func TriggeredID(definition string, ev core.Event) string {
+// <workflow>/<subject>/<8 hex of sha256(DedupeKey)>.
+func TriggeredID(workflow string, ev core.Event) string {
 	sum := sha256.Sum256([]byte(ev.DedupeKey))
-	return fmt.Sprintf("%s/%s/%s", definition, ev.Subject, hex.EncodeToString(sum[:])[:8])
+	return fmt.Sprintf("%s/%s/%s", workflow, ev.Subject, hex.EncodeToString(sum[:])[:8])
 }
 
-func (r *EventRouter) trigger(ctx context.Context, def core.Definition, ev core.Event) error {
+func (r *EventRouter) trigger(ctx context.Context, def core.Workflow, ev core.Event) error {
 	evMap, err := toJSONMap(ev)
 	if err != nil {
 		return fmt.Errorf("trigger %s: %w", def.Name, err)
 	}
 	match, err := r.renderMatch(ctx, def, evMap)
 	if err != nil {
-		r.d.Logger.Warn("trigger match failed", "definition", def.Name, "err", err)
+		r.d.Logger.Warn("trigger match failed", "workflow", def.Name, "err", err)
 		return nil
 	}
 	if !Matches(match, ev) {
@@ -116,24 +116,24 @@ func (r *EventRouter) trigger(ctx context.Context, def core.Definition, ev core.
 		return fmt.Errorf("trigger %s: %w", def.Name, err)
 	}
 	if len(active) > 0 {
-		r.d.Logger.Info("trigger skipped: workflow run active", "definition", def.Name, "subject", ev.Subject, "workflow_run", active[0].ID)
+		r.d.Logger.Info("trigger skipped: workflow run active", "workflow", def.Name, "subject", ev.Subject, "workflow_run", active[0].ID)
 		return nil
 	}
-	id, err := r.d.Starter.Start(ctx, core.StartRequest{Definition: def.Name, Subject: ev.Subject,
+	id, err := r.d.Starter.Start(ctx, core.StartRequest{Workflow: def.Name, Subject: ev.Subject,
 		Input: map[string]any{"subject": ev.Subject, "event": evMap}, WorkflowRunID: TriggeredID(def.Name, ev), TriggerKey: ev.DedupeKey})
 	if errors.Is(err, core.ErrInvalidInput) {
-		r.d.Logger.Warn("trigger input rejected", "definition", def.Name, "err", err)
+		r.d.Logger.Warn("trigger input rejected", "workflow", def.Name, "err", err)
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("trigger %s: %w", def.Name, err)
 	}
-	r.d.Logger.Info("workflow run triggered", "definition", def.Name, "workflow_run", id, "event", ev.Type)
+	r.d.Logger.Info("workflow run triggered", "workflow", def.Name, "workflow_run", id, "event", ev.Type)
 	return nil
 }
 
 // renderMatch renders trigger.match when a value holds a template.
-func (r *EventRouter) renderMatch(ctx context.Context, def core.Definition, ev map[string]any) (map[string]any, error) {
+func (r *EventRouter) renderMatch(ctx context.Context, def core.Workflow, ev map[string]any) (map[string]any, error) {
 	if def.Trigger == nil || !hasTemplate(def.Trigger.Match) || r.d.Eval == nil {
 		if def.Trigger == nil {
 			return nil, nil
@@ -171,7 +171,7 @@ func hasTemplate(v any) bool {
 	return false
 }
 
-func libSources(def core.Definition) []string {
+func libSources(def core.Workflow) []string {
 	var names []string
 	for name := range def.Files {
 		if strings.HasPrefix(name, "lib/") && strings.HasSuffix(name, ".js") {
@@ -186,14 +186,14 @@ func libSources(def core.Definition) []string {
 	return out
 }
 
-// TriggerIndex is a static Triggers over the definitions loaded at start.
+// TriggerIndex is a static Triggers over the workflows loaded at start.
 type TriggerIndex struct {
-	byType map[string][]core.Definition
+	byType map[string][]core.Workflow
 }
 
-// NewTriggerIndex indexes definitions by trigger.on.
-func NewTriggerIndex(defs []core.Definition) *TriggerIndex {
-	idx := &TriggerIndex{byType: map[string][]core.Definition{}}
+// NewTriggerIndex indexes workflows by trigger.on.
+func NewTriggerIndex(defs []core.Workflow) *TriggerIndex {
+	idx := &TriggerIndex{byType: map[string][]core.Workflow{}}
 	for _, d := range defs {
 		if d.Trigger != nil && d.Trigger.On != "" {
 			idx.byType[d.Trigger.On] = append(idx.byType[d.Trigger.On], d)
@@ -202,7 +202,7 @@ func NewTriggerIndex(defs []core.Definition) *TriggerIndex {
 	return idx
 }
 
-// Triggered returns the definitions triggered by an event type.
-func (x *TriggerIndex) Triggered(eventType string) []core.Definition {
+// Triggered returns the workflows triggered by an event type.
+func (x *TriggerIndex) Triggered(eventType string) []core.Workflow {
 	return x.byType[eventType]
 }

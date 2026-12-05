@@ -272,7 +272,7 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.WorkflowRun, st co
 		v.Node, v.Since = cur.NodeID, cur.StartedAt
 	}
 	isWait := false
-	def, err := a.d.Definitions.Get(ctx, inst.DefinitionHash)
+	def, err := a.d.Workflows.Get(ctx, inst.WorkflowHash)
 	switch {
 	case err == nil:
 		for _, n := range def.Nodes {
@@ -281,7 +281,7 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.WorkflowRun, st co
 			}
 		}
 	case !errors.Is(err, core.ErrNotFound):
-		return v, fmt.Errorf("definition: %w", err)
+		return v, fmt.Errorf("workflow: %w", err)
 	}
 	if !isWait {
 		return v, nil

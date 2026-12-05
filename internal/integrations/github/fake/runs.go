@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Run is a GitHub Actions workflow run of a commit: Status is queued,
+// Run is a GitHub workflow run of a commit: Status is queued,
 // in_progress or completed, Conclusion (of a completed run) success,
 // failure, cancelled, ... A run lists the open pull requests of its
 // repository whose head is its commit, unless NoPullRequests (as GitHub

@@ -124,9 +124,9 @@ func (s *WorkflowRuns) List(_ context.Context, f core.WorkflowRunFilter) ([]core
 	return clone(out)
 }
 
-// Active returns running workflow runs of a definition for a subject.
-func (s *WorkflowRuns) Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error) {
-	all, err := s.List(ctx, core.WorkflowRunFilter{Status: core.WorkflowRunRunning, Definition: definition})
+// Active returns running workflow runs of a workflow for a subject.
+func (s *WorkflowRuns) Active(ctx context.Context, workflow, subject string) ([]core.WorkflowRun, error) {
+	all, err := s.List(ctx, core.WorkflowRunFilter{Status: core.WorkflowRunRunning, Workflow: workflow})
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func matches(inst core.WorkflowRun, f core.WorkflowRunFilter) bool {
 	switch {
 	case f.Status != "" && inst.Status != f.Status:
 		return false
-	case f.Definition != "" && inst.DefinitionName != f.Definition:
+	case f.Workflow != "" && inst.WorkflowName != f.Workflow:
 		return false
 	case f.ParentID != "" && inst.ParentID != f.ParentID:
 		return false

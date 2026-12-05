@@ -28,7 +28,7 @@ const PortFailed = "failed"
 // Deps are the engine dependencies.
 type Deps struct {
 	Types        core.Lookup[core.NodeType]
-	Defs         core.DefinitionStore
+	Defs         core.WorkflowStore
 	WorkflowRuns core.WorkflowRunWriter
 	NodeRuns     core.NodeRunStore
 	Eval         core.Evaluator
@@ -44,7 +44,7 @@ type Deps struct {
 	Maps core.MapStore
 }
 
-// Engine interprets definitions.
+// Engine interprets workflows.
 type Engine struct {
 	d Deps
 }
@@ -65,7 +65,7 @@ type run struct {
 	e   *Engine
 	d   core.Durable
 	in  core.RunInput
-	def core.Definition
+	def core.Workflow
 	idx map[string]core.NodeSpec
 	lib []string
 	st  core.WorkflowRunState
@@ -80,13 +80,13 @@ type run struct {
 // failure ends the workflow run with status failed.
 func (e *Engine) RunWorkflowRun(ctx context.Context, d core.Durable, in core.RunInput) error {
 	r := &run{e: e, d: d, in: in}
-	def, err := e.d.Defs.Get(ctx, in.DefinitionHash)
+	def, err := e.d.Defs.Get(ctx, in.WorkflowHash)
 	if err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("load definition: %w", ctx.Err())
+			return fmt.Errorf("load workflow: %w", ctx.Err())
 		}
-		r.def = core.Definition{Hash: in.DefinitionHash}
-		return r.finish(ctx, core.WorkflowRunFailed, fmt.Sprintf("load definition: %v", err))
+		r.def = core.Workflow{Hash: in.WorkflowHash}
+		return r.finish(ctx, core.WorkflowRunFailed, fmt.Sprintf("load workflow: %v", err))
 	}
 	r.def = def
 	r.idx = make(map[string]core.NodeSpec, len(def.Nodes))
@@ -95,7 +95,7 @@ func (e *Engine) RunWorkflowRun(ctx context.Context, d core.Durable, in core.Run
 	}
 	r.lib = libSources(def)
 	if len(def.Nodes) == 0 {
-		return r.finish(ctx, core.WorkflowRunFailed, "definition has no nodes")
+		return r.finish(ctx, core.WorkflowRunFailed, "workflow has no nodes")
 	}
 	r.st = core.WorkflowRunState{
 		WorkflowRunID: in.WorkflowRunID,
@@ -133,7 +133,7 @@ func (r *run) init(ctx context.Context) error {
 func (r *run) workflowRun() core.WorkflowRun {
 	now := r.e.d.Clock.Now()
 	return core.WorkflowRun{
-		ID: r.in.WorkflowRunID, DefinitionName: r.def.Name, DefinitionHash: r.in.DefinitionHash,
+		ID: r.in.WorkflowRunID, WorkflowName: r.def.Name, WorkflowHash: r.in.WorkflowHash,
 		ParentID: r.in.ParentID, ParentNode: r.in.ParentNode, Key: r.in.Key,
 		Subject: r.in.Subject, Input: r.in.Input, Status: core.WorkflowRunRunning,
 		CreatedAt: now, UpdatedAt: now,
@@ -314,7 +314,7 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, visit int, prefix
 		return failed(fmt.Errorf("unknown node type %q", spec.Type)), nil, nil
 	}
 	x := core.ExecContext{
-		WorkflowRun: r.in, Definition: r.def, Node: spec.ID, Visit: visit, Prefix: prefix,
+		WorkflowRun: r.in, Workflow: r.def, Node: spec.ID, Visit: visit, Prefix: prefix,
 		StartedAt: started, EventsSince: since, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
 		Durable: interruptible{Durable: r.d, r: r}, Jobs: r.e.d.Jobs, Events: r.e.d.Events, Eval: r.e.d.Eval,
 		Interrupted: r.interrupted,
@@ -444,7 +444,7 @@ func (r *run) finish(ctx context.Context, status core.WorkflowRunStatus, errMsg 
 				out.Output = m
 			}
 		}
-		// the workflow run may end before init (definition not loadable)
+		// the workflow run may end before init (workflow not loadable)
 		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun()); err != nil {
 			return nil, fmt.Errorf("create workflow run: %w", err)
 		}
@@ -505,7 +505,7 @@ func (e *Engine) end(ctx context.Context, id string, end core.WorkflowRunEnd, st
 // any, is notified like at any end. A terminated child is a failed item
 // for its parent's map. ErrWorkflowRunEnded when the workflow run already ended;
 // calling it again while a termination is in progress completes it.
-func (e *Engine) Terminate(ctx context.Context, w core.Workflows, id string) error {
+func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id string) error {
 	inst, err := e.d.Reader.Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("terminate %s: %w", id, err)
@@ -662,7 +662,7 @@ func (e *Engine) cutVisit(ctx context.Context, nr core.NodeRun) error {
 // the workflow run took an interrupt, another does nothing; until then it
 // is delivered and cut short again (harmless: one is taken), which
 // completes an interrupt that was cut short itself.
-func (e *Engine) Interrupt(ctx context.Context, w core.Workflows, id string) error {
+func (e *Engine) Interrupt(ctx context.Context, w core.WorkflowControl, id string) error {
 	inst, err := e.d.Reader.Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("interrupt %s: %w", id, err)
@@ -736,7 +736,7 @@ func failed(err error) core.Outcome {
 	return core.Outcome{Port: PortFailed, Output: map[string]any{"error": err.Error()}}
 }
 
-func libSources(def core.Definition) []string {
+func libSources(def core.Workflow) []string {
 	var names []string
 	for name := range def.Files {
 		if strings.HasPrefix(name, "lib/") {

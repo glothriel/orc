@@ -54,14 +54,14 @@ type SubjectLinker interface {
 	SubjectLink(subject string) (Link, bool)
 }
 
-// ValidationContext gives node types access to the definition being
+// ValidationContext gives node types access to the workflow being
 // validated and its surroundings.
 type ValidationContext interface {
-	// File returns a file of the definitions dir (path relative to it).
+	// File returns a file of the workflows dir (path relative to it).
 	File(path string) (string, bool)
-	// DefinitionExists reports whether a definition with this name exists.
-	DefinitionExists(name string) bool
-	// Node returns another node of the same definition.
+	// WorkflowExists reports whether a workflow with this name exists.
+	WorkflowExists(name string) bool
+	// Node returns another node of the same workflow.
 	Node(id string) (NodeSpec, bool)
 	// Script compiles a script attribute and checks its node references.
 	Script(spec NodeSpec, attr, code string) []Problem
@@ -71,8 +71,8 @@ type ValidationContext interface {
 // the journal.
 type StepFunc func(ctx context.Context) (any, error)
 
-// Workflow is the single durable workflow function (engine.RunWorkflowRun).
-type Workflow func(ctx context.Context, d Durable, in RunInput) error
+// WorkflowFunc is the single durable workflow function (engine.RunWorkflowRun).
+type WorkflowFunc func(ctx context.Context, d Durable, in RunInput) error
 
 // Durable is the set of durable operations available inside a workflow.
 // Implementations detect step name divergence on replay and return
@@ -91,8 +91,8 @@ type Durable interface {
 	StartChild(ctx context.Context, in RunInput) error
 }
 
-// Workflows operates workflow runs' workflows from the outside.
-type Workflows interface {
+// WorkflowControl operates workflow runs' workflows from the outside.
+type WorkflowControl interface {
 	// Start starts a workflow run; idempotent by WorkflowRunID.
 	Start(ctx context.Context, in RunInput) error
 	// Send delivers a message to a workflow run.
@@ -107,7 +107,7 @@ type Workflows interface {
 
 // WorkflowHost runs workflows: their operations and the host's lifecycle.
 type WorkflowHost interface {
-	Workflows
+	WorkflowControl
 	// Launch resumes interrupted workflow runs after a restart.
 	Launch(ctx context.Context) error
 	// Close stops the host.

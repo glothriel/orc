@@ -2,7 +2,7 @@
 # see README.md). Secrets come from the environment (run.sh).
 listen: { http: "127.0.0.1:8095", grpc: "127.0.0.1:9095" }
 data_dir: ../.work/sandbox/data
-definitions_dir: definitions
+workflows_dir: workflows
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 edges:
   - { id: local, token_env: ORC_EDGE_TOKEN }

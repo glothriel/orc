@@ -42,7 +42,7 @@ func (n *ReposCatalog) Execute(ctx context.Context, x core.ExecContext, spec cor
 			project, _, _ = strings.Cut(issue, "-")
 		}
 	}
-	repos, ok := x.Definition.Projects[project]
+	repos, ok := x.Workflow.Projects[project]
 	if !ok {
 		return core.Outcome{}, fmt.Errorf("node %s: project %q is not in projects.yaml", spec.ID, project)
 	}

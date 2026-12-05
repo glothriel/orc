@@ -14,7 +14,7 @@ import (
 
 // NewHostFunc builds a WorkflowHost running wf. Recv timeouts must elapse
 // in real time (or the factory must arrange for them to fire).
-type NewHostFunc func(t *testing.T, wf core.Workflow) core.WorkflowHost
+type NewHostFunc func(t *testing.T, wf core.WorkflowFunc) core.WorkflowHost
 
 type stepOut struct {
 	N    int

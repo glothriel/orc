@@ -39,7 +39,7 @@ build machine, your laptop, several edges).
   repositories it serves in `repos`.
 - Start the CP first, then the edges; an edge reconnects with backoff (1 s to 30 s) when the CP restarts.
   A CP restart resumes unfinished workflow runs.
-- `--start <definition>` also works on `orc cp`.
+- `--start <workflow>` also works on `orc cp`.
 
 ```sh
 export ORC_UI_PASSWORD=... GITHUB_TOKEN=... ORC_EDGE_BUILD1_TOKEN=...

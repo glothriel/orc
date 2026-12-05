@@ -139,7 +139,7 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 		it.ChildID = fmt.Sprintf("%s@%d", it.ChildID, it.Attempt)
 	}
 	child := core.RunInput{
-		WorkflowRunID: it.ChildID, DefinitionHash: s.exp.RunHash, Input: with,
+		WorkflowRunID: it.ChildID, WorkflowHash: s.exp.RunHash, Input: with,
 		ParentID: s.x.WorkflowRun.WorkflowRunID, ParentNode: s.spec.ID, Key: it.Key, Subject: s.x.WorkflowRun.Subject,
 	}
 	if err := s.x.Durable.StartChild(ctx, child); err != nil {

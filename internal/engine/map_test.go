@@ -11,7 +11,7 @@ import (
 )
 
 // quickChild ends at once; it fails when input.fail is true.
-func quickChild() core.Definition {
+func quickChild() core.Workflow {
 	d := def("child",
 		script("work", `return { port: input.fail ? "fail" : "ok", output: input.key }`,
 			on("ok", "done", "fail", "bad", "failed", "bad")),
@@ -21,11 +21,11 @@ func quickChild() core.Definition {
 }
 
 // waitingChild waits for a "go" event before ending.
-func waitingChild() core.Definition {
+func waitingChild() core.Workflow {
 	return def("child", n("w", "wait", on("go", "done"), map[string]any{"event": []any{map[string]any{"type": "go"}}}), end("done"))
 }
 
-func mapParent(attrs map[string]any, tasks string) core.Definition {
+func mapParent(attrs map[string]any, tasks string) core.Workflow {
 	base := map[string]any{
 		"items": "{{vars.tasks}}", "key": "{{item.id}}", "run": "child",
 		"with": map[string]any{"key": "{{item.id}}", "fail": "{{!!item.fail}}", "up": "{{needs_results}}"},

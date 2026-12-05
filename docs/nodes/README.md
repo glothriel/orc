@@ -32,4 +32,4 @@ Where a node runs matters: **CP** nodes run in the control plane, **edge** nodes
 - **`orc terminate <id>`** stops the workflow run for good from the outside, whatever node it is in: no port is taken, running jobs are cancelled, the children of a `map` are terminated.
 - **Output.** What a node returns is available to later nodes as `nodes.<id>`, always the **last visit's** output.
 - **Templates.** Keys marked "templated" take `{{...}}` expressions with the scope `input`, `vars`, `nodes.<id>`, `failure`.
-- **Workspace.** Edge nodes and `github.pr` use the definition's `workspace` merged with the node's. `github.*` read `repo`, `branch` and `from` from it as defaults.
+- **Workspace.** Edge nodes and `github.pr` use the workflow's `workspace` merged with the node's. `github.*` read `repo`, `branch` and `from` from it as defaults.
