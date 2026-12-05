@@ -17,6 +17,15 @@ const HookTokenHeader = "X-Orc-Hook-Token"
 // maxWebhookBody limits a webhook delivery.
 const maxWebhookBody = 25 << 20
 
+// WebhookChallenger is optionally implemented by sources whose service
+// verifies the webhook URL with a challenge (Slack url_verification).
+type WebhookChallenger interface {
+	// Challenge reports whether the delivery is a challenge; ok means the
+	// answer is written with 200 instead of enqueueing. An error wrapping
+	// core.ErrUnauthorized gives 401, any other error 400.
+	Challenge(headers map[string][]string, body []byte) (answer []byte, ok bool, err error)
+}
+
 // Webhooks serves POST /hooks/<source>[/<token>]: the source verifies the
 // delivery and returns entity references, which are enqueued; the answer
 // is 202 right after Enqueue, 401 for a bad signature or token.
@@ -54,6 +63,23 @@ func (h *Webhooks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers.Del(HookTokenHeader)
 	if token != "" {
 		headers.Set(HookTokenHeader, token)
+	}
+	if c, isChallenger := src.(WebhookChallenger); isChallenger {
+		answer, isChallenge, cerr := c.Challenge(headers, body)
+		switch {
+		case errors.Is(cerr, core.ErrUnauthorized):
+			h.logger.Warn("webhook rejected", "source", name)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		case cerr != nil:
+			h.logger.Warn("webhook invalid", "source", name, "err", cerr)
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		case isChallenge:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(answer)
+			return
+		}
 	}
 	refs, err := src.Webhook(r.Context(), headers, body)
 	switch {
