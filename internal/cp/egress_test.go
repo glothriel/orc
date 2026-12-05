@@ -29,7 +29,7 @@ func upstream(t *testing.T) (*url.URL, chan *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(strings.NewReader(string(b)))
 		got <- r
-		if strings.HasSuffix(r.URL.Path, "/redirect") {
+		if strings.HasSuffix(r.URL.Path, "/redirect") || strings.HasSuffix(r.URL.Path, "/logs") {
 			http.Redirect(w, r, "/elsewhere", http.StatusFound)
 			return
 		}
@@ -128,6 +128,44 @@ func TestEgressGitUpstream(t *testing.T) {
 		{http.MethodGet, "/acme/app.git/info/refs/../../other.git/info/refs?service=git-upload-pack"},
 	} {
 		code, body := call(t, e, "git", c.method, c.target, "", nil)
+		require.Equal(t, http.StatusForbidden, code, c.target)
+		require.Contains(t, body, "refused", c.target)
+	}
+	require.Empty(t, got)
+}
+
+func TestEgressActionsUpstream(t *testing.T) {
+	base, got := upstream(t)
+	e := cp.NewEgress(map[string]cp.Upstream{
+		"actions": cp.ActionsUpstream{Base: base, Token: static("gh-token"), Repos: []string{"acme/app", "tools/*"}},
+	}, nil, nil)
+
+	code, _ := call(t, e, "actions", http.MethodGet, "/repos/acme/app/actions/runs/42/jobs?per_page=100", "", map[string]string{"Authorization": "Bearer sandbox"})
+	require.Equal(t, http.StatusOK, code)
+	r := <-got
+	require.Equal(t, "/repos/acme/app/actions/runs/42/jobs", r.URL.Path)
+	require.Equal(t, "per_page=100", r.URL.RawQuery)
+	require.Equal(t, "Bearer gh-token", r.Header.Get("Authorization"))
+	require.Equal(t, "application/vnd.github+json", r.Header.Get("Accept"))
+	require.NotEmpty(t, r.Header.Get("X-GitHub-Api-Version"))
+
+	// the logs redirect reaches the caller unfollowed
+	code, _ = call(t, e, "actions", http.MethodGet, "/repos/Tools/Lib/actions/jobs/7/logs", "", nil)
+	require.Equal(t, http.StatusFound, code)
+	require.Equal(t, "/repos/Tools/Lib/actions/jobs/7/logs", (<-got).URL.Path)
+	require.Empty(t, got, "the redirect target was not requested")
+
+	for _, c := range []struct{ method, target string }{
+		{http.MethodGet, "/repos/acme/other/actions/runs/42/jobs"},   // repository not allowed
+		{http.MethodPost, "/repos/acme/app/actions/runs/42/jobs"},    // method
+		{http.MethodGet, "/repos/acme/app/actions/runs/42"},          // other path
+		{http.MethodGet, "/repos/acme/app/actions/runs/42/rerun"},    // other path
+		{http.MethodGet, "/repos/acme/app/actions/jobs/x/logs"},      // not a number
+		{http.MethodGet, "/repos/acme/app/issues"},                   // not actions
+		{http.MethodGet, "/repos/../../actions/jobs/1/logs"},         // traversal
+		{http.MethodGet, "/repos/acme/app/actions/jobs/7/logs/more"}, // suffix
+	} {
+		code, body := call(t, e, "actions", c.method, c.target, "", nil)
 		require.Equal(t, http.StatusForbidden, code, c.target)
 		require.Contains(t, body, "refused", c.target)
 	}

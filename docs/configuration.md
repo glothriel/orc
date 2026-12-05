@@ -46,7 +46,7 @@ dbos: { poll_interval: 1s }
 
 ### egress
 
-`egress` maps a service name to an upstream; an edge's sandbox may call the names in its `sandbox.services`. Two kinds:
+`egress` maps a service name to an upstream; an edge's sandbox may call the names in its `sandbox.services`. Three kinds:
 
 ```yaml
 egress:
@@ -61,16 +61,22 @@ egress:
     url: https://github.com        # default
     repos: [acme/api, acme/web]    # default: github.repos
     push_branches: ["orc/*"]
+  github-actions:
+    kind: github-actions
+    url: https://api.github.com    # default
+    repos: [acme/api, acme/web]    # default: github.repos
 ```
+
+Kind `github-actions` lets an edge read the job list of a GitHub workflow run (`GET /repos/{owner}/{name}/actions/runs/{id}/jobs`) and the logs of a job (`GET /repos/{owner}/{name}/actions/jobs/{id}/logs`) with the github section's token, and nothing else. The logs endpoint's redirect is passed on unfollowed.
 
 | Key | Kind | Meaning |
 |---|---|---|
-| `kind` | both | `http` (default) or `git`. |
-| `url` | both | Absolute URL. Required for `http`; `git` defaults to `https://github.com`. |
+| `kind` | all | `http` (default), `git` or `github-actions`. |
+| `url` | all | Absolute URL. Required for `http`; `git` defaults to `https://github.com`, `github-actions` to `https://api.github.com`. |
 | `header`, `value_env` | http | Credential header and the variable holding its value. Required. |
 | `prefix` | http | Put before the value, e.g. `"Bearer "`. |
 | `headers` | http | Extra headers on every request. |
-| `repos` | git | Repositories git may reach; defaults to `github.repos`. One of them is required. |
+| `repos` | git, github-actions | Repositories the service may reach; defaults to `github.repos`. One of them is required. |
 | `push_branches` | git | The only branches a push may update: names or `prefix/*`. Empty means git is read only. Keep default branches out of it. |
 
 A `git` entry takes its credential from the `github` section, so it needs one, and it must not set `header`, `prefix`, `value_env` or `headers`; an `http` entry must not set `repos` or `push_branches`. Provider keys: [models](integrations/models.md).
@@ -143,6 +149,8 @@ Only the CP holds GitHub, Jira and provider credentials; an edge holds only its 
 **Orc reacts to its own comments**: `github.bot_login` or `jira.bot_account_id` is missing or wrong.
 
 **A push is refused (`refused: ...` from the git egress)**: the branch is not in the `egress.git.push_branches` list, the list is empty (read only), or the job's own access does not allow pushing that repository or branch (the workflow's `git.push` and `workspace` decide that). Add `prefix/*` for the branches workflows push, never the default branch.
+
+**A GitHub workflow run's jobs or logs are refused (`refused: ...` from the github-actions egress)**: the repository is not in `egress.github-actions.repos` (or `github.repos`), or the request is not a GET of a run's jobs or a job's logs.
 
 **`git` fails with the repository not allowed**: the repository is not in `egress.git.repos` (or `github.repos`).
 
