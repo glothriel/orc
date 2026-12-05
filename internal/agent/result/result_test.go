@@ -178,3 +178,47 @@ func TestSendToWorkflowThroughMCP(t *testing.T) {
 	_, err = mcpClient(t, c, "job/2").CallTool(ctx, &mcp.CallToolParams{Name: result.SendToolName, Arguments: map[string]any{"text": "x"}})
 	require.Error(t, err)
 }
+
+func fakeTool(name string) core.CapabilityTool {
+	return core.CapabilityTool{Name: name, Description: "d", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string"}}}`),
+		Call: func(_ context.Context, args json.RawMessage) (string, error) {
+			if strings.Contains(string(args), "boom") {
+				return "", errors.New("it broke")
+			}
+			return "got " + string(args), nil
+		}}
+}
+
+func TestCapabilityTools(t *testing.T) {
+	ctx := context.Background()
+	c := result.NewCollector(nil)
+	require.NoError(t, c.Expect(ctx, "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("fake")}}))
+	require.NoError(t, c.Expect(ctx, "b", core.ResultContract{}))
+
+	cs := mcpClient(t, c, "a")
+	tools, err := cs.ListTools(ctx, nil)
+	require.NoError(t, err)
+	var names []string
+	for _, tl := range tools.Tools {
+		names = append(names, tl.Name)
+	}
+	require.ElementsMatch(t, []string{"submit_result", "fake"}, names)
+	text, isErr := call(t, cs, "fake", map[string]any{"x": "1"})
+	require.False(t, isErr)
+	require.Equal(t, `got {"x":"1"}`, text)
+	text, isErr = call(t, cs, "fake", map[string]any{"x": "boom"})
+	require.True(t, isErr)
+	require.Equal(t, "it broke", text)
+
+	other, err := mcpClient(t, c, "b").ListTools(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, other.Tools, 1, "another job's grant does not see the tool")
+}
+
+func TestCapabilityToolClash(t *testing.T) {
+	c := result.NewCollector(nil)
+	err := c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("submit_result")}})
+	require.ErrorIs(t, err, core.ErrInvalidTools)
+	err = c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("x"), fakeTool("x")}})
+	require.ErrorIs(t, err, core.ErrInvalidTools)
+}

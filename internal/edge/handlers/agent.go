@@ -3,9 +3,11 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	"orc/internal/core"
@@ -20,14 +22,15 @@ type Agent struct {
 	agent     core.Agents
 	sandboxes core.WorkflowRunSandboxes
 	results   core.ResultCollector
+	caps      map[string]core.Capability
 	reminder  string
 }
 
 // NewAgent returns the agent handler: the agent runs in its workflow run's
-// sandbox; reminder is sent when the first turn ends
-// without a valid result.
-func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, reminder string) *Agent {
-	return &Agent{agent: agent, sandboxes: sandboxes, results: results, reminder: reminder}
+// sandbox; capabilities are the registry a node's capabilities are looked up
+// in; reminder is sent when the first turn ends without a valid result.
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities map[string]core.Capability, reminder string) *Agent {
+	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder}
 }
 
 type agentParams struct {
@@ -41,6 +44,26 @@ type agentParams struct {
 	Verdicts      []string        `json:"verdicts"`
 	ResultSchema  json.RawMessage `json:"result_schema"`
 	CommitMessage string          `json:"commit_message"`
+	// Capabilities maps a granted capability's name to its parameters
+	Capabilities map[string]json.RawMessage `json:"capabilities"`
+}
+
+// capabilityTools builds the tools of the granted capabilities, in the
+// order of their names.
+func (a *Agent) capabilityTools(granted map[string]json.RawMessage) ([]core.CapabilityTool, error) {
+	var tools []core.CapabilityTool
+	for _, name := range slices.Sorted(maps.Keys(granted)) {
+		c, ok := a.caps[name]
+		if !ok {
+			return nil, fmt.Errorf("unknown capability %q", name)
+		}
+		t, err := c.Tools(granted[name])
+		if err != nil {
+			return nil, fmt.Errorf("capability %q: %w", name, err)
+		}
+		tools = append(tools, t...)
+	}
+	return tools, nil
 }
 
 // Handle runs the agent in the workspace.
@@ -71,7 +94,14 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return failed(err)
 	}
 	defer sb.Revoke(grant.Token)
-	if err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema}); err != nil {
+	tools, err := a.capabilityTools(p.Capabilities)
+	if err != nil {
+		return failed(err)
+	}
+	if err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema, Tools: tools}); err != nil {
+		if errors.Is(err, core.ErrInvalidTools) {
+			return failed(err)
+		}
 		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
 	}
 	defer a.results.Forget(job.ID)

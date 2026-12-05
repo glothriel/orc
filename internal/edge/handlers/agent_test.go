@@ -56,7 +56,7 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
@@ -77,7 +77,7 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("", errors.New("fork failed"))
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no submit_result")
@@ -89,7 +89,7 @@ func TestAgentHandler(t *testing.T) {
 		m.results.EXPECT().Forget(gomock.Any())
 		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(nil, core.ErrAffinityLost)
 		sbs := newFakeSandboxes()
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "affinity lost")
@@ -98,24 +98,24 @@ func TestAgentHandler(t *testing.T) {
 	t.Run("sandbox fails", func(t *testing.T) {
 		m := newAgentMocks(t)
 		sbs := &fakeSandboxes{failErr: errors.New("no kvm")}
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, "REMIND").Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND").Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no kvm")
 	})
 	t.Run("errors", func(t *testing.T) {
 		m := newAgentMocks(t)
-		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "R").Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R").Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
 		require.Error(t, err)
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("bad schema"))
-		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R").Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "bad schema")
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 		m.results.EXPECT().Forget(gomock.Any())
 		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("agent died"))
 		m.session.EXPECT().Close().Return(nil)
-		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, "R").Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R").Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "agent died")
 	})
 }
@@ -198,4 +198,60 @@ func (localExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, 
 func (f *fakeSandboxes) Release(_ context.Context, workflowRunID string) error {
 	f.released = append(f.released, workflowRunID)
 	return nil
+}
+
+type fakeCapability struct {
+	err error
+}
+
+func (fakeCapability) Name() string { return "fake" }
+func (f fakeCapability) Tools(json.RawMessage) ([]core.CapabilityTool, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return []core.CapabilityTool{{Name: "fake_tool"}}, nil
+}
+
+func TestAgentHandlerCapabilities(t *testing.T) {
+	ctx := context.Background()
+	ws := core.WorkspaceDir{Path: t.TempDir(), Root: t.TempDir()}
+	withCaps := func(caps string) core.Job {
+		return core.Job{ID: "i/n/1", WorkflowRunID: "i", Params: json.RawMessage(`{"agent":"claude","capabilities":` + caps + `}`)}
+	}
+	t.Run("unknown capability", func(t *testing.T) {
+		m := newAgentMocks(t)
+		sbs := newFakeSandboxes()
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, map[string]core.Capability{}, "R").Handle(ctx, withCaps(`{"ghost":{}}`), ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, core.JobFailed, res.Status)
+		require.Equal(t, "failed", res.Port)
+		require.Contains(t, res.Error, `unknown capability "ghost"`)
+	})
+	t.Run("rejected parameters", func(t *testing.T) {
+		m := newAgentMocks(t)
+		caps := map[string]core.Capability{"fake": fakeCapability{err: errors.New("bad repo")}}
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R").Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, "failed", res.Port)
+		require.Contains(t, res.Error, "bad repo")
+	})
+	t.Run("tool clash", func(t *testing.T) {
+		m := newAgentMocks(t)
+		caps := map[string]core.Capability{"fake": fakeCapability{}}
+		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", gomock.Any()).Return(core.ErrInvalidTools)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R").Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, "failed", res.Port)
+	})
+	t.Run("tools reach the contract", func(t *testing.T) {
+		m := newAgentMocks(t)
+		caps := map[string]core.Capability{"fake": fakeCapability{}}
+		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", gomock.Any()).DoAndReturn(func(_ context.Context, _ string, c core.ResultContract) error {
+			require.Len(t, c.Tools, 1)
+			require.Equal(t, "fake_tool", c.Tools[0].Name)
+			return core.ErrInvalidTools
+		})
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R").Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		require.NoError(t, err)
+	})
 }

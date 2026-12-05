@@ -89,6 +89,8 @@ type expectation struct {
 	last   *core.AgentResult
 	// send is set for a chat job: its tool is send_to_workflow
 	send SendFunc
+	// tools are the extra tools of the job's capabilities
+	tools []core.CapabilityTool
 }
 
 // Collector is the tool server (core.ToolServer): an
@@ -119,6 +121,16 @@ func NewCollector(logger *slog.Logger) *Collector {
 
 // Expect registers the contract of a job until Forget.
 func (c *Collector) Expect(_ context.Context, jobID string, contract core.ResultContract) error {
+	seen := map[string]bool{ToolName: true}
+	for _, t := range contract.Tools {
+		if t.Name == "" || t.Call == nil {
+			return fmt.Errorf("%w: a tool needs a name and a call", core.ErrInvalidTools)
+		}
+		if seen[t.Name] {
+			return fmt.Errorf("%w: tool %q clashes with another tool", core.ErrInvalidTools, t.Name)
+		}
+		seen[t.Name] = true
+	}
 	schema, err := InputSchema(contract)
 	if err != nil {
 		return err
@@ -139,7 +151,7 @@ func (c *Collector) Expect(_ context.Context, jobID string, contract core.Result
 	if err != nil {
 		return fmt.Errorf("input schema: %w", err)
 	}
-	c.put(jobID, &expectation{schema: schema, valid: valid})
+	c.put(jobID, &expectation{schema: schema, valid: valid, tools: contract.Tools})
 	return nil
 }
 
@@ -217,6 +229,16 @@ func (c *Collector) server(r *http.Request) *mcp.Server {
 		}
 		return toolResult("ok", nil), nil
 	})
+	for _, t := range e.tools {
+		schema := t.InputSchema
+		if len(schema) == 0 {
+			schema = json.RawMessage(`{"type":"object"}`)
+		}
+		server.AddTool(&mcp.Tool{Name: t.Name, Description: t.Description, InputSchema: schema},
+			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return toolResult(t.Call(ctx, req.Params.Arguments)), nil
+			})
+	}
 	return server
 }
 
