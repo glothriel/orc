@@ -46,7 +46,8 @@ nodes:
 // workflow no longer accepts feedback.
 func TestSideChat(t *testing.T) {
 	for k, v := range map[string]string{"ORC_UI_PASSWORD": "pw", "DEMO_GH_TOKEN": "gh-tok", "DEMO_GH_SECRET": "s3",
-		"DEMO_JIRA_EMAIL": "me@x", "DEMO_JIRA_TOKEN": "jt", "DEMO_JIRA_HOOK": "hook"} {
+		"DEMO_JIRA_EMAIL": "me@x", "DEMO_JIRA_TOKEN": "jt", "DEMO_JIRA_HOOK": "hook",
+		"DEMO_SLACK_TOKEN": "xoxb-1", "DEMO_SLACK_SECRET": "slack-secret"} {
 		t.Setenv(k, v)
 	}
 	f := newFlowFixture(t)
