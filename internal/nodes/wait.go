@@ -94,8 +94,8 @@ func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Proble
 // since its end.
 func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	req := core.WaitRequest{
-		SubscriptionID: core.VisitID(x.Instance.InstanceID, x.Node, x.Visit),
-		InstanceID:     x.Instance.InstanceID,
+		SubscriptionID: core.VisitID(x.WorkflowRun.WorkflowRunID, x.Node, x.Visit),
+		WorkflowRunID:  x.WorkflowRun.WorkflowRunID,
 		Node:           x.Node,
 		Visit:          x.Visit,
 		Prefix:         x.Prefix,

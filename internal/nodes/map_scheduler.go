@@ -21,7 +21,7 @@ type scheduler struct {
 	running  int
 	groups   map[string]int
 	idx      map[string]int
-	// interrupted: the instance took an interrupt; no item starts any
+	// interrupted: the workflow run took an interrupt; no item starts any
 	// more, the running children (interrupted too) are waited for.
 	interrupted bool
 }
@@ -71,7 +71,7 @@ func (s *scheduler) run(ctx context.Context) error {
 }
 
 // startReady starts pending items whose needs are done, in list order,
-// within the concurrency limits, unless the instance was interrupted.
+// within the concurrency limits, unless the workflow run was interrupted.
 func (s *scheduler) startReady(ctx context.Context) error {
 	checked := false
 	for i := range s.exp.Items {
@@ -134,13 +134,13 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 		return fmt.Errorf("item %s: %w", it.Key, err)
 	}
 	it.Attempt++
-	it.ChildID = fmt.Sprintf("%s/%s/%s", s.x.Instance.InstanceID, s.spec.ID, it.Key)
+	it.ChildID = fmt.Sprintf("%s/%s/%s", s.x.WorkflowRun.WorkflowRunID, s.spec.ID, it.Key)
 	if it.Attempt > 1 {
 		it.ChildID = fmt.Sprintf("%s@%d", it.ChildID, it.Attempt)
 	}
 	child := core.RunInput{
-		InstanceID: it.ChildID, DefinitionHash: s.exp.RunHash, Input: with,
-		ParentID: s.x.Instance.InstanceID, ParentNode: s.spec.ID, Key: it.Key, Subject: s.x.Instance.Subject,
+		WorkflowRunID: it.ChildID, DefinitionHash: s.exp.RunHash, Input: with,
+		ParentID: s.x.WorkflowRun.WorkflowRunID, ParentNode: s.spec.ID, Key: it.Key, Subject: s.x.WorkflowRun.Subject,
 	}
 	if err := s.x.Durable.StartChild(ctx, child); err != nil {
 		return fmt.Errorf("start child %s: %w", it.ChildID, err)
@@ -152,7 +152,7 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 }
 
 // recvChild waits for the result of a running child of this map. An
-// interrupt of the instance does not cut it short: the children are
+// interrupt of the workflow run does not cut it short: the children are
 // interrupted too and each ends through its own route.
 func (s *scheduler) recvChild(ctx context.Context) (core.ChildResult, int, error) {
 	for {
@@ -169,7 +169,7 @@ func (s *scheduler) recvChild(ctx context.Context) (core.ChildResult, int, error
 			continue
 		}
 		i, known := s.idx[res.Key]
-		if known && s.exp.Items[i].ChildID == res.InstanceID && s.exp.Items[i].Status == core.MapItemRunning {
+		if known && s.exp.Items[i].ChildID == res.WorkflowRunID && s.exp.Items[i].Status == core.MapItemRunning {
 			return res, i, nil
 		}
 	}

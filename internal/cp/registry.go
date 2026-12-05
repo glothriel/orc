@@ -16,10 +16,10 @@ import (
 	"orc/internal/core"
 )
 
-// MessageSender delivers job results to waiting instances
+// MessageSender delivers job results to waiting workflow runs
 // (core.WorkflowHost satisfies it).
 type MessageSender interface {
-	Send(ctx context.Context, instanceID, topic string, msg any) error
+	Send(ctx context.Context, workflowRunID, topic string, msg any) error
 }
 
 // RegistryDeps are the dependencies of the edge registry.
@@ -121,7 +121,7 @@ func (r *Registry) Message(ctx context.Context, edgeID string, msg core.EdgeMess
 	if res := msg.Result; res != nil {
 		res.Result.Edge = edgeID
 		if _, _, ok := core.ChatOfJob(res.JobID); ok {
-			// chat turns are not workflow jobs: no job store, no instance
+			// chat turns are not workflow jobs: no job store, no workflow run
 			h := r.chats()
 			if h == nil {
 				return nil
@@ -296,7 +296,7 @@ func serves(info core.EdgeInfo, ws core.WorkspaceRef) bool {
 }
 
 // affinityKeys are the affinity records of a job on edge: the repository
-// for a worktree on a branch (shared by every job of the instance in that
+// for a worktree on a branch (shared by every job of the workflow run in that
 // repository, it decides the edge of later jobs), repo@base@edge for a
 // read-only checkout of the base (only so that the release reaches every
 // edge holding one; any edge can make another).
@@ -312,20 +312,20 @@ func affinityKeys(ws core.WorkspaceRef, edge string) []string {
 	return keys
 }
 
-// JobTopic is the topic on which an instance receives the result of a job.
+// JobTopic is the topic on which a workflow run receives the result of a job.
 func JobTopic(jobID string) string { return "job:" + jobID }
 
-// deliver sends the stored result of a job to its instance: the first
+// deliver sends the stored result of a job to its workflow run: the first
 // stored result is the one delivered, also on duplicates.
 func (r *Registry) deliver(ctx context.Context, jobID string) error {
 	job, err := r.d.Jobs.Get(ctx, jobID)
 	if err != nil {
 		return fmt.Errorf("job result: %w", err)
 	}
-	if err := r.d.Results.Send(ctx, job.InstanceID, JobTopic(job.ID), *job.Result); err != nil {
+	if err := r.d.Results.Send(ctx, job.WorkflowRunID, JobTopic(job.ID), *job.Result); err != nil {
 		if errors.Is(err, core.ErrNotFound) {
-			// the instance does not exist (any more): drop, do not retry
-			r.d.Logger.Warn("job result for an unknown instance dropped", "instance", job.InstanceID, "job", job.ID)
+			// the workflow run does not exist (any more): drop, do not retry
+			r.d.Logger.Warn("job result for an unknown workflow run dropped", "workflow_run", job.WorkflowRunID, "job", job.ID)
 			return nil
 		}
 		return fmt.Errorf("deliver job result: %w", err)

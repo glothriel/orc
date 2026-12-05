@@ -107,9 +107,9 @@ func (s *Subscriptions) Add(ctx context.Context, sub core.Subscription) error {
 			return err
 		}
 		if err := txExec(ctx, tx,
-			`INSERT INTO subscriptions (id, instance_id, data) VALUES (?, ?, ?)
-			 ON CONFLICT (id) DO UPDATE SET instance_id = excluded.instance_id, data = excluded.data`,
-			sub.ID, sub.InstanceID, data); err != nil {
+			`INSERT INTO subscriptions (id, workflow_run_id, data) VALUES (?, ?, ?)
+			 ON CONFLICT (id) DO UPDATE SET workflow_run_id = excluded.workflow_run_id, data = excluded.data`,
+			sub.ID, sub.WorkflowRunID, data); err != nil {
 			return err
 		}
 		for _, typ := range sub.Types() {
@@ -140,10 +140,10 @@ func (s *Subscriptions) Matching(ctx context.Context, ev core.Event) ([]core.Sub
 	return many[core.Subscription](rows, err)
 }
 
-// ForInstance returns the instance's subscriptions, by ID.
-func (s *Subscriptions) ForInstance(ctx context.Context, instanceID string) ([]core.Subscription, error) {
+// ForWorkflowRun returns the workflow run's subscriptions, by ID.
+func (s *Subscriptions) ForWorkflowRun(ctx context.Context, workflowRunID string) ([]core.Subscription, error) {
 	rows, err := s.d.db.QueryContext(ctx,
-		`SELECT data FROM subscriptions WHERE instance_id = ? ORDER BY id`, instanceID)
+		`SELECT data FROM subscriptions WHERE workflow_run_id = ? ORDER BY id`, workflowRunID)
 	return many[core.Subscription](rows, err)
 }
 

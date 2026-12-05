@@ -2,16 +2,16 @@
 import type { ChatView } from '../api'
 import { formatTime } from '../time'
 import { Link, Status } from '../components'
-import { chatPath, instancePath } from '../router'
+import { chatPath, workflowRunPath } from '../router'
 import { useChats } from '../useChats'
 
-export function ChatTable({ list, showInstance }: { list: ChatView[]; showInstance: boolean }) {
+export function ChatTable({ list, showWorkflowRun }: { list: ChatView[]; showWorkflowRun: boolean }) {
   return (
     <table>
       <thead>
         <tr>
           <th>Chat</th>
-          {showInstance && <th>Instance</th>}
+          {showWorkflowRun && <th>Workflow run</th>}
           <th>Run</th>
           <th>Status</th>
           <th>Messages</th>
@@ -25,9 +25,9 @@ export function ChatTable({ list, showInstance }: { list: ChatView[]; showInstan
             <td>
               <Link to={chatPath(c.id)}>{c.title || '(no message yet)'}</Link>
             </td>
-            {showInstance && (
+            {showWorkflowRun && (
               <td>
-                <Link to={instancePath(c.instance_id)}>{c.instance_id}</Link>
+                <Link to={workflowRunPath(c.workflow_run_id)}>{c.workflow_run_id}</Link>
               </td>
             )}
             <td>
@@ -57,9 +57,9 @@ export function ChatsPage() {
       {list === null ? (
         <p className="muted">Loading…</p>
       ) : list.length === 0 ? (
-        <p className="muted">No chats. Open one from an agent run of an instance (node panel, “Chat”).</p>
+        <p className="muted">No chats. Open one from an agent run of an workflowRun (node panel, “Chat”).</p>
       ) : (
-        <ChatTable list={list} showInstance />
+        <ChatTable list={list} showWorkflowRun />
       )}
     </main>
   )

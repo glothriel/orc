@@ -6,11 +6,11 @@ import (
 	"time"
 )
 
-// VisitID identifies a node visit: "<instance>/<node>/<visit>". It is the
+// VisitID identifies a node visit: "<workflow run>/<node>/<visit>". It is the
 // ID of the visit's job, of its event subscription and the marker of the
 // comments it writes.
-func VisitID(instanceID, node string, visit int) string {
-	return fmt.Sprintf("%s/%s/%d", instanceID, node, visit)
+func VisitID(workflowRunID, node string, visit int) string {
+	return fmt.Sprintf("%s/%s/%d", workflowRunID, node, visit)
 }
 
 // JobStatus is the closed set of job result statuses.
@@ -30,7 +30,7 @@ type WorkspaceRef struct {
 }
 
 // RepoRef is one repository of a workspace. With Branch it is the
-// instance's worktree on that branch (started from From, else the
+// workflow run's worktree on that branch (started from From, else the
 // manifest base, when the branch does not exist yet); ReadOnly then only
 // means that nothing is committed. Without Branch it must be ReadOnly and
 // is a detached checkout of the manifest base.
@@ -55,26 +55,26 @@ func (w WorkspaceRef) RepoNames() []string {
 
 // JobRequest is what a node asks the job runner to execute.
 type JobRequest struct {
-	// ID is "<instance>/<node>/<visit>".
-	ID         string
-	InstanceID string
-	Node       string
-	Visit      int
-	Kind       string
-	Workspace  WorkspaceRef
-	Params     json.RawMessage
+	// ID is "<workflow run>/<node>/<visit>".
+	ID            string
+	WorkflowRunID string
+	Node          string
+	Visit         int
+	Kind          string
+	Workspace     WorkspaceRef
+	Params        json.RawMessage
 }
 
 // Job is a unit of work on an edge (CP record).
 type Job struct {
-	ID         string
-	InstanceID string
-	Kind       string
-	Edge       string
-	Workspace  WorkspaceRef
-	Params     json.RawMessage
-	Result     *JobResult
-	CreatedAt  time.Time
+	ID            string
+	WorkflowRunID string
+	Kind          string
+	Edge          string
+	Workspace     WorkspaceRef
+	Params        json.RawMessage
+	Result        *JobResult
+	CreatedAt     time.Time
 }
 
 // JobResult is the outcome of a job.

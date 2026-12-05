@@ -130,7 +130,7 @@ func TestAgentNoResultAfterReminder(t *testing.T) {
 	}})
 	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
 	require.Equal(t, 1, code, out)
-	require.Contains(t, errOut, "instance failed")
+	require.Contains(t, errOut, "workflow run failed")
 	require.Len(t, readState(t, sc).Prompts, 2)
 	runs := nodeRuns(t, f)
 	require.Contains(t, runs["implement"], "no submit_result")

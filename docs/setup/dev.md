@@ -19,7 +19,7 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
 - The sandbox driver is `host` unless `edge.yaml` says otherwise: commands run
   as your user, with your environment and git credentials, so `git_url` can be
   an SSH URL, a local path or a `file://` URL. See [`sandboxes.md`](sandboxes.md).
-- Start an instance from the command line with `--start <definition>
+- Start a workflow run from the command line with `--start <definition>
   [--input k=v] [--exit]`, or later with `orc start` against the API.
 - `make dev` runs the demo (fake GitHub and Jira, fake agent) with nothing
   external; see the README.
@@ -32,7 +32,7 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
 - `git` on `PATH`, with push access to the repositories as the user running orc.
 - The agent runner on `PATH` (or a path in `edge.yaml`), for Claude
   `claude-agent-acp`, logged in or with its API key in `runners.<name>.env`.
-- Disk: bare clones and one worktree per instance under `root` (default
+- Disk: bare clones and one worktree per workflow run under `root` (default
   `~/.orc`); size them by your repositories.
 - Root: not needed. Docker, the docker group, `/dev/kvm` and user namespaces:
   not needed with the `host` driver.

@@ -1,6 +1,6 @@
 # `agent`
 
-Runs one turn of a coding agent (over ACP) on an edge, in the instance's workspace. The agent reports through orc's MCP tool; whatever it changed in the writable repositories is committed (and pushed) when the turn ends.
+Runs one turn of a coding agent (over ACP) on an edge, in the workflow run's workspace. The agent reports through orc's MCP tool; whatever it changed in the writable repositories is committed (and pushed) when the turn ends.
 
 ## Keys
 
@@ -27,7 +27,7 @@ The `verdicts` (or `done` without any) and `failed`.
 - The agent must report its result with the orc tool. If it ends the turn without, it gets one reminder; then the node leaves through `failed`.
 - `result` may not declare fields orc sets itself (`summary`, `verdict`, `session_id`, `chat_session_id`, `prompt`, `edge`, ...); orc's fields win and validation rejects the schema.
 - Prompt text and `role` are separate: `role` is plain text from a file (not a template), `prompt` is rendered. Repository rules from the manifest are added too.
-- `session: continue(X)` needs `X` to be another `agent` node that has run already, and the continuation runs on the edge of that run. If its session is gone (the edge lost the instance, or `X` has not run) the node errors with an affinity error rather than starting fresh.
+- `session: continue(X)` needs `X` to be another `agent` node that has run already, and the continuation runs on the edge of that run. If its session is gone (the edge lost the workflow run, or `X` has not run) the node errors with an affinity error rather than starting fresh.
 - The commit of the turn happens only when the agent returned a result; after `failed` nothing is committed.
 - Only writable repositories are committed. With a read-only workspace (`mode: read-only`) the agent can read but nothing is saved.
 - `interrupted`/`terminate`: the running job is cancelled; the turn's changes stay in the worktree.

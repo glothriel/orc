@@ -78,12 +78,12 @@ func TestDemoWorkflow(t *testing.T) {
 		f := newDemoFixture(t, demoOptions{webhooks: true, failWeb: true})
 		id := f.start()
 		inst := f.wait(id)
-		require.Equal(t, core.InstanceFailed, inst.Status)
-		web := f.instance(id + "/tasks/web-T1")
-		require.Equal(t, core.InstanceFailed, web.Status)
+		require.Equal(t, core.WorkflowRunFailed, inst.Status)
+		web := f.workflowRun(id + "/tasks/web-T1")
+		require.Equal(t, core.WorkflowRunFailed, web.Status)
 		require.Equal(t, "exhausted", f.lastRun(web.ID, "fix").Port)
-		require.Equal(t, core.InstanceSuccess, f.instance(id+"/tasks/worker-T1").Status)
-		require.Equal(t, core.InstanceSuccess, f.instance(id+"/tasks/api-T1").Status)
+		require.Equal(t, core.WorkflowRunSuccess, f.workflowRun(id+"/tasks/worker-T1").Status)
+		require.Equal(t, core.WorkflowRunSuccess, f.workflowRun(id+"/tasks/api-T1").Status)
 		require.Len(t, f.prompts("The check of task web-T1 failed"), 2, "two fixes in the budget")
 		comments := f.jiraComments()
 		require.Len(t, comments, 1)
@@ -291,7 +291,7 @@ func (f *demoFixture) db() *system {
 }
 
 // start launches orc, seeds a human pull request and issue DEMO-1, adds
-// the label agent and returns the triggered instance.
+// the label agent and returns the triggered workflow run.
 func (f *demoFixture) start() string {
 	f.t.Helper()
 	f.humanPR = f.gh.AddPR("demo/api", "docs/readme", "main", "Docs: README")
@@ -302,7 +302,7 @@ func (f *demoFixture) start() string {
 	f.jira.AddLabel("DEMO-1", "agent")
 	var id string
 	require.Eventually(f.t, func() bool {
-		list, err := f.db().db.Instances().List(f.ctx, core.InstanceFilter{Definition: "demo"})
+		list, err := f.db().db.WorkflowRuns().List(f.ctx, core.WorkflowRunFilter{Definition: "demo"})
 		require.NoError(f.t, err)
 		if len(list) == 1 {
 			id = list[0].ID
@@ -328,18 +328,18 @@ func (f *demoFixture) humanMerge() {
 	f.gh.MergePR("demo/api", f.humanPR, ghfake.User{Login: "alice"})
 }
 
-// wait waits for an instance to finish.
-func (f *demoFixture) wait(id string) core.Instance {
+// wait waits for a workflow run to finish.
+func (f *demoFixture) wait(id string) core.WorkflowRun {
 	f.t.Helper()
 	ctx, cancel := context.WithTimeout(f.ctx, 3*time.Minute)
 	defer cancel()
 	require.NoError(f.t, f.db().host.Wait(ctx, id))
-	return f.instance(id)
+	return f.workflowRun(id)
 }
 
-func (f *demoFixture) instance(id string) core.Instance {
+func (f *demoFixture) workflowRun(id string) core.WorkflowRun {
 	f.t.Helper()
-	inst, err := f.db().db.Instances().Get(f.ctx, id)
+	inst, err := f.db().db.WorkflowRuns().Get(f.ctx, id)
 	require.NoError(f.t, err)
 	return inst
 }
@@ -438,7 +438,7 @@ func (f *demoFixture) requireSuccess(id string) {
 	t := f.t
 	t.Helper()
 	inst := f.wait(id)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, fmt.Sprintf("demo/api#%d", f.humanPR), inst.Output["merged"], "the human merge ended the wait")
 
 	// map: needs and group, every item done; dependents start after api-T1
@@ -462,7 +462,7 @@ func (f *demoFixture) requireSuccess(id string) {
 	require.Len(t, prs, 3)
 	for key, repo := range map[string]string{"api-T1": "demo/api", "web-T1": "demo/web", "worker-T1": "demo/worker"} {
 		child := id + "/tasks/" + key
-		require.Equal(t, core.InstanceSuccess, f.instance(child).Status)
+		require.Equal(t, core.WorkflowRunSuccess, f.workflowRun(child).Status)
 		// check: red first, green after the budgeted fix in the developer's session
 		checks := f.runs(child, "check")
 		require.GreaterOrEqual(t, len(checks), 2)

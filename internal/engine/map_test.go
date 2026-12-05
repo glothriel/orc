@@ -53,7 +53,7 @@ func TestMapMatrixWithoutNeeds(t *testing.T) {
 	h := newHarness(t)
 	h.put(quickChild(), mapParent(nil, `[{ id: "a" }, { id: "b" }, { id: "c" }]`))
 	inst := h.run("p", "parent", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("p")
 	require.Equal(t, "done", st.Ports["fan"])
 	require.Equal(t, map[string]any{
@@ -68,7 +68,7 @@ func TestMapMatrixWithoutNeeds(t *testing.T) {
 	require.Equal(t, []string{"a", "b", "c"}, childOrder(journal))
 	firstRecv := slices.Index(journal, "recv:child")
 	require.Greater(t, firstRecv, slices.Index(journal, "child:p/fan/c"))
-	require.Equal(t, map[string]core.InstanceStatus{"p/fan/a": core.InstanceSuccess, "p/fan/b": core.InstanceSuccess, "p/fan/c": core.InstanceSuccess}, h.children("p"))
+	require.Equal(t, map[string]core.WorkflowRunStatus{"p/fan/a": core.WorkflowRunSuccess, "p/fan/b": core.WorkflowRunSuccess, "p/fan/c": core.WorkflowRunSuccess}, h.children("p"))
 	exp, err := h.maps.Get(h.ctx, "p", "fan")
 	require.NoError(t, err)
 	require.Len(t, exp.Items, 3)
@@ -80,7 +80,7 @@ func TestMapDAGOrder(t *testing.T) {
 	h.put(quickChild(), mapParent(map[string]any{"needs": "{{item.deps}}"},
 		`[{ id: "d", deps: ["b", "c"] }, { id: "a" }, { id: "b", deps: ["a"] }, { id: "c", deps: ["a"] }]`))
 	inst := h.run("p", "parent", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	journal := h.host.Journal("p")
 	order := childOrder(journal)
 	require.Equal(t, "a", order[0])
@@ -143,7 +143,7 @@ func TestMapConcurrencyLimits(t *testing.T) {
 				h.idle()
 				var running []string
 				for id, status := range h.children("p") {
-					if status == core.InstanceRunning {
+					if status == core.WorkflowRunRunning {
 						running = append(running, strings.TrimPrefix(id, "p/fan/"))
 					}
 				}
@@ -151,7 +151,7 @@ func TestMapConcurrencyLimits(t *testing.T) {
 				h.event("p/fan/"+wave[0], "w", 1, core.Event{Type: "go"})
 			}
 			inst := h.wait("p")
-			require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+			require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 		})
 	}
 }
@@ -161,7 +161,7 @@ func TestMapFailureBlocksOnlyDescendants(t *testing.T) {
 	h.put(quickChild(), mapParent(map[string]any{"needs": "{{item.deps}}"},
 		`[{ id: "a", fail: true }, { id: "b", deps: ["a"] }, { id: "c" }, { id: "d", deps: ["b"] }, { id: "e", deps: ["c"] }]`))
 	inst := h.run("p", "parent", nil)
-	require.Equal(t, core.InstanceFailed, inst.Status)
+	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	st := h.state("p")
 	require.Equal(t, "failed", st.Ports["fan"])
 	out := st.Outputs["fan"]
@@ -176,8 +176,8 @@ func TestMapFailureBlocksOnlyDescendants(t *testing.T) {
 			}
 		}
 	}))
-	require.Equal(t, map[string]core.InstanceStatus{
-		"p/fan/a": core.InstanceFailed, "p/fan/c": core.InstanceSuccess, "p/fan/e": core.InstanceSuccess,
+	require.Equal(t, map[string]core.WorkflowRunStatus{
+		"p/fan/a": core.WorkflowRunFailed, "p/fan/c": core.WorkflowRunSuccess, "p/fan/e": core.WorkflowRunSuccess,
 	}, h.children("p"), "blocked items never start")
 	exp, err := h.maps.Get(h.ctx, "p", "fan")
 	require.NoError(t, err)
@@ -204,10 +204,10 @@ func TestMapReentry(t *testing.T) {
 		end("done"), endFailed("bad"))
 	h.put(quickChild(), parent)
 	inst := h.run("p", "parent", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"a", "b", "b@2", "R1"}, childOrder(h.host.Journal("p")))
-	require.Equal(t, map[string]core.InstanceStatus{
-		"p/fan/a": core.InstanceSuccess, "p/fan/b": core.InstanceFailed, "p/fan/b@2": core.InstanceSuccess, "p/fan/R1": core.InstanceSuccess,
+	require.Equal(t, map[string]core.WorkflowRunStatus{
+		"p/fan/a": core.WorkflowRunSuccess, "p/fan/b": core.WorkflowRunFailed, "p/fan/b@2": core.WorkflowRunSuccess, "p/fan/R1": core.WorkflowRunSuccess,
 	}, h.children("p"))
 	require.Equal(t, 2, h.state("p").Visits["fan"])
 	exp, err := h.maps.Get(h.ctx, "p", "fan")
@@ -237,7 +237,7 @@ func TestMapInvalid(t *testing.T) {
 			h := newHarness(t)
 			h.put(quickChild(), mapParent(tt.attrs, tt.tasks))
 			inst := h.run("p", "parent", nil)
-			require.Equal(t, core.InstanceFailed, inst.Status)
+			require.Equal(t, core.WorkflowRunFailed, inst.Status)
 			st := h.state("p")
 			require.Equal(t, "invalid", st.Ports["fan"])
 			errs := st.Outputs["fan"]["errors"].([]any)
@@ -251,7 +251,7 @@ func TestMapNumericKeysAndRenderErrors(t *testing.T) {
 	h := newHarness(t)
 	h.put(quickChild(), mapParent(map[string]any{"key": "{{item.n}}", "with": map[string]any{"key": "{{String(item.n)}}"}}, `[{ n: 1 }, { n: 2.5 }]`))
 	inst := h.run("p", "parent", nil)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"1", "2.5"}, childOrder(h.host.Journal("p")))
 
 	for _, attrs := range []map[string]any{
@@ -265,7 +265,7 @@ func TestMapNumericKeysAndRenderErrors(t *testing.T) {
 		h := newHarness(t)
 		h.put(quickChild(), mapParent(attrs, `[{ id: "a" }]`))
 		inst := h.run("p", "parent", nil)
-		require.Equal(t, core.InstanceFailed, inst.Status)
+		require.Equal(t, core.WorkflowRunFailed, inst.Status)
 		require.Equal(t, "failed", h.state("p").Ports["fan"], attrs)
 	}
 }

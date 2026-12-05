@@ -9,7 +9,7 @@ import (
 	"orc/internal/core"
 )
 
-// OpenChatRequest is the body of POST /api/instances/{id}/chats.
+// OpenChatRequest is the body of POST /api/workflow-runs/{id}/chats.
 type OpenChatRequest struct {
 	Node  string `json:"node"`
 	Visit int    `json:"visit"`
@@ -67,13 +67,13 @@ func (a *API) writeChat(w http.ResponseWriter, r *http.Request, status int, c co
 		a.internal(w, "chat feedback", err)
 		return
 	}
-	inst, err := a.d.Instances.Get(r.Context(), c.InstanceID)
+	inst, err := a.d.WorkflowRuns.Get(r.Context(), c.WorkflowRunID)
 	if err != nil {
-		a.internal(w, "chat instance", err)
+		a.internal(w, "chat workflow run", err)
 		return
 	}
 	d := chatDetail(c, a.d.Chats.EdgeConnected(c), accepts)
-	d.InstanceRunning = inst.Status == core.InstanceRunning
+	d.WorkflowRunRunning = inst.Status == core.WorkflowRunRunning
 	writeJSON(w, status, d)
 }
 

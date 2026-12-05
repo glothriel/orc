@@ -224,11 +224,11 @@ func TestWaitExecute(t *testing.T) {
 	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	since := started.Add(-time.Minute)
 	waiter.EXPECT().Wait(gomock.Any(), d, core.WaitRequest{
-		SubscriptionID: "i/w/2", InstanceID: "i", Node: "w", Visit: 2, Prefix: "w#2",
+		SubscriptionID: "i/w/2", WorkflowRunID: "i", Node: "w", Visit: 2, Prefix: "w#2",
 		Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/a#1"}}, {Type: "pr.closed"}},
 		Since:  since, Exclude: []string{"k1"}, Timeout: 48 * time.Hour,
 	}).Return(core.WaitResult{Event: core.Event{Type: "pr.closed", Data: map[string]any{"pr": "org/a#1"}}}, nil)
-	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Node: "w", Visit: 2, Prefix: "w#2", StartedAt: started,
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Visit: 2, Prefix: "w#2", StartedAt: started,
 		EventsSince: since, Consumed: []string{"k1"}, Durable: d, Eval: ev, Events: waiter}
 	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": events, "timeout": "2d"}))
 	require.NoError(t, err)
@@ -290,10 +290,10 @@ func TestScriptExecute(t *testing.T) {
 func TestEndExecute(t *testing.T) {
 	out, err := nodes.NewEnd().Execute(context.Background(), core.ExecContext{}, spec("end", nil))
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceSuccess, out.Final.Status)
+	require.Equal(t, core.WorkflowRunSuccess, out.Final.Status)
 	out, err = nodes.NewEnd().Execute(context.Background(), core.ExecContext{}, spec("end", map[string]any{"status": "failed"}))
 	require.NoError(t, err)
-	require.Equal(t, core.InstanceFailed, out.Final.Status)
+	require.Equal(t, core.WorkflowRunFailed, out.Final.Status)
 }
 
 func TestMapExpandStoreErrors(t *testing.T) {
@@ -312,7 +312,7 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Definition{Hash: "h"}, nil).AnyTimes()
 	s := spec("map", map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task"})
 	s.ID = "m"
-	x := core.ExecContext{Instance: core.RunInput{InstanceID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
 		Interrupted: func(context.Context) (bool, error) { return false, nil }}
 
 	maps.EXPECT().Get(gomock.Any(), "i", "m").Return(core.MapExpansion{}, errors.New("db down"))
@@ -328,7 +328,7 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
 	d2 := mocks.NewMockDurable(ctrl)
 	passThrough(d2)
-	d2.EXPECT().StartChild(gomock.Any(), core.RunInput{InstanceID: "i/m/a", DefinitionHash: "h", Input: map[string]any{}, ParentID: "i", ParentNode: "m", Key: "a"}).
+	d2.EXPECT().StartChild(gomock.Any(), core.RunInput{WorkflowRunID: "i/m/a", DefinitionHash: "h", Input: map[string]any{}, ParentID: "i", ParentNode: "m", Key: "a"}).
 		Return(errors.New("host down"))
 	x.Durable = d2
 	_, err = nodes.NewMap(maps, defs).Execute(context.Background(), x, s)

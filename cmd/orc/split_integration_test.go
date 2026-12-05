@@ -29,7 +29,7 @@ func TestEdgeProcessHelper(t *testing.T) {
 
 // TestSeparateProcesses runs "orc cp" (in this process) and "orc edge"
 // (a separate process) connected over gRPC with a bearer token: the
-// git-only definition succeeds, and the finished instance's worktree is
+// git-only definition succeeds, and the finished workflow run's worktree is
 // released on the edge.
 func TestSeparateProcesses(t *testing.T) {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -64,8 +64,8 @@ func TestSeparateProcesses(t *testing.T) {
 	require.Contains(t, out.String(), " success ")
 	require.Equal(t, "hello", gitRun(t, f.bare, "show", "bot/ABC-2:hello.txt"))
 
-	// workspace.release was sent when the instance ended; the edge
-	// destroys the instance's sandbox with its worktrees.
+	// workspace.release was sent when the workflow run ended; the edge
+	// destroys the workflow run's sandbox with its worktrees.
 	sandboxes := filepath.Join(f.dir, "edge-root", "sandboxes")
 	require.Eventually(t, func() bool {
 		entries, err := os.ReadDir(sandboxes)

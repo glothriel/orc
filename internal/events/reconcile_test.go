@@ -198,7 +198,7 @@ func TestPollerRunAndCursor(t *testing.T) {
 func TestPublish(t *testing.T) {
 	ctx := context.Background()
 	p := newPipeline(t, "alice")
-	e := core.Event{Type: core.ChatFeedbackEvent, DedupeKey: "chat:c:1", At: t0, Instance: "i"}
+	e := core.Event{Type: core.ChatFeedbackEvent, DedupeKey: "chat:c:1", At: t0, WorkflowRun: "i"}
 	require.NoError(t, p.rec.Publish(ctx, e))
 	require.NoError(t, p.rec.Publish(ctx, e))
 	require.Equal(t, []string{"chat:c:1"}, p.router.keys())

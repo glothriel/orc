@@ -50,7 +50,7 @@ type chatFixture struct {
 	chats    *cp.ChatService
 	runs     *memory.NodeRuns
 	jobs     *memory.Jobs
-	insts    *memory.Instances
+	insts    *memory.WorkflowRuns
 	fb       *fakeFeedback
 	api      *cp.API
 }
@@ -62,25 +62,25 @@ func (s *seqIDs) NewID() string { s.n++; return "c" + string(rune('0'+s.n)) }
 func newChatFixture(t *testing.T) *chatFixture {
 	t.Helper()
 	clock := sysmemory.NewClock(t0)
-	f := &chatFixture{ctx: context.Background(), hub: cp.NewHub(), edges: inproc.NewHub(), runs: memory.NewNodeRuns(), jobs: memory.NewJobs(), insts: memory.NewInstances(), fb: &fakeFeedback{}}
+	f := &chatFixture{ctx: context.Background(), hub: cp.NewHub(), edges: inproc.NewHub(), runs: memory.NewNodeRuns(), jobs: memory.NewJobs(), insts: memory.NewWorkflowRuns(), fb: &fakeFeedback{}}
 	f.registry = cp.NewRegistry(cp.RegistryDeps{Jobs: f.jobs, Events: memory.NewJobEvents(), Server: f.edges, Clock: clock})
-	f.chats = cp.NewChatService(cp.ChatDeps{Chats: memory.NewChats(), Instances: f.insts, NodeRuns: f.runs, Jobs: f.jobs, Registry: f.registry,
+	f.chats = cp.NewChatService(cp.ChatDeps{Chats: memory.NewChats(), WorkflowRuns: f.insts, NodeRuns: f.runs, Jobs: f.jobs, Registry: f.registry,
 		Server: f.edges, Events: f.fb, Broadcaster: f.hub, Clock: clock, IDs: &seqIDs{}})
 	f.registry.SetChats(f.chats)
-	f.api = cp.NewAPI(cp.APIDeps{Instances: f.insts, Broadcaster: f.hub, Chats: f.chats, Clock: clock},
+	f.api = cp.NewAPI(cp.APIDeps{WorkflowRuns: f.insts, Broadcaster: f.hub, Chats: f.chats, Clock: clock},
 		cp.APIConfig{Username: "admin", Password: "pw"})
 	ctx, cancel := context.WithCancel(f.ctx)
 	done := make(chan struct{})
 	go func() { _ = f.edges.Serve(ctx, f.registry); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 
-	require.NoError(t, f.insts.Create(f.ctx, core.Instance{ID: "i", DefinitionName: "d", Status: core.InstanceRunning, CreatedAt: t0}))
-	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, JobID: "i/plan/1",
+	require.NoError(t, f.insts.Create(f.ctx, core.WorkflowRun{ID: "i", DefinitionName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, JobID: "i/plan/1",
 		Output: map[string]any{"session_id": "s1", "chat_session_id": "snap1"}}))
-	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "wait", Visit: 1, Status: core.NodeRunRunning}))
-	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{InstanceID: "i", NodeID: "lost", Visit: 1, Status: core.NodeRunDone,
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "wait", Visit: 1, Status: core.NodeRunRunning}))
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "lost", Visit: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"chat_session_id": "snap2"}}))
-	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/1", InstanceID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"runner":"claude"}`),
+	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/1", WorkflowRunID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"runner":"claude"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/1", From: "main", Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}}}))
 	_, err := f.jobs.SetResult(f.ctx, "i/plan/1", core.JobResult{Status: core.JobOK, Edge: "laptop"})
 	require.NoError(t, err)
@@ -128,18 +128,18 @@ func TestChatAPI(t *testing.T) {
 		{`{"node":"wait","visit":1}`, http.StatusBadRequest},
 		{`{"node":"lost","visit":1}`, http.StatusNotFound},
 	} {
-		require.Equal(t, tc.code, f.do(t, http.MethodPost, "/api/instances/i/chats", tc.body, nil), tc.body)
+		require.Equal(t, tc.code, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", tc.body, nil), tc.body)
 	}
 
 	var d cp.ChatDetail
-	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/instances/i/chats", `{"node":"plan","visit":1}`, &d))
+	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","visit":1}`, &d))
 	require.Equal(t, "c1", d.ID)
 	require.Equal(t, "admin", d.CreatedBy)
 	require.Equal(t, "idle", d.Status)
 	require.Equal(t, []string{"org/api", "org/web"}, d.Repos)
 	require.False(t, d.EdgeConnected)
 	require.False(t, d.AcceptsFeedback)
-	require.True(t, d.InstanceRunning)
+	require.True(t, d.WorkflowRunRunning)
 	require.Equal(t, cp.EventChat, (<-all).Event)
 	stored, err := f.chats.Get(f.ctx, "c1")
 	require.NoError(t, err)
@@ -159,7 +159,7 @@ func TestChatAPI(t *testing.T) {
 	job := recvCP(t, e).Job
 	require.NotNil(t, job)
 	require.Equal(t, cp.ChatJobKind, job.Kind)
-	require.Empty(t, job.Workspace.Repos, "the edge takes no instance locks for a chat")
+	require.Empty(t, job.Workspace.Repos, "the edge takes no workflow run locks for a chat")
 	var p map[string]any
 	require.NoError(t, json.Unmarshal(job.Params, &p))
 	require.Equal(t, "snap1", p["fork_from"])
@@ -186,7 +186,7 @@ func TestChatAPI(t *testing.T) {
 	require.Equal(t, core.ChatFeedbackEvent, ev.Type)
 	require.Equal(t, "admin", ev.Actor.Login)
 	require.Equal(t, "chat:c1:1", ev.DedupeKey)
-	require.Equal(t, "i", ev.Instance, "directed to the chat's instance")
+	require.Equal(t, "i", ev.WorkflowRun, "directed to the chat's workflow run")
 	require.Equal(t, map[string]any{"chat_id": "c1", "node": "plan", "visit": 1, "text": "use X"}, ev.Data)
 	require.Contains(t, feedback("i/plan/1").Error, "not a chat job")
 	require.Contains(t, feedback("chat/zz/1").Error, "unknown chat")
@@ -239,28 +239,28 @@ func TestChatAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats", "", &list))
 	require.Len(t, list, 1)
 	require.Equal(t, 3, list[0].Turns)
-	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/instances/i/chats", "", &list))
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", &list))
 	require.Len(t, list, 1)
-	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/instances/other/chats", "", &list))
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/other/chats", "", &list))
 	require.Empty(t, list)
 }
 
 // TestRegistryWithoutChats: a chat result is dropped and feedback is
 // answered with an error when no chat service is set.
-// TestChatOnEndedInstance: chats are only on running instances, opening
+// TestChatOnEndedWorkflowRun: chats are only on running workflow runs, opening
 // and sending alike.
-func TestChatOnEndedInstance(t *testing.T) {
+func TestChatOnEndedWorkflowRun(t *testing.T) {
 	f := newChatFixture(t)
 	var d cp.ChatDetail
-	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/instances/i/chats", `{"node":"plan","visit":1}`, &d))
+	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","visit":1}`, &d))
 	f.edge(t)
-	require.NoError(t, f.insts.Finish(f.ctx, "i", core.InstanceEnd{Status: core.InstanceSuccess, At: t0}))
-	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/instances/i/chats", `{"node":"plan","visit":1}`, nil))
+	require.NoError(t, f.insts.Finish(f.ctx, "i", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
+	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","visit":1}`, nil))
 	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/chats/"+d.ID+"/messages", `{"text":"hi"}`, nil))
-	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+d.ID, "", &d), "an ended instance's chats stay readable")
-	require.False(t, d.InstanceRunning)
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+d.ID, "", &d), "an ended workflow run's chats stay readable")
+	require.False(t, d.WorkflowRunRunning)
 	_, err := f.chats.Send(f.ctx, d.ID, "hi")
-	require.ErrorIs(t, err, cp.ErrInstanceEnded)
+	require.ErrorIs(t, err, cp.ErrWorkflowRunEnded)
 	_, err = f.chats.Open(f.ctx, "nope", "plan", 1, "admin")
 	require.ErrorIs(t, err, core.ErrNotFound)
 }

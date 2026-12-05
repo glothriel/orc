@@ -11,8 +11,8 @@ import (
 // JSON views of the read API and of the SSE messages. Core types carry no
 // JSON tags; the API owns its wire format.
 
-// InstanceView is an instance in the API.
-type InstanceView struct {
+// WorkflowRunView is a workflow run in the API.
+type WorkflowRunView struct {
 	ID         string `json:"id"`
 	Definition string `json:"definition"`
 	Hash       string `json:"definition_hash"`
@@ -30,18 +30,18 @@ type InstanceView struct {
 	Error     string         `json:"error,omitempty"`
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
-	// Attention is nil for an instance without state.
+	// Attention is nil for a workflow run without state.
 	Attention *AttentionView `json:"attention,omitempty"`
 	// Links point to external systems (the subject).
 	Links []core.Link `json:"links,omitempty"`
-	// Tree mode only (GET /api/instances?tree=1): the map descendants, the
+	// Tree mode only (GET /api/workflow-runs?tree=1): the map descendants, the
 	// descendants per attention state and whether the row matches the filter.
-	Children []InstanceView `json:"children,omitempty"`
-	Counts   map[string]int `json:"counts,omitempty"`
-	Matches  *bool          `json:"matches,omitempty"`
+	Children []WorkflowRunView `json:"children,omitempty"`
+	Counts   map[string]int    `json:"counts,omitempty"`
+	Matches  *bool             `json:"matches,omitempty"`
 }
 
-// StateView is the interpreter state of an instance.
+// StateView is the interpreter state of a workflow run.
 type StateView struct {
 	Node    string                    `json:"node"`
 	Steps   int                       `json:"steps"`
@@ -53,9 +53,9 @@ type StateView struct {
 	Event   *core.Event               `json:"event"`
 	Failure *core.Failure             `json:"failure"`
 	// PendingEvents counts events a wait received but did not take, kept
-	// for the next waits (InstanceState.Pending).
+	// for the next waits (WorkflowRunState.Pending).
 	PendingEvents int `json:"pending_events"`
-	// Interrupted: the instance took an interrupt and follows its
+	// Interrupted: the workflow run took an interrupt and follows its
 	// interrupted route.
 	Interrupted bool `json:"interrupted"`
 }
@@ -124,13 +124,13 @@ type EdgeView struct {
 	To   string `json:"to"`
 }
 
-// InstanceDetail is GET /api/instances/{id}.
-type InstanceDetail struct {
-	Instance   InstanceView   `json:"instance"`
-	State      *StateView     `json:"state"`
-	Definition DefinitionView `json:"definition"`
-	NodeRuns   []NodeRunView  `json:"node_runs"`
-	Maps       []MapView      `json:"maps"`
+// WorkflowRunDetail is GET /api/workflow-runs/{id}.
+type WorkflowRunDetail struct {
+	WorkflowRun WorkflowRunView `json:"workflow_run"`
+	State       *StateView      `json:"state"`
+	Definition  DefinitionView  `json:"definition"`
+	NodeRuns    []NodeRunView   `json:"node_runs"`
+	Maps        []MapView       `json:"maps"`
 }
 
 // JobEventView is one job progress event.
@@ -152,13 +152,13 @@ type EdgeInfoView struct {
 	LastSeen   time.Time `json:"last_seen"`
 }
 
-func instanceView(i core.Instance) InstanceView {
-	return InstanceView{ID: i.ID, Definition: i.DefinitionName, Hash: i.DefinitionHash, ParentID: i.ParentID, ParentNode: i.ParentNode,
+func workflowRunView(i core.WorkflowRun) WorkflowRunView {
+	return WorkflowRunView{ID: i.ID, Definition: i.DefinitionName, Hash: i.DefinitionHash, ParentID: i.ParentID, ParentNode: i.ParentNode,
 		Key: i.Key, Archived: i.Archived, Subject: i.Subject, Input: i.Input, Status: string(i.Status), Output: i.Output, Error: i.Error,
 		CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 }
 
-func stateView(s core.InstanceState) StateView {
+func stateView(s core.WorkflowRunState) StateView {
 	return StateView{Node: s.Node, Steps: s.Steps, Visits: s.Visits, Budgets: s.Budgets, Vars: s.Vars,
 		Outputs: s.Outputs, Ports: s.Ports, Event: s.Event, Failure: s.Failure, PendingEvents: len(s.Pending),
 		Interrupted: s.Interrupted}
@@ -170,7 +170,7 @@ func nodeRunView(r core.NodeRun) NodeRunView {
 	v := NodeRunView{Node: r.NodeID, Visit: r.Visit, Status: string(r.Status), Port: r.Port, Output: r.Output,
 		JobID: r.JobID, Edge: r.Edge, Error: r.Error, StartedAt: r.StartedAt}
 	if v.JobID == "" {
-		v.JobID = core.VisitID(r.InstanceID, r.NodeID, r.Visit)
+		v.JobID = core.VisitID(r.WorkflowRunID, r.NodeID, r.Visit)
 	}
 	if !r.FinishedAt.IsZero() {
 		t := r.FinishedAt
@@ -237,15 +237,15 @@ func nonNil(s []string) []string {
 
 // ChatView is a chat in lists and SSE: without the turns' texts.
 type ChatView struct {
-	ID         string    `json:"id"`
-	InstanceID string    `json:"instance_id"`
-	Node       string    `json:"node"`
-	Visit      int       `json:"visit"`
-	Edge       string    `json:"edge"`
-	CreatedBy  string    `json:"created_by"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	Turns      int       `json:"turns"`
+	ID            string    `json:"id"`
+	WorkflowRunID string    `json:"workflow_run_id"`
+	Node          string    `json:"node"`
+	Visit         int       `json:"visit"`
+	Edge          string    `json:"edge"`
+	CreatedBy     string    `json:"created_by"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	Turns         int       `json:"turns"`
 	// Status is idle, answering or failed (the last turn).
 	Status string `json:"status"`
 	// Title is the first message, cut.
@@ -272,13 +272,13 @@ type ChatDetail struct {
 	EdgeConnected bool `json:"edge_connected"`
 	// AcceptsFeedback: a step of the workflow waits for chat feedback now.
 	AcceptsFeedback bool `json:"accepts_feedback"`
-	// InstanceRunning: chats are only on running instances; an ended
+	// WorkflowRunRunning: chats are only on running workflow runs; an ended
 	// one's chats are history.
-	InstanceRunning bool `json:"instance_running"`
+	WorkflowRunRunning bool `json:"workflow_run_running"`
 }
 
 func chatSummary(c core.Chat) ChatView {
-	v := ChatView{ID: c.ID, InstanceID: c.InstanceID, Node: c.Node, Visit: c.Visit, Edge: c.Edge, CreatedBy: c.CreatedBy,
+	v := ChatView{ID: c.ID, WorkflowRunID: c.WorkflowRunID, Node: c.Node, Visit: c.Visit, Edge: c.Edge, CreatedBy: c.CreatedBy,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Turns: len(c.Turns), Status: "idle"}
 	if n := len(c.Turns); n > 0 {
 		switch last := c.Turns[n-1]; {

@@ -36,14 +36,14 @@ type Host interface {
 	Sender
 }
 
-// Sender delivers messages to instances (the waiter's cancellations).
+// Sender delivers messages to workflow runs (the waiter's cancellations).
 type Sender interface {
-	Send(ctx context.Context, instanceID, topic string, msg any) error
+	Send(ctx context.Context, workflowRunID, topic string, msg any) error
 }
 
-// Starter starts instances of the latest definition with a name.
+// Starter starts workflow runs of the latest definition with a name.
 type Starter interface {
-	// Start returns the instance ID; it is idempotent by InstanceID.
+	// Start returns the workflow run ID; it is idempotent by WorkflowRunID.
 	Start(ctx context.Context, req core.StartRequest) (string, error)
 }
 
@@ -52,9 +52,9 @@ type Triggers interface {
 	Triggered(eventType string) []core.Definition
 }
 
-// ActiveInstances finds running instances of a definition for a subject.
-type ActiveInstances interface {
-	Active(ctx context.Context, definition, subject string) ([]core.Instance, error)
+// ActiveWorkflowRuns finds running workflow runs of a definition for a subject.
+type ActiveWorkflowRuns interface {
+	Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error)
 }
 
 // DefinitionLookup finds the latest definition with a name.
@@ -62,7 +62,7 @@ type DefinitionLookup interface {
 	Latest(ctx context.Context, name string) (core.Definition, error)
 }
 
-// InputValidator validates an instance input against the definition
+// InputValidator validates a workflow run input against the definition
 // input schema.
 type InputValidator interface {
 	ValidateInput(def core.Definition, input map[string]any) error

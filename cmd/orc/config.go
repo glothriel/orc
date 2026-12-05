@@ -101,7 +101,7 @@ type edgeConfig struct {
 	} `yaml:"cp"`
 	Root    string `yaml:"root"`
 	MaxJobs int    `yaml:"max_jobs"`
-	// GitURL is the clone URL template with {repo}, as the instances'
+	// GitURL is the clone URL template with {repo}, as the workflow runs'
 	// sandboxes see it (default https://github.com/{repo}.git, which the
 	// sandbox's git service carries to the CP; a file:// or local path is
 	// only for the host driver).

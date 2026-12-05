@@ -1,4 +1,4 @@
-// The one line saying why an instance is in its attention state, as in the
+// The one line saying why a workflow run is in its attention state, as in the
 // list, the map items and the banner.
 import type { Attention } from './api'
 import { Filters } from './components'
@@ -8,7 +8,7 @@ function Via({ a }: { a: Attention }) {
   return (
     <>
       {a.path?.map((p) => (
-        <span key={p.instance}>
+        <span key={p.workflow_run}>
           <b>{p.key}</b> <span className="muted">({p.node})</span> —{' '}
         </span>
       ))}

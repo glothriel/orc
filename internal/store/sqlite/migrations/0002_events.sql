@@ -18,7 +18,7 @@ CREATE INDEX inbox_at ON inbox (at, seq);
 
 CREATE TABLE subscriptions (
   id          TEXT PRIMARY KEY,
-  instance_id TEXT NOT NULL,
+  workflow_run_id TEXT NOT NULL,
   data        TEXT NOT NULL
 );
 

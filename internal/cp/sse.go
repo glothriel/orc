@@ -90,11 +90,11 @@ func (a *API) pump(r *http.Request, s *sseWriter, ch <-chan Message, skip func(M
 	}
 }
 
-// streamInstance streams the projections of an instance. Clients open
-// the stream first and then load GET /api/instances/{id}, so no change is
+// streamWorkflowRun streams the projections of a workflow run. Clients open
+// the stream first and then load GET /api/workflow-runs/{id}, so no change is
 // lost between the two.
-func (a *API) streamInstance(w http.ResponseWriter, r *http.Request) {
-	ch, cancel := a.d.Broadcaster.Subscribe(InstanceTopic(r.PathValue("id")))
+func (a *API) streamWorkflowRun(w http.ResponseWriter, r *http.Request) {
+	ch, cancel := a.d.Broadcaster.Subscribe(WorkflowRunTopic(r.PathValue("id")))
 	defer cancel()
 	s, ok := newSSE(w)
 	if !ok {

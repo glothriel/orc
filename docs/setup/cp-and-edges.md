@@ -38,7 +38,7 @@ build machine, your laptop, several edges).
 - Several edges: one `edges:` entry and one `id` each; each edge lists the
   repositories it serves in `repos`.
 - Start the CP first, then the edges; an edge reconnects with backoff (1 s to 30 s) when the CP restarts.
-  A CP restart resumes unfinished instances.
+  A CP restart resumes unfinished workflow runs.
 - `--start <definition>` also works on `orc cp`.
 
 ```sh

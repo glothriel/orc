@@ -164,7 +164,7 @@ func (e *env) send(job core.Job) {
 	require.NoError(e.t, e.server().SendTo(e.ctx, "e1", core.CPMessage{Job: &job}))
 }
 
-func testJob() core.Job { return core.Job{ID: "i/check/1", InstanceID: "i", Kind: "check"} }
+func testJob() core.Job { return core.Job{ID: "i/check/1", WorkflowRunID: "i", Kind: "check"} }
 
 func testJobRunsAndReportsProgress(t *testing.T, tr transport) {
 	e := newEnv(t, tr)
@@ -262,15 +262,15 @@ func testCancelAndErrors(t *testing.T, tr transport) {
 	require.Equal(t, core.JobError, res.Result.Status)
 	require.Contains(t, res.Result.Error, "context canceled")
 
-	e.send(core.Job{ID: "i/x/1", InstanceID: "i", Kind: "unknown"})
+	e.send(core.Job{ID: "i/x/1", WorkflowRunID: "i", Kind: "unknown"})
 	require.Contains(t, e.cp.result(t).Result.Error, `no handler for job kind "unknown"`)
 
 	e.ws.EXPECT().Acquire(gomock.Any(), "i", gomock.Any()).Return(core.WorkspaceDir{}, nil, errors.New("no manifest"))
-	e.send(core.Job{ID: "i/y/1", InstanceID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}})
+	e.send(core.Job{ID: "i/y/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}})
 	require.Contains(t, e.cp.result(t).Result.Error, "workspace: no manifest")
 
 	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(core.JobResult{}, errors.New("handler failed"))
-	e.send(core.Job{ID: "i/z/1", InstanceID: "i", Kind: "check"})
+	e.send(core.Job{ID: "i/z/1", WorkflowRunID: "i", Kind: "check"})
 	require.Contains(t, e.cp.result(t).Result.Error, "handler failed")
 }
 

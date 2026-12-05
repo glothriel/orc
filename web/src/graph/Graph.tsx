@@ -1,7 +1,7 @@
 // The Graph tab: the definition laid out top-down, colored by what
 // happened (legend), with the visits of a clicked node beside it.
 import { useEffect, useMemo, useState } from 'react'
-import type { InstanceDetail } from '../api'
+import type { WorkflowRunDetail } from '../api'
 import { NodePanel } from '../NodePanel'
 import { type Layout, type Point, layout, layoutKey } from './layout'
 import { visitInfo } from './visits'
@@ -49,7 +49,7 @@ function Legend() {
   )
 }
 
-function GraphSVG({ detail, lay, selected, onSelect }: { detail: InstanceDetail; lay: Layout; selected: string | null; onSelect: (id: string) => void }) {
+function GraphSVG({ detail, lay, selected, onSelect }: { detail: WorkflowRunDetail; lay: Layout; selected: string | null; onSelect: (id: string) => void }) {
   const info = useMemo(() => visitInfo(detail), [detail])
   const taken = (e: Layout['edges'][number]) => e.ports.some((p) => info.taken.has(`${e.from}:${p}`))
   // taken edges are drawn last, over the others
@@ -103,7 +103,7 @@ function GraphSVG({ detail, lay, selected, onSelect }: { detail: InstanceDetail;
   )
 }
 
-export function GraphView({ detail }: { detail: InstanceDetail }) {
+export function GraphView({ detail }: { detail: WorkflowRunDetail }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [lay, setLay] = useState<{ key: string; layout: Layout } | null>(null)
   // laid out once per graph shape, not on every status change

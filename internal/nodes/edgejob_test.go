@@ -31,7 +31,7 @@ func execCtx(t *testing.T, jobs core.JobRunner) core.ExecContext {
 	d := mocks.NewMockDurable(gomock.NewController(t))
 	passThrough(d)
 	return core.ExecContext{
-		Instance: core.RunInput{InstanceID: "i"}, Node: "n", Visit: 2, Prefix: "n#2",
+		WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "n", Visit: 2, Prefix: "n#2",
 		Definition: core.Definition{
 			Workspace: map[string]any{"repo": "org/api", "branch": "bot/{{input.issue}}", "from": "main"},
 			Files: map[string]string{

@@ -57,15 +57,15 @@ func (*JiraComment) Validate(spec core.NodeSpec, _ core.ValidationContext) []cor
 }
 
 // Execute writes the comment on issue (default: the jira:KEY subject of
-// the instance) with the role banner of as.
+// the workflow run) with the role banner of as.
 func (n *JiraComment) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	attrs, _, err := renderAttrs(ctx, x, spec)
 	if err != nil {
 		return core.Outcome{}, err
 	}
-	issue := first(str(attrs, "issue"), subjectID(x.Instance.Subject, "jira"))
+	issue := first(str(attrs, "issue"), subjectID(x.WorkflowRun.Subject, "jira"))
 	if issue == "" {
-		return core.Outcome{}, fmt.Errorf("node %s: no issue (set issue or start the instance with a jira:KEY subject)", spec.ID)
+		return core.Outcome{}, fmt.Errorf("node %s: no issue (set issue or start the workflow run with a jira:KEY subject)", spec.ID)
 	}
 	return writeComment(ctx, x, spec, n.comments, issue, attrs)
 }

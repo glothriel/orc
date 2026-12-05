@@ -1,6 +1,6 @@
 // Package workspace implements core.Workspaces with the git CLI inside
-// each instance's sandbox (core.InstanceSandboxes): the sandbox holds a
-// bare clone per repository and the instance's worktrees, locked for the
+// each workflow run's sandbox (core.WorkflowRunSandboxes): the sandbox holds a
+// bare clone per repository and the workflow run's worktrees, locked for the
 // duration of a job. Nothing of it is on the edge's host but through the
 // sandbox's Exec.
 package workspace
@@ -31,7 +31,7 @@ type ManifestParser func(src []byte) (core.RepoManifest, error)
 
 // Git is the git CLI workspace manager.
 type Git struct {
-	sandboxes core.InstanceSandboxes
+	sandboxes core.WorkflowRunSandboxes
 	gitURL    string
 	parse     ManifestParser
 	mu        sync.Mutex
@@ -42,15 +42,15 @@ type Git struct {
 
 var _ core.Workspaces = (*Git)(nil)
 
-// New returns a workspace manager in the instances' sandboxes; gitURL is
+// New returns a workspace manager in the workflow runs' sandboxes; gitURL is
 // a template with {repo} (e.g. https://github.com/{repo}.git, which the
 // sandbox's git service carries to the control plane).
-func New(sandboxes core.InstanceSandboxes, gitURL string, parse ManifestParser) *Git {
+func New(sandboxes core.WorkflowRunSandboxes, gitURL string, parse ManifestParser) *Git {
 	return &Git{sandboxes: sandboxes, gitURL: gitURL, parse: parse,
 		locks: map[string]chan struct{}{}, repoMu: map[string]*sync.Mutex{}, roots: map[string]string{}}
 }
 
-// inst is the workspace of one instance during a call: commands in its
+// inst is the workspace of one workflow run during a call: commands in its
 // sandbox, with git read only.
 type inst struct {
 	g    *Git
@@ -61,15 +61,15 @@ type inst struct {
 	root string
 }
 
-// open returns the instance's workspace; call done at the end of the
+// open returns the workflow run's workspace; call done at the end of the
 // call.
-func (g *Git) open(ctx context.Context, instanceID string) (*inst, func(), error) {
-	exec, done, err := g.sandboxes.Exec(ctx, instanceID, core.SandboxAccess{})
+func (g *Git) open(ctx context.Context, workflowRunID string) (*inst, func(), error) {
+	exec, done, err := g.sandboxes.Exec(ctx, workflowRunID, core.SandboxAccess{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("workspace: %w", err)
 	}
 	g.mu.Lock()
-	root, ok := g.roots[instanceID]
+	root, ok := g.roots[workflowRunID]
 	g.mu.Unlock()
 	if !ok {
 		if root, err = core.WorkDir(ctx, exec); err != nil {
@@ -77,26 +77,26 @@ func (g *Git) open(ctx context.Context, instanceID string) (*inst, func(), error
 			return nil, nil, fmt.Errorf("workspace: %w", err)
 		}
 		g.mu.Lock()
-		g.roots[instanceID] = root
+		g.roots[workflowRunID] = root
 		g.mu.Unlock()
 	}
-	return &inst{g: g, id: instanceID, exec: exec, root: root}, done, nil
+	return &inst{g: g, id: workflowRunID, exec: exec, root: root}, done, nil
 }
 
-// Acquire prepares the workspace of an instance and locks it. Every
-// repository with a branch is the instance's worktree on that branch at
-// <instance>/<org__repo> (shared by every job of the instance in that
+// Acquire prepares the workspace of a workflow run and locks it. Every
+// repository with a branch is the workflow run's worktree on that branch at
+// <workflow run>/<org__repo> (shared by every job of the workflow run in that
 // repository); a read-only repository without a branch is a detached
 // checkout of the manifest base (by default the remote's default branch)
-// at <instance>/base/<org__repo>. A single
+// at <workflow run>/base/<org__repo>. A single
 // repository is the job's working directory itself; several are linked
-// into <instance>/views/<key>/<org__repo>. Root is that view for
+// into <workflow run>/views/<key>/<org__repo>. Root is that view for
 // every size (a single repository's view holds one link).
-func (g *Git) Acquire(ctx context.Context, instanceID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
+func (g *Git) Acquire(ctx context.Context, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, nil, fmt.Errorf("workspace without repositories")
 	}
-	w, done, err := g.open(ctx, instanceID)
+	w, done, err := g.open(ctx, workflowRunID)
 	if err != nil {
 		return core.WorkspaceDir{}, nil, err
 	}
@@ -106,7 +106,7 @@ func (g *Git) Acquire(ctx context.Context, instanceID string, ref core.Workspace
 	for i, r := range ref.Repos {
 		paths[i] = repoPath(dir, r)
 	}
-	release, err := g.lockAll(ctx, instanceID, paths)
+	release, err := g.lockAll(ctx, workflowRunID, paths)
 	if err != nil {
 		return core.WorkspaceDir{}, nil, err
 	}
@@ -167,23 +167,23 @@ func (w *inst) linkView(ctx context.Context, dir string, repos []core.RepoDir) (
 }
 
 // ChatSnapshot prepares the read-only working directory of a side chat at
-// <instance>/chats/<chat>/<org__repo>: a detached checkout per repository
-// of the instance's branch as the run left it (the base for a repository
-// without a branch). Chats are only on running instances, whose branches
-// are on this edge. It takes no lock of the instance's worktrees, and is
+// <workflow run>/chats/<chat>/<org__repo>: a detached checkout per repository
+// of the workflow run's branch as the run left it (the base for a repository
+// without a branch). Chats are only on running workflow runs, whose branches
+// are on this edge. It takes no lock of the workflow run's worktrees, and is
 // made once and kept for every turn of the chat (a snapshot, not
 // refreshed). One repository is the working directory itself.
-func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
+func (g *Git) ChatSnapshot(ctx context.Context, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, fmt.Errorf("chat without repositories")
 	}
-	w, done, err := g.open(ctx, instanceID)
+	w, done, err := g.open(ctx, workflowRunID)
 	if err != nil {
 		return core.WorkspaceDir{}, err
 	}
 	defer done()
 	dir := path.Join(w.dir(), "chats", safe(chatID))
-	release, err := g.lock(ctx, instanceID, dir)
+	release, err := g.lock(ctx, workflowRunID, dir)
 	if err != nil {
 		return core.WorkspaceDir{}, err
 	}
@@ -220,26 +220,26 @@ func (g *Git) ChatSnapshot(ctx context.Context, instanceID, chatID string, ref c
 	return ws, nil
 }
 
-// Release forgets an instance: its files go with its sandbox
-// (core.InstanceSandboxes.Release).
-func (g *Git) Release(_ context.Context, instanceID string) error {
+// Release forgets a workflow run: its files go with its sandbox
+// (core.WorkflowRunSandboxes.Release).
+func (g *Git) Release(_ context.Context, workflowRunID string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.roots, instanceID)
+	delete(g.roots, workflowRunID)
 	for k := range g.locks {
-		if strings.HasPrefix(k, instanceID+"\x00") {
+		if strings.HasPrefix(k, workflowRunID+"\x00") {
 			delete(g.locks, k)
 		}
 	}
 	for k := range g.repoMu {
-		if strings.HasPrefix(k, instanceID+"\x00") {
+		if strings.HasPrefix(k, workflowRunID+"\x00") {
 			delete(g.repoMu, k)
 		}
 	}
 	return nil
 }
 
-// onBranch prepares the instance's worktree of a repository on its
+// onBranch prepares the workflow run's worktree of a repository on its
 // branch; a new worktree runs the manifest's setup commands.
 func (w *inst) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.RepoDir, error) {
 	created, err := w.syncAndAdd(ctx, ref.Repo, wt, func(bare string) ([]string, error) {
@@ -290,7 +290,7 @@ func (w *inst) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.Re
 
 // syncAndAdd fetches the bare clone of repo and, when the worktree wt
 // does not exist, adds it with the git arguments addArgs returns. Both
-// run under the repository's lock: worktrees of parallel instances in
+// run under the repository's lock: worktrees of parallel workflow runs in
 // one repository are added one at a time (git picks the administrative
 // name of a worktree without a lock). It reports whether wt was created.
 func (w *inst) syncAndAdd(ctx context.Context, repo, wt string, addArgs func(bare string) ([]string, error)) (bool, error) {
@@ -317,8 +317,8 @@ func (w *inst) syncAndAdd(ctx context.Context, repo, wt string, addArgs func(bar
 
 // lockRepo takes the lock of a repository's bare clone and returns its
 // unlock.
-func (g *Git) lockRepo(instanceID, repo string) func() {
-	key := instanceID + "\x00" + repo
+func (g *Git) lockRepo(workflowRunID, repo string) func() {
+	key := workflowRunID + "\x00" + repo
 	g.mu.Lock()
 	m, ok := g.repoMu[key]
 	if !ok {
@@ -471,7 +471,7 @@ func (w *inst) git(ctx context.Context, dir string, args ...string) (string, err
 
 // lockAll takes the locks of several worktrees in a fixed order (no
 // deadlock between jobs with overlapping workspaces).
-func (g *Git) lockAll(ctx context.Context, instanceID string, keys []string) (func(), error) {
+func (g *Git) lockAll(ctx context.Context, workflowRunID string, keys []string) (func(), error) {
 	sorted := slices.Clone(keys)
 	sort.Strings(sorted)
 	var releases []func()
@@ -481,7 +481,7 @@ func (g *Git) lockAll(ctx context.Context, instanceID string, keys []string) (fu
 		}
 	}
 	for _, k := range sorted {
-		r, err := g.lock(ctx, instanceID, k)
+		r, err := g.lock(ctx, workflowRunID, k)
 		if err != nil {
 			unlock()
 			return nil, err
@@ -492,8 +492,8 @@ func (g *Git) lockAll(ctx context.Context, instanceID string, keys []string) (fu
 }
 
 // lock takes the per-worktree lock, waiting while another job holds it.
-func (g *Git) lock(ctx context.Context, instanceID, dir string) (func(), error) {
-	key := instanceID + "\x00" + dir
+func (g *Git) lock(ctx context.Context, workflowRunID, dir string) (func(), error) {
+	key := workflowRunID + "\x00" + dir
 	g.mu.Lock()
 	ch, ok := g.locks[key]
 	if !ok {
@@ -510,7 +510,7 @@ func (g *Git) lock(ctx context.Context, instanceID, dir string) (func(), error) 
 	return func() { once.Do(func() { <-ch }) }, nil
 }
 
-// dir holds the instance's worktrees.
+// dir holds the workflow run's worktrees.
 func (w *inst) dir() string { return path.Join(w.root, "work") }
 
 func (w *inst) barePath(repo string) string {

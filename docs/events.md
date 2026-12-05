@@ -1,7 +1,7 @@
 # Events
 
 Events are how the outside world (GitHub, Jira, a human in a side chat) moves
-workflows. An event can **start an instance** (`trigger` in the
+workflows. An event can **start a workflow run** (`trigger` in the
 [definition](workflows.md#trigger)) or **wake a `wait` node**
 ([nodes/wait.md](nodes/wait.md)). Internals: [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md).
 
@@ -52,7 +52,7 @@ In a `wait` output and in the `event` scope variable an event is:
 | `data` | Type-specific payload (below). |
 | `dedupe_key` | Unique per change. |
 | `at` | When orc saw it (snapshot time). |
-| `instance` | Only on directed events (`chat.feedback`). |
+| `workflow run` | Only on directed events (`chat.feedback`). |
 
 A **bot** actor is an account that is a bot: GitHub type `Bot`, the
 configured `bot_login`, or Jira's `bot_account_id`; **and** every comment that
@@ -115,10 +115,10 @@ counts against the rate limit) and re-reads those whose mergeable state is
 
 Raised inside orc when a human agreed feedback text with the agent of a
 [side chat](workflows.md#side-chats) and the agent sent it. It is a
-**directed** event: it carries the `instance`, only that instance's waits can
-take it, and it starts no instance through a `trigger`. `data`: `text`,
+**directed** event: it carries the `workflow run`, only that workflow run's waits can
+take it, and it starts no workflow run through a `trigger`. `data`: `text`,
 `chat_id`, `node`, `visit`; actor: the human who opened the chat. If no
-`wait` of the instance accepts it when sent, the chat agent gets an error and
+`wait` of the workflow run accepts it when sent, the chat agent gets an error and
 nothing is stored.
 
 ## `match`
@@ -171,19 +171,19 @@ Which events a `wait` sees:
   window. On its **first visit** that is the start of the *previous node*, so
   a human who reacts quickly is not missed. On a **later visit of the same
   wait** it is the end of that node's previous visit: an event that arrived
-  while the instance was busy between two visits is still taken; one the
+  while the workflow run was busy between two visits is still taken; one the
   previous visit did not accept is not. A different wait's window is not
   inherited: events from before are not taken by a first visit.
-- **Once.** An event an instance already consumed is never delivered to it
-  again, and the event that triggered an instance counts as consumed.
+- **Once.** An event a workflow run already consumed is never delivered to it
+  again, and the event that triggered a workflow run counts as consumed.
 - **Pending events.** A wait takes one event. Others its subscription
   accepted meanwhile (several in one poll, queued while orc was down) are not
-  dropped: they stay **pending** for the instance, and the next waits take
+  dropped: they stay **pending** for the workflow run, and the next waits take
   the earliest pending event they accept before subscribing. Pending events
-  go when taken or when the instance ends. An event no wait accepted (a label
-  added while the instance waited for something else) is *not* pending; only a
+  go when taken or when the workflow run ends. An event no wait accepted (a label
+  added while the workflow run waited for something else) is *not* pending; only a
   later visit whose window includes it can take it. Example: a pull request
   approved and merged in one poll: the wait takes the approval, a script
   ignores it, the wait runs again and takes the pending merge.
-- **Directed events** (`chat.feedback`) reach only their instance.
+- **Directed events** (`chat.feedback`) reach only their workflow run.
 - A type may appear once per `wait`, and `timeout` cannot be a type.

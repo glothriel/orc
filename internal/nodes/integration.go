@@ -97,7 +97,7 @@ func effect(ctx context.Context, x core.ExecContext, spec core.NodeSpec, name st
 
 // marker identifies the comment of one node visit.
 func marker(x core.ExecContext) string {
-	return core.VisitID(x.Instance.InstanceID, x.Node, x.Visit)
+	return core.VisitID(x.WorkflowRun.WorkflowRunID, x.Node, x.Visit)
 }
 
 // banner prefixes a comment body with the role it is written as.
@@ -177,7 +177,7 @@ func manifest(ctx context.Context, files RepoFiles, central core.CentralManifest
 	return m, nil
 }
 
-// subjectID strips the source prefix of an instance subject
+// subjectID strips the source prefix of a workflow run subject
 // ("jira:ABC-1" -> "ABC-1").
 func subjectID(subject, source string) string {
 	id, ok := strings.CutPrefix(subject, source+":")

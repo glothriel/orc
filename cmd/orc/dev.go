@@ -17,16 +17,16 @@ import (
 	"orc/internal/core"
 )
 
-// errInstanceFailed is returned by orc dev --exit for a failed instance.
-var errInstanceFailed = errors.New("instance failed")
+// errWorkflowRunFailed is returned by orc dev --exit for a failed workflow run.
+var errWorkflowRunFailed = errors.New("workflow run failed")
 
-// startFlags start one instance without the HTTP API (orc dev, orc cp).
+// startFlags start one workflow run without the HTTP API (orc dev, orc cp).
 func startFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "start", Usage: "start an instance of this definition after launch"},
-		&cli.StringFlag{Name: "subject", Usage: "subject of the started instance"},
-		&cli.StringSliceFlag{Name: "input", Usage: "input of the started instance, k=v (v as JSON when valid)"},
-		&cli.BoolFlag{Name: "exit", Usage: "exit when the started instance finishes"},
+		&cli.StringFlag{Name: "start", Usage: "start a workflow run of this definition after launch"},
+		&cli.StringFlag{Name: "subject", Usage: "subject of the started workflow run"},
+		&cli.StringSliceFlag{Name: "input", Usage: "input of the started workflow run, k=v (v as JSON when valid)"},
+		&cli.BoolFlag{Name: "exit", Usage: "exit when the started workflow run finishes"},
 		&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
 	}
 }
@@ -71,8 +71,8 @@ func devAction(c *cli.Context) error {
 	return s.serveCP(ctx, c)
 }
 
-// serveCP launches the host, optionally starts one instance (--start) and
-// runs until ctx is done or, with --exit, until that instance finishes.
+// serveCP launches the host, optionally starts one workflow run (--start) and
+// runs until ctx is done or, with --exit, until that workflow run finishes.
 func (s *system) serveCP(ctx context.Context, c *cli.Context) error {
 	if err := s.launch(ctx); err != nil {
 		return err
@@ -115,7 +115,7 @@ func parseInput(kvs []string) (map[string]any, error) {
 	return input, nil
 }
 
-// launch resumes instances, starts the event pipeline and, with
+// launch resumes workflow runs, starts the event pipeline and, with
 // listen.http, the HTTP server (API, webhooks, /healthz).
 func (s *system) launch(ctx context.Context) error {
 	if err := s.host.Launch(ctx); err != nil {
@@ -137,24 +137,24 @@ func (s *system) launch(ctx context.Context) error {
 	return nil
 }
 
-// start starts an instance of the latest definition with a name.
+// start starts a workflow run of the latest definition with a name.
 func (s *system) start(ctx context.Context, name, subject string, input map[string]any) (string, error) {
 	return s.events.starter.Start(ctx, core.StartRequest{Definition: name, Subject: subject, Input: input})
 }
 
-// report waits for an instance and prints its status and output.
+// report waits for a workflow run and prints its status and output.
 func (s *system) report(ctx context.Context, c *cli.Context, id string) error {
 	if err := s.host.Wait(ctx, id); err != nil {
 		return err
 	}
-	inst, err := s.db.Instances().Get(ctx, id)
+	inst, err := s.db.WorkflowRuns().Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("report: %w", err)
 	}
 	out, _ := json.Marshal(inst.Output)
-	_, _ = fmt.Fprintf(c.App.Writer, "instance %s %s %s\n", id, inst.Status, out)
-	if inst.Status != core.InstanceSuccess {
-		return fmt.Errorf("%w: %s: %s", errInstanceFailed, id, inst.Error)
+	_, _ = fmt.Fprintf(c.App.Writer, "workflow run %s %s %s\n", id, inst.Status, out)
+	if inst.Status != core.WorkflowRunSuccess {
+		return fmt.Errorf("%w: %s: %s", errWorkflowRunFailed, id, inst.Error)
 	}
 	return nil
 }

@@ -42,7 +42,7 @@ nodes:
 // TestSideChat: a chat on the planner's run forks the run's snapshot
 // session (it remembers the run, the workflow's session does not get the
 // chat), the chat agent sends agreed feedback, the waiting step resumes
-// with it, and after the instance ended the chat still answers but the
+// with it, and after the workflow run ended the chat still answers but the
 // workflow no longer accepts feedback.
 func TestSideChat(t *testing.T) {
 	for k, v := range map[string]string{"ORC_UI_PASSWORD": "pw", "DEMO_GH_TOKEN": "gh-tok", "DEMO_GH_SECRET": "s3",
@@ -70,7 +70,7 @@ func TestSideChat(t *testing.T) {
 	id, err := s.start(f.ctx, "chatflow", "s", nil)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return f.run(id, "review") != nil }, time.Minute, 50*time.Millisecond,
-		"the instance never waited for feedback")
+		"the workflow run never waited for feedback")
 	plan := f.lastRun(id, "plan")
 	require.Equal(t, "fake-2", plan.Output["chat_session_id"], "the run left a snapshot of its session")
 
@@ -109,7 +109,7 @@ func TestSideChat(t *testing.T) {
 	second := turn("OK, send it")
 	require.Contains(t, second.Reply, "send_to_workflow: Sent to the workflow")
 	inst := f.wait(id)
-	require.Equal(t, core.InstanceSuccess, inst.Status, inst.Error)
+	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	replan := f.lastRun(id, "replan")
 	require.Equal(t, "plan v2", replan.Output["summary"])
 	require.Equal(t, "fake-1", replan.Output["session_id"], "the workflow continues its own session")
@@ -134,9 +134,9 @@ func TestSideChat(t *testing.T) {
 
 	// after the end the chat is history: readable, no new messages
 	_, err = s.chats.Send(f.ctx, chat.ID, "OK, send it")
-	require.ErrorIs(t, err, cp.ErrInstanceEnded)
+	require.ErrorIs(t, err, cp.ErrWorkflowRunEnded)
 	_, err = s.chats.Open(f.ctx, id, "plan", 1, "admin")
-	require.ErrorIs(t, err, cp.ErrInstanceEnded)
+	require.ErrorIs(t, err, cp.ErrWorkflowRunEnded)
 	list, err := s.chats.List(f.ctx, id)
 	require.NoError(t, err)
 	require.Len(t, list, 1)

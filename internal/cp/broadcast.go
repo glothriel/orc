@@ -19,9 +19,9 @@ type Broadcaster interface {
 	Subscribe(topic string) (<-chan Message, func())
 }
 
-// InstanceTopic is the topic of an instance's projections (node_run,
-// state, map, instance).
-func InstanceTopic(instanceID string) string { return "instance:" + instanceID }
+// WorkflowRunTopic is the topic of a workflow run's projections (node_run,
+// state, map, workflow run).
+func WorkflowRunTopic(workflowRunID string) string { return "workflow_run:" + workflowRunID }
 
 // JobEventsTopic is the topic of a job's progress events.
 func JobEventsTopic(jobID string) string { return "job:" + jobID }

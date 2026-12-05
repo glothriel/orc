@@ -27,8 +27,8 @@ func TestContracts(t *testing.T) {
 	t.Run("definitions", func(t *testing.T) {
 		contracttest.RunDefinitionStore(t, func(t *testing.T) core.DefinitionStore { return open(t).Definitions() })
 	})
-	t.Run("instances", func(t *testing.T) {
-		contracttest.RunInstanceStore(t, func(t *testing.T) contracttest.InstanceStore { return open(t).Instances() })
+	t.Run("workflow runs", func(t *testing.T) {
+		contracttest.RunWorkflowRunStore(t, func(t *testing.T) contracttest.WorkflowRunStore { return open(t).WorkflowRuns() })
 	})
 	t.Run("node runs", func(t *testing.T) {
 		contracttest.RunNodeRunStore(t, func(t *testing.T) core.NodeRunStore { return open(t).NodeRuns() })

@@ -1,10 +1,10 @@
 // The Timeline tab: the Now card of the current node (a map: its items)
 // and the finished node runs, newest first.
-import type { Attention, InstanceDetail, MapExpansion, MapItem, NodeRun } from '../api'
+import type { Attention, WorkflowRunDetail, MapExpansion, MapItem, NodeRun } from '../api'
 import { attentionOf, blockedWhy, currentRun, isFailed, itemState, ownFailure, recoveredIn } from '../attention'
 import { OneLine } from '../AttentionLine'
 import { Filters, Link, LinkIcon, Since, Status, Time } from '../components'
-import { instancePath } from '../router'
+import { workflowRunPath } from '../router'
 import { took } from '../time'
 
 function Kind({ kind }: { kind?: string }) {
@@ -27,7 +27,7 @@ function ItemsTable({ map }: { map: MapExpansion }) {
           <tr key={it.key}>
             <td>
               {it.child_id ? (
-                <Link to={instancePath(it.child_id)} title={it.child_id}>
+                <Link to={workflowRunPath(it.child_id)} title={it.child_id}>
                   <b>{it.key}</b>
                 </Link>
               ) : (
@@ -58,7 +58,7 @@ function ItemsTable({ map }: { map: MapExpansion }) {
 }
 
 // NowCard is the current node: a map's items, else what it does or waits for.
-function NowCard({ detail, run, a }: { detail: InstanceDetail; run: NodeRun; a: Attention }) {
+function NowCard({ detail, run, a }: { detail: WorkflowRunDetail; run: NodeRun; a: Attention }) {
   const kind = detail.definition.nodes.find((n) => n.id === run.node)?.type
   const map = kind === 'map' ? detail.maps.find((m) => m.node === run.node) : undefined
   const own = !a.path?.length
@@ -110,7 +110,7 @@ function MapRunItems({ map }: { map: MapExpansion }) {
   const failed = started.filter((it) => it.status === 'failed')
   const rest = started.filter((it) => it.status !== 'failed')
   const link = (it: MapItem) => (
-    <Link to={instancePath(it.child_id!)} title={it.child_id}>
+    <Link to={workflowRunPath(it.child_id!)} title={it.child_id}>
       <b>{it.key}</b>
     </Link>
   )
@@ -140,10 +140,10 @@ function finished(r: NodeRun): boolean {
   return !!r.finished_at && !r.finished_at.startsWith('0001-')
 }
 
-export function Timeline({ detail }: { detail: InstanceDetail }) {
+export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
   const runs = detail.node_runs
   const cur = currentRun(detail)
-  const fail = detail.instance.status === 'running' ? detail.state?.failure : undefined
+  const fail = detail.workflow_run.status === 'running' ? detail.state?.failure : undefined
   const kind = (n: string) => detail.definition.nodes.find((d) => d.id === n)?.type
   // a map keeps the expansion of its last visit only
   const lastVisit = (n: string) => Math.max(...runs.filter((r) => r.node === n).map((r) => r.visit))
@@ -160,7 +160,7 @@ export function Timeline({ detail }: { detail: InstanceDetail }) {
         <>
           <h2>Now</h2>
           <div className="now-list">
-            <NowCard detail={detail} run={cur} a={attentionOf(detail.instance)} />
+            <NowCard detail={detail} run={cur} a={attentionOf(detail.workflow_run)} />
           </div>
         </>
       )}

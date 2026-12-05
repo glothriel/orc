@@ -86,32 +86,32 @@ func (mr *MockDefinitionStoreMockRecorder) Put(ctx, def any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Put", reflect.TypeOf((*MockDefinitionStore)(nil).Put), ctx, def)
 }
 
-// MockInstanceWriter is a mock of InstanceWriter interface.
-type MockInstanceWriter struct {
+// MockWorkflowRunWriter is a mock of WorkflowRunWriter interface.
+type MockWorkflowRunWriter struct {
 	ctrl     *gomock.Controller
-	recorder *MockInstanceWriterMockRecorder
+	recorder *MockWorkflowRunWriterMockRecorder
 	isgomock struct{}
 }
 
-// MockInstanceWriterMockRecorder is the mock recorder for MockInstanceWriter.
-type MockInstanceWriterMockRecorder struct {
-	mock *MockInstanceWriter
+// MockWorkflowRunWriterMockRecorder is the mock recorder for MockWorkflowRunWriter.
+type MockWorkflowRunWriterMockRecorder struct {
+	mock *MockWorkflowRunWriter
 }
 
-// NewMockInstanceWriter creates a new mock instance.
-func NewMockInstanceWriter(ctrl *gomock.Controller) *MockInstanceWriter {
-	mock := &MockInstanceWriter{ctrl: ctrl}
-	mock.recorder = &MockInstanceWriterMockRecorder{mock}
+// NewMockWorkflowRunWriter creates a new mock instance.
+func NewMockWorkflowRunWriter(ctrl *gomock.Controller) *MockWorkflowRunWriter {
+	mock := &MockWorkflowRunWriter{ctrl: ctrl}
+	mock.recorder = &MockWorkflowRunWriterMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockInstanceWriter) EXPECT() *MockInstanceWriterMockRecorder {
+func (m *MockWorkflowRunWriter) EXPECT() *MockWorkflowRunWriterMockRecorder {
 	return m.recorder
 }
 
 // Create mocks base method.
-func (m *MockInstanceWriter) Create(ctx context.Context, inst core.Instance) error {
+func (m *MockWorkflowRunWriter) Create(ctx context.Context, inst core.WorkflowRun) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Create", ctx, inst)
 	ret0, _ := ret[0].(error)
@@ -119,13 +119,13 @@ func (m *MockInstanceWriter) Create(ctx context.Context, inst core.Instance) err
 }
 
 // Create indicates an expected call of Create.
-func (mr *MockInstanceWriterMockRecorder) Create(ctx, inst any) *gomock.Call {
+func (mr *MockWorkflowRunWriterMockRecorder) Create(ctx, inst any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockInstanceWriter)(nil).Create), ctx, inst)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockWorkflowRunWriter)(nil).Create), ctx, inst)
 }
 
 // Finish mocks base method.
-func (m *MockInstanceWriter) Finish(ctx context.Context, id string, end core.InstanceEnd) error {
+func (m *MockWorkflowRunWriter) Finish(ctx context.Context, id string, end core.WorkflowRunEnd) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Finish", ctx, id, end)
 	ret0, _ := ret[0].(error)
@@ -133,13 +133,13 @@ func (m *MockInstanceWriter) Finish(ctx context.Context, id string, end core.Ins
 }
 
 // Finish indicates an expected call of Finish.
-func (mr *MockInstanceWriterMockRecorder) Finish(ctx, id, end any) *gomock.Call {
+func (mr *MockWorkflowRunWriterMockRecorder) Finish(ctx, id, end any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Finish", reflect.TypeOf((*MockInstanceWriter)(nil).Finish), ctx, id, end)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Finish", reflect.TypeOf((*MockWorkflowRunWriter)(nil).Finish), ctx, id, end)
 }
 
 // SaveState mocks base method.
-func (m *MockInstanceWriter) SaveState(ctx context.Context, st core.InstanceState) error {
+func (m *MockWorkflowRunWriter) SaveState(ctx context.Context, st core.WorkflowRunState) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SaveState", ctx, st)
 	ret0, _ := ret[0].(error)
@@ -147,37 +147,37 @@ func (m *MockInstanceWriter) SaveState(ctx context.Context, st core.InstanceStat
 }
 
 // SaveState indicates an expected call of SaveState.
-func (mr *MockInstanceWriterMockRecorder) SaveState(ctx, st any) *gomock.Call {
+func (mr *MockWorkflowRunWriterMockRecorder) SaveState(ctx, st any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveState", reflect.TypeOf((*MockInstanceWriter)(nil).SaveState), ctx, st)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveState", reflect.TypeOf((*MockWorkflowRunWriter)(nil).SaveState), ctx, st)
 }
 
-// MockInstanceArchiveWriter is a mock of InstanceArchiveWriter interface.
-type MockInstanceArchiveWriter struct {
+// MockWorkflowRunArchiveWriter is a mock of WorkflowRunArchiveWriter interface.
+type MockWorkflowRunArchiveWriter struct {
 	ctrl     *gomock.Controller
-	recorder *MockInstanceArchiveWriterMockRecorder
+	recorder *MockWorkflowRunArchiveWriterMockRecorder
 	isgomock struct{}
 }
 
-// MockInstanceArchiveWriterMockRecorder is the mock recorder for MockInstanceArchiveWriter.
-type MockInstanceArchiveWriterMockRecorder struct {
-	mock *MockInstanceArchiveWriter
+// MockWorkflowRunArchiveWriterMockRecorder is the mock recorder for MockWorkflowRunArchiveWriter.
+type MockWorkflowRunArchiveWriterMockRecorder struct {
+	mock *MockWorkflowRunArchiveWriter
 }
 
-// NewMockInstanceArchiveWriter creates a new mock instance.
-func NewMockInstanceArchiveWriter(ctrl *gomock.Controller) *MockInstanceArchiveWriter {
-	mock := &MockInstanceArchiveWriter{ctrl: ctrl}
-	mock.recorder = &MockInstanceArchiveWriterMockRecorder{mock}
+// NewMockWorkflowRunArchiveWriter creates a new mock instance.
+func NewMockWorkflowRunArchiveWriter(ctrl *gomock.Controller) *MockWorkflowRunArchiveWriter {
+	mock := &MockWorkflowRunArchiveWriter{ctrl: ctrl}
+	mock.recorder = &MockWorkflowRunArchiveWriterMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockInstanceArchiveWriter) EXPECT() *MockInstanceArchiveWriterMockRecorder {
+func (m *MockWorkflowRunArchiveWriter) EXPECT() *MockWorkflowRunArchiveWriterMockRecorder {
 	return m.recorder
 }
 
 // SetArchived mocks base method.
-func (m *MockInstanceArchiveWriter) SetArchived(ctx context.Context, ids []string, archived bool) error {
+func (m *MockWorkflowRunArchiveWriter) SetArchived(ctx context.Context, ids []string, archived bool) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SetArchived", ctx, ids, archived)
 	ret0, _ := ret[0].(error)
@@ -185,93 +185,93 @@ func (m *MockInstanceArchiveWriter) SetArchived(ctx context.Context, ids []strin
 }
 
 // SetArchived indicates an expected call of SetArchived.
-func (mr *MockInstanceArchiveWriterMockRecorder) SetArchived(ctx, ids, archived any) *gomock.Call {
+func (mr *MockWorkflowRunArchiveWriterMockRecorder) SetArchived(ctx, ids, archived any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetArchived", reflect.TypeOf((*MockInstanceArchiveWriter)(nil).SetArchived), ctx, ids, archived)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetArchived", reflect.TypeOf((*MockWorkflowRunArchiveWriter)(nil).SetArchived), ctx, ids, archived)
 }
 
-// MockInstanceReader is a mock of InstanceReader interface.
-type MockInstanceReader struct {
+// MockWorkflowRunReader is a mock of WorkflowRunReader interface.
+type MockWorkflowRunReader struct {
 	ctrl     *gomock.Controller
-	recorder *MockInstanceReaderMockRecorder
+	recorder *MockWorkflowRunReaderMockRecorder
 	isgomock struct{}
 }
 
-// MockInstanceReaderMockRecorder is the mock recorder for MockInstanceReader.
-type MockInstanceReaderMockRecorder struct {
-	mock *MockInstanceReader
+// MockWorkflowRunReaderMockRecorder is the mock recorder for MockWorkflowRunReader.
+type MockWorkflowRunReaderMockRecorder struct {
+	mock *MockWorkflowRunReader
 }
 
-// NewMockInstanceReader creates a new mock instance.
-func NewMockInstanceReader(ctrl *gomock.Controller) *MockInstanceReader {
-	mock := &MockInstanceReader{ctrl: ctrl}
-	mock.recorder = &MockInstanceReaderMockRecorder{mock}
+// NewMockWorkflowRunReader creates a new mock instance.
+func NewMockWorkflowRunReader(ctrl *gomock.Controller) *MockWorkflowRunReader {
+	mock := &MockWorkflowRunReader{ctrl: ctrl}
+	mock.recorder = &MockWorkflowRunReaderMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockInstanceReader) EXPECT() *MockInstanceReaderMockRecorder {
+func (m *MockWorkflowRunReader) EXPECT() *MockWorkflowRunReaderMockRecorder {
 	return m.recorder
 }
 
 // Active mocks base method.
-func (m *MockInstanceReader) Active(ctx context.Context, definition, subject string) ([]core.Instance, error) {
+func (m *MockWorkflowRunReader) Active(ctx context.Context, definition, subject string) ([]core.WorkflowRun, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Active", ctx, definition, subject)
-	ret0, _ := ret[0].([]core.Instance)
+	ret0, _ := ret[0].([]core.WorkflowRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Active indicates an expected call of Active.
-func (mr *MockInstanceReaderMockRecorder) Active(ctx, definition, subject any) *gomock.Call {
+func (mr *MockWorkflowRunReaderMockRecorder) Active(ctx, definition, subject any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockInstanceReader)(nil).Active), ctx, definition, subject)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Active", reflect.TypeOf((*MockWorkflowRunReader)(nil).Active), ctx, definition, subject)
 }
 
 // Get mocks base method.
-func (m *MockInstanceReader) Get(ctx context.Context, id string) (core.Instance, error) {
+func (m *MockWorkflowRunReader) Get(ctx context.Context, id string) (core.WorkflowRun, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Get", ctx, id)
-	ret0, _ := ret[0].(core.Instance)
+	ret0, _ := ret[0].(core.WorkflowRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockInstanceReaderMockRecorder) Get(ctx, id any) *gomock.Call {
+func (mr *MockWorkflowRunReaderMockRecorder) Get(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockInstanceReader)(nil).Get), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockWorkflowRunReader)(nil).Get), ctx, id)
 }
 
 // List mocks base method.
-func (m *MockInstanceReader) List(ctx context.Context, f core.InstanceFilter) ([]core.Instance, error) {
+func (m *MockWorkflowRunReader) List(ctx context.Context, f core.WorkflowRunFilter) ([]core.WorkflowRun, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, f)
-	ret0, _ := ret[0].([]core.Instance)
+	ret0, _ := ret[0].([]core.WorkflowRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockInstanceReaderMockRecorder) List(ctx, f any) *gomock.Call {
+func (mr *MockWorkflowRunReaderMockRecorder) List(ctx, f any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockInstanceReader)(nil).List), ctx, f)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockWorkflowRunReader)(nil).List), ctx, f)
 }
 
 // State mocks base method.
-func (m *MockInstanceReader) State(ctx context.Context, id string) (core.InstanceState, error) {
+func (m *MockWorkflowRunReader) State(ctx context.Context, id string) (core.WorkflowRunState, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "State", ctx, id)
-	ret0, _ := ret[0].(core.InstanceState)
+	ret0, _ := ret[0].(core.WorkflowRunState)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // State indicates an expected call of State.
-func (mr *MockInstanceReaderMockRecorder) State(ctx, id any) *gomock.Call {
+func (mr *MockWorkflowRunReaderMockRecorder) State(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "State", reflect.TypeOf((*MockInstanceReader)(nil).State), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "State", reflect.TypeOf((*MockWorkflowRunReader)(nil).State), ctx, id)
 }
 
 // MockNodeRunStore is a mock of NodeRunStore interface.
@@ -299,18 +299,18 @@ func (m *MockNodeRunStore) EXPECT() *MockNodeRunStoreMockRecorder {
 }
 
 // List mocks base method.
-func (m *MockNodeRunStore) List(ctx context.Context, instanceID string) ([]core.NodeRun, error) {
+func (m *MockNodeRunStore) List(ctx context.Context, workflowRunID string) ([]core.NodeRun, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", ctx, instanceID)
+	ret := m.ctrl.Call(m, "List", ctx, workflowRunID)
 	ret0, _ := ret[0].([]core.NodeRun)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockNodeRunStoreMockRecorder) List(ctx, instanceID any) *gomock.Call {
+func (mr *MockNodeRunStoreMockRecorder) List(ctx, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockNodeRunStore)(nil).List), ctx, instanceID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockNodeRunStore)(nil).List), ctx, workflowRunID)
 }
 
 // Upsert mocks base method.
@@ -352,33 +352,33 @@ func (m *MockMapStore) EXPECT() *MockMapStoreMockRecorder {
 }
 
 // Get mocks base method.
-func (m *MockMapStore) Get(ctx context.Context, instanceID, nodeID string) (core.MapExpansion, error) {
+func (m *MockMapStore) Get(ctx context.Context, workflowRunID, nodeID string) (core.MapExpansion, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Get", ctx, instanceID, nodeID)
+	ret := m.ctrl.Call(m, "Get", ctx, workflowRunID, nodeID)
 	ret0, _ := ret[0].(core.MapExpansion)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockMapStoreMockRecorder) Get(ctx, instanceID, nodeID any) *gomock.Call {
+func (mr *MockMapStoreMockRecorder) Get(ctx, workflowRunID, nodeID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockMapStore)(nil).Get), ctx, instanceID, nodeID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockMapStore)(nil).Get), ctx, workflowRunID, nodeID)
 }
 
 // List mocks base method.
-func (m *MockMapStore) List(ctx context.Context, instanceID string) ([]core.MapExpansion, error) {
+func (m *MockMapStore) List(ctx context.Context, workflowRunID string) ([]core.MapExpansion, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", ctx, instanceID)
+	ret := m.ctrl.Call(m, "List", ctx, workflowRunID)
 	ret0, _ := ret[0].([]core.MapExpansion)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockMapStoreMockRecorder) List(ctx, instanceID any) *gomock.Call {
+func (mr *MockMapStoreMockRecorder) List(ctx, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockMapStore)(nil).List), ctx, instanceID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockMapStore)(nil).List), ctx, workflowRunID)
 }
 
 // Upsert mocks base method.
@@ -556,47 +556,47 @@ func (m *MockAffinityStore) EXPECT() *MockAffinityStoreMockRecorder {
 }
 
 // Edges mocks base method.
-func (m *MockAffinityStore) Edges(ctx context.Context, instanceID string) ([]string, error) {
+func (m *MockAffinityStore) Edges(ctx context.Context, workflowRunID string) ([]string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Edges", ctx, instanceID)
+	ret := m.ctrl.Call(m, "Edges", ctx, workflowRunID)
 	ret0, _ := ret[0].([]string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Edges indicates an expected call of Edges.
-func (mr *MockAffinityStoreMockRecorder) Edges(ctx, instanceID any) *gomock.Call {
+func (mr *MockAffinityStoreMockRecorder) Edges(ctx, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Edges", reflect.TypeOf((*MockAffinityStore)(nil).Edges), ctx, instanceID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Edges", reflect.TypeOf((*MockAffinityStore)(nil).Edges), ctx, workflowRunID)
 }
 
 // Get mocks base method.
-func (m *MockAffinityStore) Get(ctx context.Context, instanceID, repo string) (string, error) {
+func (m *MockAffinityStore) Get(ctx context.Context, workflowRunID, repo string) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Get", ctx, instanceID, repo)
+	ret := m.ctrl.Call(m, "Get", ctx, workflowRunID, repo)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockAffinityStoreMockRecorder) Get(ctx, instanceID, repo any) *gomock.Call {
+func (mr *MockAffinityStoreMockRecorder) Get(ctx, workflowRunID, repo any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockAffinityStore)(nil).Get), ctx, instanceID, repo)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockAffinityStore)(nil).Get), ctx, workflowRunID, repo)
 }
 
 // Put mocks base method.
-func (m *MockAffinityStore) Put(ctx context.Context, instanceID, repo, edge string) error {
+func (m *MockAffinityStore) Put(ctx context.Context, workflowRunID, repo, edge string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Put", ctx, instanceID, repo, edge)
+	ret := m.ctrl.Call(m, "Put", ctx, workflowRunID, repo, edge)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Put indicates an expected call of Put.
-func (mr *MockAffinityStoreMockRecorder) Put(ctx, instanceID, repo, edge any) *gomock.Call {
+func (mr *MockAffinityStoreMockRecorder) Put(ctx, workflowRunID, repo, edge any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Put", reflect.TypeOf((*MockAffinityStore)(nil).Put), ctx, instanceID, repo, edge)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Put", reflect.TypeOf((*MockAffinityStore)(nil).Put), ctx, workflowRunID, repo, edge)
 }
 
 // MockSnapshotStore is a mock of SnapshotStore interface.
@@ -773,19 +773,19 @@ func (mr *MockSubscriptionStoreMockRecorder) Add(ctx, sub any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Add", reflect.TypeOf((*MockSubscriptionStore)(nil).Add), ctx, sub)
 }
 
-// ForInstance mocks base method.
-func (m *MockSubscriptionStore) ForInstance(ctx context.Context, instanceID string) ([]core.Subscription, error) {
+// ForWorkflowRun mocks base method.
+func (m *MockSubscriptionStore) ForWorkflowRun(ctx context.Context, workflowRunID string) ([]core.Subscription, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ForInstance", ctx, instanceID)
+	ret := m.ctrl.Call(m, "ForWorkflowRun", ctx, workflowRunID)
 	ret0, _ := ret[0].([]core.Subscription)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ForInstance indicates an expected call of ForInstance.
-func (mr *MockSubscriptionStoreMockRecorder) ForInstance(ctx, instanceID any) *gomock.Call {
+// ForWorkflowRun indicates an expected call of ForWorkflowRun.
+func (mr *MockSubscriptionStoreMockRecorder) ForWorkflowRun(ctx, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForInstance", reflect.TypeOf((*MockSubscriptionStore)(nil).ForInstance), ctx, instanceID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ForWorkflowRun", reflect.TypeOf((*MockSubscriptionStore)(nil).ForWorkflowRun), ctx, workflowRunID)
 }
 
 // Matching mocks base method.

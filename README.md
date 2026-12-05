@@ -2,10 +2,10 @@
 
 orc is a durable workflow orchestrator for coding agents. A single Go binary
 runs workflows defined in YAML: a control plane (CP) interprets them durably
-(DBOS on SQLite, so a restart resumes every instance where it stopped) and
+(DBOS on SQLite, so a restart resumes every workflow run where it stopped) and
 sends steps to edges. Edges run git worktrees, checks and agents (Claude over
 ACP). orc reacts to GitHub and Jira events (webhooks plus pollers) and shows
-instances in a web UI with the graph, expanded `map` nodes and live agent
+workflow runs in a web UI with the graph, expanded `map` nodes and live agent
 transcripts. From any agent run you can open a side chat with that agent
 (a fork of its session, invisible to the workflow) and let it send agreed
 feedback back to the workflow.

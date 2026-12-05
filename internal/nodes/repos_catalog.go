@@ -38,7 +38,7 @@ func (n *ReposCatalog) Execute(ctx context.Context, x core.ExecContext, spec cor
 	}
 	project := str(attrs, "project")
 	if project == "" {
-		if issue := subjectID(x.Instance.Subject, "jira"); issue != "" {
+		if issue := subjectID(x.WorkflowRun.Subject, "jira"); issue != "" {
 			project, _, _ = strings.Cut(issue, "-")
 		}
 	}

@@ -12,7 +12,7 @@ import (
 	"orc/internal/core"
 )
 
-// InputValidator validates instance inputs against the definition input
+// InputValidator validates workflow run inputs against the definition input
 // schema (inline, or a $ref to schemas/).
 type InputValidator struct{}
 

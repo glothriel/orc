@@ -3,7 +3,7 @@
 # the catalog lists the project's repositories, a planner agent splits
 # the work into tasks, a script validates the plan, a map runs demo-task
 # for every task in dependency order (one task per repository at a time),
-# a Jira comment sums up, and the instance ends when a human merges a pull
+# a Jira comment sums up, and the workflow run ends when a human merges a pull
 # request in one of the repositories.
 version: 1
 name: demo

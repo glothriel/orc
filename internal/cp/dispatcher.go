@@ -79,7 +79,7 @@ func (s *Dispatcher) Run(ctx context.Context, d core.Durable, req core.JobReques
 	}
 }
 
-// interrupted cancels a job whose instance was interrupted before it
+// interrupted cancels a job whose workflow run was interrupted before it
 // waited for the result (core.ErrInterrupted), in a durable step, and
 // returns the cancellation as its result.
 func (s *Dispatcher) interrupted(ctx context.Context, d core.Durable, jobID string) (core.JobResult, error) {
@@ -94,7 +94,7 @@ func (s *Dispatcher) interrupted(ctx context.Context, d core.Durable, jobID stri
 // Cancel finishes an unfinished job with an error result: the job store
 // keeps the first result, so the job is not sent again (Unfinished) and a
 // result the edge reports later is ignored. The result is delivered to
-// the instance, so a Run waiting for it returns. The edge is asked to
+// the workflow run, so a Run waiting for it returns. The edge is asked to
 // stop the job (CPMessage.Cancel); an edge that is not connected misses
 // that and its late result is ignored.
 func (s *Dispatcher) Cancel(ctx context.Context, jobID string) error {
@@ -139,14 +139,14 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 	if err != nil {
 		return core.Job{}, err
 	}
-	job := core.Job{ID: req.ID, InstanceID: req.InstanceID, Kind: req.Kind, Edge: edge,
+	job := core.Job{ID: req.ID, WorkflowRunID: req.WorkflowRunID, Kind: req.Kind, Edge: edge,
 		Workspace: req.Workspace, Params: req.Params, CreatedAt: s.d.Clock.Now()}
 	if err := s.d.Jobs.Put(ctx, job); err != nil {
 		return core.Job{}, fmt.Errorf("store job: %w", err)
 	}
 	if edge != "" {
 		for _, key := range affinityKeys(req.Workspace, edge) {
-			if err := s.d.Affinity.Put(ctx, req.InstanceID, key, edge); err != nil {
+			if err := s.d.Affinity.Put(ctx, req.WorkflowRunID, key, edge); err != nil {
 				return core.Job{}, fmt.Errorf("store affinity: %w", err)
 			}
 		}
@@ -177,7 +177,7 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 }
 
 // pick chooses the edge: the edge requested by the job (session
-// continuation), the (instance, repo) affinity of the workspace's
+// continuation), the (workflow run, repo) affinity of the workspace's
 // worktrees on branches, then the least busy edge that has every
 // repository.
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
@@ -203,7 +203,7 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		if r.Branch == "" {
 			continue
 		}
-		edge, err := s.d.Affinity.Get(ctx, req.InstanceID, r.Repo)
+		edge, err := s.d.Affinity.Get(ctx, req.WorkflowRunID, r.Repo)
 		if errors.Is(err, core.ErrNotFound) {
 			continue
 		}

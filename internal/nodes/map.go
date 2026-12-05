@@ -106,7 +106,7 @@ func (m *Map) expand(ctx context.Context, x core.ExecContext, spec core.NodeSpec
 	if !ok {
 		return expandResult{Errors: []string{fmt.Sprintf("items must be a list, got %T", rendered)}}, nil
 	}
-	exp := core.MapExpansion{InstanceID: x.Instance.InstanceID, NodeID: spec.ID, Run: run, RunHash: def.Hash}
+	exp := core.MapExpansion{WorkflowRunID: x.WorkflowRun.WorkflowRunID, NodeID: spec.ID, Run: run, RunHash: def.Hash}
 	var errs []string
 	for i, item := range list {
 		it, ierrs, err := renderItem(ctx, x, spec, item)
@@ -122,7 +122,7 @@ func (m *Map) expand(ctx context.Context, x core.ExecContext, spec core.NodeSpec
 	if len(errs) > 0 {
 		return expandResult{Errors: errs}, nil
 	}
-	prev, err := m.maps.Get(ctx, exp.InstanceID, exp.NodeID)
+	prev, err := m.maps.Get(ctx, exp.WorkflowRunID, exp.NodeID)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return expandResult{}, fmt.Errorf("load expansion: %w", err)
 	}
