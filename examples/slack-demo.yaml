@@ -1,0 +1,13 @@
+# The Slack demo of make dev: a ping of the orc bot in the fake Slack
+# (http://127.0.0.1:8093) starts a workflow run that answers in the thread.
+version: 1
+name: slack-demo
+trigger:
+  on: slack.thread_started
+nodes:
+  hello:
+    type: slack.reply
+    as: orchestrator
+    body: "On it: {{input.event.data.text}}"
+    on: { done: done, failed: done }
+  done: { type: end }

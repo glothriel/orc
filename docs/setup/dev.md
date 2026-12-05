@@ -21,8 +21,11 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
   an SSH URL, a local path or a `file://` URL. See [`sandboxes.md`](sandboxes.md).
 - Start a workflow run from the command line with `--start <workflow>
   [--input k=v] [--exit]`, or later with `orc start` against the API.
-- `make dev` runs the demo (fake GitHub and Jira, fake agent) with nothing
-  external; see the README.
+- `make dev` runs the demo (fake GitHub, Jira and Slack, fake agent) with
+  nothing external; see the README. The fake Slack is on
+  http://127.0.0.1:8093: post a message mentioning `<@UORCBOT>` in `#demo`
+  and the workflow `slack-demo` (`examples/slack-demo.yaml`) answers in the
+  thread. See [`../integrations/slack.md`](../integrations/slack.md).
 
 ## Host requirements
 

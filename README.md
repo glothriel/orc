@@ -39,7 +39,8 @@ This runs the demo workflow (`examples/demo.yaml` and `examples/demo-task.yaml`)
 in `orc dev` (CP and one edge in one process) with nothing external:
 
 - `cmd/fakeservices` serves a fake GitHub (`127.0.0.1:8091`) and a fake Jira
-  (`127.0.0.1:8092`) that send webhooks to orc, and plays the humans: it
+  (`127.0.0.1:8092`) and a fake Slack (`127.0.0.1:8093`, ping `<@UORCBOT>` in `#demo`)
+  that send webhooks to orc, and plays the humans: it
   adds the label `agent` to issue `DEMO-1`, and merges a pull request once
   orc has posted its summary.
 - `cmd/fakeagent` plays the agents, driven by `examples/dev/scenario.json`.

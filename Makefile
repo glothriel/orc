@@ -55,6 +55,7 @@ dev: build
 	./bin/fakeservices --seed examples/.work/seed & pid=$$!; trap 'kill $$pid' EXIT; \
 	DEMO_GITHUB_TOKEN=demo-github-token DEMO_GITHUB_SECRET=demo-github-secret \
 	DEMO_JIRA_EMAIL=demo@example.com DEMO_JIRA_TOKEN=demo-jira-token DEMO_JIRA_HOOK=demo-jira-hook \
+	DEMO_SLACK_TOKEN=demo-slack-token DEMO_SLACK_SECRET=demo-slack-secret \
 	ORC_UI_PASSWORD=$${ORC_UI_PASSWORD:-dev} ./bin/orc dev --config examples/dev/orc.yaml --edge examples/dev/edge.yaml
 
 ## demo: alias of dev

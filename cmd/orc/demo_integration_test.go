@@ -21,6 +21,7 @@ import (
 	"orc/internal/core"
 	ghfake "orc/internal/integrations/github/fake"
 	jirafake "orc/internal/integrations/jira/fake"
+	slackfake "orc/internal/integrations/slack/fake"
 	"orc/internal/sys"
 	"orc/internal/transport/inproc"
 )
@@ -32,7 +33,8 @@ import (
 // repositories.
 func TestDemoWorkflow(t *testing.T) {
 	for k, v := range map[string]string{"ORC_UI_PASSWORD": "pw", "DEMO_GH_TOKEN": "gh-tok", "DEMO_GH_SECRET": "s3",
-		"DEMO_JIRA_EMAIL": "me@x", "DEMO_JIRA_TOKEN": "jt", "DEMO_JIRA_HOOK": "hook"} {
+		"DEMO_JIRA_EMAIL": "me@x", "DEMO_JIRA_TOKEN": "jt", "DEMO_JIRA_HOOK": "hook",
+		"DEMO_SLACK_TOKEN": "xoxb-1", "DEMO_SLACK_SECRET": "slack-secret"} {
 		t.Setenv(k, v)
 	}
 	t.Run("clean", func(t *testing.T) {
@@ -108,6 +110,7 @@ type demoFixture struct {
 	dir      string
 	gh       *ghfake.GitHub
 	jira     *jirafake.Jira
+	slack    *slackfake.Slack
 	hub      *inproc.Hub
 	cpCfg    cpConfig
 	edgeCfg  edgeConfig
@@ -153,6 +156,7 @@ func newFlowFixture(t *testing.T) *demoFixture {
 	dir := t.TempDir()
 	f := &demoFixture{t: t, ctx: context.Background(), dir: dir, hub: inproc.NewHub(),
 		gh: ghfake.New(clock, "orc-bot", "gh-tok"), jira: jirafake.New(clock, "orc-bot", "me@x", "jt"),
+		slack:   slackfake.New(clock, "UBOT", "xoxb-1", "slack-secret"),
 		remotes: filepath.Join(dir, "remotes")}
 
 	logFile, err := os.Create(filepath.Join(dir, "orc.log"))
@@ -163,6 +167,7 @@ func newFlowFixture(t *testing.T) *demoFixture {
 		f.stopCP()
 		f.gh.Close()
 		f.jira.Close()
+		f.slack.Close()
 		_ = logFile.Close()
 		if t.Failed() {
 			b, _ := os.ReadFile(logFile.Name())
@@ -195,7 +200,8 @@ listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 github: { api_url: %q, token_env: DEMO_GH_TOKEN, bot_login: orc-bot, webhook_secret_env: DEMO_GH_SECRET, repos: [%s], poll_interval: %s }
 jira: { base_url: %q, email_env: DEMO_JIRA_EMAIL, token_env: DEMO_JIRA_TOKEN, bot_account_id: orc-bot, webhook_token_env: DEMO_JIRA_HOOK, jql: %q, poll_interval: %s }
-`, defs, addr, f.gh.Server().URL, repos, poll, f.jira.Server().URL, jql, poll)), 0o600))
+slack: { api_url: %q, bot_token_env: DEMO_SLACK_TOKEN, signing_secret_env: DEMO_SLACK_SECRET }
+`, defs, addr, f.gh.Server().URL, repos, poll, f.jira.Server().URL, jql, poll, f.slack.Server().URL)), 0o600))
 	edgeYAML := filepath.Join(f.dir, "edge.yaml")
 	require.NoError(t, os.WriteFile(edgeYAML, []byte(fmt.Sprintf(`id: laptop
 root: edge-root
