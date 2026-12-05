@@ -146,7 +146,7 @@ type EdgeInfoView struct {
 	ID         string    `json:"id"`
 	Version    string    `json:"version"`
 	Repos      []string  `json:"repos"`
-	Runners    []string  `json:"runners"`
+	Agents     []string  `json:"agents"`
 	Connected  bool      `json:"connected"`
 	ActiveJobs int       `json:"active_jobs"`
 	LastSeen   time.Time `json:"last_seen"`
@@ -224,7 +224,7 @@ func jobEventView(e core.JobEvent) JobEventView {
 }
 
 func edgeInfoView(e core.EdgeInfo) EdgeInfoView {
-	return EdgeInfoView{ID: e.ID, Version: e.Version, Repos: nonNil(e.Repos), Runners: nonNil(e.Runners),
+	return EdgeInfoView{ID: e.ID, Version: e.Version, Repos: nonNil(e.Repos), Agents: nonNil(e.Agents),
 		Connected: e.Connected, ActiveJobs: e.ActiveJobs, LastSeen: e.LastSeen}
 }
 

@@ -134,7 +134,7 @@ root: edge-root
 max_jobs: 4
 git_url: "file://%s/{repo}.git"
 repos: ["org/*"]
-runners:
+agents:
   claude: { command: %s, args: [--scenario, %s] }
 `, f.remotes, bin("fakeagent"), f.scenario)), 0o600))
 	f.cpCfg, err = loadCPConfig(orcYAML)

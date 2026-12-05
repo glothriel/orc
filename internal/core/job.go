@@ -53,7 +53,7 @@ func (w WorkspaceRef) RepoNames() []string {
 	return out
 }
 
-// JobRequest is what a node asks the job runner to execute.
+// JobRequest is what a node asks the job dispatcher to execute.
 type JobRequest struct {
 	// ID is "<workflow run>/<node>/<visit>".
 	ID            string
@@ -100,7 +100,7 @@ type EdgeInfo struct {
 	ID         string
 	Version    string
 	Repos      []string
-	Runners    []string
+	Agents     []string
 	Connected  bool
 	ActiveJobs int
 	LastSeen   time.Time
@@ -147,12 +147,12 @@ type MCPServer struct {
 
 // AgentSpec describes an agent session to open.
 type AgentSpec struct {
-	Runner string
+	Agent string
 	// Sandbox is where the agent runs: its process, its tools and its
 	// files. Cwd is a directory inside it.
 	Sandbox Sandbox
 	Cwd     string
-	// Env is added to the agent's environment (under the runner's own):
+	// Env is added to the agent's environment (under the config's own):
 	// the sandbox grant's variables.
 	Env map[string]string
 	// SessionID loads an existing session; ForkFrom opens a new session

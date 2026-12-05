@@ -50,7 +50,7 @@ Nothing to set up. Optional `sandbox: { driver: host, services: [...] }`. Sandbo
 directories live under `<root>/sandboxes`; an edge restart removes those left
 by an earlier process.
 
-Host requirements: as [`dev.md`](dev.md): `git`, the runner; no Docker,
+Host requirements: as [`dev.md`](dev.md): `git`, the agent; no Docker,
 `/dev/kvm`, user namespaces or root.
 
 ## `firecracker`

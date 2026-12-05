@@ -11,7 +11,7 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
 | Part | Does | Config |
 |---|---|---|
 | CP | interprets workflows durably (SQLite in `data_dir`), HTTP API, UI, webhooks `/hooks/`, `/healthz`, pollers | `orc.yaml` |
-| edge | git worktrees under `root`, checks, agents (the runner process), sandboxes | `edge.yaml` |
+| edge | git worktrees under `root`, checks, agents (the agent process), sandboxes | `edge.yaml` |
 
 - Ports: `listen.http` of `orc.yaml` (UI, API, webhooks). `listen.grpc` and
   `edges:` are not used; `cp:` in `edge.yaml` is ignored.
@@ -30,8 +30,8 @@ One process, `orc dev --config orc.yaml --edge edge.yaml`:
 - To build: Go (version in `go.mod`), Node 24 (the UI), `make`. A plain
   `go build ./cmd/orc` works but serves no UI. Not needed to run a built binary.
 - `git` on `PATH`, with push access to the repositories as the user running orc.
-- The agent runner on `PATH` (or a path in `edge.yaml`), for Claude
-  `claude-agent-acp`, logged in or with its API key in `runners.<name>.env`.
+- The agent on `PATH` (or a path in `edge.yaml`), for Claude
+  `claude-agent-acp`, logged in or with its API key in `agents.<name>.env`.
 - Disk: bare clones and one worktree per workflow run under `root` (default
   `~/.orc`); size them by your repositories.
 - Root: not needed. Docker, the docker group, `/dev/kvm` and user namespaces:

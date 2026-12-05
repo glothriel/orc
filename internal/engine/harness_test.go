@@ -33,7 +33,7 @@ type harness struct {
 	host  *durablemem.Host
 	types *core.Registry[core.NodeType]
 	eng   *engine.Engine
-	// cancelled records the IDs given to JobRunner.Cancel and
+	// cancelled records the IDs given to JobDispatcher.Cancel and
 	// EventWaiter.Cancel.
 	cancelled *cancelled
 }
@@ -160,7 +160,7 @@ func (c *cancelled) get() (jobs, waits []string) {
 	return slices.Clone(c.jobs), slices.Clone(c.waits)
 }
 
-// jobs is a core.JobRunner without edges: it only records Cancel.
+// jobs is a core.JobDispatcher without edges: it only records Cancel.
 type jobs struct{ c *cancelled }
 
 func (jobs) Run(context.Context, core.Durable, core.JobRequest) (core.JobResult, error) {

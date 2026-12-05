@@ -38,7 +38,7 @@ message Register {
   string edge_id = 1;
   string version = 2;
   repeated string repos = 3;
-  repeated string runners = 4;
+  repeated string agents = 4;
   int32 active_jobs = 5;
 }
 

@@ -313,14 +313,14 @@ sequenceDiagram
   workspace. The edge itself holds no git credentials.
 - **Which repositories.** `edge.yaml` `repos` lists what an edge serves:
   repositories or `org/*` for a whole organization.
-- **Agents.** The edge starts the runner (for example `claude-agent-acp`)
+- **Agents.** The edge starts the agent (for example `claude-agent-acp`)
   per session in its workflow run's sandbox (§8) through `Sandbox.Exec`; ACP runs over that command's stdin and stdout. The edge
   offers the agent no client file system or terminal: the agent works
   with its own tools inside the sandbox, which is the boundary. The
   agent's only way to finish is the `submit_result` tool of the edge's
   own MCP server (streamable HTTP), the sandbox's `orc` service: the
   agent gets it as an ACP `McpServerHttp` with the job's grant token as
-  bearer, which says which job's tools it reaches (runners must support
+  bearer, which says which job's tools it reaches (agents must support
   `mcpCapabilities.http`); its schema is `summary`, `verdict` (when the node has
   `verdicts`) and the node's `result` schema, with no extra fields. An
   invalid result is fixed by the agent in the same turn. `session:

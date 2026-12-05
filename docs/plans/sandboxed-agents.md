@@ -48,7 +48,7 @@ Done (A1):
   `McpServerHttp` headers.)
 - `orc` service: the collector's MCP server over streamable HTTP
   (stateless), tools of the grant's job; the agent gets it as
-  `McpServerHttp` with `Authorization: Bearer <token>`; the runner
+  `McpServerHttp` with `Authorization: Bearer <token>`; the agent
   requires `mcpCapabilities.http`.
 - Removed: `orc mcp-result`, the line protocol, per-job keys and
   listeners, `mcp_command`. fakeagent uses MCP over HTTP.
@@ -124,7 +124,7 @@ Done (A2):
   `orc/hello` (receive-pack with the push grant, `push_branches:
   [orc/*]`); release destroyed the VM.
 - Next, if boot time matters: snapshots of a ready VM. codex-acp and
-  opencode in the image when their runners are wanted.
+  opencode in the image when their agents are wanted.
 
 ### E. Later
 

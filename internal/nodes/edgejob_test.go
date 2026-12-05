@@ -26,7 +26,7 @@ func jsonString(v any) string {
 	return string(b)
 }
 
-func execCtx(t *testing.T, jobs core.JobRunner) core.ExecContext {
+func execCtx(t *testing.T, jobs core.JobDispatcher) core.ExecContext {
 	t.Helper()
 	d := mocks.NewMockDurable(gomock.NewController(t))
 	passThrough(d)
@@ -87,7 +87,7 @@ func TestEdgeJobNodes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+			jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
 			jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
 				DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
 					require.Equal(t, "i/n/2", req.ID)
@@ -148,7 +148,7 @@ func TestWorkspaceResolution(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+			jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
 			x := execCtx(t, jobs)
 			x.Workflow.Workspace = tt.def
 			s := spec("git.push", nil)
@@ -168,7 +168,7 @@ func TestWorkspaceResolution(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
-	jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+	jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
 	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return(core.JobResult{}, errors.New("dispatch failed"))
 	_, err := nodes.NewGitPush().Execute(ctx, execCtx(t, jobs), spec("git.push", nil))
 	require.ErrorContains(t, err, "dispatch failed")
@@ -178,7 +178,7 @@ func TestWorkspaceResolution(t *testing.T) {
 
 func TestAgentExecute(t *testing.T) {
 	ctx := context.Background()
-	jobs := mocks.NewMockJobRunner(gomock.NewController(t))
+	jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
 	var params map[string]any
 	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
@@ -187,7 +187,7 @@ func TestAgentExecute(t *testing.T) {
 			return core.JobResult{Status: core.JobOK, Port: "approve", Edge: "e1", Output: map[string]any{"verdict": "approve", "summary": "ok", "session_id": "s-9"}}, nil
 		})
 	s := spec("agent", map[string]any{
-		"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)", "runner": "codex",
+		"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)", "agent": "codex",
 		"prompt": map[string]any{"file": "prompts/task.md", "with": map[string]any{"task": "{{ ({id: 'T1'}) }}"}},
 		"result": map[string]any{"$ref": "schemas/plan.json"},
 	})
@@ -201,11 +201,11 @@ func TestAgentExecute(t *testing.T) {
 	}, params["prompt_parts"])
 	require.Equal(t, "s-1", params["session_id"])
 	require.Equal(t, "e1", params["edge"])
-	require.Equal(t, "codex", params["runner"])
+	require.Equal(t, "codex", params["agent"])
 	require.Equal(t, "n#2", params["commit_message"])
 	require.Equal(t, "object", params["result_schema"].(map[string]any)["type"])
 
-	// inline result schema, string prompt, default runner, failed job
+	// inline result schema, string prompt, default agent, failed job
 	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
 			require.NoError(t, json.Unmarshal(req.Params, &params))
@@ -215,7 +215,7 @@ func TestAgentExecute(t *testing.T) {
 	out, err = nodes.NewAgent(fixedContract{}).Execute(ctx, execCtx(t, jobs), s)
 	require.NoError(t, err)
 	require.Equal(t, "failed", out.Port)
-	require.Equal(t, "claude", params["runner"])
+	require.Equal(t, "claude", params["agent"])
 	require.Equal(t, "Do ABC-1", params["prompt_parts"].(map[string]any)["node"])
 	require.Equal(t, "ABC-1: work", params["commit_message"], "commit is the rendered commit message")
 

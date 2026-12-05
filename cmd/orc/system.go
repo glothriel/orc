@@ -192,11 +192,11 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 		Local: map[string]core.SandboxService{core.OrcService: collector}, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
-	jobHandlers, runners, err := newJobHandlers(ws, sandboxes, collector, feedback, edgeCfg, logger)
+	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Runners: runners, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: sys.NewClock(), Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
@@ -278,14 +278,14 @@ func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Workflow,
 }
 
 // newJobHandlers registers one handler per job kind; it returns the names
-// of the agent runners.
+// of the agents.
 func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
-	runnerCfgs := map[string]acp.RunnerConfig{}
-	for name, r := range cfg.Runners {
-		runnerCfgs[name] = acp.RunnerConfig{Command: r.Command, Args: r.Args, Env: r.Env}
+	agentCfgs := map[string]acp.AgentConfig{}
+	for name, r := range cfg.Agents {
+		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
-	runner := acp.NewRunner(runnerCfgs, logger)
-	agentHandler := handlers.NewAgent(runner, sandboxes, collector, result.Reminder)
+	agent := acp.NewAgent(agentCfgs, logger)
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
@@ -297,18 +297,18 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 		{"git.push", handlers.NewPush(sandboxes)},
 		{"workspace.release", handlers.NewRelease(ws, sandboxes)},
 		{"agent", agentHandler},
-		{cp.ChatJobKind, handlers.NewChat(runner, sandboxes, collector, ws, feedback)},
+		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback)},
 	} {
 		if err := reg.Register(h.kind, h.h); err != nil {
 			return nil, nil, err
 		}
 	}
-	runners := make([]string, 0, len(cfg.Runners))
-	for name := range cfg.Runners {
-		runners = append(runners, name)
+	agents := make([]string, 0, len(cfg.Agents))
+	for name := range cfg.Agents {
+		agents = append(agents, name)
 	}
-	sort.Strings(runners)
-	return reg, runners, nil
+	sort.Strings(agents)
+	return reg, agents, nil
 }
 
 // stopper is the cp.WorkflowRunStopper: the engine on the workflow host.

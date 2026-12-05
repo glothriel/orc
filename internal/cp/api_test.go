@@ -340,8 +340,8 @@ func TestAPIJobEventsAndEdges(t *testing.T) {
 	var edges []cp.EdgeInfoView
 	require.Equal(t, http.StatusOK, f.get(t, "/api/edges", &edges))
 	require.Equal(t, []cp.EdgeInfoView{
-		{ID: "laptop", Version: "v1", Repos: []string{"org/api"}, Runners: []string{}, Connected: true, ActiveJobs: 1, LastSeen: t0},
-		{ID: "old", Repos: []string{}, Runners: []string{}},
+		{ID: "laptop", Version: "v1", Repos: []string{"org/api"}, Agents: []string{}, Connected: true, ActiveJobs: 1, LastSeen: t0},
+		{ID: "old", Repos: []string{}, Agents: []string{}},
 	}, edges)
 
 	require.Equal(t, http.StatusNotFound, f.get(t, "/api/nope", nil))
@@ -608,7 +608,7 @@ func TestAPIWaitingReason(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	ctx := context.Background()
 	f.seed(t)
-	job := core.Job{ID: "demo/1/fan/1", WorkflowRunID: "demo/1", Kind: "agent", Params: json.RawMessage(`{"runner":"codex"}`),
+	job := core.Job{ID: "demo/1/fan/1", WorkflowRunID: "demo/1", Kind: "agent", Params: json.RawMessage(`{"agent":"codex"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api"}, {Repo: "org/web"}}}, CreatedAt: t0}
 	require.NoError(t, f.jobs.Put(ctx, job))
 	waiting := func() string {
@@ -622,7 +622,7 @@ func TestAPIWaitingReason(t *testing.T) {
 		t.Fatal("no fan run")
 		return ""
 	}
-	require.Equal(t, "waiting for a connected edge with runner codex serving org/api, org/web", waiting())
+	require.Equal(t, "waiting for a connected edge with agent codex serving org/api, org/web", waiting())
 
 	job.Edge = "laptop"
 	require.NoError(t, f.jobs.Put(ctx, job))

@@ -85,8 +85,8 @@ type jiraConfig struct {
 	PollInterval string `yaml:"poll_interval"`
 }
 
-// runnerConfig is one agent runner of edge.yaml.
-type runnerConfig struct {
+// agentConfig is one agent of edge.yaml.
+type agentConfig struct {
 	Command string            `yaml:"command"`
 	Args    []string          `yaml:"args"`
 	Env     map[string]string `yaml:"env"`
@@ -105,10 +105,10 @@ type edgeConfig struct {
 	// sandboxes see it (default https://github.com/{repo}.git, which the
 	// sandbox's git service carries to the CP; a file:// or local path is
 	// only for the host driver).
-	GitURL  string                  `yaml:"git_url"`
-	Repos   []string                `yaml:"repos"`
-	Runners map[string]runnerConfig `yaml:"runners"`
-	Sandbox sandboxConfig           `yaml:"sandbox"`
+	GitURL  string                 `yaml:"git_url"`
+	Repos   []string               `yaml:"repos"`
+	Agents  map[string]agentConfig `yaml:"agents"`
+	Sandbox sandboxConfig          `yaml:"sandbox"`
 }
 
 func loadYAML(path string, v any) error {
@@ -225,9 +225,9 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 		// a local path template ("./remotes/{repo}.git", examples/)
 		c.GitURL = resolvePath(path, c.GitURL)
 	}
-	for name, r := range c.Runners {
+	for name, r := range c.Agents {
 		r.Command = resolveCommand(path, r.Command)
-		c.Runners[name] = r
+		c.Agents[name] = r
 	}
 	return c, nil
 }

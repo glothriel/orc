@@ -50,12 +50,12 @@ egress:
     headers: { anthropic-beta: oauth-2025-04-20 }
 ```
 
-## 3. Runners without a sandbox
+## 3. Agents without a sandbox
 
-With `sandbox.driver: host` (the default) the agent runs as the edge's user and uses whatever credentials that user has: set them in the runner's `env` in `edge.yaml` or in the user's login. That is the only case where a key lives on an edge, so use it only for local work.
+With `sandbox.driver: host` (the default) the agent runs as the edge's user and uses whatever credentials that user has: set them in the agent's `env` in `edge.yaml` or in the user's login. That is the only case where a key lives on an edge, so use it only for local work.
 
 ```yaml
-runners:
+agents:
   claude:
     command: claude-agent-acp
     env: { ANTHROPIC_API_KEY: "..." }   # host driver only; avoid committing it

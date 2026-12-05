@@ -103,7 +103,7 @@ func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, visi
 		return core.Chat{}, fmt.Errorf("job of %s#%d: %w", node, visit, err)
 	}
 	var params struct {
-		Runner string `json:"runner"`
+		Agent string `json:"agent"`
 	}
 	if len(job.Params) > 0 {
 		if err := json.Unmarshal(job.Params, &params); err != nil {
@@ -121,7 +121,7 @@ func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, visi
 	}
 	now := s.d.Clock.Now()
 	c := core.Chat{ID: s.d.IDs.NewID(), WorkflowRunID: workflowRunID, Node: node, Visit: visit, SourceJobID: jobID,
-		SnapshotSessionID: snap, Edge: edge, Runner: params.Runner, Workspace: ws, CreatedBy: user, CreatedAt: now, UpdatedAt: now}
+		SnapshotSessionID: snap, Edge: edge, Agent: params.Agent, Workspace: ws, CreatedBy: user, CreatedAt: now, UpdatedAt: now}
 	if err := s.d.Chats.Put(ctx, c); err != nil {
 		return core.Chat{}, fmt.Errorf("store chat: %w", err)
 	}
@@ -150,7 +150,7 @@ func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, er
 	}
 	n := len(c.Turns) + 1
 	jobID := core.ChatJobID(c.ID, n)
-	params, err := json.Marshal(map[string]any{"chat_id": c.ID, "workflow_run_id": c.WorkflowRunID, "runner": c.Runner,
+	params, err := json.Marshal(map[string]any{"chat_id": c.ID, "workflow_run_id": c.WorkflowRunID, "agent": c.Agent,
 		"fork_from": c.SnapshotSessionID, "session_id": c.SessionID, "text": text, "repos": c.Workspace.Repos})
 	if err != nil {
 		return "", fmt.Errorf("chat params: %w", err)
