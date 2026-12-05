@@ -40,6 +40,7 @@ type cpConfig struct {
 	// service name.
 	Egress map[string]egressConfig `yaml:"egress"`
 	Jira   *jiraConfig             `yaml:"jira"`
+	Slack  *slackConfig            `yaml:"slack"`
 	DBOS   struct {
 		// PollInterval is a Go duration (default durabledbos.DefaultPollInterval):
 		// how often DBOS checks for messages written by another process.
@@ -83,6 +84,16 @@ type jiraConfig struct {
 	JQL             string `yaml:"jql"`
 	// PollInterval is a Go duration (default events.JiraPollInterval).
 	PollInterval string `yaml:"poll_interval"`
+}
+
+// slackConfig is the optional slack section of orc.yaml. The Slack source
+// has no poll interval: threads are read when a webhook names them.
+type slackConfig struct {
+	APIURL           string   `yaml:"api_url"`
+	BotTokenEnv      string   `yaml:"bot_token_env"`
+	SigningSecretEnv string   `yaml:"signing_secret_env"`
+	Channels         []string `yaml:"channels"`
+	Users            []string `yaml:"users"`
 }
 
 // agentConfig is one agent of edge.yaml.
