@@ -73,6 +73,7 @@ Also published at <https://glothriel.github.io/orc/> (built from `docs/` with
   [nodes](docs/nodes/README.md), [events](docs/events.md),
   [the repository manifest](docs/manifest.md).
 - How it works inside: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+- Vocabulary: the [glossary](AGENTS.md#glossary) in `AGENTS.md`: one name per concept.
 
 ## Layout
 

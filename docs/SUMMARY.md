@@ -38,3 +38,7 @@
   - [`wait`](nodes/wait.md)
 - [Events](events.md)
 - [Repository manifest](manifest.md)
+
+# Reference
+
+- [Agent rules and glossary](agents.md)

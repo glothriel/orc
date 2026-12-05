@@ -1,0 +1,93 @@
+# Agent rules
+
+These rules apply to every change in this repository, by people and agents.
+
+## Vocabulary
+
+Every concept has one name and every name one meaning, in Go identifiers and
+packages, config keys, CLI, API paths and JSON fields, event types, UI labels,
+docs and shipped prompts. New names must follow the [glossary](#glossary); a
+review checks changes against it. Renames are breaking: no aliases, deprecated
+keys, migration notes or "formerly X" text.
+
+## Glossary
+
+Each term has a definition and what it is not.
+
+A bare "run" is not a term. It is always qualified: workflow run, node run, or
+GitHub workflow run.
+
+- **workflow run**: one execution of a workflow, from its start to its end
+  (`core.WorkflowRun`). Not an "instance" or a bare "run"; not a node run.
+- **child workflow run**: a workflow run that a `map` node starts, linked to its
+  parent by `ParentID`. Not a node run of the `map` node.
+- **workflow**: the YAML graph of nodes and edges that orc runs (`core.Workflow`,
+  `workflows_dir`). Not a "definition"; not a GitHub workflow.
+- **node**: one step of the graph of a workflow, with a type (`agent`, `check`,
+  `map`, and so on) and parameters. Not an execution of it (that is a node run).
+- **node run**: one execution of a node within a workflow run (`NodeRun`,
+  `node_runs`), numbered per node by `number` (node run #N of that node). Not a
+  "visit", a "node execution" or a "durable step".
+- **job**: what the control plane sends an edge to do (a command, a check, an
+  agent turn). Not a task and not a node.
+- **task**: a planned unit of work of an issue (T1, T2, ...). Not a job.
+- **edge**: the process on a machine that does the work needing one (git
+  worktrees, checks, agents, sandboxes), connected to the control plane. Not a
+  machine in general and not a sandbox.
+- **control plane**: the service that keeps state, interprets workflows
+  durably, watches GitHub and Jira, and serves the API and UI. Not an edge.
+- **sandbox**: an isolated environment (a Firecracker microVM or similar) in
+  which the commands and agents of a job run. Not a workspace.
+- **workspace**: the root directory for manifest commands and agents
+  (`ORC_WORKSPACE`). Not a worktree and not a sandbox.
+- **worktree**: a git worktree of a repository on an edge, where one workflow
+  run works on a branch. Not the workspace.
+- **agent**: only the ACP process (a coding agent such as Claude Code), set up
+  under `agents.<name>` in edge.yaml. Not a role, not a runner; the `agent` node
+  type is the node that runs one.
+- **role**: the persona a prompt gives an agent (developer, reviewer, planner).
+  Not an agent.
+- **runner**: only the container hosting a Firecracker microVM. Not an agent,
+  not a dispatcher, not a GitHub Actions runner.
+- **session**: orc's own continuity of one agent's conversation across turns
+  within a workflow run (ACP sessions are listed under External terms). Not a
+  chat.
+- **chat**: the visible record of the messages and tool calls between orc and
+  an agent. Not a session.
+- **turn**: one prompt sent to an agent and the agent's complete answer. Not a
+  node run (a node run may use several turns).
+- **grant**: a token (`SandboxGrant`) a sandbox issues for the commands of one
+  job. Not a credential of a user.
+- **egress service**: an outside service a sandbox may reach through the control
+  plane's egress proxy (a model provider, GitHub, Jira). "service" means only
+  this; the sandbox's own `orc` MCP service is the **tool server**.
+- **subject**: the thing a workflow run is about (an issue, a pull request, a
+  Jira ticket). Not the repository.
+- **issue**: a GitHub issue or Jira ticket, the usual subject. Not a task.
+- **event**: something that happened (a webhook, a node run ending, a human
+  comment) that is recorded and can be waited for or can trigger a workflow run.
+  Not a log line.
+- **trigger**: the rule that starts a workflow run when an event matches. Not
+  the event itself.
+- **artifact**: a file a workflow run or a build produces and keeps (for
+  example a boot artifact in the registry). Not a worktree file.
+- **budget**: a counter on a node port that, when spent, routes to the
+  `exhausted` port. Not a cost limit.
+- **escalation**: ending a workflow run as failed or waiting for a human, with
+  the `failure` variable explaining why. Not a retry.
+
+### External terms
+
+Vendor or protocol identifiers that stay as they are, and the orc term each
+maps to:
+
+| External term | Where | Orc term |
+| --- | --- | --- |
+| DBOS workflow | DBOS `WorkflowID`, the durable function | workflow run |
+| DBOS instance | the DBOS process or executor | control plane |
+| DBOS step | a durable step of a DBOS workflow, in code | part of a node run |
+| ACP session | the Agent Client Protocol's `sessionId` | session |
+| GitHub workflow | a GitHub Actions workflow file | none: always "GitHub workflow" |
+| GitHub workflow run | one execution of a GitHub workflow | none: always "GitHub workflow run" |
+| Firecracker guest | the microVM Firecracker runs | sandbox |
+| Firecracker runner | the container hosting the microVM | runner |
