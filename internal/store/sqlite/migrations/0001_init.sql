@@ -25,10 +25,10 @@ CREATE TABLE workflow_run_states (
 CREATE TABLE node_runs (
   workflow_run_id TEXT NOT NULL,
   node_id     TEXT NOT NULL,
-  visit       INTEGER NOT NULL,
+  number       INTEGER NOT NULL,
   started_at  TEXT NOT NULL,
   data        TEXT NOT NULL,
-  PRIMARY KEY (workflow_run_id, node_id, visit)
+  PRIMARY KEY (workflow_run_id, node_id, number)
 );
 
 CREATE TABLE map_expansions (

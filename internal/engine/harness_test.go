@@ -114,9 +114,9 @@ func (h *harness) idle() {
 	require.NoError(h.t, h.host.WaitIdle(h.ctx))
 }
 
-func (h *harness) event(workflowRunID, node string, visit int, ev core.Event) {
+func (h *harness) event(workflowRunID, node string, number int, ev core.Event) {
 	h.t.Helper()
-	sub := fmt.Sprintf("%s/%s/%d", workflowRunID, node, visit)
+	sub := fmt.Sprintf("%s/%s/%d", workflowRunID, node, number)
 	require.NoError(h.t, h.host.Send(h.ctx, workflowRunID, "event:"+sub, ev))
 }
 

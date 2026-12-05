@@ -21,7 +21,7 @@ func jobGrant(ctx context.Context, sandboxes core.WorkflowRunSandboxes, workflow
 	return sb, grant, nil
 }
 
-// orcMCP is the edge's MCP server for the grant's job (core.OrcService).
+// orcMCP is the edge's MCP server for the grant's job (core.ToolServer).
 func orcMCP(grant core.SandboxGrant) core.MCPServer {
-	return core.MCPServer{Name: "orc", URL: grant.URLs[core.OrcService], Headers: map[string]string{"Authorization": "Bearer " + grant.Token}}
+	return core.MCPServer{Name: "orc", URL: grant.URLs[core.ToolServer], Headers: map[string]string{"Authorization": "Bearer " + grant.Token}}
 }

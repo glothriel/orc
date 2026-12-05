@@ -70,9 +70,9 @@ func NewChatService(d ChatDeps) *ChatService {
 // ChatsTopic is the topic of every chat change (the chat lists).
 const ChatsTopic = "chats"
 
-// Open starts a chat on the agent run node#visit of a running workflow run.
+// Open starts a chat on the agent run node#number of a running workflow run.
 // The run must have left a snapshot session (chat_session_id).
-func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, visit int, user string) (core.Chat, error) {
+func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, number int, user string) (core.Chat, error) {
 	if err := s.running(ctx, workflowRunID); err != nil {
 		return core.Chat{}, err
 	}
@@ -82,25 +82,25 @@ func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, visi
 	}
 	var run *core.NodeRun
 	for i := range runs {
-		if runs[i].NodeID == node && runs[i].Visit == visit {
+		if runs[i].NodeID == node && runs[i].Number == number {
 			run = &runs[i]
 		}
 	}
 	if run == nil {
-		return core.Chat{}, fmt.Errorf("node run %s#%d of %s: %w", node, visit, workflowRunID, core.ErrNotFound)
+		return core.Chat{}, fmt.Errorf("node run %s#%d of %s: %w", node, number, workflowRunID, core.ErrNotFound)
 	}
 	snap, _ := run.Output["chat_session_id"].(string)
 	if snap == "" {
 		return core.Chat{}, fmt.Errorf("%s#%d left no session to chat with (not an agent run, or the agent cannot fork sessions): %w",
-			node, visit, core.ErrInvalidInput)
+			node, number, core.ErrInvalidInput)
 	}
 	jobID := run.JobID
 	if jobID == "" {
-		jobID = core.VisitID(workflowRunID, node, visit)
+		jobID = core.NodeRunID(workflowRunID, node, number)
 	}
 	job, err := s.d.Jobs.Get(ctx, jobID)
 	if err != nil {
-		return core.Chat{}, fmt.Errorf("job of %s#%d: %w", node, visit, err)
+		return core.Chat{}, fmt.Errorf("job of %s#%d: %w", node, number, err)
 	}
 	var params struct {
 		Agent string `json:"agent"`
@@ -120,7 +120,7 @@ func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, visi
 		ws.Repos = append(ws.Repos, r)
 	}
 	now := s.d.Clock.Now()
-	c := core.Chat{ID: s.d.IDs.NewID(), WorkflowRunID: workflowRunID, Node: node, Visit: visit, SourceJobID: jobID,
+	c := core.Chat{ID: s.d.IDs.NewID(), WorkflowRunID: workflowRunID, Node: node, Number: number, SourceJobID: jobID,
 		SnapshotSessionID: snap, Edge: edge, Agent: params.Agent, Workspace: ws, CreatedBy: user, CreatedAt: now, UpdatedAt: now}
 	if err := s.d.Chats.Put(ctx, c); err != nil {
 		return core.Chat{}, fmt.Errorf("store chat: %w", err)
@@ -293,7 +293,7 @@ func (s *ChatService) AcceptsFeedback(ctx context.Context, c core.Chat) (bool, e
 
 func (s *ChatService) feedbackEvent(c core.Chat, text string, turn int) core.Event {
 	return core.Event{Type: core.ChatFeedbackEvent, Subject: "chat:" + c.ID, Actor: core.Actor{Login: c.CreatedBy},
-		Data:        map[string]any{"chat_id": c.ID, "node": c.Node, "visit": c.Visit, "text": text},
+		Data:        map[string]any{"chat_id": c.ID, "node": c.Node, "number": c.Number, "text": text},
 		WorkflowRun: c.WorkflowRunID,
 		DedupeKey:   fmt.Sprintf("chat:%s:%d", c.ID, turn), At: s.d.Clock.Now()}
 }

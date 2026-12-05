@@ -6,11 +6,11 @@ import (
 	"time"
 )
 
-// VisitID identifies a node visit: "<workflow run>/<node>/<visit>". It is the
-// ID of the visit's job, of its event subscription and the marker of the
+// NodeRunID identifies a node run: "<workflow run>/<node>/<number>". It is the
+// ID of the node run's job, of its event subscription and the marker of the
 // comments it writes.
-func VisitID(workflowRunID, node string, visit int) string {
-	return fmt.Sprintf("%s/%s/%d", workflowRunID, node, visit)
+func NodeRunID(workflowRunID, node string, number int) string {
+	return fmt.Sprintf("%s/%s/%d", workflowRunID, node, number)
 }
 
 // JobStatus is the closed set of job result statuses.
@@ -55,11 +55,11 @@ func (w WorkspaceRef) RepoNames() []string {
 
 // JobRequest is what a node asks the job dispatcher to execute.
 type JobRequest struct {
-	// ID is "<workflow run>/<node>/<visit>".
+	// ID is "<workflow run>/<node>/<number>".
 	ID            string
 	WorkflowRunID string
 	Node          string
-	Visit         int
+	Number        int
 	Kind          string
 	Workspace     WorkspaceRef
 	Params        json.RawMessage

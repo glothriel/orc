@@ -1,6 +1,6 @@
 # `github.comment`
 
-Runs in the control plane: writes a comment on a pull request, or updates the one this visit already wrote.
+Runs in the control plane: writes a comment on a pull request, or updates the one this node run already wrote.
 
 ## Keys
 
@@ -20,7 +20,7 @@ Runs in the control plane: writes a comment on a pull request, or updates the on
 
 ## Pitfalls
 
-- The comment is idempotent **per node visit** (marked with the workflow run, node and visit): a retry after a crash updates the same comment, while a new visit (a loop) writes a new one.
+- The comment is idempotent **per node run** (marked with the workflow run, node and node run): a retry after a crash updates the same comment, while a new node run (a loop) writes a new one.
 - `target` takes a number, so `{{nodes.pr.pr}}` works, but a bare number needs a `workspace.repo`; otherwise write `{{nodes.pr.repo}}#{{nodes.pr.pr}}`.
 - It comments as the configured bot, not as `as`; `as` is only a banner for the reader.
 - It does not accept `workspace`.

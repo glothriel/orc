@@ -30,7 +30,7 @@ Runs on an edge: squashes the branch's own work (commits and uncommitted changes
 - If the own commits cancel out (the net change is empty) the branch is reset to `onto` and the port is `up-to-date`.
 - Unlike [`git.sync-base`](git.sync-base.md) it never keeps the base's merge in the history.
 - Works on the only writable repository.
-- `interrupted`/`terminate`: the job is cancelled; a rebase in progress stays in the worktree and the next visit continues it.
+- `interrupted`/`terminate`: the job is cancelled; a rebase in progress stays in the worktree and the next node run continues it.
 
 ## Example
 

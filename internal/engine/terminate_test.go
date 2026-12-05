@@ -28,8 +28,8 @@ func (h *harness) nodeRuns(id string) map[string]core.NodeRunStatus {
 
 // TestTerminateWaiting: a workflow run waiting for an event is terminated:
 // its workflow stops for good (an event, a crash and a relaunch do not
-// wake it), the wait's subscription and the visit's job are cancelled,
-// the visit and the workflow run end terminated. A second terminate is
+// wake it), the wait's subscription and the node run's job are cancelled,
+// the node run and the workflow run end terminated. A second terminate is
 // ErrWorkflowRunEnded.
 func TestTerminateWaiting(t *testing.T) {
 	h := newHarness(t)

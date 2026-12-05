@@ -1,4 +1,4 @@
-// Side panel of a graph node: its visits (pick one for its output, error,
+// Side panel of a graph node: its node runs (pick one for its output, error,
 // agent prompt and the live transcript of its job) and, for a map, its items.
 import { useState } from 'react'
 import { type ChatView, type DefNode, type WorkflowRunDetail, enc, postJSON } from './api'
@@ -9,9 +9,9 @@ import { formatTime } from './time'
 import { Transcript } from './Transcript'
 
 export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail; node: DefNode; onClose: () => void }) {
-  const runs = detail.node_runs.filter((r) => r.node === node.id).sort((a, b) => a.visit - b.visit)
+  const runs = detail.node_runs.filter((r) => r.node === node.id).sort((a, b) => a.number - b.number)
   const [picked, setPicked] = useState<number | null>(null)
-  const run = runs.find((r) => r.visit === picked) ?? runs[runs.length - 1]
+  const run = runs.find((r) => r.number === picked) ?? runs[runs.length - 1]
   const cur = currentRun(detail)
   const fail = detail.workflow_run.status === 'running' ? detail.state?.failure : undefined
   const map = node.type === 'map' ? detail.maps.find((m) => m.node === node.id) : undefined
@@ -24,7 +24,7 @@ export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail
   const [chatError, setChatError] = useState('')
   const openChat = () => {
     if (!run) return
-    postJSON<ChatView>(`/api/workflow-runs/${enc(detail.workflow_run.id)}/chats`, { node: node.id, visit: run.visit })
+    postJSON<ChatView>(`/api/workflow-runs/${enc(detail.workflow_run.id)}/chats`, { node: node.id, number: run.number })
       .then((c) => navigate(chatPath(c.id)))
       .catch((e: Error) => setChatError(e.message))
   }
@@ -41,18 +41,18 @@ export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail
         </button>
       </div>
       {runs.length === 0 ? (
-        <p className="muted">never visited in this workflowRun</p>
+        <p className="muted">never run in this workflow run</p>
       ) : (
-        <table className="visits">
+        <table className="node-runs">
           <tbody>
             {runs.map((r) => {
               const failed = isFailed(r)
-              const blocking = failed && fail?.node === r.node && fail.visit === r.visit
+              const blocking = failed && fail?.node === r.node && fail.number === r.number
               const rec = failed && !blocking ? recoveredIn(detail.node_runs, r) : undefined
               return (
-                <tr key={r.visit} className={r === run ? 'picked' : ''} onClick={() => setPicked(r.visit)}>
+                <tr key={r.number} className={r === run ? 'picked' : ''} onClick={() => setPicked(r.number)}>
                   <td>
-                    <code>#{r.visit}</code>
+                    <code>#{r.number}</code>
                   </td>
                   <td>
                     <Time at={r.started_at} />
@@ -79,7 +79,7 @@ export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail
       {map && (
         <>
           <h3>Items</h3>
-          <table className="visits">
+          <table className="node-runs">
             <tbody>
               {map.items.map((it) => (
                 <tr key={it.key}>
@@ -97,7 +97,7 @@ export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail
       {run && (
         <>
           <p className="small muted">
-            visit #{run.visit} · started {formatTime(run.started_at)}
+            number #{run.number} · started {formatTime(run.started_at)}
             {run.edge ? ` · edge ${run.edge}` : ''}
             {run.finished_at ? ` · finished ${formatTime(run.finished_at)}` : ''}
           </p>

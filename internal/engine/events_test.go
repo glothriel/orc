@@ -54,7 +54,7 @@ func humanEvent(typ, key string, at time.Time) core.Event {
 }
 
 // actNode is a node whose effect a human reacts to at once: fn runs
-// inside its visit.
+// inside its node run.
 type actNode struct{ fn func() }
 
 func (actNode) Ports(core.NodeSpec) []string                                  { return []string{"done"} }
@@ -115,7 +115,7 @@ func TestWaitDoesNotRedeliverConsumedEvent(t *testing.T) {
 }
 
 // tick registers the node type "tick": it advances the clock by d during
-// its visit, so a later wait's Since lies after the events delivered
+// its node run, so a later wait's Since lies after the events delivered
 // before it (they reach that wait only as pending events).
 func (h *eventsHarness) tick(d time.Duration) {
 	h.t.Helper()
@@ -133,7 +133,7 @@ func waitFor(id string, on map[string]string, types ...string) core.NodeSpec {
 // TestWaitKeepsEventsDeliveredTogether reproduces a final pull request
 // that was approved and merged in one poll batch (or while the workflow run
 // was down): the wait takes the approval, a script ignores it and the
-// wait runs again and takes the merge, pending since the first visit.
+// wait runs again and takes the merge, pending since the first node run.
 func TestWaitKeepsEventsDeliveredTogether(t *testing.T) {
 	h := newEventsHarness(t)
 	h.tick(time.Minute)
@@ -151,7 +151,7 @@ func TestWaitKeepsEventsDeliveredTogether(t *testing.T) {
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
 	require.Equal(t, []string{"approve", "merge"}, st.Consumed)
-	require.Equal(t, 2, st.Visits["human"])
+	require.Equal(t, 2, st.NodeRuns["human"])
 	require.Empty(t, st.Pending, "taken, and cleared at the end anyway")
 }
 
@@ -254,9 +254,9 @@ func TestPRWaitPattern(t *testing.T) {
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.conflicted", "c1", h.clock.Now()))
 	h.idle()
-	require.Equal(t, 1, h.state("i").Visits["wait"], "one finished visit: the conflict")
+	require.Equal(t, 1, h.state("i").NodeRuns["wait"], "one finished number: the conflict")
 	require.Equal(t, []string{"c1"}, h.state("i").Consumed)
-	require.Equal(t, 1, h.state("i").Visits["fix"])
+	require.Equal(t, 1, h.state("i").NodeRuns["fix"])
 
 	h.clock.Advance(time.Second)
 	h.observe(humanEvent("pr.merged", "m1", h.clock.Now()))

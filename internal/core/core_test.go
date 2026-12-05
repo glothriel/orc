@@ -28,8 +28,8 @@ func TestProblemString(t *testing.T) {
 	require.Equal(t, "a.yaml:3: bad", core.Problem{File: "a.yaml", Line: 3, Message: "bad"}.String())
 }
 
-func TestVisitID(t *testing.T) {
-	require.Equal(t, "demo/1/plan/2", core.VisitID("demo/1", "plan", 2))
+func TestNodeRunID(t *testing.T) {
+	require.Equal(t, "demo/1/plan/2", core.NodeRunID("demo/1", "plan", 2))
 }
 
 func TestRepoPatterns(t *testing.T) {

@@ -16,7 +16,7 @@ type Chat struct {
 	ID            string
 	WorkflowRunID string
 	Node          string
-	Visit         int
+	Number        int
 	// SourceJobID is the agent job of the node run.
 	SourceJobID       string
 	SnapshotSessionID string

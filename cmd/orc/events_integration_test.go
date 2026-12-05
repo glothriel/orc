@@ -313,7 +313,7 @@ func TestStartThroughAPI(t *testing.T) {
 // pull request before orc reads it again, so one read gives both events
 // (one webhook, or one poll); the wait takes the approval, the script
 // ignores it and the wait runs again: it must take the merge, which was
-// delivered to its first visit and is older than the second.
+// delivered to its first node run and is older than the second.
 func TestApproveAndMergeTogether(t *testing.T) {
 	ctx := context.Background()
 	f := newEventsFixture(t, true)
@@ -342,7 +342,7 @@ func TestApproveAndMergeTogether(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, st.Consumed, 2)
 	require.Contains(t, st.Consumed[1], "pr.merged")
-	require.Equal(t, 2, st.Visits["human"])
+	require.Equal(t, 2, st.NodeRuns["human"])
 	require.Empty(t, st.Pending)
 }
 

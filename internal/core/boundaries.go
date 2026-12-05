@@ -19,7 +19,7 @@ type NodeType interface {
 	Ports(spec NodeSpec) []string
 	// Validate checks type-specific attributes.
 	Validate(spec NodeSpec, vc ValidationContext) []Problem
-	// Execute runs one visit of the node.
+	// Execute runs one node run of the node.
 	Execute(ctx context.Context, x ExecContext, spec NodeSpec) (Outcome, error)
 }
 

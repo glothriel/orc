@@ -13,7 +13,7 @@ type Change =
 export function apply(d: WorkflowRunDetail, c: Change): WorkflowRunDetail {
   switch (c.kind) {
     case 'node_run': {
-      const runs = d.node_runs.filter((r) => !(r.node === c.data.node && r.visit === c.data.visit))
+      const runs = d.node_runs.filter((r) => !(r.node === c.data.node && r.number === c.data.number))
       return { ...d, node_runs: [...runs, c.data] }
     }
     case 'state':

@@ -1,6 +1,6 @@
 # `jira.comment`
 
-Runs in the control plane: writes a comment on a Jira issue, or updates the one this visit already wrote. Registered only when `orc.yaml` configures Jira.
+Runs in the control plane: writes a comment on a Jira issue, or updates the one this node run already wrote. Registered only when `orc.yaml` configures Jira.
 
 ## Keys
 
@@ -21,7 +21,7 @@ Runs in the control plane: writes a comment on a Jira issue, or updates the one 
 ## Pitfalls
 
 - Without `issue` the workflow run must have been started with a `jira:KEY` subject (a Jira trigger does that); otherwise the node errors.
-- Like `github.comment`, it is idempotent per node visit: a loop writes a new comment on each pass.
+- Like `github.comment`, it is idempotent per node run: a loop writes a new comment on each pass.
 - It does not accept `workspace`.
 - `interrupted`/`terminate`: a started effect finishes.
 

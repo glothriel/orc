@@ -90,14 +90,14 @@ func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Proble
 
 // Execute renders the event filters and waits for an event; the port is
 // its type (interrupted when the wait was cut short). Unless it took a
-// pending event, the visit Waited: the node's next visit accepts events
+// pending event, the node run Waited: the node's next node run accepts events
 // since its end.
 func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	req := core.WaitRequest{
-		SubscriptionID: core.VisitID(x.WorkflowRun.WorkflowRunID, x.Node, x.Visit),
+		SubscriptionID: core.NodeRunID(x.WorkflowRun.WorkflowRunID, x.Node, x.Number),
 		WorkflowRunID:  x.WorkflowRun.WorkflowRunID,
 		Node:           x.Node,
-		Visit:          x.Visit,
+		Number:         x.Number,
 		Prefix:         x.Prefix,
 		Since:          x.EventsSince,
 		Exclude:        x.Consumed,

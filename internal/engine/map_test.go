@@ -209,7 +209,7 @@ func TestMapReentry(t *testing.T) {
 	require.Equal(t, map[string]core.WorkflowRunStatus{
 		"p/fan/a": core.WorkflowRunSuccess, "p/fan/b": core.WorkflowRunFailed, "p/fan/b@2": core.WorkflowRunSuccess, "p/fan/R1": core.WorkflowRunSuccess,
 	}, h.children("p"))
-	require.Equal(t, 2, h.state("p").Visits["fan"])
+	require.Equal(t, 2, h.state("p").NodeRuns["fan"])
 	exp, err := h.maps.Get(h.ctx, "p", "fan")
 	require.NoError(t, err)
 	for _, it := range exp.Items {

@@ -7,7 +7,7 @@ import (
 	"orc/internal/core"
 )
 
-// GitHubComment comments on a pull request, idempotently per node visit.
+// GitHubComment comments on a pull request, idempotently per node run.
 type GitHubComment struct{ comments Comments }
 
 // NewGitHubComment returns the github.comment node type.
@@ -41,7 +41,7 @@ func (n *GitHubComment) Execute(ctx context.Context, x core.ExecContext, spec co
 	return writeComment(ctx, x, spec, n.comments, fmt.Sprintf("%s#%d", repo, num), attrs)
 }
 
-// JiraComment comments on a Jira issue, idempotently per node visit.
+// JiraComment comments on a Jira issue, idempotently per node run.
 type JiraComment struct{ comments Comments }
 
 // NewJiraComment returns the jira.comment node type.

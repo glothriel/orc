@@ -69,7 +69,7 @@ function NowCard({ detail, run, a }: { detail: WorkflowRunDetail; run: NodeRun; 
     <div className={'card ' + state}>
       <div className="t">
         <code>
-          {run.node}#{run.visit}
+          {run.node}#{run.number}
         </code>
         <Kind kind={kind} />
         <Status status={state} />
@@ -145,9 +145,9 @@ export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
   const cur = currentRun(detail)
   const fail = detail.workflow_run.status === 'running' ? detail.state?.failure : undefined
   const kind = (n: string) => detail.workflow.nodes.find((d) => d.id === n)?.type
-  // a map keeps the expansion of its last visit only
-  const lastVisit = (n: string) => Math.max(...runs.filter((r) => r.node === n).map((r) => r.visit))
-  const mapOf = (r: NodeRun) => (r.visit === lastVisit(r.node) ? detail.maps.find((m) => m.node === r.node) : undefined)
+  // a map keeps the expansion of its last node run only
+  const lastNodeRun = (n: string) => Math.max(...runs.filter((r) => r.node === n).map((r) => r.number))
+  const mapOf = (r: NodeRun) => (r.number === lastNodeRun(r.node) ? detail.maps.find((m) => m.node === r.node) : undefined)
   // newest first; runs that started at the same time keep their order
   const history = runs
     .map((r, i) => ({ r, i }))
@@ -169,7 +169,7 @@ export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
         <thead>
           <tr>
             <th>Start</th>
-            <th>Node#visit</th>
+            <th>Node#number</th>
             <th>Port</th>
             <th>Took</th>
             <th>Edge</th>
@@ -179,18 +179,18 @@ export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
         <tbody>
           {history.map((r) => {
             const failed = isFailed(r)
-            const blocking = failed && !!fail && fail.node === r.node && fail.visit === r.visit
+            const blocking = failed && !!fail && fail.node === r.node && fail.number === r.number
             const rec = failed && !blocking ? recoveredIn(runs, r) : undefined
             const map = mapOf(r)
             const cls = ['hist', failed ? 'err' : '', rec !== undefined ? 'recovered' : '', blocking ? 'cause' : ''].filter(Boolean).join(' ')
             return (
-              <tr key={`${r.node}#${r.visit}`} className={cls}>
+              <tr key={`${r.node}#${r.number}`} className={cls}>
                 <td>
                   <Time at={r.started_at} />
                 </td>
                 <td>
                   <code>
-                    {r.node}#{r.visit}
+                    {r.node}#{r.number}
                   </code>
                   <Kind kind={kind(r.node)} />
                   {blocking && <span className="tag now">blocking now</span>}

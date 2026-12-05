@@ -78,18 +78,18 @@ type WorkflowRunState struct {
 	WorkflowRunID string
 	Node          string
 	Steps         int
-	Visits        map[string]int
+	NodeRuns      map[string]int
 	Budgets       map[string]int
 	Vars          map[string]any
 	Outputs       map[string]map[string]any
-	// Ports holds the port taken by the last visit of each node.
+	// Ports holds the port taken by the last node run of each node.
 	Ports map[string]string
 	Event *Event
-	// LastStartedAt is when the last node visit started. WaitEnded maps
-	// a wait node to the end of its last visit that subscribed (the start
-	// of the visit after it): the windows of waits
+	// LastStartedAt is when the last node run started. WaitEnded maps
+	// a wait node to the end of its last node run that subscribed (the start
+	// of the node run after it): the windows of waits
 	// (ExecContext.EventsSince). Consumed lists the dedupe keys of the
-	// events consumed by wait visits, in order.
+	// events consumed by wait node runs, in order.
 	LastStartedAt time.Time
 	WaitEnded     map[string]time.Time `json:",omitempty"`
 	Consumed      []string
@@ -98,22 +98,22 @@ type WorkflowRunState struct {
 	// them first. A consumed event leaves the list; the workflow run's end
 	// clears it.
 	Pending []Event
-	// Failure is the last visit that left through a failure port; nil
-	// when none or once that node left a later visit through another port.
+	// Failure is the last node run that left through a failure port; nil
+	// when none or once that node left a later node run through another port.
 	Failure *Failure
 	// Interrupted: the workflow run took an interrupt (TopicInterrupt); the
-	// node visit in progress left through PortInterrupted and every end
+	// node run in progress left through PortInterrupted and every end
 	// is WorkflowRunInterrupted.
 	Interrupted bool `json:",omitempty"`
 }
 
-// Failure describes the last failed node visit of a workflow run. Its JSON
+// Failure describes the last failed node run of a workflow run. Its JSON
 // form is the failure value in expressions (failure.node, failure.port,
 // failure.budget.name, failure.error).
 type Failure struct {
-	Node  string `json:"node"`
-	Visit int    `json:"visit"`
-	Port  string `json:"port"`
+	Node   string `json:"node"`
+	Number int    `json:"number"`
+	Port   string `json:"port"`
 	// Budget is set when the port is exhausted.
 	Budget *FailureBudget `json:"budget"`
 	// Error is the "error" string of the node output, if any.
@@ -135,16 +135,16 @@ const (
 	NodeRunWaiting NodeRunStatus = "waiting"
 	NodeRunDone    NodeRunStatus = "done"
 	NodeRunFailed  NodeRunStatus = "failed"
-	// NodeRunTerminated: the visit was in progress when its workflow run was
+	// NodeRunTerminated: the node run was in progress when its workflow run was
 	// terminated.
 	NodeRunTerminated NodeRunStatus = "terminated"
 )
 
-// NodeRun is one visit of a node (projection).
+// NodeRun is one node run of a node (projection).
 type NodeRun struct {
 	WorkflowRunID string
 	NodeID        string
-	Visit         int
+	Number        int
 	Status        NodeRunStatus
 	Port          string
 	Output        map[string]any
@@ -153,7 +153,7 @@ type NodeRun struct {
 	Error         string
 	StartedAt     time.Time
 	FinishedAt    time.Time
-	// Subscribed is set on a wait visit once it subscribed to events (it
+	// Subscribed is set on a wait node run once it subscribed to events (it
 	// stays set after the subscription is removed), telling a wait that
 	// is starting from one that is ending.
 	Subscribed bool `json:",omitempty"`

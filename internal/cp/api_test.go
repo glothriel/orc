@@ -108,9 +108,9 @@ func (f *apiFixture) seed(t *testing.T) {
 			{ID: "bad", Type: "end"},
 		}}))
 	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "demo/1", WorkflowName: "demo", WorkflowHash: "h1", Subject: "ABC-1", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0.Add(time.Minute)}))
-	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "demo/1", Node: "fan", Visits: map[string]int{"plan": 1, "fan": 1}, Budgets: map[string]int{"fix": 1}, Ports: map[string]string{"plan": "done"}}))
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "plan", Visit: 1, Status: core.NodeRunDone, Port: "done", JobID: "demo/1/plan/1", StartedAt: t0, FinishedAt: t0.Add(time.Second)}))
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0.Add(2 * time.Second)}))
+	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "demo/1", Node: "fan", NodeRuns: map[string]int{"plan": 1, "fan": 1}, Budgets: map[string]int{"fix": 1}, Ports: map[string]string{"plan": "done"}}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "plan", Number: 1, Status: core.NodeRunDone, Port: "done", JobID: "demo/1/plan/1", StartedAt: t0, FinishedAt: t0.Add(time.Second)}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Number: 1, Status: core.NodeRunRunning, StartedAt: t0.Add(2 * time.Second)}))
 	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{WorkflowRunID: "demo/1", NodeID: "fan", Run: "task", Items: []core.MapItem{
 		{Key: "T1", ChildID: "demo/1/fan/T1", Status: core.MapItemDone, Output: map[string]any{"ok": true}},
 		{Key: "T2", Needs: []string{"T1"}, Group: "org/api", ChildID: "demo/1/fan/T2", Status: core.MapItemRunning},
@@ -470,8 +470,8 @@ func TestAPIStreamWorkflowRun(t *testing.T) {
 	s := openSSE(t, srv, "/api/workflow-runs/"+url.PathEscape("demo/1")+"/stream", nil)
 	ctx := context.Background()
 
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "other/2", NodeID: "x", Visit: 1, Status: core.NodeRunRunning}))
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Visit: 1, Status: core.NodeRunDone, Port: "done"}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "other/2", NodeID: "x", Number: 1, Status: core.NodeRunRunning}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Number: 1, Status: core.NodeRunDone, Port: "done"}))
 	ev := s.next(t)
 	require.Equal(t, cp.EventNodeRun, ev.event, "other workflow runs are not streamed")
 	var run cp.NodeRunView
@@ -697,16 +697,16 @@ func (f *apiFixture) seedAttention(t *testing.T) {
 	// the stored state names the last finished node; the running node run is the current one
 	state := func(id, node string, failure *core.Failure) {
 		require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: id, Node: "finished", Failure: failure}))
-		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: node, Visit: 1, Status: core.NodeRunRunning, StartedAt: t0.Add(time.Hour)}))
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: node, Number: 1, Status: core.NodeRunRunning, StartedAt: t0.Add(time.Hour)}))
 	}
 	running("r/1", "", "")
 	state("r/1", "fan", nil)
 	for _, k := range []string{"w", "x", "y"} {
 		running("r/1/fan/"+k, "r/1", k)
 	}
-	state("r/1/fan/w", "build", &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "ignored: not at a wait"})
+	state("r/1/fan/w", "build", &core.Failure{Node: "build", Number: 1, Port: "failed", Error: "ignored: not at a wait"})
 	state("r/1/fan/x", "human", nil)
-	state("r/1/fan/y", "human", &core.Failure{Node: "build", Visit: 3, Port: "exhausted", Budget: &core.FailureBudget{Name: "fix", Max: 2}, Error: "tests fail"})
+	state("r/1/fan/y", "human", &core.Failure{Node: "build", Number: 3, Port: "exhausted", Budget: &core.FailureBudget{Name: "fix", Max: 2}, Error: "tests fail"})
 	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r/1/fan/x/human/1", WorkflowRunID: "r/1/fan/x", Events: []core.EventFilter{{Type: "pr.merged"}}}))
 	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r/1/fan/y/human/1", WorkflowRunID: "r/1/fan/y",
 		Events: []core.EventFilter{{Type: "issue.label_added", Match: map[string]any{"label": "orc:resume"}}, {Type: "pr.closed"}}}))
@@ -765,7 +765,7 @@ func TestAPIAttentionEnded(t *testing.T) {
 }
 
 // TestAPIAttentionFailed: a failed workflow run says why from its last failed
-// visit, following a failed map's failed items down to the child that
+// node run, following a failed map's failed items down to the child that
 // failed first; its error only when nothing better is stored.
 func TestAPIAttentionFailed(t *testing.T) {
 	f := newAPIFixture(t, nil)
@@ -779,7 +779,7 @@ func TestAPIAttentionFailed(t *testing.T) {
 		}
 		require.NoError(t, f.writer.Finish(ctx, id, core.WorkflowRunEnd{Status: core.WorkflowRunFailed, Error: "failed", At: t0.Add(at)}))
 	}
-	mapFailure := &core.Failure{Node: "implement", Visit: 1, Port: "failed", Error: "failed items: b; blocked: none"}
+	mapFailure := &core.Failure{Node: "implement", Number: 1, Port: "failed", Error: "failed items: b; blocked: none"}
 	expand := func(id string, items ...core.MapItem) {
 		require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{WorkflowRunID: id, NodeID: "implement", Run: "d", Items: items}))
 	}
@@ -790,9 +790,9 @@ func TestAPIAttentionFailed(t *testing.T) {
 	}
 
 	// a direct node failure
-	failed("direct", "", "", time.Minute, &core.Failure{Node: "agent", Visit: 2, Port: "failed", Error: "tests fail"})
-	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "tests fail", Node: "agent", Visit: 2, Since: t0.Add(time.Minute)}, attention("direct"))
-	failed("budget", "", "", time.Minute, &core.Failure{Node: "agent", Visit: 3, Port: "exhausted", Budget: &core.FailureBudget{Name: "fix", Max: 2}})
+	failed("direct", "", "", time.Minute, &core.Failure{Node: "agent", Number: 2, Port: "failed", Error: "tests fail"})
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "tests fail", Node: "agent", Number: 2, Since: t0.Add(time.Minute)}, attention("direct"))
+	failed("budget", "", "", time.Minute, &core.Failure{Node: "agent", Number: 3, Port: "exhausted", Budget: &core.FailureBudget{Name: "fix", Max: 2}})
 	require.Equal(t, "exhausted budget fix (max 2)", attention("budget").Reason)
 
 	// no recorded failure: the workflow run's error
@@ -800,11 +800,11 @@ func TestAPIAttentionFailed(t *testing.T) {
 	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "failed", Since: t0.Add(time.Minute)}, attention("bare"))
 
 	// a failed map: the first failed item whose child failed, with its path
-	failed("p/1/implement/b", "p/1", "b", time.Minute, &core.Failure{Node: "agent", Visit: 1, Port: "failed", Error: "agent crashed"})
+	failed("p/1/implement/b", "p/1", "b", time.Minute, &core.Failure{Node: "agent", Number: 1, Port: "failed", Error: "agent crashed"})
 	failed("p/1", "", "", 2*time.Minute, mapFailure)
 	expand("p/1", core.MapItem{Key: "a", ChildID: "p/1/implement/a", Status: core.MapItemDone},
 		core.MapItem{Key: "b", ChildID: "p/1/implement/b", Status: core.MapItemFailed}, core.MapItem{Key: "c", Status: core.MapItemBlocked})
-	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "agent crashed", Node: "agent", Visit: 1, Since: t0.Add(time.Minute),
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "agent crashed", Node: "agent", Number: 1, Since: t0.Add(time.Minute),
 		Path: []cp.PathStep{{WorkflowRun: "p/1/implement/b", Node: "implement", Key: "b"}}}, attention("p/1"))
 	var d cp.WorkflowRunDetail
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/p%2F1", &d))
@@ -813,18 +813,18 @@ func TestAPIAttentionFailed(t *testing.T) {
 	require.Empty(t, d.Maps[0].Items[1].Attention.Path, "an item's own attention has no path")
 
 	// nested: the path goes down every failed map
-	failed("n/1/implement/x/implement/b", "n/1/implement/x", "b", time.Minute, &core.Failure{Node: "agent", Visit: 4, Port: "failed", Error: "deep"})
+	failed("n/1/implement/x/implement/b", "n/1/implement/x", "b", time.Minute, &core.Failure{Node: "agent", Number: 4, Port: "failed", Error: "deep"})
 	failed("n/1/implement/x", "n/1", "x", 2*time.Minute, mapFailure)
 	expand("n/1/implement/x", core.MapItem{Key: "b", ChildID: "n/1/implement/x/implement/b", Status: core.MapItemFailed})
 	failed("n/1", "", "", 3*time.Minute, mapFailure)
 	expand("n/1", core.MapItem{Key: "x", ChildID: "n/1/implement/x", Status: core.MapItemFailed})
-	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "deep", Node: "agent", Visit: 4, Since: t0.Add(time.Minute),
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "deep", Node: "agent", Number: 4, Since: t0.Add(time.Minute),
 		Path: []cp.PathStep{{WorkflowRun: "n/1/implement/x", Node: "implement", Key: "x"}, {WorkflowRun: "n/1/implement/x/implement/b", Node: "implement", Key: "b"}}}, attention("n/1"))
 
 	// a failed map whose failed items have no failed child: the map's own failure
 	failed("m/1", "", "", time.Minute, mapFailure)
 	expand("m/1", core.MapItem{Key: "b", Status: core.MapItemFailed})
-	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "failed items: b; blocked: none", Node: "implement", Visit: 1, Since: t0.Add(time.Minute)}, attention("m/1"))
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "failed items: b; blocked: none", Node: "implement", Number: 1, Since: t0.Add(time.Minute)}, attention("m/1"))
 }
 
 // TestAPIArchive: archive and unarchive roots, the list filter and the
@@ -894,8 +894,8 @@ func TestAPIAttentionBeforeSubscribe(t *testing.T) {
 	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
 	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "i/1", WorkflowName: "kid", WorkflowHash: "hk", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "i/1", Node: "build",
-		Failure: &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "boom"}}))
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "i/1", NodeID: "human", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0}))
+		Failure: &core.Failure{Node: "build", Number: 1, Port: "failed", Error: "boom"}}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "i/1", NodeID: "human", Number: 1, Status: core.NodeRunRunning, StartedAt: t0}))
 
 	var d cp.WorkflowRunDetail
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/i%2F1", &d))
@@ -919,8 +919,8 @@ func TestAPIAttentionAfterSubscription(t *testing.T) {
 	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{{ID: "human", Type: "wait"}}}))
 	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "i/1", WorkflowName: "kid", WorkflowHash: "hk", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "i/1", Node: "build",
-		Failure: &core.Failure{Node: "build", Visit: 1, Port: "failed", Error: "boom"}}))
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "i/1", NodeID: "human", Visit: 1, Status: core.NodeRunRunning, StartedAt: t0, Subscribed: true}))
+		Failure: &core.Failure{Node: "build", Number: 1, Port: "failed", Error: "boom"}}))
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "i/1", NodeID: "human", Number: 1, Status: core.NodeRunRunning, StartedAt: t0, Subscribed: true}))
 
 	var d cp.WorkflowRunDetail
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/i%2F1", &d))

@@ -144,10 +144,10 @@ budgets:
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `max` | integer >= 1 | yes | Visits allowed. |
-| `reset_on` | list of node ids | no | Visiting one of these nodes sets the counter back to zero. |
+| `max` | integer >= 1 | yes | Node runs allowed. |
+| `reset_on` | list of node ids | no | Running one of these nodes sets the counter back to zero. |
 
-A node with `budget: fix` counts a visit each time it runs. When the counter
+A node with `budget: fix` counts a node run each time it runs. When the counter
 has reached `max`, the node does **not run**: it leaves through the
 `exhausted` port instead (which must be connected, directly or through
 `defaults.on`) and `failure.budget` says which budget it was. Several nodes
@@ -210,7 +210,7 @@ label: "round {{vars.round}} of {{vars.max}}"  # mixed: the result is a string
 | `vars` | The workflow run variables: `vars` defaults, `set`, `script` results. |
 | `nodes.<id>` | The **last output** of each node that has run (see the node page for its fields). A node not run yet has no entry (`undefined`). For an id with a dash use `nodes["check-plan"]`: `nodes.check-plan` is a subtraction in JavaScript. |
 | `event` | The last event a `wait` took (`type`, `subject`, `actor`, `data`, ...), `null` before that. See [the event](events.md#the-event). |
-| `failure` | The last failure, `null` when there is none: `node`, `visit`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
+| `failure` | The last failure, `null` when there is none: `node`, `number`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
 | `item` | Only inside the keys of a `map` node that are rendered per item (`key`, `needs`, `group`, `with`). |
 
 In `trigger.match` only `event` is in scope, in `title` only `input`.
@@ -370,7 +370,7 @@ it and never sees it unless a human sends feedback.
 
   If no `wait` of the workflow run accepts the event when it is sent, the tool
   returns an error to the agent (which tells the human) and nothing is stored.
-  The text is `event.data.text`; `data.chat_id`, `data.node` and `data.visit`
+  The text is `event.data.text`; `data.chat_id`, `data.node` and `data.number`
   say where it came from.
 
 ## A complete example

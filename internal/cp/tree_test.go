@@ -32,7 +32,7 @@ func (f *apiFixture) seedTree(t *testing.T) {
 	}
 	at := func(id, node string) {
 		require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: id, Node: "x"}))
-		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: node, Visit: 1, Status: core.NodeRunRunning, StartedAt: t0}))
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: node, Number: 1, Status: core.NodeRunRunning, StartedAt: t0}))
 	}
 	mk("r/1", "", "hr", core.WorkflowRunRunning, 0)
 	at("r/1", "fan")
@@ -48,10 +48,10 @@ func (f *apiFixture) seedTree(t *testing.T) {
 	for _, id := range []string{"r/1/a", "r/1/b"} {
 		require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: id + "/human/1", WorkflowRunID: id, Events: []core.EventFilter{{Type: "pr.merged"}}}))
 	}
-	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "r/1/a", NodeID: "pr", Visit: 1, Status: core.NodeRunDone,
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "r/1/a", NodeID: "pr", Number: 1, Status: core.NodeRunDone,
 		Output: map[string]any{"url": "https://github.com/org/repo/pull/9"}, StartedAt: t0}))
 	for id, n := range map[string]string{"r/1/c/g": "10", "r/1/d": "11", "r/1/b": "9"} {
-		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: "pr", Visit: 1, Status: core.NodeRunDone,
+		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: id, NodeID: "pr", Number: 1, Status: core.NodeRunDone,
 			Output: map[string]any{"url": "https://github.com/org/repo/pull/" + n}, StartedAt: t0}))
 	}
 	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{WorkflowRunID: "r/1", NodeID: "fan", Run: "kid", Items: []core.MapItem{

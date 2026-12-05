@@ -193,15 +193,15 @@ func (s *NodeRuns) Upsert(ctx context.Context, run core.NodeRun) error {
 		return err
 	}
 	return s.d.exec(ctx, "upsert node run",
-		`INSERT INTO node_runs (workflow_run_id, node_id, visit, started_at, data) VALUES (?, ?, ?, ?, ?)
-		 ON CONFLICT (workflow_run_id, node_id, visit) DO UPDATE SET started_at = excluded.started_at, data = excluded.data`,
-		run.WorkflowRunID, run.NodeID, run.Visit, run.StartedAt.UTC().Format(time.RFC3339Nano), data)
+		`INSERT INTO node_runs (workflow_run_id, node_id, number, started_at, data) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT (workflow_run_id, node_id, number) DO UPDATE SET started_at = excluded.started_at, data = excluded.data`,
+		run.WorkflowRunID, run.NodeID, run.Number, run.StartedAt.UTC().Format(time.RFC3339Nano), data)
 }
 
-// List returns the runs of a workflow run ordered by start, node and visit.
+// List returns the runs of a workflow run ordered by start, node and node run.
 func (s *NodeRuns) List(ctx context.Context, workflowRunID string) ([]core.NodeRun, error) {
 	rows, err := s.d.db.QueryContext(ctx,
-		`SELECT data FROM node_runs WHERE workflow_run_id = ? ORDER BY started_at, node_id, visit`, workflowRunID)
+		`SELECT data FROM node_runs WHERE workflow_run_id = ? ORDER BY started_at, node_id, number`, workflowRunID)
 	return many[core.NodeRun](rows, err)
 }
 

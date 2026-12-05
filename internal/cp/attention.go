@@ -38,9 +38,9 @@ type AttentionView struct {
 	WaitingFor []string  `json:"waiting_for,omitempty"`
 	Since      time.Time `json:"since"`
 	// Node is the node the state comes from (of the origin when bubbled);
-	// Visit is its failed visit when the state comes from a failure.
-	Node  string `json:"node,omitempty"`
-	Visit int    `json:"visit,omitempty"`
+	// Node run is its failed node run when the state comes from a failure.
+	Node   string `json:"node,omitempty"`
+	Number int    `json:"number,omitempty"`
 	// Path lists the workflow runs from the parent down to the origin; empty
 	// when the attention is the workflow run's own.
 	Path []PathStep `json:"path,omitempty"`
@@ -165,8 +165,8 @@ func (a *attentionDeriver) running(ctx context.Context, inst core.WorkflowRun) (
 	return &best, nil
 }
 
-// failed is the attention of a failed workflow run: its last failed visit,
-// or, when that visit is a map's, the first of its failed items'
+// failed is the attention of a failed workflow run: its last failed node run,
+// or, when that node run is a map's, the first of its failed items'
 // children; the workflow run's error when it has no recorded failure.
 func (a *attentionDeriver) failed(ctx context.Context, inst core.WorkflowRun) (*AttentionView, error) {
 	return a.failedWith(ctx, inst, true)
@@ -187,7 +187,7 @@ func (a *attentionDeriver) failedWith(ctx context.Context, inst core.WorkflowRun
 	if f == nil {
 		return &v, nil
 	}
-	v.Node, v.Visit = f.Node, f.Visit
+	v.Node, v.Number = f.Node, f.Number
 	if why := failureWhy(f); why != "" {
 		v.Reason = why
 	}
@@ -263,7 +263,7 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.WorkflowRun, st co
 	}
 	if cur == nil {
 		for i, r := range runs {
-			if r.NodeID == st.Node && (cur == nil || r.Visit >= cur.Visit) {
+			if r.NodeID == st.Node && (cur == nil || r.Number >= cur.Number) {
 				cur = &runs[i]
 			}
 		}
@@ -323,9 +323,9 @@ func filterString(f core.EventFilter) string {
 	return f.Type + " " + string(b)
 }
 
-// failureReason is "node#visit exhausted budget ...: error".
+// failureReason is "node#number exhausted budget ...: error".
 func failureReason(f *core.Failure) string {
-	s := fmt.Sprintf("%s#%d", f.Node, f.Visit)
+	s := fmt.Sprintf("%s#%d", f.Node, f.Number)
 	if why := failureWhy(f); why != "" {
 		sep := ": "
 		if f.Budget != nil {

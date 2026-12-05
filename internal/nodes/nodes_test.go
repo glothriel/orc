@@ -224,11 +224,11 @@ func TestWaitExecute(t *testing.T) {
 	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	since := started.Add(-time.Minute)
 	waiter.EXPECT().Wait(gomock.Any(), d, core.WaitRequest{
-		SubscriptionID: "i/w/2", WorkflowRunID: "i", Node: "w", Visit: 2, Prefix: "w#2",
+		SubscriptionID: "i/w/2", WorkflowRunID: "i", Node: "w", Number: 2, Prefix: "w#2",
 		Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/a#1"}}, {Type: "pr.closed"}},
 		Since:  since, Exclude: []string{"k1"}, Timeout: 48 * time.Hour,
 	}).Return(core.WaitResult{Event: core.Event{Type: "pr.closed", Data: map[string]any{"pr": "org/a#1"}}}, nil)
-	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Visit: 2, Prefix: "w#2", StartedAt: started,
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Number: 2, Prefix: "w#2", StartedAt: started,
 		EventsSince: since, Consumed: []string{"k1"}, Durable: d, Eval: ev, Events: waiter}
 	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": events, "timeout": "2d"}))
 	require.NoError(t, err)

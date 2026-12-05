@@ -11,7 +11,7 @@ import (
 
 // Waiter is the core.EventWaiter: offer the workflow run's pending events,
 // else subscribe (with the replay of inbox events since req.Since, the
-// start of the previous node visit), receive, unsubscribe and report what
+// start of the previous node run), receive, unsubscribe and report what
 // the subscription accepted but did not take.
 type Waiter struct {
 	subs  core.SubscriptionStore
@@ -21,7 +21,7 @@ type Waiter struct {
 }
 
 // NewWaiter returns the event waiter; host delivers the cancellation of a
-// subscription to its workflow run; runs (optional) is where a wait visit's
+// subscription to its workflow run; runs (optional) is where a wait node run's
 // node run is marked Subscribed.
 func NewWaiter(subs core.SubscriptionStore, inbox core.Inbox, host Sender, runs core.NodeRunStore) *Waiter {
 	return &Waiter{subs: subs, inbox: inbox, host: host, runs: runs}
@@ -122,7 +122,7 @@ func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest)
 	return res, nil
 }
 
-// markSubscribed sets Subscribed on the visit's node run, so a reader can
+// markSubscribed sets Subscribed on the node run's node run, so a reader can
 // tell a wait that has subscribed (and may be ending) from one that is
 // starting.
 func (w *Waiter) markSubscribed(ctx context.Context, req core.WaitRequest) error {
@@ -134,7 +134,7 @@ func (w *Waiter) markSubscribed(ctx context.Context, req core.WaitRequest) error
 		return fmt.Errorf("subscribe: node runs: %w", err)
 	}
 	for _, r := range runs {
-		if r.NodeID == req.Node && r.Visit == req.Visit {
+		if r.NodeID == req.Node && r.Number == req.Number {
 			r.Subscribed = true
 			if err := w.runs.Upsert(ctx, r); err != nil {
 				return fmt.Errorf("subscribe: mark node run: %w", err)
@@ -148,8 +148,8 @@ func (w *Waiter) markSubscribed(ctx context.Context, req core.WaitRequest) error
 // Cancel removes a subscription (its workflow run was terminated or
 // interrupted): the router no longer delivers events to it. Then the
 // cancellation is sent on its topic, so a Wait blocked on it returns
-// (Interrupted); a visit that is not waiting never reads it (the topic
-// is the visit's own).
+// (Interrupted); a node run that is not waiting never reads it (the topic
+// is the node run's own).
 func (w *Waiter) Cancel(ctx context.Context, workflowRunID, subscriptionID string) error {
 	if err := w.subs.Remove(ctx, subscriptionID); err != nil {
 		return fmt.Errorf("cancel subscription %s: %w", subscriptionID, err)

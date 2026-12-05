@@ -31,7 +31,7 @@ export function ChatTable({ list, showWorkflowRun }: { list: ChatView[]; showWor
               </td>
             )}
             <td>
-              {c.node}#{c.visit}
+              {c.node}#{c.number}
             </td>
             <td>
               <Status status={c.status} />

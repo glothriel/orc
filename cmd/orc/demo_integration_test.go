@@ -355,7 +355,7 @@ func (f *demoFixture) run(id, node string) *core.NodeRun {
 	require.NoError(f.t, err)
 	var last *core.NodeRun
 	for i := range runs {
-		if runs[i].NodeID == node && (last == nil || runs[i].Visit > last.Visit) {
+		if runs[i].NodeID == node && (last == nil || runs[i].Number > last.Number) {
 			last = &runs[i]
 		}
 	}
@@ -369,7 +369,7 @@ func (f *demoFixture) lastRun(id, node string) core.NodeRun {
 	return *r
 }
 
-// runs returns the runs of a node in visit order.
+// runs returns the runs of a node in node run order.
 func (f *demoFixture) runs(id, node string) []core.NodeRun {
 	f.t.Helper()
 	all, err := f.db().db.NodeRuns().List(f.ctx, id)
@@ -378,7 +378,7 @@ func (f *demoFixture) runs(id, node string) []core.NodeRun {
 	for v := 1; ; v++ {
 		n := len(out)
 		for _, r := range all {
-			if r.NodeID == node && r.Visit == v {
+			if r.NodeID == node && r.Number == v {
 				out = append(out, r)
 			}
 		}
