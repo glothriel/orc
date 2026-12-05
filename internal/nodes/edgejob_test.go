@@ -211,13 +211,15 @@ func TestAgentExecute(t *testing.T) {
 			require.NoError(t, json.Unmarshal(req.Params, &params))
 			return core.JobResult{Status: core.JobFailed, Error: "no submit_result"}, nil
 		})
-	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}, "commit": "{{input.issue}}: work"})
+	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}, "commit": "{{input.issue}}: work",
+		"capabilities": map[string]any{"fake": map[string]any{"issue": "{{input.issue}}"}}})
 	out, err = nodes.NewAgent(fixedContract{}).Execute(ctx, execCtx(t, jobs), s)
 	require.NoError(t, err)
 	require.Equal(t, "failed", out.Port)
 	require.Equal(t, "claude", params["agent"])
 	require.Equal(t, "Do ABC-1", params["prompt_parts"].(map[string]any)["node"])
 	require.Equal(t, "ABC-1: work", params["commit_message"], "commit is the rendered commit message")
+	require.Equal(t, map[string]any{"fake": map[string]any{"issue": "ABC-1"}}, params["capabilities"], "capabilities are rendered")
 
 	errorCases := []struct {
 		name     string

@@ -12,7 +12,8 @@ import (
 // egressConfig is one outside service of orc.yaml's egress section.
 type egressConfig struct {
 	// Kind is http (an API with one credential header, the default) or
-	// git (git over smart HTTP with the github section's token).
+	// git (git over smart HTTP with the github section's token) or
+	// github-actions (job lists and job logs of GitHub workflow runs).
 	Kind string `yaml:"kind"`
 	URL  string `yaml:"url"`
 	// http: the credential header, a prefix before the value ("Bearer ")
@@ -29,8 +30,12 @@ type egressConfig struct {
 	PushBranches []string `yaml:"push_branches"`
 }
 
-// defaultGitURL is the git host of kind git without url.
-const defaultGitURL = "https://github.com"
+// defaultGitURL is the git host of kind git without url;
+// defaultActionsURL the API of kind github-actions.
+const (
+	defaultGitURL     = "https://github.com"
+	defaultActionsURL = "https://api.github.com"
+)
 
 // egressUpstreams builds the upstreams of the egress section; nil when
 // the section is empty.
@@ -51,6 +56,9 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 		if raw == "" && e.Kind == "git" {
 			raw = defaultGitURL
 		}
+		if raw == "" && e.Kind == "github-actions" {
+			raw = defaultActionsURL
+		}
 		base, err := url.Parse(raw)
 		if err != nil || base.Scheme == "" || base.Host == "" {
 			return nil, fmt.Errorf("config: %s.url: %q is not an absolute URL", section, raw)
@@ -66,12 +74,12 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 			}
 			ups[name] = cp.HTTPUpstream{Base: base, Header: e.Header, Prefix: e.Prefix, Headers: e.Headers,
 				Credential: func(context.Context) (string, error) { return v, nil }}
-		case "git":
+		case "git", "github-actions":
 			if e.Header != "" || e.Prefix != "" || e.ValueEnv != "" || len(e.Headers) > 0 {
-				return nil, fmt.Errorf("config: %s: kind git takes its credentials from the github section (no header, prefix, value_env, headers)", section)
+				return nil, fmt.Errorf("config: %s: kind %s takes its credentials from the github section (no header, prefix, value_env, headers)", section, e.Kind)
 			}
 			if ints.githubToken == nil {
-				return nil, fmt.Errorf("config: %s: kind git needs the github section", section)
+				return nil, fmt.Errorf("config: %s: kind %s needs the github section", section, e.Kind)
 			}
 			repos := e.Repos
 			if len(repos) == 0 {
@@ -83,12 +91,19 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 			if err := checkRepoPatterns(repos); err != nil {
 				return nil, fmt.Errorf("config: %s.repos: %w", section, err)
 			}
+			if e.Kind == "github-actions" {
+				if len(e.PushBranches) > 0 {
+					return nil, fmt.Errorf("config: %s: kind github-actions takes no push_branches", section)
+				}
+				ups[name] = cp.ActionsUpstream{Base: base, Token: ints.githubToken, Repos: repos}
+				continue
+			}
 			if err := cp.CheckPushBranches(e.PushBranches); err != nil {
 				return nil, fmt.Errorf("config: %s.push_branches: %w", section, err)
 			}
 			ups[name] = cp.GitUpstream{Base: base, Token: ints.githubToken, Repos: repos, PushBranches: e.PushBranches}
 		default:
-			return nil, fmt.Errorf("config: %s.kind: %q is not http or git", section, e.Kind)
+			return nil, fmt.Errorf("config: %s.kind: %q is not http, git or github-actions", section, e.Kind)
 		}
 	}
 	return ups, nil

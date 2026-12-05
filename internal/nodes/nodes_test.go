@@ -130,6 +130,9 @@ func TestValidate(t *testing.T) {
 		{"rebase missing", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": 1}), []string{`node "n": missing required attribute "message"`, `node "n": attribute "onto" must be a string`}},
 		{"push force", nodes.NewGitPush(), spec("git.push", map[string]any{"force": true}), nil},
 		{"push force type", nodes.NewGitPush(), spec("git.push", map[string]any{"force": "yes"}), []string{`node "n": attribute "force" must be true or false`}},
+		{"agent capabilities ok", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "p", "capabilities": map[string]any{"x.y": map[string]any{"a": "{{input.a}}"}}}), nil},
+		{"agent capabilities not a mapping", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "p", "capabilities": []any{"x"}}), []string{`node "n": attribute "capabilities" must be a mapping`}},
+		{"agent capability not a mapping", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "p", "capabilities": map[string]any{"x": "y"}}), []string{`node "n": capability "x" must be a mapping of parameters`}},
 		{"agent commit", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "p", "commit": 1}), []string{`node "n": attribute "commit" must be a string`}},
 		{"sync-base no from", nodes.NewGitSyncBase(), spec("git.sync-base", map[string]any{"from": "x"}), []string{`node "n": unknown attribute "from" for type git.sync-base`}},
 	}

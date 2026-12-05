@@ -17,6 +17,7 @@ import (
 	"orc/internal/dsl"
 	durabledbos "orc/internal/durable/dbos"
 	"orc/internal/edge"
+	"orc/internal/edge/capabilities"
 	"orc/internal/edge/handlers"
 	"orc/internal/edge/workspace"
 	"orc/internal/engine"
@@ -192,7 +193,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
-	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, edgeCfg, logger)
+	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
@@ -277,15 +278,24 @@ func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Workflow,
 	}
 }
 
+// capabilityRegistry are the capabilities an agent node can grant, by name.
+func capabilityRegistry(egress core.EgressTunnel) map[string]core.Capability {
+	reg := map[string]core.Capability{}
+	for _, c := range []core.Capability{capabilities.CILogs{Tunnel: egress}} {
+		reg[c.Name()] = c
+	}
+	return reg
+}
+
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agents.
-func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	agentCfgs := map[string]acp.AgentConfig{}
 	for name, r := range cfg.Agents {
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
 	agent := acp.NewAgent(agentCfgs, logger)
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, result.Reminder)
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, capabilityRegistry(egress), result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string

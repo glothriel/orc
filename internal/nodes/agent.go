@@ -47,7 +47,15 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 		{name: "session", kind: kindString},
 		{name: "agent", kind: kindString},
 		{name: "commit", kind: kindString},
+		{name: "capabilities", kind: kindMap},
 	})
+	if caps, ok := spec.Attrs["capabilities"].(map[string]any); ok {
+		for _, name := range sortedKeys(caps) {
+			if _, ok := caps[name].(map[string]any); !ok {
+				probs = append(probs, problem(spec, "capabilities", "capability %q must be a mapping of parameters", name))
+			}
+		}
+	}
 	_, hasRole := spec.Attrs["role"]
 	_, hasPrompt := spec.Attrs["prompt"]
 	if !hasRole && !hasPrompt {
@@ -163,9 +171,12 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 	}
 	raw := map[string]any{"agent": agent, "verdicts": verdicts}
 	// commit (templated) is the message of the commit of the turn's changes
-	var params map[string]any
+	params := map[string]any{}
+	if caps, ok := spec.Attrs["capabilities"]; ok {
+		params["capabilities"] = caps
+	}
 	if c, ok := spec.Attrs["commit"]; ok {
-		params = map[string]any{"commit_message": c}
+		params["commit_message"] = c
 	} else {
 		raw["commit_message"] = fmt.Sprintf("%s#%d", x.Node, x.Number)
 	}
