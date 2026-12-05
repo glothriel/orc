@@ -196,6 +196,43 @@ func (u GitUpstream) Prepare(ctx context.Context, _ string, access core.SandboxA
 	return nil
 }
 
+// actionsPath is the two readable endpoints of GitHub Actions: the jobs
+// of a workflow run and the logs of a job.
+var actionsPath = regexp.MustCompile(`^/repos/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/actions/(?:runs/[0-9]+/jobs|jobs/[0-9]+/logs)$`)
+
+// ActionsUpstream is the GitHub REST API narrowed to reading the jobs and
+// job logs of GitHub workflow runs of the allowed repositories, with the
+// CP's token. The logs endpoint answers a redirect to a signed URL; it
+// reaches the caller unfollowed, without the token.
+type ActionsUpstream struct {
+	Base *url.URL
+	// Token is the CP's GitHub token.
+	Token Credential
+	// Repos are the allowed repositories: owner/name or owner/* .
+	Repos []string
+}
+
+// Prepare checks method, path and repository and sets the token.
+func (u ActionsUpstream) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+	m := actionsPath.FindStringSubmatch(req.URL.Path)
+	if req.Method != http.MethodGet || m == nil || m[1] == "." || m[1] == ".." || m[2] == "." || m[2] == ".." {
+		return fmt.Errorf("%w: %s %s is not the jobs or logs of a GitHub workflow run", ErrRefused, req.Method, req.URL.Path)
+	}
+	repo := m[1] + "/" + m[2]
+	if !repoAllowed(u.Repos, repo) {
+		return fmt.Errorf("%w: repository %s is not allowed", ErrRefused, repo)
+	}
+	token, err := u.Token(ctx)
+	if err != nil {
+		return fmt.Errorf("github token: %w", err)
+	}
+	target(u.Base, req)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	return nil
+}
+
 // repoAllowed matches owner/name against owner/name and owner/* entries,
 // case-insensitively (GitHub names are).
 func repoAllowed(patterns []string, repo string) bool {

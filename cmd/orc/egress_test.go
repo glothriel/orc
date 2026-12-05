@@ -26,7 +26,10 @@ func TestEgressConfig(t *testing.T) {
 		{"http push branches", cpConfig{Egress: map[string]egressConfig{"a": {URL: "https://x", Header: "h", ValueEnv: "ORC_TEST_SET", PushBranches: []string{"bot/*"}}}}, "push_branches"},
 		{"git push branches", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "git", PushBranches: []string{"*"}}}}, "egress.g.push_branches"},
 		{"git repos", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "git", Repos: []string{"bad"}}}}, "egress.g.repos"},
-		{"kind", cpConfig{Egress: map[string]egressConfig{"a": {Kind: "ftp", URL: "https://x"}}}, `"ftp" is not http or git`},
+		{"actions without github", cpConfig{Egress: map[string]egressConfig{"g": {Kind: "github-actions"}}}, "kind github-actions needs the github section"},
+		{"actions push branches", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "github-actions", PushBranches: []string{"bot/*"}}}}, "no push_branches"},
+		{"actions repos", cpConfig{GitHub: gh, Egress: map[string]egressConfig{"g": {Kind: "github-actions", Repos: []string{"bad"}}}}, "egress.g.repos"},
+		{"kind", cpConfig{Egress: map[string]egressConfig{"a": {Kind: "ftp", URL: "https://x"}}}, `"ftp" is not http, git or github-actions`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ints, err := newIntegrations(tc.cfg, nil)
@@ -39,6 +42,7 @@ func TestEgressConfig(t *testing.T) {
 	cfg := cpConfig{GitHub: gh, Egress: map[string]egressConfig{
 		"anthropic": {URL: "https://api.anthropic.com", Header: "x-api-key", ValueEnv: "ORC_TEST_SET"},
 		"git":       {Kind: "git", PushBranches: []string{"bot/*"}},
+		"actions":   {Kind: "github-actions"},
 	}}
 	ints, err := newIntegrations(cfg, nil)
 	require.NoError(t, err)
@@ -50,6 +54,11 @@ func TestEgressConfig(t *testing.T) {
 	require.Equal(t, "https://github.com", git.Base.String())
 	require.Equal(t, []string{"acme/*"}, git.Repos)
 	require.Equal(t, []string{"bot/*"}, git.PushBranches)
+
+	actions, ok := ups["actions"].(cp.ActionsUpstream)
+	require.True(t, ok)
+	require.Equal(t, "https://api.github.com", actions.Base.String())
+	require.Equal(t, []string{"acme/*"}, actions.Repos)
 
 	ups, err = egressUpstreams(cpConfig{}, ints)
 	require.NoError(t, err)
