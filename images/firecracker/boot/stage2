@@ -1,6 +1,6 @@
 #!/.orc/bin/sh
 # Stage 2, run in the image's root: cgroups, clock, network, dockerd (only
-# if the image has it), then orc-guest. The image's tools come first.
+# if the image has it), then orc-sandboxd. The image's tools come first.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/.orc/bin
 fail() { echo "orc-init: $*"; reboot -f; }
 
@@ -26,7 +26,7 @@ ip route add default via 172.16.0.1
 printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
 
 if command -v dockerd >/dev/null 2>&1; then
-  # The guest kernel has no nf_tables and no iptables raw table.
+  # The sandbox kernel has no nf_tables and no iptables raw table.
   mkdir -p /usr/local/sbin
   ln -sf /usr/sbin/iptables-legacy /usr/local/sbin/iptables
   ln -sf /usr/sbin/ip6tables-legacy /usr/local/sbin/ip6tables
@@ -42,6 +42,6 @@ if command -v dockerd >/dev/null 2>&1; then
   echo "orc-init: dockerd up after $(cut -d' ' -f1 /proc/uptime)s"
 fi
 
-/.orc/orc-guest
-echo "orc-init: orc-guest exited"
+/.orc/orc-sandboxd
+echo "orc-init: orc-sandboxd exited"
 reboot -f

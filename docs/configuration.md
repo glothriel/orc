@@ -89,7 +89,7 @@ runners:
 sandbox:
   driver: host
   services: [anthropic, git]
-  firecracker: { rootfs: ghcr.io/acme/orc-guest:latest, vcpus: 2, memory_mib: 2048 }
+  firecracker: { rootfs: ghcr.io/acme/orc-sandboxd:latest, vcpus: 2, memory_mib: 2048 }
 ```
 
 | Key | Default | Meaning |

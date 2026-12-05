@@ -1,5 +1,5 @@
 # The sandbox image: Alpine with dockerd (docker:dind), git and the
-# agents' runtime, without orc files (the initrd brings orc-guest).
+# agents' runtime, without orc files (the initrd brings orc-sandboxd).
 # Deployments build their own sandbox image FROM it (build-rootfs.sh turns
 # it into the sandbox-rootfs artifact).
 FROM docker:29-dind
