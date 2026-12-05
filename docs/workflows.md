@@ -208,8 +208,7 @@ label: "round {{vars.round}} of {{vars.max}}"  # mixed: the result is a string
 | --- | --- |
 | `input` | The workflow run input (for a triggered workflow run `{ subject, event }`). |
 | `vars` | The workflow run variables: `vars` defaults, `set`, `script` results. |
-| `nodes.<id>` | The **last output** of each node that has run (see the node page for its fields). A node not run yet has no entry (`undefined`). For an id with a dash use `nodes["check-plan"]`: `nodes.check-plan` is a subtraction in JavaScript. |
-| `event` | The last event a `wait` took (`type`, `subject`, `actor`, `data`, ...), `null` before that. See [the event](events.md#the-event). |
+| `nodes.<id>` | The **last output** of each node that has run (see the node page for its fields). An event is read as `nodes.<wait id>`, the output of the `wait` that took it (see [the event](events.md#the-event)). A node not run yet has no entry (`undefined`). For an id with a dash use `nodes["check-plan"]`: `nodes.check-plan` is a subtraction in JavaScript. |
 | `failure` | The last failure, `null` when there is none: `node`, `number`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
 | `item` | Only inside the keys of a `map` node that are rendered per item (`key`, `needs`, `group`, `with`). |
 
@@ -364,13 +363,15 @@ it and never sees it unless a human sends feedback.
     on: { pr.merged: done, chat.feedback: replan, timeout: bad }
   replan:
     type: agent
-    prompt: "A human says: {{event.data.text}}\nRevise the plan."
+    prompt: |
+      A human says: {{nodes["wait-review"].data.text}}
+      Revise the plan.
     on: { done: wait-review }
   ```
 
   If no `wait` of the workflow run accepts the event when it is sent, the tool
   returns an error to the agent (which tells the human) and nothing is stored.
-  The text is `event.data.text`; `data.chat_id`, `data.node` and `data.number`
+  The text is `nodes["wait-review"].data.text`; `data.chat_id`, `data.node` and `data.number`
   say where it came from.
 
 ## A complete example

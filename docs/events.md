@@ -42,7 +42,7 @@ Consequences of diffing:
 
 ## The event
 
-In a `wait` output and in the `event` scope variable an event is:
+In a `wait` output (`nodes.<wait id>`) an event is:
 
 | Field | Meaning |
 | --- | --- |
@@ -151,8 +151,8 @@ trigger:
 
 `wait` subscribes to a list of types, each with its own `match`, takes **one**
 event and leaves through the port named after the event's type (or `timeout`,
-or `interrupted`). The event becomes `event` in later expressions and
-`nodes.<wait>` (the same fields, e.g. `nodes.w.data.pr`).
+or `interrupted`). The event is the output of the wait, read in later expressions as
+`nodes.<wait id>` (e.g. `nodes.w.data.pr`).
 
 ```yaml
 wait-review:
