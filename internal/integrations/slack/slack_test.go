@@ -301,3 +301,30 @@ func TestSubjectLink(t *testing.T) {
 		require.False(t, ok, s)
 	}
 }
+
+func TestRepliesUpsert(t *testing.T) {
+	ctx := context.Background()
+	a, c := newAPI(t)
+	r := NewReplies(c)
+	a.msgs = []map[string]any{{"ts": "1.0", "user": "U1", "text": "hi"}}
+	got, err := r.Upsert(ctx, core.CommentSpec{Target: "C1:1.0", Marker: "m1", Body: "hello"})
+	require.NoError(t, err)
+	require.Equal(t, "1.1", got.ID)
+	require.Contains(t, got.URL, "channel=C1&message_ts=1.1")
+	require.Equal(t, "hello", a.posted["text"])
+	require.Equal(t, "1.0", a.posted["thread_ts"])
+	require.Equal(t, map[string]any{"event_type": MarkerEventType, "event_payload": map[string]any{"marker": "m1"}}, a.posted["metadata"])
+
+	a.posted = nil
+	a.msgs = append(a.msgs, map[string]any{"ts": "1.7", "user": botID, "text": "hello",
+		"metadata": map[string]any{"event_type": MarkerEventType, "event_payload": map[string]any{"marker": "m1"}}})
+	got, err = r.Upsert(ctx, core.CommentSpec{Target: "C1:1.0", Marker: "m1", Body: "changed"})
+	require.NoError(t, err)
+	require.Equal(t, "1.7", got.ID)
+	require.Nil(t, a.posted, "an existing reply is not posted again")
+
+	_, err = r.Upsert(ctx, core.CommentSpec{Target: "CX:1.0", Marker: "m"})
+	require.ErrorIs(t, err, core.ErrNotFound)
+	_, err = r.Upsert(ctx, core.CommentSpec{Target: "bad", Marker: "m"})
+	require.Error(t, err)
+}

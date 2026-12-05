@@ -38,7 +38,7 @@ func (n *GitHubComment) Execute(ctx context.Context, x core.ExecContext, spec co
 	if err != nil {
 		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 	}
-	return writeComment(ctx, x, spec, n.comments, fmt.Sprintf("%s#%d", repo, num), attrs)
+	return writeComment(ctx, x, spec, n.comments, fmt.Sprintf("%s#%d", repo, num), banner(str(attrs, "as"), str(attrs, "body")))
 }
 
 // JiraComment comments on a Jira issue, idempotently per node run.
@@ -67,11 +67,11 @@ func (n *JiraComment) Execute(ctx context.Context, x core.ExecContext, spec core
 	if issue == "" {
 		return core.Outcome{}, fmt.Errorf("node %s: no issue (set issue or start the workflow run with a jira:KEY subject)", spec.ID)
 	}
-	return writeComment(ctx, x, spec, n.comments, issue, attrs)
+	return writeComment(ctx, x, spec, n.comments, issue, banner(str(attrs, "as"), str(attrs, "body")))
 }
 
-func writeComment(ctx context.Context, x core.ExecContext, spec core.NodeSpec, comments Comments, target string, attrs map[string]any) (core.Outcome, error) {
-	c := core.CommentSpec{Target: target, Marker: marker(x), Body: banner(str(attrs, "as"), str(attrs, "body"))}
+func writeComment(ctx context.Context, x core.ExecContext, spec core.NodeSpec, comments Comments, target, body string) (core.Outcome, error) {
+	c := core.CommentSpec{Target: target, Marker: marker(x), Body: body}
 	out, err := effect(ctx, x, spec, "comment", func(ctx context.Context) (any, error) {
 		res, err := comments.Upsert(ctx, c)
 		if err != nil {
