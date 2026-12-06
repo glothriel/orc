@@ -509,11 +509,22 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
 - **Sandbox per workflow run.** `edge.WorkflowRunSandboxes` creates an
   workflow run's sandbox on its first agent or chat job; its jobs share it,
   each with a grant of its own, and `workspace.release` (the workflow run's
-  end) destroys it. At start the edge sweeps its driver: sandboxes left
-  by an earlier process are destroyed (`host`: their directories;
-  `firecracker`: containers, disks, sockets) and their workflow runs get new
-  ones. A release the edge missed (it was offline) leaves the sandbox
-  until the edge restarts.
+  end) destroys it. At start the edge calls the driver's `Recover`: `host`
+  destroys everything; `firecracker` stops leftover VMs and keeps the
+  sandboxes (disks), which `Attach` re-opens on first use.
+- **The pool.** `WorkflowRunSandboxes` also bounds the awake sandboxes. A job
+  takes a lease in its context (`BeginJob`); a sandbox with a lease is awake,
+  and for `sandbox.sleep_after` after the last one. Then it sleeps
+  (`core.Sleeper`: `stop` keeps vdb, `hibernate` also a memory snapshot). A job
+  needing a sleeping sandbox waits in a FIFO queue for one of
+  `sandbox.max_running` slots, emitting the `sandbox` event (`waiting`,
+  `waking`); a chat job takes the same path, so chat wakes a sleeping sandbox.
+  The disk guard (`sandbox.min_free_disk`, `core.ErrNoDiskSpace`) declines a
+  create or wake, which stays queued and retries; a hibernate becomes a stop.
+  A sandbox's ID is a hash of its workflow run ID. When an edge connects its
+  registration lists the kept sandbox IDs; the control plane answers with those
+  whose workflow run is not running, and the edge destroys them (orphan
+  cleanup). A release the edge missed is cleaned up the same way.
 - **Isolation is the driver's.** `host` has none on purpose (its
   commands run as the edge's user, with its environment: a `file://`
   `git_url` or the user's git credentials still work there); a local
@@ -548,10 +559,11 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   own connection, so `orc sandbox run` needs no edge registration.
 - Not yet: snapshots of a ready VM, egress allowlists for the VM's own
   network (it has NAT for `docker pull`), scoping a grant's services (a
-  check's grant also reaches the model APIs). An edge restart sweeps the
-  sandboxes and with them the workspaces: the next job of the workflow run
-  clones again from the remote (what was pushed survives; agent sessions
-  inside the sandbox do not, so `continue` loses affinity).
+  check's grant also reaches the model APIs). With the `host` driver an
+  edge restart destroys the sandboxes and with them the workspaces: the next
+  job of the workflow run clones again from the remote (what was pushed
+  survives; agent sessions inside the sandbox do not, so `continue` loses
+  affinity). The `firecracker` driver keeps them.
 
 ## 9. Decisions worth knowing
 
