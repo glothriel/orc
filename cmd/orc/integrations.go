@@ -54,6 +54,7 @@ type jiraDeps struct {
 
 type slackDeps struct {
 	replies nodes.Comments
+	threads nodes.Comments
 }
 
 // env reads a required environment variable named by a config key.
@@ -140,7 +141,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 		scfg := slack.Config{APIURL: s.APIURL, BotToken: token, SigningSecret: secret, Channels: s.Channels, Users: s.Users}
 		c := slack.NewClient(s.APIURL, token, nil)
 		ints.linkers = append(ints.linkers, slack.NewSubjectLinks())
-		ints.slack = &slackDeps{replies: slack.NewReplies(c)}
+		ints.slack = &slackDeps{replies: slack.NewReplies(c), threads: slack.NewThreads(c)}
 		// no poll interval: the Slack source is driven by webhooks only
 		if err := ints.add(slack.SourceName, slack.NewSource(c, scfg, clock), slack.NewDiffer(scfg), 0); err != nil {
 			return nil, err

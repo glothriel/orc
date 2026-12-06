@@ -37,6 +37,7 @@
   - [`repos.catalog`](nodes/repos.catalog.md)
   - [`script`](nodes/script.md)
   - [`slack.reply`](nodes/slack.reply.md)
+  - [`slack.create_thread`](nodes/slack.create_thread.md)
   - [`wait`](nodes/wait.md)
 - [Capabilities](capabilities/README.md)
   - [`github.ci-logs`](capabilities/github.ci-logs.md)

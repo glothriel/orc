@@ -14,6 +14,7 @@ func (s *Slack) handler() http.Handler {
 		"auth.test":             s.authTest,
 		"users.info":            s.usersInfo,
 		"conversations.replies": s.replies,
+		"conversations.history": s.history,
 		"chat.postMessage":      s.postMessage,
 	}
 	for name, h := range api {
@@ -154,4 +155,31 @@ func (s *Slack) postMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{"ok": true, "channel": channel, "ts": ts,
 		"message": map[string]any{"type": "message", "user": s.botID, "text": str(a, "text"), "ts": ts}})
+}
+
+// history lists the top-level messages of a channel, newest first.
+func (s *Slack) history(w http.ResponseWriter, r *http.Request) {
+	a := args(r)
+	ch, ok := s.channels[str(a, "channel")]
+	if !ok {
+		writeErr(w, "channel_not_found")
+		return
+	}
+	withMeta := str(a, "include_all_metadata") == "true"
+	out := []map[string]any{}
+	for i := len(ch.Messages) - 1; i >= 0; i-- {
+		m := ch.Messages[i]
+		if m.ThreadTS != m.TS {
+			continue
+		}
+		e := map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS}
+		if m.Bot {
+			e["bot_id"] = "B" + m.User
+		}
+		if withMeta && m.Metadata != nil {
+			e["metadata"] = m.Metadata
+		}
+		out = append(out, e)
+	}
+	writeJSON(w, map[string]any{"ok": true, "messages": out, "has_more": false})
 }

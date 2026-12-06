@@ -67,7 +67,8 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 		optional = append(optional, entry{"jira.comment", nodes.NewJiraComment(j.comments)})
 	}
 	if s := d.slack; s != nil {
-		optional = append(optional, entry{"slack.reply", nodes.NewSlackReply(s.replies)})
+		optional = append(optional, entry{"slack.reply", nodes.NewSlackReply(s.replies)},
+			entry{"slack.create_thread", nodes.NewSlackCreateThread(s.threads)})
 	}
 	for _, r := range optional {
 		if err := reg.Register(r.name, r.typ); err != nil {

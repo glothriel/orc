@@ -8,7 +8,7 @@ The `slack` section of `orc.yaml` (control plane) gives orc the `slack.reply` no
 2. Under OAuth & Permissions add these bot token scopes:
    - `app_mentions:read`: pings of the bot;
    - `channels:history`, `groups:history`: messages of threads in public and private channels;
-   - `chat:write`: the `slack.reply` node;
+   - `chat:write`: the `slack.reply` and `slack.create_thread` nodes;
    - `users:read` and `users:read.email`: the e-mail of a sender (actor login and the `users` allowlist).
 3. Install the app and copy the bot token (`xoxb-...`). Copy the signing secret from Basic Information.
 4. Invite the bot to the channels it should serve.
