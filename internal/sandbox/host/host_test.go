@@ -115,11 +115,11 @@ func TestHostExecCancelKillsChildren(t *testing.T) {
 	require.Eventually(t, func() bool { return syscall.Kill(pid, 0) != nil }, 5*time.Second, 20*time.Millisecond, "the child is killed")
 }
 
-// TestHostSweep: Sweep removes the sandboxes a previous process left.
-func TestHostSweep(t *testing.T) {
+// TestHostRecover: Recover removes the sandboxes a previous process left.
+func TestHostRecover(t *testing.T) {
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "sandboxes")
-	ids, err := host.Driver{Root: root}.Sweep(ctx)
+	ids, err := host.Driver{Root: root}.Recover(ctx)
 	require.NoError(t, err)
 	require.Empty(t, ids, "no root yet")
 	for _, id := range []string{"a", "b"} {
@@ -128,10 +128,16 @@ func TestHostSweep(t *testing.T) {
 		_, err = sb.Exec(ctx, core.SandboxExec{Args: []string{"touch", "f"}})
 		require.NoError(t, err)
 	}
-	ids, err = host.Driver{Root: root}.Sweep(ctx)
+	ids, err = host.Driver{Root: root}.Recover(ctx)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"a", "b"}, ids)
 	entries, err := os.ReadDir(root)
 	require.NoError(t, err)
 	require.Empty(t, entries)
+}
+
+// TestHostAttach: there is nothing to attach.
+func TestHostAttach(t *testing.T) {
+	_, err := host.Driver{Root: t.TempDir()}.Attach(context.Background(), core.SandboxSpec{ID: "a"})
+	require.ErrorIs(t, err, core.ErrSandboxGone)
 }

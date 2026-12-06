@@ -13,10 +13,26 @@ import (
 // process on the host, a microVM, a system container.
 type SandboxDriver interface {
 	Create(ctx context.Context, spec SandboxSpec) (Sandbox, error)
-	// Sweep destroys every sandbox of the driver that is still there (an
-	// edge's sandboxes left by its previous process) and returns their
-	// IDs. Call it before creating any.
-	Sweep(ctx context.Context) ([]string, error)
+	// Recover cleans up after an edge's previous process: it stops what
+	// still runs, destroys the sandboxes that cannot be attached again and
+	// returns the IDs of the ones it keeps (sleeping, see Attach). Call it
+	// before creating any.
+	Recover(ctx context.Context) ([]string, error)
+	// Attach returns the sleeping sandbox of spec.ID that Recover kept, or
+	// ErrSandboxGone when the driver has none (spec.Services as in Create).
+	Attach(ctx context.Context, spec SandboxSpec) (Sandbox, error)
+}
+
+// Sleeper is a sandbox that can sleep: it uses no CPU or memory while it
+// sleeps and keeps its files. Not every sandbox is one (the host driver's
+// is not).
+type Sleeper interface {
+	// Sleep stops what runs in the sandbox, keeping its disk. A sandbox
+	// that sleeps cannot Exec until Wake.
+	Sleep(ctx context.Context) error
+	// Wake starts a sleeping sandbox again and returns once it serves
+	// commands.
+	Wake(ctx context.Context) error
 }
 
 // SandboxSpec describes a sandbox to create.

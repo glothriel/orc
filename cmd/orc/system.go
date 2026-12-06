@@ -180,14 +180,14 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	// the sandboxes of an earlier process of this edge: their workflow runs'
-	// jobs start over in new ones
-	swept, err := driver.Sweep(ctx)
+	// the sandboxes of an earlier process of this edge: the driver destroys
+	// or keeps them
+	recovered, err := driver.Recover(ctx)
 	if err != nil {
-		return fmt.Errorf("sandbox sweep: %w", err)
+		return fmt.Errorf("sandbox recover: %w", err)
 	}
-	if len(swept) > 0 {
-		logger.Info("destroyed sandboxes of an earlier edge process", "sandboxes", swept)
+	if len(recovered) > 0 {
+		logger.Info("recovered sandboxes of an earlier edge process", "sandboxes", recovered)
 	}
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
 		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger})
