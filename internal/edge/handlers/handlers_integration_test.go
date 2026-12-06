@@ -97,7 +97,7 @@ func newFixture(t *testing.T) *fixture {
 	// the workflow runs' sandboxes on the host driver: their files are on the
 	// host, where the test looks at them
 	root := filepath.Join(t.TempDir(), "root")
-	sbs := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: host.Driver{Root: root}})
+	sbs := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: host.Driver{Root: root}}, edge.PoolConfig{})
 	return &fixture{ctx: context.Background(), remotes: remotes, root: root, sbs: sbs, sink: sink,
 		ws: workspace.New(sbs, "file://"+remotes+"/{repo}.git", dsl.ParseManifest)}
 }
@@ -164,7 +164,7 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	_, err = handlers.NewRelease(f.ws, f.sbs).Handle(f.ctx, jobWith(`{}`), core.WorkspaceDir{}, f.sink)
 	require.NoError(t, err)
 	require.NoDirExists(t, ws.Path)
-	require.NoDirExists(t, filepath.Join(f.root, edge.WorkflowRunSandboxID("inst/1")), "the workflow run's sandbox goes with its workspace")
+	require.NoDirExists(t, filepath.Join(f.root, core.WorkflowRunSandboxID("inst/1")), "the workflow run's sandbox goes with its workspace")
 }
 
 func TestSyncBase(t *testing.T) {
@@ -453,7 +453,7 @@ func TestNoManifest(t *testing.T) {
 	release()
 
 	// a clone made before origin/HEAD was recorded gets it on the next sync
-	clone := filepath.Join(f.root, edge.WorkflowRunSandboxID("inst/1"), "repos", "org/web.git")
+	clone := filepath.Join(f.root, core.WorkflowRunSandboxID("inst/1"), "repos", "org/web.git")
 	gitRun(t, clone, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 	_, release = f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "bot/w2"}}})
 	release()

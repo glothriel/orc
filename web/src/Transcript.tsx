@@ -24,8 +24,15 @@ type Entry =
   | { kind: 'permission'; tool: string; option: string }
   | { kind: 'check'; output: string; exitCode: unknown }
   | { kind: 'note'; text: string }
+  | { kind: 'sandbox'; text: string }
   | { kind: 'user'; text: string }
   | { kind: 'other'; event: JobEvent }
+
+// sandboxLabel names what a job waits for: a free slot of the pool or the
+// sandbox waking up.
+function sandboxLabel(state: string): string {
+  return state === 'waiting' ? 'waiting for a sandbox' : state === 'waking' ? 'waking sandbox' : 'sandbox ' + state
+}
 
 // entries folds job events into transcript entries: consecutive message
 // chunks join, tool call updates attach to their tool call.
@@ -70,6 +77,9 @@ function entries(events: JobEvent[]): Entry[] {
       case 'user_message':
         out.push({ kind: 'user', text: str(d.text) })
         break
+      case 'sandbox':
+        out.push({ kind: 'sandbox', text: sandboxLabel(str(d.state)) })
+        break
       case 'snapshot_error':
         out.push({ kind: 'note', text: 'no chat snapshot: ' + str(d.error) })
         break
@@ -77,7 +87,10 @@ function entries(events: JobEvent[]): Entry[] {
         out.push({ kind: 'other', event: ev })
     }
   }
-  return out
+  // a sandbox state is shown only while nothing follows it: once the agent
+  // runs (or anything else happens) the wait is over
+  const last = out.length - 1
+  return out.filter((e, i) => e.kind !== 'sandbox' || (i === last))
 }
 
 export function Transcript({ jobId, title, bare }: { jobId: string; title: string; bare?: boolean }) {
@@ -144,6 +157,12 @@ export function Transcript({ jobId, title, bare }: { jobId: string; title: strin
             return (
               <div key={i} className="t-user">
                 {e.text}
+              </div>
+            )
+          case 'sandbox':
+            return (
+              <div key={i} className="t-note muted">
+                {e.text}…
               </div>
             )
           case 'note':

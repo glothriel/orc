@@ -79,7 +79,7 @@ Done (A2):
   workflow run's first agent/chat job, shared by its jobs (a grant each),
   destroyed by `workspace.release`; after a release the workflow run gets
   none (`core.ErrReleased`).
-- `SandboxDriver.Sweep` at edge start destroys what an earlier process
+- `SandboxDriver.Recover` at edge start destroys what an earlier process
   left (`host`: directories, its processes are not tracked;
   `firecracker`: `orc-sandbox-<id>` containers, disks, sockets of the
   directories under its root).

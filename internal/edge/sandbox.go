@@ -47,6 +47,16 @@ const shutdownTimeout = 5 * time.Second
 
 // Create creates the sandbox and serves its services.
 func (d ServiceDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+	return d.open(ctx, spec, d.Driver.Create)
+}
+
+// Attach re-opens the sleeping sandbox of spec.ID that the driver kept and
+// serves its services again.
+func (d ServiceDriver) Attach(ctx context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+	return d.open(ctx, spec, d.Driver.Attach)
+}
+
+func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open func(context.Context, core.SandboxSpec) (core.Sandbox, error)) (core.ServiceSandbox, error) {
 	logger := d.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -57,7 +67,7 @@ func (d ServiceDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.
 			return nil, fmt.Errorf("sandbox %s: service %s is the edge's", spec.ID, svc)
 		}
 	}
-	inner, err := d.Driver.Create(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(services), spec.Services...)})
+	inner, err := open(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(services), spec.Services...)})
 	if err != nil {
 		return nil, fmt.Errorf("sandbox %s: %w", spec.ID, err)
 	}
@@ -85,7 +95,35 @@ func (d ServiceDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.
 		}()
 		s.urls[svc] = "http://" + addr
 	}
+	if sl, ok := inner.(core.Sleeper); ok {
+		return &sleepingServiceSandbox{serviceSandbox: s, sleeper: sl}, nil
+	}
 	return s, nil
+}
+
+// sleepingServiceSandbox is a serviceSandbox over a sandbox that can sleep:
+// the gateway servers keep running while it sleeps.
+type sleepingServiceSandbox struct {
+	*serviceSandbox
+	sleeper core.Sleeper
+}
+
+var _ core.Sleeper = (*sleepingServiceSandbox)(nil)
+
+// Sleep puts the sandbox to sleep.
+func (s *sleepingServiceSandbox) Sleep(ctx context.Context) error {
+	if err := s.sleeper.Sleep(ctx); err != nil {
+		return fmt.Errorf("sandbox sleep: %w", err)
+	}
+	return nil
+}
+
+// Wake starts the sandbox again.
+func (s *sleepingServiceSandbox) Wake(ctx context.Context) error {
+	if err := s.sleeper.Wake(ctx); err != nil {
+		return fmt.Errorf("sandbox wake: %w", err)
+	}
+	return nil
 }
 
 // serviceSandbox is a sandbox with its gateway.
