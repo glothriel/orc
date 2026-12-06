@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
 )
 
 // writeDir creates a workflows directory from path -> content.
@@ -126,6 +128,26 @@ nodes:
 				"h.yaml:5: workspace.repo: reference to unknown node \"yy\"",
 			},
 		},
+		{
+			name: "interrupt problems",
+			files: map[string]string{
+				"i1.yaml": "version: 1\nname: i1\ninterrupt: { x: 1 }\nnodes:\n  done: { type: end }\n",
+				"i2.yaml": "version: 1\nname: i2\ninterrupt: { event: [] }\nnodes:\n  done: { type: end }\n",
+				"i3.yaml": "version: 1\nname: i3\ninterrupt: { event: x }\nnodes:\n  done: { type: end }\n",
+				"i4.yaml": "version: 1\nname: i4\ninterrupt:\n  event:\n    - { type: a, other: 1 }\n    - { match: {} }\n    - { type: a }\n    - { type: b, match: [] }\n    - { type: c, match: { a: { b: \"{{input.x}}\" } } }\nnodes:\n  done: { type: end }\n",
+			},
+			want: []string{
+				"i1.yaml:3: unknown key \"x\" in interrupt",
+				"i1.yaml:3: interrupt.event is required",
+				"i2.yaml:3: interrupt.event must be a non-empty list",
+				"i3.yaml:3: interrupt.event must be a non-empty list",
+				"i4.yaml:5: interrupt.event[0]: unknown key \"other\"",
+				"i4.yaml:6: interrupt.event[1]: type is required",
+				"i4.yaml:7: interrupt.event[2]: type a appears twice",
+				"i4.yaml:8: interrupt.event[3]: match must be a mapping",
+				"i4.yaml:9: interrupt.event[4]: match.a.b must be a literal",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -212,4 +234,22 @@ func TestLabels(t *testing.T) {
 	require.Empty(t, labels)
 	_, probs = load("labels: agent\n")
 	require.Equal(t, []string{"m.yaml:3: labels must be a list of strings"}, probs)
+}
+
+func TestInterruptLoads(t *testing.T) {
+	dir := writeDir(t, map[string]string{
+		"a.yaml": "version: 1\nname: a\ninterrupt: { event: [{ type: issue.closed, match: { author: humans } }, { type: pr.closed }] }\nnodes:\n  done: { type: end }\n",
+		"b.yaml": "version: 1\nname: b\nnodes:\n  done: { type: end }\n",
+	})
+	a, probs, err := loader(t).LoadFile(filepath.Join(dir, "a.yaml"))
+	require.NoError(t, err)
+	require.Empty(t, probs)
+	require.Equal(t, []core.EventFilter{
+		{Type: "issue.closed", Match: map[string]any{"author": "humans"}},
+		{Type: "pr.closed"},
+	}, a.Interrupt)
+	b, probs, err := loader(t).LoadFile(filepath.Join(dir, "b.yaml"))
+	require.NoError(t, err)
+	require.Empty(t, probs)
+	require.Empty(t, b.Interrupt)
 }

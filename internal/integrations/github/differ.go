@@ -23,6 +23,7 @@ const (
 const (
 	EventIssueLabelAdded   = "issue.label_added"
 	EventIssueCommentAdded = "issue.comment_added"
+	EventIssueClosed       = "issue.closed"
 )
 
 // Differ computes pull request and issue events from two snapshots. On
@@ -162,7 +163,7 @@ func newLabels(prev, cur []string) []string {
 	return out
 }
 
-// diffIssue computes issue.label_added and issue.comment_added; every
+// diffIssue computes issue.label_added, issue.comment_added and issue.closed; every
 // event's data carries the issue title and its body as description.
 func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
 	c, err := fromMap[issueState](cur.Data)
@@ -201,6 +202,14 @@ func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 		if !known[cm.ID] {
 			out = append(out, newEvent(EventIssueCommentAdded, fmt.Sprint(cm.ID), cm.author(), map[string]any{"comment_id": cm.ID, "body": cm.Body}))
 		}
+	}
+	if p.State != "closed" && c.State == "closed" {
+		closer := c.ClosedBy
+		if closer.Login == "" {
+			// GitHub named no closer: a bot, so author: humans never matches.
+			closer = actor{Bot: true}
+		}
+		out = append(out, newEvent(EventIssueClosed, "closed@"+taken, closer, nil))
 	}
 	return out, nil
 }

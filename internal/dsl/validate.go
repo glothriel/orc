@@ -65,6 +65,8 @@ func (v *validator) build(root *ynode) core.Workflow {
 			def.Title = v.str(p, "title")
 		case "trigger":
 			def.Trigger = v.trigger(p)
+		case "interrupt":
+			def.Interrupt = v.interrupt(p)
 		case "input":
 			def.Input = v.mapping(p, "input")
 		case "vars":
@@ -148,6 +150,94 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 		v.add(p.line, "trigger.on is required")
 	}
 	return t
+}
+
+const interruptForm = "interrupt: {event: [{type: issue.closed, match: {author: humans}}]}"
+
+// interrupt reads interrupt.event: a non-empty list of {type, match} with
+// unique types and literal match values.
+func (v *validator) interrupt(p ypair) []core.EventFilter {
+	if !p.val.isMap {
+		v.add(p.line, "interrupt must be a mapping: %s", interruptForm)
+		return nil
+	}
+	var list *ynode
+	for _, q := range p.val.pairs {
+		if q.key != "event" {
+			v.add(q.line, "unknown key %q in interrupt (only event is allowed)", q.key)
+			continue
+		}
+		list = q.val
+	}
+	if list == nil {
+		v.add(p.line, "interrupt.event is required: %s", interruptForm)
+		return nil
+	}
+	if !list.isSeq || len(list.items) == 0 {
+		v.add(p.line, "interrupt.event must be a non-empty list: %s", interruptForm)
+		return nil
+	}
+	var out []core.EventFilter
+	seen := map[string]bool{}
+	for i, it := range list.items {
+		if !it.isMap {
+			v.add(it.line, "interrupt.event[%d] must be a mapping {type, match}: %s", i, interruptForm)
+			continue
+		}
+		f := core.EventFilter{}
+		for _, q := range it.pairs {
+			switch q.key {
+			case "type":
+				f.Type = v.str(q, fmt.Sprintf("interrupt.event[%d].type", i))
+			case "match":
+				if !q.val.isMap {
+					v.add(q.line, "interrupt.event[%d]: match must be a mapping", i)
+					continue
+				}
+				f.Match, _ = q.val.toAny().(map[string]any)
+				if w := templateIn(f.Match); w != "" {
+					v.add(q.line, "interrupt.event[%d]: match.%s must be a literal, not a template", i, w)
+				}
+			default:
+				v.add(q.line, "interrupt.event[%d]: unknown key %q (type, match)", i, q.key)
+			}
+		}
+		switch {
+		case f.Type == "":
+			v.add(it.line, "interrupt.event[%d]: type is required", i)
+		case seen[f.Type]:
+			v.add(it.line, "interrupt.event[%d]: type %s appears twice", i, f.Type)
+		}
+		seen[f.Type] = true
+		out = append(out, f)
+	}
+	return out
+}
+
+// templateIn returns the path of the first string holding "{{" in val, or "".
+func templateIn(val any) string {
+	switch t := val.(type) {
+	case string:
+		if strings.Contains(t, "{{") {
+			return "(value)"
+		}
+	case []any:
+		for _, x := range t {
+			if w := templateIn(x); w != "" {
+				return w
+			}
+		}
+	case map[string]any:
+		for _, k := range sortedKeys(t) {
+			if w := templateIn(t[k]); w != "" {
+				if w == "(value)" {
+					return k
+				}
+				return k + "." + w
+			}
+		}
+	}
+	return ""
 }
 
 func (v *validator) labels(p ypair) []string {

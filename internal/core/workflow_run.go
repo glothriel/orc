@@ -104,6 +104,9 @@ type WorkflowRunState struct {
 	// node run in progress left through PortInterrupted and every end
 	// is WorkflowRunInterrupted.
 	Interrupted bool `json:",omitempty"`
+	// InterruptedBy is the cause of the interrupt the workflow run took;
+	// nil for a manual interrupt. The first cause stays.
+	InterruptedBy *InterruptCause `json:",omitempty"`
 }
 
 // Failure describes the last failed node run of a workflow run. Its JSON

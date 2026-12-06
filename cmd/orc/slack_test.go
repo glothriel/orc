@@ -64,7 +64,7 @@ func TestSlackConfigWiring(t *testing.T) {
 		if _, ok := types.Get("slack.reply"); !ok {
 			t.Fatal("slack.reply not registered")
 		}
-		rt := newEventsRuntime(nil, nil, ints, nil, nil, clock, nil)
+		rt := newEventsRuntime(nil, nil, nil, ints, nil, nil, clock, nil)
 		if len(rt.pollers) != 0 {
 			t.Fatalf("pollers = %d, want none for Slack", len(rt.pollers))
 		}

@@ -21,8 +21,11 @@ type RouterDeps struct {
 	Subscriptions core.SubscriptionStore
 	Host          Host
 	Triggers      Triggers
-	WorkflowRuns  ActiveWorkflowRuns
-	Starter       Starter
+	// Interrupts and Interrupter are optional: without them no event interrupts.
+	Interrupts   Interrupts
+	Interrupter  Interrupter
+	WorkflowRuns ActiveWorkflowRuns
+	Starter      Starter
 	// Eval renders templated trigger.match values with event in scope.
 	Eval   core.Evaluator
 	Logger *slog.Logger
@@ -42,10 +45,17 @@ func NewRouter(d RouterDeps) *EventRouter {
 	return &EventRouter{d: d}
 }
 
-// Route sends the event to every accepting subscription, then starts
+// Route first interrupts the running workflow runs of the subject whose
+// workflow lists the event in interrupt.event (not for a directed event),
+// sends the event to every accepting subscription of the other workflow
+// runs, then starts
 // every triggered workflow with no active workflow run for the subject
 // (not for a directed event).
 func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
+	interrupted, err := r.interrupt(ctx, ev)
+	if err != nil {
+		return err
+	}
 	subs, err := r.d.Subscriptions.Matching(ctx, ev)
 	if err != nil {
 		return fmt.Errorf("subscriptions: %w", err)
@@ -54,7 +64,7 @@ func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 		r.d.Logger.Debug("untrusted actor", "login", ev.Actor.Login, "type", ev.Type, "key", ev.DedupeKey)
 	}
 	for _, sub := range subs {
-		if !Accepts(sub, ev) {
+		if !Accepts(sub, ev) || interrupted[sub.WorkflowRunID] {
 			continue
 		}
 		err := r.d.Host.Send(ctx, sub.WorkflowRunID, TopicPrefix+sub.ID, ev)
@@ -74,6 +84,47 @@ func (r *EventRouter) Route(ctx context.Context, ev core.Event) error {
 		}
 	}
 	return nil
+}
+
+// interrupt interrupts the running workflow runs of the event's subject whose
+// workflow has a matching interrupt.event entry. It returns the IDs of the
+// workflow runs that took the interrupt.
+func (r *EventRouter) interrupt(ctx context.Context, ev core.Event) (map[string]bool, error) {
+	done := map[string]bool{}
+	if ev.WorkflowRun != "" || r.d.Interrupts == nil || r.d.Interrupter == nil {
+		return done, nil
+	}
+	cause := core.InterruptCause{Type: ev.Type, Subject: ev.Subject, DedupeKey: ev.DedupeKey, Actor: ev.Actor.Login}
+	for _, def := range r.d.Interrupts.Interrupting(ev.Type) {
+		if !interrupts(def, ev) {
+			continue
+		}
+		active, err := r.d.WorkflowRuns.Active(ctx, def.Name, ev.Subject)
+		if err != nil {
+			return nil, fmt.Errorf("interrupt %s: %w", def.Name, err)
+		}
+		for _, wr := range active {
+			err := r.d.Interrupter.Interrupt(ctx, wr.ID, cause)
+			switch {
+			case errors.Is(err, core.ErrWorkflowRunEnded):
+				continue
+			case err != nil:
+				return nil, fmt.Errorf("interrupt %s: %w", wr.ID, err)
+			}
+			done[wr.ID] = true
+			r.d.Logger.Info("workflow run interrupted by event", "workflow", def.Name, "workflow_run", wr.ID, "event", ev.Type)
+		}
+	}
+	return done, nil
+}
+
+func interrupts(def core.Workflow, ev core.Event) bool {
+	for _, f := range def.Interrupt {
+		if f.Type == ev.Type && Matches(f.Match, ev) {
+			return true
+		}
+	}
+	return false
 }
 
 // Accepting reports whether some waiting workflow run would receive the event
@@ -204,5 +255,30 @@ func NewTriggerIndex(defs []core.Workflow) *TriggerIndex {
 
 // Triggered returns the workflows triggered by an event type.
 func (x *TriggerIndex) Triggered(eventType string) []core.Workflow {
+	return x.byType[eventType]
+}
+
+// InterruptIndex is a static Interrupts over the workflows loaded at start.
+type InterruptIndex struct {
+	byType map[string][]core.Workflow
+}
+
+// NewInterruptIndex indexes workflows by each type of interrupt.event.
+func NewInterruptIndex(defs []core.Workflow) *InterruptIndex {
+	idx := &InterruptIndex{byType: map[string][]core.Workflow{}}
+	for _, d := range defs {
+		seen := map[string]bool{}
+		for _, f := range d.Interrupt {
+			if !seen[f.Type] {
+				seen[f.Type] = true
+				idx.byType[f.Type] = append(idx.byType[f.Type], d)
+			}
+		}
+	}
+	return idx
+}
+
+// Interrupting returns the workflows with an interrupt.event of the type.
+func (x *InterruptIndex) Interrupting(eventType string) []core.Workflow {
 	return x.byType[eventType]
 }

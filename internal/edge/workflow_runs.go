@@ -110,6 +110,12 @@ func newSlot(id string) *workflowRunSlot {
 }
 
 func (s *workflowRunSlot) acquire(ctx context.Context) error {
+	// a free lock is taken even when ctx is done: select would pick at random
+	select {
+	case s.lock <- struct{}{}:
+		return nil
+	default:
+	}
 	select {
 	case s.lock <- struct{}{}:
 		return nil
