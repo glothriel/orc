@@ -34,7 +34,10 @@ type sandboxConfig struct {
 	MaxRunning int `yaml:"max_running"`
 	// SleepAfter is how long a sandbox stays awake after its last job
 	// (default 5m); then it sleeps.
-	SleepAfter  time.Duration     `yaml:"sleep_after"`
+	SleepAfter time.Duration `yaml:"sleep_after"`
+	// SleepMode is stop (default; the VM stops, the disk stays) or hibernate
+	// (the memory and the processes stay too); firecracker driver only.
+	SleepMode   string            `yaml:"sleep_mode"`
 	Services    []string          `yaml:"services"`
 	Firecracker firecrackerConfig `yaml:"firecracker"`
 }
@@ -107,6 +110,9 @@ func sandboxDriver(ctx context.Context, cfg edgeConfig, logger *slog.Logger) (co
 		if f.Rootfs != "" || f.Boot != "" {
 			logger.Warn("sandbox.firecracker.rootfs and boot are ignored by the host driver")
 		}
+		if cfg.Sandbox.SleepMode != "" {
+			logger.Warn("sandbox.sleep_mode is ignored by the host driver")
+		}
 		return host.Driver{Root: root}, nil
 	case "firecracker":
 		f := cfg.Sandbox.Firecracker.withDefaults(version)
@@ -114,7 +120,7 @@ func sandboxDriver(ctx context.Context, cfg edgeConfig, logger *slog.Logger) (co
 		if err != nil {
 			return nil, err
 		}
-		return firecracker.New(firecracker.Config{RootfsDir: rootfsDir, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB}), nil
+		return firecracker.New(firecracker.Config{RootfsDir: rootfsDir, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}

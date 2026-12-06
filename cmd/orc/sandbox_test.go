@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -39,7 +41,33 @@ func TestHostDriverWarnsOnImageKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, buf.String(), "ignored by the host driver")
 	buf.Reset()
+	_, err = sandboxDriver(context.Background(), edgeConfig{Sandbox: sandboxConfig{SleepMode: "hibernate"}}, l)
+	require.NoError(t, err)
+	require.Contains(t, buf.String(), "sandbox.sleep_mode is ignored by the host driver")
+	buf.Reset()
 	_, err = sandboxDriver(context.Background(), edgeConfig{}, l)
 	require.NoError(t, err)
 	require.Empty(t, buf.String())
+}
+
+func TestSleepModeConfig(t *testing.T) {
+	load := func(mode string) (edgeConfig, error) {
+		p := filepath.Join(t.TempDir(), "edge.yaml")
+		y := "id: e\n"
+		if mode != "" {
+			y += "sandbox: { sleep_mode: " + mode + " }\n"
+		}
+		require.NoError(t, os.WriteFile(p, []byte(y), 0o600))
+		return loadEdgeConfig(p)
+	}
+	c, err := load("")
+	require.NoError(t, err)
+	require.Empty(t, c.Sandbox.SleepMode, "empty is stop")
+	for _, m := range []string{"stop", "hibernate"} {
+		c, err = load(m)
+		require.NoError(t, err)
+		require.Equal(t, m, c.Sandbox.SleepMode)
+	}
+	_, err = load("freeze")
+	require.ErrorContains(t, err, `sandbox.sleep_mode: "freeze" is not stop or hibernate`)
 }

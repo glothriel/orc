@@ -45,7 +45,16 @@ type Config struct {
 	BootTimeout time.Duration
 	// Docker is the docker command (default "docker").
 	Docker string
+	// SleepMode is how a sandbox sleeps: SleepStop (default) stops the VM and
+	// keeps the disk, SleepHibernate also keeps the memory and the processes.
+	SleepMode string
 }
+
+// The values of Config.SleepMode.
+const (
+	SleepStop      = "stop"
+	SleepHibernate = "hibernate"
+)
 
 // Driver creates Firecracker sandboxes.
 type Driver struct{ cfg Config }
@@ -269,20 +278,74 @@ func (s *sandbox) Wake(ctx context.Context) error {
 	_ = s.removeContainer(ctx) // a stopped container of the same name
 	// the VM's vsock socket of an earlier VM would pass for the new one's
 	_ = os.Remove(filepath.Join(s.socks, vsockName))
+	// the runner restores the VM from the snapshot when one is there
+	hibernated := s.hasSnapshot()
 	run := exec.CommandContext(ctx, s.d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
 		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN",
 		"-v", s.dir+":"+vmDir, "-v", s.socks+":"+sockDir, "-v", rootfs+":"+rootfsMount+":ro", "-v", boot+":"+bootMount+":ro", s.d.cfg.Runner)
 	if out, err := run.CombinedOutput(); err != nil {
 		return fmt.Errorf("firecracker: docker run: %w: %s", err, out)
 	}
-	return s.waitReady(ctx)
+	if err := s.waitReady(ctx); err != nil {
+		return err
+	}
+	if !hibernated {
+		return nil
+	}
+	// the snapshot is spent: a later sleep or restart must not load it
+	if err := os.RemoveAll(s.snapshotDir()); err != nil {
+		return fmt.Errorf("firecracker: delete snapshot: %w", err)
+	}
+	// the restored guest clock stands where the VM was paused
+	if _, err := s.Exec(ctx, core.SandboxExec{Args: []string{"date", "-u", "-s", "@" + strconv.FormatInt(time.Now().Unix(), 10)}}); err != nil {
+		return fmt.Errorf("firecracker: set clock: %w", err)
+	}
+	return nil
+}
+
+// snapshotDir holds the memory snapshot of a hibernated sandbox (the
+// runner's /vm/snapshot).
+func (s *sandbox) snapshotDir() string { return filepath.Join(s.dir, "snapshot") }
+
+// hasSnapshot reports whether a complete snapshot is there (the runner
+// writes state last).
+func (s *sandbox) hasSnapshot() bool {
+	for _, n := range []string{"state", "mem"} {
+		if _, err := os.Stat(filepath.Join(s.snapshotDir(), n)); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // Sleep removes the VM's container and keeps the directory, the disk, the
-// sockets and the listeners.
+// sockets and the listeners. In hibernate mode a snapshot of the running
+// VM is taken first and kept too; without a running VM it is a stop.
 func (s *sandbox) Sleep(ctx context.Context) error {
+	if s.d.cfg.SleepMode == SleepHibernate && s.running(ctx) {
+		if err := s.snapshot(ctx); err != nil {
+			return fmt.Errorf("firecracker: hibernate: %w", err)
+		}
+	}
 	if err := s.removeContainer(ctx); err != nil {
 		return fmt.Errorf("firecracker: sleep: %w", err)
+	}
+	return nil
+}
+
+// snapshot runs the runner's snapshot script, which pauses the VM and
+// writes its memory and state to the snapshot directory; the VM runs on
+// when it fails.
+func (s *sandbox) snapshot(ctx context.Context) error {
+	// the directory is the edge's, so it can delete the root's files in it
+	_ = os.RemoveAll(s.snapshotDir())
+	if err := os.Mkdir(s.snapshotDir(), 0o700); err != nil {
+		return err //nolint:wrapcheck // wrapped by the caller
+	}
+	out, err := exec.CommandContext(ctx, s.d.cfg.Docker, "exec", s.container, "/usr/local/bin/snapshot.sh").CombinedOutput() //nolint:gosec // configured docker command
+	if err != nil {
+		_ = os.RemoveAll(s.snapshotDir())
+		return fmt.Errorf("snapshot: %w: %s", err, out)
 	}
 	return nil
 }
@@ -521,6 +584,9 @@ func (d *Driver) Recover(ctx context.Context) ([]string, error) {
 			if err := s.removeContainer(ctx); err != nil {
 				errs = append(errs, err)
 				continue
+			}
+			if !s.hasSnapshot() { // a snapshot cut short by the restart
+				_ = os.RemoveAll(s.snapshotDir())
 			}
 			kept = append(kept, id)
 			continue

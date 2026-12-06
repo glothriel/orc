@@ -17,9 +17,24 @@ if [[ "$(blkid -p -o value -s TYPE /vm/disk.ext4 || true)" != ext4 ]]; then
   mkfs.ext4 -F -q -E lazy_itable_init=1,nodiscard /vm/disk.ext4
 fi
 
-rm -f /sock/v.sock
-firecracker --no-api --config-file /vm/config.json --level Warning &
-pid=$!
+rm -f /sock/v.sock /vm/api.sock
+if [[ -f /vm/snapshot/state && -f /vm/snapshot/mem ]]; then
+  # a hibernated sandbox: load its memory snapshot, which resumes the VM
+  # with its processes (the files are deleted by the edge after the wake)
+  firecracker --api-sock /vm/api.sock --level Warning &
+  pid=$!
+  for _ in $(seq 500); do [[ -S /vm/api.sock ]] && break; sleep 0.01; done
+  if ! curl -sS --fail-with-body --unix-socket /vm/api.sock -X PUT http://localhost/snapshot/load \
+    -H 'Content-Type: application/json' \
+    -d '{"snapshot_path":"/vm/snapshot/state","mem_backend":{"backend_path":"/vm/snapshot/mem","backend_type":"File"},"resume_vm":true}'; then
+    kill $pid || true
+    exit 1
+  fi
+else
+  # the API socket is for the snapshot script
+  firecracker --api-sock /vm/api.sock --config-file /vm/config.json --level Warning &
+  pid=$!
+fi
 for _ in $(seq 500); do [[ -S /sock/v.sock ]] && break; sleep 0.01; done
 chmod 666 /sock/v.sock
 wait $pid

@@ -10,8 +10,7 @@ ARG TARGETARCH
 RUN arch=$([ "${TARGETARCH:-amd64}" = arm64 ] && echo aarch64 || echo x86_64) \
  && curl -fL "https://github.com/firecracker-microvm/firecracker/releases/download/$FC_VERSION/firecracker-$FC_VERSION-$arch.tgz" \
     | tar xz -O "release-$FC_VERSION-$arch/firecracker-$FC_VERSION-$arch" > /usr/local/bin/firecracker \
- && chmod +x /usr/local/bin/firecracker \
- && apt-get purge -y curl && apt-get autoremove -y
-COPY run.sh /usr/local/bin/run.sh
-RUN chmod +x /usr/local/bin/run.sh
+ && chmod +x /usr/local/bin/firecracker
+COPY run.sh snapshot.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/run.sh /usr/local/bin/snapshot.sh
 ENTRYPOINT ["/usr/local/bin/run.sh"]
