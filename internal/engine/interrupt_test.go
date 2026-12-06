@@ -52,7 +52,7 @@ func TestInterruptWait(t *testing.T) {
 	h.start("i", "interruptible", nil)
 	h.idle()
 
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", nil))
 	inst := h.wait("i")
 	require.Equal(t, core.WorkflowRunInterrupted, inst.Status)
 	require.Equal(t, map[string]string{"prepare": "ok", "w": core.PortInterrupted, "comment": "ok", "bad": ""}, h.ports("i"))
@@ -63,8 +63,8 @@ func TestInterruptWait(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, subs, "unsubscribed")
 
-	require.ErrorIs(t, h.eng.Interrupt(h.ctx, h.host, "i"), core.ErrWorkflowRunEnded)
-	require.ErrorIs(t, h.eng.Interrupt(h.ctx, h.host, "nope"), core.ErrNotFound)
+	require.ErrorIs(t, h.eng.Interrupt(h.ctx, h.host, "i", nil), core.ErrWorkflowRunEnded)
+	require.ErrorIs(t, h.eng.Interrupt(h.ctx, h.host, "nope", nil), core.ErrNotFound)
 }
 
 // TestInterruptWithoutRoute: interrupted not connected: the workflow run ends
@@ -75,7 +75,7 @@ func TestInterruptWithoutRoute(t *testing.T) {
 	h.start("i", "interruptible", nil)
 	h.idle()
 
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", nil))
 	inst := h.wait("i")
 	require.Equal(t, core.WorkflowRunInterrupted, inst.Status)
 	require.Equal(t, map[string]string{"prepare": "ok", "w": core.PortInterrupted}, h.ports("i"))
@@ -106,7 +106,7 @@ func TestInterruptShortNode(t *testing.T) {
 	h.start("i", "short", nil)
 	<-g.entered
 
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", nil))
 	close(g.release)
 	inst := h.wait("i")
 	require.Equal(t, core.WorkflowRunInterrupted, inst.Status)
@@ -137,8 +137,10 @@ func TestInterruptMapParent(t *testing.T) {
 	h.start("p", "parent", nil)
 	h.idle()
 
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "p"))
+	cause := &core.InterruptCause{Type: "issue.closed", Subject: "o/r#1", DedupeKey: "k", Actor: "alice"}
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "p", cause))
 	h.idle()
+	require.Equal(t, cause, h.state("p/fan/a").InterruptedBy, "children get the cause")
 	require.Equal(t, map[string]core.WorkflowRunStatus{"p/fan/a": core.WorkflowRunRunning, "p/fan/b": core.WorkflowRunRunning}, h.children("p"))
 	require.Equal(t, core.NodeRunRunning, h.nodeRuns("p/fan/a")["cleanup"], "a's handler runs")
 	require.Equal(t, core.WorkflowRunRunning, h.status("p"), "the map waits for its children")
@@ -152,6 +154,7 @@ func TestInterruptMapParent(t *testing.T) {
 	require.Equal(t, core.WorkflowRunInterrupted, inst.Status)
 	require.Equal(t, map[string]core.WorkflowRunStatus{"p/fan/a": core.WorkflowRunInterrupted, "p/fan/b": core.WorkflowRunInterrupted}, h.children("p"), "c never started")
 	require.Equal(t, core.PortInterrupted, h.ports("p")["fan"])
+	require.Equal(t, cause, h.state("p").InterruptedBy)
 	require.Equal(t, "ok", h.ports("p")["notify"])
 	out := h.state("p").Outputs["fan"]
 	require.Equal(t, []any{"a", "b"}, out["failed"])
@@ -165,7 +168,7 @@ func TestInterruptMapChild(t *testing.T) {
 	h.put(handlerChild(), mapParent(nil, `[{ id: "a" }, { id: "b" }]`))
 	h.start("p", "parent", nil)
 	h.idle()
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "p/fan/b"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "p/fan/b", nil))
 	h.idle()
 	h.event("p/fan/b", "cleanup", 1, core.Event{Type: "cleaned"})
 	h.event("p/fan/a", "w", 1, core.Event{Type: "go"})
@@ -189,13 +192,16 @@ func TestInterruptTwice(t *testing.T) {
 	h.put(handlerDef())
 	h.start("i", "handler", nil)
 	h.idle()
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	first := &core.InterruptCause{Type: "issue.closed", Subject: "o/r#1"}
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", first))
 	h.idle()
+	require.Equal(t, first, h.state("i").InterruptedBy)
 	require.Equal(t, core.NodeRunRunning, h.nodeRuns("i")["cleanup"])
 	journal := h.host.Journal("i")
 
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", &core.InterruptCause{Type: "other"}))
 	h.idle()
+	require.Equal(t, first, h.state("i").InterruptedBy, "the first cause stays")
 	require.Equal(t, 0, h.host.Pending("i", core.TopicInterrupt))
 	require.Equal(t, journal, h.host.Journal("i"), "the handler still waits")
 	h.event("i", "cleanup", 1, core.Event{Type: "cleaned"})
@@ -211,7 +217,7 @@ func TestTerminateDuringInterruptHandler(t *testing.T) {
 	h.put(handlerDef())
 	h.start("i", "handler", nil)
 	h.idle()
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", nil))
 	h.idle()
 	require.NoError(t, h.eng.Terminate(h.ctx, h.host, "i"))
 	require.Equal(t, core.WorkflowRunTerminated, h.status("i"))
@@ -227,7 +233,7 @@ func TestInterruptPendingAcrossRestart(t *testing.T) {
 	h.start("i", "handler", nil)
 	h.idle()
 	h.host.Crash()
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", nil))
 	require.Equal(t, 1, h.host.Pending("i", core.TopicInterrupt))
 
 	require.NoError(t, h.host.Launch(h.ctx))
@@ -246,7 +252,7 @@ func TestInterruptHandlerAcrossRestart(t *testing.T) {
 	h.put(handlerDef())
 	h.start("i", "handler", nil)
 	h.idle()
-	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i"))
+	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", nil))
 	h.idle()
 	journal := h.host.Journal("i")
 

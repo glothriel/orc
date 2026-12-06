@@ -332,7 +332,7 @@ func (s stopper) Terminate(ctx context.Context, id string) error {
 }
 
 func (s stopper) Interrupt(ctx context.Context, id string) error {
-	return s.eng.Interrupt(ctx, s.host, id)
+	return s.eng.Interrupt(ctx, s.host, id, nil)
 }
 
 type messageSenderFunc func(ctx context.Context, id, topic string, msg any) error
