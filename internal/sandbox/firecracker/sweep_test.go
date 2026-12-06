@@ -32,7 +32,7 @@ func TestRecover(t *testing.T) {
 	require.Equal(t, []string{"inst-a"}, ids, "inst-b has no disk")
 	b, err := os.ReadFile(calls)
 	require.NoError(t, err)
-	require.Equal(t, "rm -f orc-sandbox-inst-a\nrm -f orc-sandbox-inst-b\n", string(b))
+	require.Equal(t, "inspect -f {{.State.Running}} orc-sandbox-inst-a\nrm -f orc-sandbox-inst-a\nrm -f orc-sandbox-inst-b\n", string(b), "a VM that runs is synced first")
 	require.FileExists(t, filepath.Join(root, "inst-a", "disk.ext4"))
 	require.NoDirExists(t, filepath.Join(socks, "inst-b"))
 

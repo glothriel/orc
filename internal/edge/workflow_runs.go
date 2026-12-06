@@ -209,6 +209,11 @@ func (s *WorkflowRunSandboxes) stopTimer(slot *workflowRunSlot) {
 	slot.gen++
 }
 
+// sleepTimeout bounds a Sleep done by the grace timer, which holds the slot's
+// lock: a hung snapshot must not block the workflow run's jobs. It covers the
+// snapshot of a large VM's memory.
+const sleepTimeout = 5 * time.Minute
+
 // graceOver puts an idle sandbox to sleep and hands its slot to the first
 // waiting job.
 func (s *WorkflowRunSandboxes) graceOver(slot *workflowRunSlot, gen int) {
@@ -218,7 +223,8 @@ func (s *WorkflowRunSandboxes) graceOver(slot *workflowRunSlot, gen int) {
 		return
 	}
 	slot.stop = nil
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), sleepTimeout)
+	defer cancel()
 	if err := slot.sleeper.Sleep(ctx); err != nil {
 		s.cfg.Logger.Warn("sandbox sleep", "sandbox", slot.id, "error", err)
 		s.idle(slot) // try again after another grace period
@@ -456,6 +462,18 @@ func (s *WorkflowRunSandboxes) Release(ctx context.Context, workflowRunID string
 	return nil
 }
 
+// holds reports whether a slot of the pool holds the sandbox.
+func (s *WorkflowRunSandboxes) holds(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, slot := range s.slots {
+		if slot.id == id {
+			return true
+		}
+	}
+	return false
+}
+
 // DestroyKept destroys the kept sandboxes with the given IDs (the sandboxes
 // of ended or unknown workflow runs, see Register). An ID the driver does not
 // keep is skipped. It returns the first error after trying all.
@@ -463,6 +481,9 @@ func (s *WorkflowRunSandboxes) DestroyKept(ctx context.Context, ids []string) er
 	ctx = context.WithoutCancel(ctx)
 	var first error
 	for _, id := range ids {
+		if s.holds(id) {
+			continue // a workflow run of this edge still has it
+		}
 		sb, err := s.sandboxes.Attach(ctx, core.SandboxSpec{ID: id})
 		if errors.Is(err, core.ErrSandboxGone) {
 			continue

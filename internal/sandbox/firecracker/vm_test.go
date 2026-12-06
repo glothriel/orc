@@ -102,7 +102,8 @@ func TestVMHibernate(t *testing.T) {
 		require.Equal(t, 0, code, out.String())
 		return out.String()
 	}
-	run(`nohup sleep 3600 >/dev/null 2>&1 & echo $! > /tmp/pid`)
+	// setsid before the exec ends: sandboxd kills the exec's process group
+	run(`setsid nohup sleep 3600 >/dev/null 2>&1 </dev/null & echo $! > /tmp/pid; sleep 1`)
 
 	sl := sb.(core.Sleeper)
 	require.NoError(t, sl.Sleep(ctx))

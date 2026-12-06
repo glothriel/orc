@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -380,12 +381,15 @@ func (s *sandbox) hasSnapshot() bool {
 // sockets and the listeners. In hibernate mode a snapshot of the running
 // VM is taken first and kept too; without a running VM it is a stop.
 func (s *sandbox) Sleep(ctx context.Context) error {
-	if s.d.cfg.SleepMode == SleepHibernate && s.running(ctx) {
-		// the snapshot takes the VM's memory in disk space
-		// when that would leave too little, the sleep is a stop, which writes
-		// nothing
-		if s.d.checkDisk(uint64(s.d.cfg.MemoryMiB)<<20) == nil { //nolint:gosec // positive
-			if err := s.snapshot(ctx); err != nil {
+	if s.running(ctx) {
+		s.syncGuest(ctx) // the stop must not lose what the page cache holds
+		if s.d.cfg.SleepMode == SleepHibernate {
+			// the snapshot takes the VM's memory in disk space
+			// when that would leave too little, the sleep is a stop, which
+			// writes nothing
+			if err := s.d.checkDisk(uint64(s.d.cfg.MemoryMiB) << 20); err != nil { //nolint:gosec // positive
+				slog.Warn("sandbox hibernate: too little disk space, stopping instead (processes are lost)", "sandbox", filepath.Base(s.dir), "error", err)
+			} else if err := s.snapshot(ctx); err != nil {
 				return fmt.Errorf("firecracker: hibernate: %w", err)
 			}
 		}
@@ -412,6 +416,23 @@ func (s *sandbox) snapshot(ctx context.Context) error {
 	}
 	return nil
 }
+
+// syncGuest runs sync in the guest, so a stop of the VM loses no writes that
+// are still in its page cache. A failure is logged: the stop goes on.
+func (s *sandbox) syncGuest(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
+	defer cancel()
+	code, err := s.Exec(ctx, core.SandboxExec{Args: []string{"sync"}})
+	if err == nil && code != 0 {
+		err = fmt.Errorf("exit code %d", code)
+	}
+	if err != nil {
+		slog.Warn("sandbox sync before stop", "sandbox", filepath.Base(s.dir), "error", err)
+	}
+}
+
+// syncTimeout bounds the guest sync before a stop.
+const syncTimeout = 60 * time.Second
 
 func (s *sandbox) removeContainer(ctx context.Context) error {
 	out, err := exec.CommandContext(context.WithoutCancel(ctx), s.d.cfg.Docker, "rm", "-f", s.container).CombinedOutput() //nolint:gosec // configured docker command
@@ -644,6 +665,9 @@ func (d *Driver) Recover(ctx context.Context) ([]string, error) {
 	for _, id := range ids {
 		s := &sandbox{d: d, dir: filepath.Join(d.cfg.Root, id), socks: filepath.Join(d.cfg.Sockets, id), container: "orc-sandbox-" + id}
 		if _, err := os.Stat(filepath.Join(s.dir, diskName)); err == nil {
+			if s.running(ctx) {
+				s.syncGuest(ctx)
+			}
 			if err := s.removeContainer(ctx); err != nil {
 				errs = append(errs, err)
 				continue
