@@ -70,6 +70,7 @@ starts; every node must be reachable from it.
 | `name` | string | yes | Must equal the file name without `.yaml`/`.yml`. |
 | `title` | string | no | Template of the workflow run title shown in the UI next to the subject, e.g. `"{{input.event.data.title}}"`. Only `input` is in scope; rendered by the control plane whenever it serves a workflow run. Empty when absent or when it does not render. |
 | `trigger` | mapping | no | Starts workflow runs from events, see below. |
+| `interrupt` | mapping | no | Events that interrupt running workflow runs, see [`interrupt`](#interrupt). |
 | `input` | mapping | no | JSON schema of the workflow run input, inline or `{ $ref: schemas/x.json }` (the file must exist). Without it any input is accepted. |
 | `vars` | mapping | no | Initial workflow run variables (`vars.<name>` in expressions); changed by `set` and by `script` results. |
 | `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
@@ -96,6 +97,24 @@ no `wait` of that workflow run takes it.
 
 Workflow runs can also be started with `POST /api/workflow-runs` or the UI, with an
 input of your own; such workflows may omit `trigger`.
+
+### `interrupt`
+
+```yaml
+interrupt:
+  event:
+    - { type: issue.closed, match: { author: humans } }
+```
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `event` | list | yes | Non-empty list of `{ type, match }`, the form of the `event` list of [`wait`](nodes/wait.md): unique types, `match` a mapping of literal values (no templates), see [match syntax](events.md#match). |
+
+An event that matches an entry interrupts the workflow runs of this workflow
+whatever node they are in, the same interrupt as the UI button and
+`orc interrupt`. The workflow handles it with the `interrupted` port of its
+nodes (or `defaults.on.interrupted`), see [Ports](#ports). Without `interrupt`
+nothing changes.
 
 ### Node ids
 
