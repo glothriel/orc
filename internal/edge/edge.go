@@ -261,8 +261,12 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 		var end func()
 		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.WorkflowRunID)
 		defer end()
-		ctx = core.WithSandboxState(ctx, func(state string) {
-			_ = snk.Emit(ctx, "sandbox", map[string]any{"state": state})
+		ctx = core.WithSandboxState(ctx, func(state, reason string) {
+			ev := map[string]any{"state": state}
+			if reason != "" {
+				ev["reason"] = reason
+			}
+			_ = snk.Emit(ctx, "sandbox", ev)
 		})
 	}
 	var ws core.WorkspaceDir

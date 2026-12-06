@@ -33,9 +33,17 @@ type PoolConfig struct {
 	// SleepAfter is how long a sandbox stays awake after its last lease
 	// ended (default 5m).
 	SleepAfter time.Duration
-	Clock      core.Clock
-	Logger     *slog.Logger
+	// DiskRetry is how long a job whose sandbox creation or wake was
+	// declined for lack of disk space waits before it tries again (default
+	// 30s).
+	DiskRetry time.Duration
+	Clock     core.Clock
+	Logger    *slog.Logger
 }
+
+// DefaultDiskRetry is the wait before a declined wake or creation is tried
+// again.
+const DefaultDiskRetry = 30 * time.Second
 
 // DefaultSleepAfter is the grace period of an idle sandbox.
 const DefaultSleepAfter = 5 * time.Minute
@@ -84,6 +92,9 @@ type workflowRunSlot struct {
 func NewWorkflowRunSandboxes(sandboxes PoolSandboxes, cfg PoolConfig) *WorkflowRunSandboxes {
 	if cfg.SleepAfter <= 0 {
 		cfg.SleepAfter = DefaultSleepAfter
+	}
+	if cfg.DiskRetry <= 0 {
+		cfg.DiskRetry = DefaultDiskRetry
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = sys.NewClock()
@@ -224,7 +235,7 @@ func (s *WorkflowRunSandboxes) reserve(ctx context.Context, slot *workflowRunSlo
 	w := &slotWaiter{ch: make(chan struct{})}
 	s.waiters = append(s.waiters, w)
 	s.mu.Unlock()
-	core.SandboxState(ctx, core.SandboxStateWaiting)
+	core.SandboxState(ctx, core.SandboxStateWaiting, "")
 	var err error
 	select {
 	case <-w.ch:
@@ -325,8 +336,20 @@ func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRu
 	if err := s.reserve(ctx, slot); err != nil {
 		return err
 	}
-	core.SandboxState(ctx, core.SandboxStateWaking)
-	if err := slot.sleeper.Wake(ctx); err != nil {
+	for {
+		core.SandboxState(ctx, core.SandboxStateWaking, "")
+		err := slot.sleeper.Wake(ctx)
+		if err == nil {
+			break
+		}
+		if errors.Is(err, core.ErrNoDiskSpace) {
+			// declined: nothing started; the job keeps its place and retries
+			if werr := s.declined(ctx, slot, err); werr != nil {
+				s.free()
+				return werr
+			}
+			continue
+		}
 		_ = slot.sleeper.Sleep(context.WithoutCancel(ctx)) // no half-started VM
 		s.free()
 		return fmt.Errorf("wake: %w", err)
@@ -342,8 +365,20 @@ func (s *WorkflowRunSandboxes) create(ctx context.Context, slot *workflowRunSlot
 	if err := s.reserve(ctx, slot); err != nil {
 		return err
 	}
-	sb, err := s.sandboxes.Create(ctx, spec)
-	if err != nil {
+	var sb core.ServiceSandbox
+	for {
+		var err error
+		sb, err = s.sandboxes.Create(ctx, spec)
+		if err == nil {
+			break
+		}
+		if errors.Is(err, core.ErrNoDiskSpace) {
+			if werr := s.declined(ctx, slot, err); werr == nil {
+				continue
+			} else {
+				err = werr
+			}
+		}
 		s.free()
 		return err
 	}
@@ -355,6 +390,23 @@ func (s *WorkflowRunSandboxes) create(ctx context.Context, slot *workflowRunSlot
 	}
 	slot.counted = true
 	return nil
+}
+
+// declined reports that a creation or wake was declined for lack of disk
+// space (the reason shows in the job's sandbox event) and waits DiskRetry
+// before the caller tries again; cancelling ctx or releasing the workflow
+// run ends the wait with an error.
+func (s *WorkflowRunSandboxes) declined(ctx context.Context, slot *workflowRunSlot, reason error) error {
+	s.cfg.Logger.Warn("sandbox declined", "sandbox", slot.id, "error", reason)
+	core.SandboxState(ctx, core.SandboxStateWaiting, reason.Error())
+	select {
+	case <-s.cfg.Clock.After(s.cfg.DiskRetry):
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for disk space: %w", ctx.Err())
+	case <-slot.done:
+		return fmt.Errorf("waiting for disk space: %w", core.ErrReleased)
+	}
 }
 
 // Release destroys the workflow run's sandbox, also one that no job of this

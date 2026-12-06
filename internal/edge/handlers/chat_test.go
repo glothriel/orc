@@ -156,13 +156,13 @@ func TestChatHandler(t *testing.T) {
 type wakingSandboxes struct{ *fakeSandboxes }
 
 func (w wakingSandboxes) Sandbox(ctx context.Context, id string) (core.ServiceSandbox, error) {
-	core.SandboxState(ctx, core.SandboxStateWaking)
+	core.SandboxState(ctx, core.SandboxStateWaking, "")
 	return w.fakeSandboxes.Sandbox(ctx, id)
 }
 
 func TestChatWakesSleepingSandbox(t *testing.T) {
 	var states []string
-	ctx := core.WithSandboxState(context.Background(), func(s string) { states = append(states, s) })
+	ctx := core.WithSandboxState(context.Background(), func(s, _ string) { states = append(states, s) })
 	ctrl := gomock.NewController(t)
 	agent, session := mocks.NewMockAgents(ctrl), mocks.NewMockAgentSession(ctrl)
 	agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(session, nil)
