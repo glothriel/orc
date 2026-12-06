@@ -28,7 +28,7 @@ One port per `type` in `event`, named like the type (`pr.merged`; write it as a 
 - Port names with dots are legal YAML keys: `on: { pr.merged: done }`.
 - A cycle through a `wait` needs no `budget`; a `wait` is what makes a loop wait for the outside world instead of spinning.
 - Not accepted: `workspace`.
-- `interrupted`: the wait is cut short at once, pending events are kept. `terminate`: the subscription is removed.
+- `interrupted` (`orc interrupt`, the UI, or an event of the workflow's [`interrupt`](../workflows.md#interrupt)): the wait is cut short at once, pending events are kept; an event that interrupts the workflow run is not delivered to its waits. `terminate`: the subscription is removed.
 
 ## Example
 

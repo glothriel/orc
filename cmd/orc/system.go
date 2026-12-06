@@ -149,7 +149,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	s.host = host
 	s.stopper = stopper{eng: eng, host: host}
-	s.events = newEventsRuntime(db, host, ints, defs, eval, clock, logger)
+	s.events = newEventsRuntime(db, host, eventInterrupter{eng: eng, host: host}, ints, defs, eval, clock, logger)
 	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), WorkflowRuns: db.WorkflowRuns(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
 		Server: server, Events: s.events, Broadcaster: hub, Clock: clock, IDs: sys.NewIDGen(), Logger: logger})
 	registry.SetChats(s.chats)
@@ -332,7 +332,18 @@ func (s stopper) Terminate(ctx context.Context, id string) error {
 }
 
 func (s stopper) Interrupt(ctx context.Context, id string) error {
-	return s.eng.Interrupt(ctx, s.host, id)
+	return s.eng.Interrupt(ctx, s.host, id, nil)
+}
+
+// eventInterrupter is the events.Interrupter: the engine on the workflow host,
+// with the event as the cause.
+type eventInterrupter struct {
+	eng  *engine.Engine
+	host core.WorkflowControl
+}
+
+func (i eventInterrupter) Interrupt(ctx context.Context, id string, cause core.InterruptCause) error {
+	return i.eng.Interrupt(ctx, i.host, id, &cause)
 }
 
 type messageSenderFunc func(ctx context.Context, id, topic string, msg any) error

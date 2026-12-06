@@ -193,6 +193,7 @@ type issue struct {
 	Body      string    `json:"body"`
 	State     string    `json:"state"`
 	Labels    []label   `json:"labels"`
+	ClosedBy  *user     `json:"closed_by"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 

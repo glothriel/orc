@@ -296,6 +296,82 @@ func (mr *MockTriggersMockRecorder) Triggered(eventType any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Triggered", reflect.TypeOf((*MockTriggers)(nil).Triggered), eventType)
 }
 
+// MockInterrupts is a mock of Interrupts interface.
+type MockInterrupts struct {
+	ctrl     *gomock.Controller
+	recorder *MockInterruptsMockRecorder
+	isgomock struct{}
+}
+
+// MockInterruptsMockRecorder is the mock recorder for MockInterrupts.
+type MockInterruptsMockRecorder struct {
+	mock *MockInterrupts
+}
+
+// NewMockInterrupts creates a new mock instance.
+func NewMockInterrupts(ctrl *gomock.Controller) *MockInterrupts {
+	mock := &MockInterrupts{ctrl: ctrl}
+	mock.recorder = &MockInterruptsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockInterrupts) EXPECT() *MockInterruptsMockRecorder {
+	return m.recorder
+}
+
+// Interrupting mocks base method.
+func (m *MockInterrupts) Interrupting(eventType string) []core.Workflow {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Interrupting", eventType)
+	ret0, _ := ret[0].([]core.Workflow)
+	return ret0
+}
+
+// Interrupting indicates an expected call of Interrupting.
+func (mr *MockInterruptsMockRecorder) Interrupting(eventType any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Interrupting", reflect.TypeOf((*MockInterrupts)(nil).Interrupting), eventType)
+}
+
+// MockInterrupter is a mock of Interrupter interface.
+type MockInterrupter struct {
+	ctrl     *gomock.Controller
+	recorder *MockInterrupterMockRecorder
+	isgomock struct{}
+}
+
+// MockInterrupterMockRecorder is the mock recorder for MockInterrupter.
+type MockInterrupterMockRecorder struct {
+	mock *MockInterrupter
+}
+
+// NewMockInterrupter creates a new mock instance.
+func NewMockInterrupter(ctrl *gomock.Controller) *MockInterrupter {
+	mock := &MockInterrupter{ctrl: ctrl}
+	mock.recorder = &MockInterrupterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockInterrupter) EXPECT() *MockInterrupterMockRecorder {
+	return m.recorder
+}
+
+// Interrupt mocks base method.
+func (m *MockInterrupter) Interrupt(ctx context.Context, id string, cause core.InterruptCause) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Interrupt", ctx, id, cause)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Interrupt indicates an expected call of Interrupt.
+func (mr *MockInterrupterMockRecorder) Interrupt(ctx, id, cause any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Interrupt", reflect.TypeOf((*MockInterrupter)(nil).Interrupt), ctx, id, cause)
+}
+
 // MockActiveWorkflowRuns is a mock of ActiveWorkflowRuns interface.
 type MockActiveWorkflowRuns struct {
 	ctrl     *gomock.Controller

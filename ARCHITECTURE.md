@@ -339,6 +339,7 @@ flowchart LR
   PO[poller<br/>every poll_interval] --> Q
   Q --> F[fetch snapshot] --> DF[diff with the last snapshot] --> IN[(inbox)]
   IN --> RT{router}
+  RT -- interrupt matches --> INT[interrupt workflow run]
   RT -- trigger matches --> START[start workflow run]
   RT -- subscription matches --> WAKE[wake a wait]
 ```
@@ -354,6 +355,14 @@ every comment carrying orc's marker (below), so orc's own comments never
 wake a wait for humans even when orc posts with a person's token. Labels
 have no actor (snapshots do not say who added them), so any label counts as
 human. Labels act only when added.
+
+The router has a third job next to subscriptions and triggers: a workflow's
+`interrupt.event` lists events that interrupt its running workflow runs of the
+event's subject. It does so first, through `Engine.Interrupt` (the path of
+`POST /api/workflow-runs/{id}/interrupt`) with the event as the cause, and
+skips the subscriptions of the workflow runs it interrupted, so the interrupt
+wins over a `wait`. An engine error fails routing and the event is routed again
+(`RouteUnrouted`); an ended workflow run is skipped.
 
 Events raised inside orc for one workflow run are **directed**: `Event.WorkflowRun`
 names the workflow run, only its waits can receive the event, and it starts no

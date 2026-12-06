@@ -85,6 +85,7 @@ type Issue struct {
 	Title    string
 	Body     string
 	State    string
+	ClosedBy User
 	Labels   []string
 	Updated  time.Time
 	comments []comment
@@ -191,6 +192,25 @@ func (g *GitHub) SetIssueText(repo string, n int, title, body string) {
 	defer g.mu.Unlock()
 	is := g.issues[key(repo, n)]
 	is.Title, is.Body = title, body
+	g.touchIssue(is)
+}
+
+// CloseIssue closes an issue; u is the closer GitHub reports (an empty
+// login reports none).
+func (g *GitHub) CloseIssue(repo string, n int, u User) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	is := g.issues[key(repo, n)]
+	is.State, is.ClosedBy = "closed", u
+	g.touchIssue(is)
+}
+
+// ReopenIssue reopens a closed issue.
+func (g *GitHub) ReopenIssue(repo string, n int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	is := g.issues[key(repo, n)]
+	is.State, is.ClosedBy = "open", User{}
 	g.touchIssue(is)
 }
 

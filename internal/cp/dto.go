@@ -57,6 +57,17 @@ type StateView struct {
 	// Interrupted: the workflow run took an interrupt and follows its
 	// interrupted route.
 	Interrupted bool `json:"interrupted"`
+	// InterruptedBy: the event that caused the interrupt; absent for a
+	// manual interrupt.
+	InterruptedBy *InterruptCauseView `json:"interrupted_by,omitempty"`
+}
+
+// InterruptCauseView is the event that interrupted a workflow run.
+type InterruptCauseView struct {
+	Type      string `json:"type"`
+	Subject   string `json:"subject"`
+	DedupeKey string `json:"dedupe_key"`
+	Actor     string `json:"actor"`
 }
 
 // NodeRunView is one node run of a node.
@@ -160,7 +171,7 @@ func workflowRunView(i core.WorkflowRun) WorkflowRunView {
 func stateView(s core.WorkflowRunState) StateView {
 	return StateView{Node: s.Node, Steps: s.Steps, NodeRuns: s.NodeRuns, Budgets: s.Budgets, Vars: s.Vars,
 		Outputs: s.Outputs, Ports: s.Ports, Failure: s.Failure, PendingEvents: len(s.Pending),
-		Interrupted: s.Interrupted}
+		Interrupted: s.Interrupted, InterruptedBy: (*InterruptCauseView)(s.InterruptedBy)}
 }
 
 // nodeRunView sets JobID to the ID a job of this node run has (core.NodeRunID);
