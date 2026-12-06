@@ -45,6 +45,10 @@ func TestHostDriverWarnsOnImageKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, buf.String(), "sandbox.sleep_mode is ignored by the host driver")
 	buf.Reset()
+	_, err = sandboxDriver(context.Background(), edgeConfig{Sandbox: sandboxConfig{MinFreeDisk: "5GiB"}}, l)
+	require.NoError(t, err)
+	require.Contains(t, buf.String(), "sandbox.min_free_disk is ignored by the host driver")
+	buf.Reset()
 	_, err = sandboxDriver(context.Background(), edgeConfig{}, l)
 	require.NoError(t, err)
 	require.Empty(t, buf.String())
@@ -70,4 +74,17 @@ func TestSleepModeConfig(t *testing.T) {
 	}
 	_, err = load("freeze")
 	require.ErrorContains(t, err, `sandbox.sleep_mode: "freeze" is not stop or hibernate`)
+}
+
+func TestMinFreeDiskConfig(t *testing.T) {
+	n, err := parseMinFreeDisk("")
+	require.NoError(t, err)
+	require.Zero(t, n, "empty is the default")
+	n, err = parseMinFreeDisk("5GiB")
+	require.NoError(t, err)
+	require.EqualValues(t, 5<<30, n)
+	p := filepath.Join(t.TempDir(), "edge.yaml")
+	require.NoError(t, os.WriteFile(p, []byte("id: e\nsandbox: { min_free_disk: lots }\n"), 0o600))
+	_, err = loadEdgeConfig(p)
+	require.ErrorContains(t, err, "sandbox.min_free_disk")
 }

@@ -160,6 +160,7 @@ type sleepySandbox struct {
 	sleeps    int
 	wakes     int
 	destroyed int
+	declines  int // wakes to decline for lack of disk space
 }
 
 func (s *sleepySandbox) Sleep(context.Context) error {
@@ -173,6 +174,10 @@ func (s *sleepySandbox) Sleep(context.Context) error {
 func (s *sleepySandbox) Wake(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.declines > 0 {
+		s.declines--
+		return core.ErrNoDiskSpace
+	}
 	s.asleep = false
 	s.wakes++
 	return nil
@@ -229,7 +234,7 @@ func poolEnv(drv *sleepySandboxes, max int) (*edge.WorkflowRunSandboxes, *sysmem
 // states reports the states the job went through.
 func useAsync(ctx context.Context, p *edge.WorkflowRunSandboxes, run string, states chan<- string) (done chan error, end func()) {
 	jctx, end := p.BeginJob(ctx, run)
-	jctx = core.WithSandboxState(jctx, func(s string) { states <- run + ":" + s })
+	jctx = core.WithSandboxState(jctx, func(s, _ string) { states <- run + ":" + s })
 	done = make(chan error, 1)
 	go func() {
 		_, err := p.Sandbox(jctx, run)
@@ -415,4 +420,71 @@ func TestPoolIgnoresSandboxesThatCannotSleep(t *testing.T) {
 	clock.Advance(time.Hour)
 	require.Empty(t, states, "no waiting, no waking")
 	require.Zero(t, clock.Waiters(), "no grace timers")
+}
+
+func TestPoolDeclinedWakeRetriesWithReason(t *testing.T) {
+	ctx := context.Background()
+	drv := &sleepySandboxes{}
+	p, clock := poolEnv(drv, 2)
+	jctx, end := p.BeginJob(ctx, "a")
+	_, err := p.Sandbox(jctx, "a")
+	require.NoError(t, err)
+	sb := drv.made[core.WorkflowRunSandboxID("a")]
+	end()
+	settle(clock, 1)
+	clock.Advance(5 * time.Minute)
+	require.Eventually(t, func() bool { a, _, _ := sb.state(); return a }, 5*time.Second, time.Millisecond)
+	sb.mu.Lock()
+	sb.declines = 2
+	sb.mu.Unlock()
+
+	reasons := make(chan string, 4)
+	jctx, end = p.BeginJob(ctx, "a")
+	defer end()
+	jctx = core.WithSandboxState(jctx, func(s, reason string) {
+		if reason != "" {
+			reasons <- s + ":" + reason
+		}
+	})
+	done := make(chan error, 1)
+	go func() { _, err := p.Sandbox(jctx, "a"); done <- err }()
+	require.Contains(t, <-reasons, "waiting:"+core.ErrNoDiskSpace.Error())
+	requirePending(t, done)
+	settle(clock, 1)
+	clock.Advance(edge.DefaultDiskRetry)
+	require.Contains(t, <-reasons, core.ErrNoDiskSpace.Error())
+	settle(clock, 1)
+	clock.Advance(edge.DefaultDiskRetry)
+	waitDone(t, done)
+	asleep, _, wakes := sb.state()
+	require.False(t, asleep)
+	require.Equal(t, 1, wakes)
+}
+
+func TestPoolDeclinedWakeIsCancelledWithItsJob(t *testing.T) {
+	drv := &sleepySandboxes{}
+	p, clock := poolEnv(drv, 2)
+	jctx, end := p.BeginJob(context.Background(), "a")
+	_, err := p.Sandbox(jctx, "a")
+	require.NoError(t, err)
+	sb := drv.made[core.WorkflowRunSandboxID("a")]
+	end()
+	settle(clock, 1)
+	clock.Advance(5 * time.Minute)
+	require.Eventually(t, func() bool { a, _, _ := sb.state(); return a }, 5*time.Second, time.Millisecond)
+	sb.mu.Lock()
+	sb.declines = 100
+	sb.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done, end2 := useAsync(ctx, p, "a", make(chan string, 8))
+	defer end2()
+	requirePending(t, done)
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the declined wake kept waiting after cancel")
+	}
 }

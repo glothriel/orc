@@ -236,6 +236,9 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 	default:
 		return c, fmt.Errorf("config %s: sandbox.sleep_mode: %q is not stop or hibernate", path, c.Sandbox.SleepMode)
 	}
+	if _, err := parseMinFreeDisk(c.Sandbox.MinFreeDisk); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
 	if c.GitURL == "" {
 		c.GitURL = "https://github.com/{repo}.git"
 	}

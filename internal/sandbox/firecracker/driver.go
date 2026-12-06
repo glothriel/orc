@@ -17,7 +17,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"github.com/dustin/go-humanize"
 
 	"orc/internal/core"
 )
@@ -48,6 +51,52 @@ type Config struct {
 	// SleepMode is how a sandbox sleeps: SleepStop (default) stops the VM and
 	// keeps the disk, SleepHibernate also keeps the memory and the processes.
 	SleepMode string
+	// MinFreeDisk is the free space (bytes) on Root's partition that Create,
+	// Wake and a hibernate snapshot must leave; they are declined with
+	// core.ErrNoDiskSpace otherwise. 0: DefaultMinFreeDisk of the partition.
+	MinFreeDisk uint64
+	// FreeDisk returns the free and total bytes of the partition holding
+	// path (default statfs).
+	FreeDisk func(path string) (free, total uint64, err error)
+}
+
+// DefaultMinFreeDisk is min(total/10, 5 GiB).
+func DefaultMinFreeDisk(total uint64) uint64 {
+	return min(total/10, 5<<30)
+}
+
+func statfsFree(path string) (free, total uint64, err error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, 0, err //nolint:wrapcheck // wrapped by the caller
+	}
+	bs := uint64(st.Bsize) //nolint:gosec // a block size
+	return st.Bavail * bs, st.Blocks * bs, nil
+}
+
+// checkDisk declines (core.ErrNoDiskSpace) when using need more bytes
+// would leave less than the minimum free on the sandboxes' partition.
+func (d *Driver) checkDisk(need uint64) error {
+	dir := d.cfg.Root
+	for {
+		if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir {
+			break
+		}
+		dir = filepath.Dir(dir) // Root is made by the first sandbox
+	}
+	free, total, err := d.cfg.FreeDisk(dir)
+	if err != nil {
+		return fmt.Errorf("firecracker: free disk: %w", err)
+	}
+	minFree := d.cfg.MinFreeDisk
+	if minFree == 0 {
+		minFree = DefaultMinFreeDisk(total)
+	}
+	if free < need || free-need < minFree {
+		return fmt.Errorf("firecracker: %w: %s free, %s needed to stay above the minimum %s (sandbox.min_free_disk)",
+			core.ErrNoDiskSpace, humanize.IBytes(free), humanize.IBytes(need), humanize.IBytes(minFree))
+	}
+	return nil
 }
 
 // The values of Config.SleepMode.
@@ -77,6 +126,9 @@ func New(cfg Config) *Driver {
 	}
 	if cfg.BootTimeout == 0 {
 		cfg.BootTimeout = 60 * time.Second
+	}
+	if cfg.FreeDisk == nil {
+		cfg.FreeDisk = statfsFree
 	}
 	if cfg.Docker == "" {
 		cfg.Docker = "docker"
@@ -142,6 +194,9 @@ const (
 // Create prepares the sandbox (disk, listeners, config) and boots a VM,
 // waiting until the sandbox serves commands.
 func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+	if err := d.checkDisk(0); err != nil {
+		return nil, err
+	}
 	s, err := d.open(spec)
 	if err != nil {
 		return nil, err
@@ -267,6 +322,9 @@ func (s *sandbox) writeConfig(spec core.SandboxSpec) error {
 // Wake starts a VM on the sandbox's disk and waits until it serves
 // commands. The runner formats the disk only when it holds no filesystem.
 func (s *sandbox) Wake(ctx context.Context) error {
+	if err := s.d.checkDisk(0); err != nil {
+		return err
+	}
 	rootfs, err := filepath.Abs(s.d.cfg.RootfsDir)
 	if err != nil {
 		return fmt.Errorf("firecracker: %w", err)
@@ -323,8 +381,13 @@ func (s *sandbox) hasSnapshot() bool {
 // VM is taken first and kept too; without a running VM it is a stop.
 func (s *sandbox) Sleep(ctx context.Context) error {
 	if s.d.cfg.SleepMode == SleepHibernate && s.running(ctx) {
-		if err := s.snapshot(ctx); err != nil {
-			return fmt.Errorf("firecracker: hibernate: %w", err)
+		// the snapshot takes the VM's memory in disk space
+		// when that would leave too little, the sleep is a stop, which writes
+		// nothing
+		if s.d.checkDisk(uint64(s.d.cfg.MemoryMiB)<<20) == nil { //nolint:gosec // positive
+			if err := s.snapshot(ctx); err != nil {
+				return fmt.Errorf("firecracker: hibernate: %w", err)
+			}
 		}
 	}
 	if err := s.removeContainer(ctx); err != nil {

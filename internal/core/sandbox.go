@@ -126,15 +126,17 @@ const (
 type sandboxStateKey struct{}
 
 // WithSandboxState returns a context whose jobs report what they wait for
-// (SandboxStateWaiting, SandboxStateWaking) to fn.
-func WithSandboxState(ctx context.Context, fn func(state string)) context.Context {
+// (SandboxStateWaiting, SandboxStateWaking) to fn, with a reason when the
+// wait has one (a declined wake: ErrNoDiskSpace).
+func WithSandboxState(ctx context.Context, fn func(state, reason string)) context.Context {
 	return context.WithValue(ctx, sandboxStateKey{}, fn)
 }
 
-// SandboxState reports state to the hook of ctx (WithSandboxState), if any.
-func SandboxState(ctx context.Context, state string) {
-	if fn, ok := ctx.Value(sandboxStateKey{}).(func(string)); ok && fn != nil {
-		fn(state)
+// SandboxState reports state and its reason (may be empty) to the hook of
+// ctx (WithSandboxState), if any.
+func SandboxState(ctx context.Context, state, reason string) {
+	if fn, ok := ctx.Value(sandboxStateKey{}).(func(string, string)); ok && fn != nil {
+		fn(state, reason)
 	}
 }
 

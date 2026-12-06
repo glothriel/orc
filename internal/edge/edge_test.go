@@ -342,7 +342,7 @@ func testLeaseAndSandboxEvent(t *testing.T, tr transport) {
 	})
 	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(ctx context.Context, _ core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
-			core.SandboxState(ctx, core.SandboxStateWaiting)
+			core.SandboxState(ctx, core.SandboxStateWaiting, "")
 			select {
 			case <-ended:
 				t.Error("lease ended before the job")
