@@ -398,6 +398,27 @@ func (s *WorkflowRunSandboxes) Release(ctx context.Context, workflowRunID string
 	return nil
 }
 
+// DestroyKept destroys the kept sandboxes with the given IDs (the sandboxes
+// of ended or unknown workflow runs, see Register). An ID the driver does not
+// keep is skipped. It returns the first error after trying all.
+func (s *WorkflowRunSandboxes) DestroyKept(ctx context.Context, ids []string) error {
+	ctx = context.WithoutCancel(ctx)
+	var first error
+	for _, id := range ids {
+		sb, err := s.sandboxes.Attach(ctx, core.SandboxSpec{ID: id})
+		if errors.Is(err, core.ErrSandboxGone) {
+			continue
+		}
+		if err == nil {
+			err = sb.Destroy(ctx)
+		}
+		if err != nil && first == nil {
+			first = fmt.Errorf("sandbox %s: %w", id, err)
+		}
+	}
+	return first
+}
+
 // Exec returns an Exec of the workflow run's sandbox with a grant of access.
 func (s *WorkflowRunSandboxes) Exec(ctx context.Context, workflowRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
 	sb, err := s.Sandbox(ctx, workflowRunID)

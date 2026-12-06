@@ -320,3 +320,30 @@ func TestChatReadNeedsNoEdge(t *testing.T) {
 	require.Equal(t, d.ID, got.ID)
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", nil))
 }
+
+// TestRegistryOrphanSandboxes: the CP answers a registration with the kept
+// sandboxes whose workflow run is not running; a running one stays.
+func TestRegistryOrphanSandboxes(t *testing.T) {
+	edges := inproc.NewHub()
+	runs := memory.NewWorkflowRuns()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	reg := cp.NewRegistry(cp.RegistryDeps{Jobs: memory.NewJobs(), WorkflowRuns: runs, Events: memory.NewJobEvents(), Server: edges, Clock: sysmemory.NewClock(t0)})
+	go func() { _ = edges.Serve(ctx, reg); close(done) }()
+	defer func() { cancel(); <-done }()
+	require.NoError(t, runs.Create(ctx, core.WorkflowRun{ID: "live", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+	require.NoError(t, runs.Create(ctx, core.WorkflowRun{ID: "over", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+	require.NoError(t, runs.Finish(ctx, "over", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
+
+	e := edges.Client()
+	require.NoError(t, e.Connect(ctx, core.EdgeInfo{ID: "laptop", Sandboxes: []string{
+		core.WorkflowRunSandboxID("live"), core.WorkflowRunSandboxID("over"), core.WorkflowRunSandboxID("unknown")}}))
+	m := recvCP(t, e)
+	require.Equal(t, []string{core.WorkflowRunSandboxID("over"), core.WorkflowRunSandboxID("unknown")}, m.DestroySandboxes)
+
+	// no kept sandboxes: nothing is sent
+	e2 := edges.Client()
+	require.NoError(t, e2.Connect(ctx, core.EdgeInfo{ID: "desk"}))
+	require.NoError(t, edges.SendTo(ctx, "desk", core.CPMessage{Cancel: "x"}))
+	require.Equal(t, "x", recvCP(t, e2).Cancel)
+}

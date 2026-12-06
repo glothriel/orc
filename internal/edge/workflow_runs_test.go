@@ -393,6 +393,15 @@ func TestPoolAttachesKeptSandboxAndReleasesByID(t *testing.T) {
 	require.NoError(t, p.Release(ctx, "never-existed"))
 }
 
+func TestPoolDestroyKept(t *testing.T) {
+	ctx := context.Background()
+	a := &sleepySandbox{asleep: true}
+	drv := &sleepySandboxes{kept: map[string]*sleepySandbox{"inst-a": a}}
+	p, _ := poolEnv(drv, 2)
+	require.NoError(t, p.DestroyKept(ctx, []string{"inst-a", "inst-missing"}))
+	require.Equal(t, 1, a.destroyed)
+}
+
 func TestPoolIgnoresSandboxesThatCannotSleep(t *testing.T) {
 	ctx := context.Background()
 	drv := &sleepySandboxes{plain: true}

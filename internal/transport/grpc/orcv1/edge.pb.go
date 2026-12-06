@@ -180,6 +180,7 @@ type ConnectResponse struct {
 	//	*ConnectResponse_Job
 	//	*ConnectResponse_Cancel
 	//	*ConnectResponse_FeedbackReply
+	//	*ConnectResponse_DestroySandboxes
 	Msg           isConnectResponse_Msg `protobuf_oneof:"msg"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -249,6 +250,15 @@ func (x *ConnectResponse) GetFeedbackReply() *FeedbackReply {
 	return nil
 }
 
+func (x *ConnectResponse) GetDestroySandboxes() *DestroySandboxes {
+	if x != nil {
+		if x, ok := x.Msg.(*ConnectResponse_DestroySandboxes); ok {
+			return x.DestroySandboxes
+		}
+	}
+	return nil
+}
+
 type isConnectResponse_Msg interface {
 	isConnectResponse_Msg()
 }
@@ -265,19 +275,27 @@ type ConnectResponse_FeedbackReply struct {
 	FeedbackReply *FeedbackReply `protobuf:"bytes,3,opt,name=feedback_reply,json=feedbackReply,proto3,oneof"`
 }
 
+type ConnectResponse_DestroySandboxes struct {
+	DestroySandboxes *DestroySandboxes `protobuf:"bytes,4,opt,name=destroy_sandboxes,json=destroySandboxes,proto3,oneof"`
+}
+
 func (*ConnectResponse_Job) isConnectResponse_Msg() {}
 
 func (*ConnectResponse_Cancel) isConnectResponse_Msg() {}
 
 func (*ConnectResponse_FeedbackReply) isConnectResponse_Msg() {}
 
+func (*ConnectResponse_DestroySandboxes) isConnectResponse_Msg() {}
+
 type Register struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	EdgeId        string                 `protobuf:"bytes,1,opt,name=edge_id,json=edgeId,proto3" json:"edge_id,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	Repos         []string               `protobuf:"bytes,3,rep,name=repos,proto3" json:"repos,omitempty"`
-	Agents        []string               `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`
-	ActiveJobs    int32                  `protobuf:"varint,5,opt,name=active_jobs,json=activeJobs,proto3" json:"active_jobs,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	EdgeId     string                 `protobuf:"bytes,1,opt,name=edge_id,json=edgeId,proto3" json:"edge_id,omitempty"`
+	Version    string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Repos      []string               `protobuf:"bytes,3,rep,name=repos,proto3" json:"repos,omitempty"`
+	Agents     []string               `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`
+	ActiveJobs int32                  `protobuf:"varint,5,opt,name=active_jobs,json=activeJobs,proto3" json:"active_jobs,omitempty"`
+	// sandboxes the edge kept from an earlier process (see DestroySandboxes)
+	Sandboxes     []string `protobuf:"bytes,6,rep,name=sandboxes,proto3" json:"sandboxes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -347,6 +365,58 @@ func (x *Register) GetActiveJobs() int32 {
 	return 0
 }
 
+func (x *Register) GetSandboxes() []string {
+	if x != nil {
+		return x.Sandboxes
+	}
+	return nil
+}
+
+// DestroySandboxes lists kept sandboxes whose workflow run is not running.
+type DestroySandboxes struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sandboxes     []string               `protobuf:"bytes,1,rep,name=sandboxes,proto3" json:"sandboxes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DestroySandboxes) Reset() {
+	*x = DestroySandboxes{}
+	mi := &file_orc_v1_edge_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DestroySandboxes) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DestroySandboxes) ProtoMessage() {}
+
+func (x *DestroySandboxes) ProtoReflect() protoreflect.Message {
+	mi := &file_orc_v1_edge_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DestroySandboxes.ProtoReflect.Descriptor instead.
+func (*DestroySandboxes) Descriptor() ([]byte, []int) {
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DestroySandboxes) GetSandboxes() []string {
+	if x != nil {
+		return x.Sandboxes
+	}
+	return nil
+}
+
 type Accepted struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
@@ -356,7 +426,7 @@ type Accepted struct {
 
 func (x *Accepted) Reset() {
 	*x = Accepted{}
-	mi := &file_orc_v1_edge_proto_msgTypes[3]
+	mi := &file_orc_v1_edge_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -368,7 +438,7 @@ func (x *Accepted) String() string {
 func (*Accepted) ProtoMessage() {}
 
 func (x *Accepted) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[3]
+	mi := &file_orc_v1_edge_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -381,7 +451,7 @@ func (x *Accepted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Accepted.ProtoReflect.Descriptor instead.
 func (*Accepted) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{3}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Accepted) GetJobId() string {
@@ -405,7 +475,7 @@ type JobEvent struct {
 
 func (x *JobEvent) Reset() {
 	*x = JobEvent{}
-	mi := &file_orc_v1_edge_proto_msgTypes[4]
+	mi := &file_orc_v1_edge_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +487,7 @@ func (x *JobEvent) String() string {
 func (*JobEvent) ProtoMessage() {}
 
 func (x *JobEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[4]
+	mi := &file_orc_v1_edge_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +500,7 @@ func (x *JobEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobEvent.ProtoReflect.Descriptor instead.
 func (*JobEvent) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{4}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *JobEvent) GetJobId() string {
@@ -482,7 +552,7 @@ type JobResult struct {
 
 func (x *JobResult) Reset() {
 	*x = JobResult{}
-	mi := &file_orc_v1_edge_proto_msgTypes[5]
+	mi := &file_orc_v1_edge_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -494,7 +564,7 @@ func (x *JobResult) String() string {
 func (*JobResult) ProtoMessage() {}
 
 func (x *JobResult) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[5]
+	mi := &file_orc_v1_edge_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -507,7 +577,7 @@ func (x *JobResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobResult.ProtoReflect.Descriptor instead.
 func (*JobResult) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{5}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *JobResult) GetJobId() string {
@@ -554,7 +624,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_orc_v1_edge_proto_msgTypes[6]
+	mi := &file_orc_v1_edge_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -566,7 +636,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[6]
+	mi := &file_orc_v1_edge_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -579,7 +649,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{6}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Heartbeat) GetActiveJobs() int32 {
@@ -602,7 +672,7 @@ type Feedback struct {
 
 func (x *Feedback) Reset() {
 	*x = Feedback{}
-	mi := &file_orc_v1_edge_proto_msgTypes[7]
+	mi := &file_orc_v1_edge_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -614,7 +684,7 @@ func (x *Feedback) String() string {
 func (*Feedback) ProtoMessage() {}
 
 func (x *Feedback) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[7]
+	mi := &file_orc_v1_edge_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -627,7 +697,7 @@ func (x *Feedback) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Feedback.ProtoReflect.Descriptor instead.
 func (*Feedback) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{7}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Feedback) GetRequestId() string {
@@ -663,7 +733,7 @@ type FeedbackReply struct {
 
 func (x *FeedbackReply) Reset() {
 	*x = FeedbackReply{}
-	mi := &file_orc_v1_edge_proto_msgTypes[8]
+	mi := &file_orc_v1_edge_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +745,7 @@ func (x *FeedbackReply) String() string {
 func (*FeedbackReply) ProtoMessage() {}
 
 func (x *FeedbackReply) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[8]
+	mi := &file_orc_v1_edge_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +758,7 @@ func (x *FeedbackReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedbackReply.ProtoReflect.Descriptor instead.
 func (*FeedbackReply) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{8}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FeedbackReply) GetRequestId() string {
@@ -722,7 +792,7 @@ type Workspace struct {
 
 func (x *Workspace) Reset() {
 	*x = Workspace{}
-	mi := &file_orc_v1_edge_proto_msgTypes[9]
+	mi := &file_orc_v1_edge_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -734,7 +804,7 @@ func (x *Workspace) String() string {
 func (*Workspace) ProtoMessage() {}
 
 func (x *Workspace) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[9]
+	mi := &file_orc_v1_edge_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -747,7 +817,7 @@ func (x *Workspace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workspace.ProtoReflect.Descriptor instead.
 func (*Workspace) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{9}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Workspace) GetRepos() []*RepoRef {
@@ -773,7 +843,7 @@ type RepoRef struct {
 
 func (x *RepoRef) Reset() {
 	*x = RepoRef{}
-	mi := &file_orc_v1_edge_proto_msgTypes[10]
+	mi := &file_orc_v1_edge_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -785,7 +855,7 @@ func (x *RepoRef) String() string {
 func (*RepoRef) ProtoMessage() {}
 
 func (x *RepoRef) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[10]
+	mi := &file_orc_v1_edge_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -798,7 +868,7 @@ func (x *RepoRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepoRef.ProtoReflect.Descriptor instead.
 func (*RepoRef) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{10}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RepoRef) GetRepo() string {
@@ -852,7 +922,7 @@ type Job struct {
 
 func (x *Job) Reset() {
 	*x = Job{}
-	mi := &file_orc_v1_edge_proto_msgTypes[11]
+	mi := &file_orc_v1_edge_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +934,7 @@ func (x *Job) String() string {
 func (*Job) ProtoMessage() {}
 
 func (x *Job) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[11]
+	mi := &file_orc_v1_edge_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +947,7 @@ func (x *Job) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Job.ProtoReflect.Descriptor instead.
 func (*Job) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{11}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Job) GetId() string {
@@ -938,7 +1008,7 @@ type Cancel struct {
 
 func (x *Cancel) Reset() {
 	*x = Cancel{}
-	mi := &file_orc_v1_edge_proto_msgTypes[12]
+	mi := &file_orc_v1_edge_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -950,7 +1020,7 @@ func (x *Cancel) String() string {
 func (*Cancel) ProtoMessage() {}
 
 func (x *Cancel) ProtoReflect() protoreflect.Message {
-	mi := &file_orc_v1_edge_proto_msgTypes[12]
+	mi := &file_orc_v1_edge_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -963,7 +1033,7 @@ func (x *Cancel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cancel.ProtoReflect.Descriptor instead.
 func (*Cancel) Descriptor() ([]byte, []int) {
-	return file_orc_v1_edge_proto_rawDescGZIP(), []int{12}
+	return file_orc_v1_edge_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Cancel) GetJobId() string {
@@ -985,19 +1055,23 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\x06result\x18\x04 \x01(\v2\x11.orc.v1.JobResultH\x00R\x06result\x121\n" +
 	"\theartbeat\x18\x05 \x01(\v2\x11.orc.v1.HeartbeatH\x00R\theartbeat\x12.\n" +
 	"\bfeedback\x18\x06 \x01(\v2\x10.orc.v1.FeedbackH\x00R\bfeedbackB\x05\n" +
-	"\x03msg\"\xa3\x01\n" +
+	"\x03msg\"\xec\x01\n" +
 	"\x0fConnectResponse\x12\x1f\n" +
 	"\x03job\x18\x01 \x01(\v2\v.orc.v1.JobH\x00R\x03job\x12(\n" +
 	"\x06cancel\x18\x02 \x01(\v2\x0e.orc.v1.CancelH\x00R\x06cancel\x12>\n" +
-	"\x0efeedback_reply\x18\x03 \x01(\v2\x15.orc.v1.FeedbackReplyH\x00R\rfeedbackReplyB\x05\n" +
-	"\x03msg\"\x8c\x01\n" +
+	"\x0efeedback_reply\x18\x03 \x01(\v2\x15.orc.v1.FeedbackReplyH\x00R\rfeedbackReply\x12G\n" +
+	"\x11destroy_sandboxes\x18\x04 \x01(\v2\x18.orc.v1.DestroySandboxesH\x00R\x10destroySandboxesB\x05\n" +
+	"\x03msg\"\xaa\x01\n" +
 	"\bRegister\x12\x17\n" +
 	"\aedge_id\x18\x01 \x01(\tR\x06edgeId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x14\n" +
 	"\x05repos\x18\x03 \x03(\tR\x05repos\x12\x16\n" +
 	"\x06agents\x18\x04 \x03(\tR\x06agents\x12\x1f\n" +
 	"\vactive_jobs\x18\x05 \x01(\x05R\n" +
-	"activeJobs\"!\n" +
+	"activeJobs\x12\x1c\n" +
+	"\tsandboxes\x18\x06 \x03(\tR\tsandboxes\"0\n" +
+	"\x10DestroySandboxes\x12\x1c\n" +
+	"\tsandboxes\x18\x01 \x03(\tR\tsandboxes\"!\n" +
 	"\bAccepted\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"}\n" +
 	"\bJobEvent\x12\x15\n" +
@@ -1059,41 +1133,43 @@ func file_orc_v1_edge_proto_rawDescGZIP() []byte {
 	return file_orc_v1_edge_proto_rawDescData
 }
 
-var file_orc_v1_edge_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_orc_v1_edge_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_orc_v1_edge_proto_goTypes = []any{
-	(*ConnectRequest)(nil),  // 0: orc.v1.ConnectRequest
-	(*ConnectResponse)(nil), // 1: orc.v1.ConnectResponse
-	(*Register)(nil),        // 2: orc.v1.Register
-	(*Accepted)(nil),        // 3: orc.v1.Accepted
-	(*JobEvent)(nil),        // 4: orc.v1.JobEvent
-	(*JobResult)(nil),       // 5: orc.v1.JobResult
-	(*Heartbeat)(nil),       // 6: orc.v1.Heartbeat
-	(*Feedback)(nil),        // 7: orc.v1.Feedback
-	(*FeedbackReply)(nil),   // 8: orc.v1.FeedbackReply
-	(*Workspace)(nil),       // 9: orc.v1.Workspace
-	(*RepoRef)(nil),         // 10: orc.v1.RepoRef
-	(*Job)(nil),             // 11: orc.v1.Job
-	(*Cancel)(nil),          // 12: orc.v1.Cancel
+	(*ConnectRequest)(nil),   // 0: orc.v1.ConnectRequest
+	(*ConnectResponse)(nil),  // 1: orc.v1.ConnectResponse
+	(*Register)(nil),         // 2: orc.v1.Register
+	(*DestroySandboxes)(nil), // 3: orc.v1.DestroySandboxes
+	(*Accepted)(nil),         // 4: orc.v1.Accepted
+	(*JobEvent)(nil),         // 5: orc.v1.JobEvent
+	(*JobResult)(nil),        // 6: orc.v1.JobResult
+	(*Heartbeat)(nil),        // 7: orc.v1.Heartbeat
+	(*Feedback)(nil),         // 8: orc.v1.Feedback
+	(*FeedbackReply)(nil),    // 9: orc.v1.FeedbackReply
+	(*Workspace)(nil),        // 10: orc.v1.Workspace
+	(*RepoRef)(nil),          // 11: orc.v1.RepoRef
+	(*Job)(nil),              // 12: orc.v1.Job
+	(*Cancel)(nil),           // 13: orc.v1.Cancel
 }
 var file_orc_v1_edge_proto_depIdxs = []int32{
 	2,  // 0: orc.v1.ConnectRequest.register:type_name -> orc.v1.Register
-	3,  // 1: orc.v1.ConnectRequest.accepted:type_name -> orc.v1.Accepted
-	4,  // 2: orc.v1.ConnectRequest.event:type_name -> orc.v1.JobEvent
-	5,  // 3: orc.v1.ConnectRequest.result:type_name -> orc.v1.JobResult
-	6,  // 4: orc.v1.ConnectRequest.heartbeat:type_name -> orc.v1.Heartbeat
-	7,  // 5: orc.v1.ConnectRequest.feedback:type_name -> orc.v1.Feedback
-	11, // 6: orc.v1.ConnectResponse.job:type_name -> orc.v1.Job
-	12, // 7: orc.v1.ConnectResponse.cancel:type_name -> orc.v1.Cancel
-	8,  // 8: orc.v1.ConnectResponse.feedback_reply:type_name -> orc.v1.FeedbackReply
-	10, // 9: orc.v1.Workspace.repos:type_name -> orc.v1.RepoRef
-	9,  // 10: orc.v1.Job.workspace:type_name -> orc.v1.Workspace
-	0,  // 11: orc.v1.EdgeService.Connect:input_type -> orc.v1.ConnectRequest
-	1,  // 12: orc.v1.EdgeService.Connect:output_type -> orc.v1.ConnectResponse
-	12, // [12:13] is the sub-list for method output_type
-	11, // [11:12] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	4,  // 1: orc.v1.ConnectRequest.accepted:type_name -> orc.v1.Accepted
+	5,  // 2: orc.v1.ConnectRequest.event:type_name -> orc.v1.JobEvent
+	6,  // 3: orc.v1.ConnectRequest.result:type_name -> orc.v1.JobResult
+	7,  // 4: orc.v1.ConnectRequest.heartbeat:type_name -> orc.v1.Heartbeat
+	8,  // 5: orc.v1.ConnectRequest.feedback:type_name -> orc.v1.Feedback
+	12, // 6: orc.v1.ConnectResponse.job:type_name -> orc.v1.Job
+	13, // 7: orc.v1.ConnectResponse.cancel:type_name -> orc.v1.Cancel
+	9,  // 8: orc.v1.ConnectResponse.feedback_reply:type_name -> orc.v1.FeedbackReply
+	3,  // 9: orc.v1.ConnectResponse.destroy_sandboxes:type_name -> orc.v1.DestroySandboxes
+	11, // 10: orc.v1.Workspace.repos:type_name -> orc.v1.RepoRef
+	10, // 11: orc.v1.Job.workspace:type_name -> orc.v1.Workspace
+	0,  // 12: orc.v1.EdgeService.Connect:input_type -> orc.v1.ConnectRequest
+	1,  // 13: orc.v1.EdgeService.Connect:output_type -> orc.v1.ConnectResponse
+	13, // [13:14] is the sub-list for method output_type
+	12, // [12:13] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_orc_v1_edge_proto_init() }
@@ -1113,6 +1189,7 @@ func file_orc_v1_edge_proto_init() {
 		(*ConnectResponse_Job)(nil),
 		(*ConnectResponse_Cancel)(nil),
 		(*ConnectResponse_FeedbackReply)(nil),
+		(*ConnectResponse_DestroySandboxes)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1120,7 +1197,7 @@ func file_orc_v1_edge_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orc_v1_edge_proto_rawDesc), len(file_orc_v1_edge_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
