@@ -50,7 +50,10 @@ type Config struct {
 // Driver creates Firecracker sandboxes.
 type Driver struct{ cfg Config }
 
-var _ core.SandboxDriver = (*Driver)(nil)
+var (
+	_ core.SandboxDriver = (*Driver)(nil)
+	_ core.Sleeper       = (*sandbox)(nil)
+)
 
 // New returns a driver, with defaults for unset fields.
 func New(cfg Config) *Driver {
@@ -127,8 +130,61 @@ const (
 	maxSocketPath = 107
 )
 
-// Create boots a VM and waits until its sandbox serves commands.
+// Create prepares the sandbox (disk, listeners, config) and boots a VM,
+// waiting until the sandbox serves commands.
 func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+	s, err := d.open(spec)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = s.Destroy(context.WithoutCancel(ctx))
+		}
+	}()
+	// The writable disk is sparse and unformatted: the runner formats it.
+	if err := createSparse(filepath.Join(s.dir, diskName), int64(d.cfg.DiskSizeGiB)<<30); err != nil {
+		return nil, fmt.Errorf("firecracker: disk: %w", err)
+	}
+	if err := s.writeConfig(spec); err != nil {
+		return nil, err
+	}
+	if err := s.Wake(ctx); err != nil {
+		return nil, err
+	}
+	ok = true
+	return s, nil
+}
+
+// Attach returns the sleeping sandbox of spec.ID that Recover kept, or
+// core.ErrSandboxGone when it has no disk.
+func (d *Driver) Attach(_ context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+	if !validID.MatchString(spec.ID) {
+		return nil, fmt.Errorf("firecracker: bad sandbox id %q", spec.ID)
+	}
+	if _, err := os.Stat(filepath.Join(d.cfg.Root, spec.ID, diskName)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("firecracker: sandbox %s: %w", spec.ID, core.ErrSandboxGone)
+		}
+		return nil, fmt.Errorf("firecracker: %w", err)
+	}
+	s, err := d.open(spec)
+	if err != nil {
+		return nil, err
+	}
+	// the listeners of the earlier process are stale; the config is rewritten
+	// so that it matches the spec
+	if err := s.writeConfig(spec); err != nil {
+		_ = s.closeListeners()
+		return nil, err
+	}
+	return s, nil
+}
+
+// open makes the directories and the listeners of the spec's services: the
+// parts of a sandbox that last across its sleeps.
+func (d *Driver) open(spec core.SandboxSpec) (*sandbox, error) {
 	if !validID.MatchString(spec.ID) {
 		return nil, fmt.Errorf("firecracker: bad sandbox id %q", spec.ID)
 	}
@@ -149,27 +205,28 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 		}
 	}
 	s := &sandbox{d: d, dir: dir, socks: socks, container: "orc-sandbox-" + spec.ID, ports: map[string]uint32{}, listeners: map[string]net.Listener{}}
-	ok := false
-	defer func() {
-		if !ok {
-			_ = s.Destroy(context.WithoutCancel(ctx))
-		}
-	}()
 	// The host side of each service: Firecracker connects a sandbox's
 	// connection to vsock port P to the socket <uds_path>_P.
-	ports := make([]string, 0, len(spec.Services))
 	for i, svc := range spec.Services {
 		p := uint32(firstServicePort + i) //nolint:gosec // a handful of services
-		lis, err := net.Listen("unix", filepath.Join(socks, fmt.Sprintf("%s_%d", vsockName, p)))
+		path := filepath.Join(socks, fmt.Sprintf("%s_%d", vsockName, p))
+		_ = os.Remove(path) // a stale socket of an earlier process
+		lis, err := net.Listen("unix", path)
 		if err != nil {
+			_ = s.closeListeners()
 			return nil, fmt.Errorf("firecracker: service %s: %w", svc, err)
 		}
 		s.ports[svc], s.listeners[svc] = p, lis
-		ports = append(ports, strconv.Itoa(int(p)))
 	}
-	// The writable disk is sparse and unformatted: the sandbox formats it.
-	if err := createSparse(filepath.Join(dir, diskName), int64(d.cfg.DiskSizeGiB)<<30); err != nil {
-		return nil, fmt.Errorf("firecracker: disk: %w", err)
+	return s, nil
+}
+
+// writeConfig writes Firecracker's config of the sandbox's VMs.
+func (s *sandbox) writeConfig(spec core.SandboxSpec) error {
+	d := s.d
+	ports := make([]string, 0, len(spec.Services))
+	for _, svc := range spec.Services {
+		ports = append(ports, strconv.Itoa(int(s.ports[svc])))
 	}
 	var vc vmConfig
 	vc.BootSource.Kernel = bootMount + "/vmlinux"
@@ -190,30 +247,65 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	vc.Vsock.CID, vc.Vsock.Path = sandboxCID, sockDir+"/"+vsockName
 	b, err := json.MarshalIndent(vc, "", "  ")
 	if err != nil {
-		return nil, fmt.Errorf("firecracker: %w", err)
+		return fmt.Errorf("firecracker: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), b, 0o600); err != nil {
-		return nil, fmt.Errorf("firecracker: %w", err)
+	if err := os.WriteFile(filepath.Join(s.dir, "config.json"), b, 0o600); err != nil {
+		return fmt.Errorf("firecracker: %w", err)
 	}
-	rootfs, err := filepath.Abs(d.cfg.RootfsDir)
+	return nil
+}
+
+// Wake starts a VM on the sandbox's disk and waits until it serves
+// commands. The runner formats the disk only when it holds no filesystem.
+func (s *sandbox) Wake(ctx context.Context) error {
+	rootfs, err := filepath.Abs(s.d.cfg.RootfsDir)
 	if err != nil {
-		return nil, fmt.Errorf("firecracker: %w", err)
+		return fmt.Errorf("firecracker: %w", err)
 	}
-	boot, err := filepath.Abs(d.cfg.BootDir)
+	boot, err := filepath.Abs(s.d.cfg.BootDir)
 	if err != nil {
-		return nil, fmt.Errorf("firecracker: %w", err)
+		return fmt.Errorf("firecracker: %w", err)
 	}
-	run := exec.CommandContext(ctx, d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
+	_ = s.removeContainer(ctx) // a stopped container of the same name
+	// the VM's vsock socket of an earlier VM would pass for the new one's
+	_ = os.Remove(filepath.Join(s.socks, vsockName))
+	run := exec.CommandContext(ctx, s.d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
 		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN",
-		"-v", dir+":"+vmDir, "-v", socks+":"+sockDir, "-v", rootfs+":"+rootfsMount+":ro", "-v", boot+":"+bootMount+":ro", d.cfg.Runner)
+		"-v", s.dir+":"+vmDir, "-v", s.socks+":"+sockDir, "-v", rootfs+":"+rootfsMount+":ro", "-v", boot+":"+bootMount+":ro", s.d.cfg.Runner)
 	if out, err := run.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("firecracker: docker run: %w: %s", err, out)
+		return fmt.Errorf("firecracker: docker run: %w: %s", err, out)
 	}
-	if err := s.waitReady(ctx); err != nil {
-		return nil, err
+	return s.waitReady(ctx)
+}
+
+// Sleep removes the VM's container and keeps the directory, the disk, the
+// sockets and the listeners.
+func (s *sandbox) Sleep(ctx context.Context) error {
+	if err := s.removeContainer(ctx); err != nil {
+		return fmt.Errorf("firecracker: sleep: %w", err)
 	}
-	ok = true
-	return s, nil
+	return nil
+}
+
+func (s *sandbox) removeContainer(ctx context.Context) error {
+	out, err := exec.CommandContext(context.WithoutCancel(ctx), s.d.cfg.Docker, "rm", "-f", s.container).CombinedOutput() //nolint:gosec // configured docker command
+	if err != nil && !bytes.Contains(out, []byte("No such container")) {
+		return fmt.Errorf("docker rm: %w: %s", err, out)
+	}
+	return nil
+}
+
+func (s *sandbox) closeListeners() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var errs []error
+	for _, l := range s.listeners {
+		if err := l.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			errs = append(errs, err)
+		}
+	}
+	s.listeners = map[string]net.Listener{}
+	return errors.Join(errs...)
 }
 
 // createSparse makes a file of size bytes without allocating blocks.
@@ -382,16 +474,10 @@ func orDiscard(w io.Writer) io.Writer {
 // the directory.
 func (s *sandbox) Destroy(ctx context.Context) error {
 	var errs []error
-	out, err := exec.CommandContext(context.WithoutCancel(ctx), s.d.cfg.Docker, "rm", "-f", s.container).CombinedOutput() //nolint:gosec // configured docker command
-	if err != nil && !bytes.Contains(out, []byte("No such container")) {
-		errs = append(errs, fmt.Errorf("docker rm: %w: %s", err, out))
+	if err := s.removeContainer(ctx); err != nil {
+		errs = append(errs, err)
 	}
-	s.mu.Lock()
-	for _, l := range s.listeners {
-		_ = l.Close()
-	}
-	s.listeners = map[string]net.Listener{}
-	s.mu.Unlock()
+	_ = s.closeListeners()
 	for _, p := range []string{s.dir, s.socks} {
 		if p == "" {
 			continue
@@ -406,9 +492,10 @@ func (s *sandbox) Destroy(ctx context.Context) error {
 	return nil
 }
 
-// Sweep destroys the sandboxes that have a directory under Root or
-// Sockets: their containers, disks and sockets.
-func (d *Driver) Sweep(ctx context.Context) ([]string, error) {
+// Recover removes the containers of every sandbox that has a directory
+// under Root or Sockets, destroys the sandboxes without a disk and
+// returns the IDs of the ones it keeps: they sleep until Attach.
+func (d *Driver) Recover(ctx context.Context) ([]string, error) {
 	seen := map[string]bool{}
 	var ids []string
 	for _, base := range []string{d.cfg.Root, d.cfg.Sockets} {
@@ -417,7 +504,7 @@ func (d *Driver) Sweep(ctx context.Context) ([]string, error) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("firecracker: sweep: %w", err)
+			return nil, fmt.Errorf("firecracker: recover: %w", err)
 		}
 		for _, e := range entries {
 			if e.IsDir() && validID.MatchString(e.Name()) && !seen[e.Name()] {
@@ -427,14 +514,23 @@ func (d *Driver) Sweep(ctx context.Context) ([]string, error) {
 		}
 	}
 	var errs []error
+	var kept []string
 	for _, id := range ids {
 		s := &sandbox{d: d, dir: filepath.Join(d.cfg.Root, id), socks: filepath.Join(d.cfg.Sockets, id), container: "orc-sandbox-" + id}
+		if _, err := os.Stat(filepath.Join(s.dir, diskName)); err == nil {
+			if err := s.removeContainer(ctx); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			kept = append(kept, id)
+			continue
+		}
 		if err := s.Destroy(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
-		return ids, fmt.Errorf("firecracker: sweep: %w", err)
+		return kept, fmt.Errorf("firecracker: recover: %w", err)
 	}
-	return ids, nil
+	return kept, nil
 }

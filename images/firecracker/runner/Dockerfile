@@ -2,7 +2,7 @@
 # with its own network namespace (tap0 NATed to the container's eth0).
 # The sandbox directory is mounted at /vm, the rootfs directory at /rootfs and the boot directory at /boot.
 FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iptables e2fsprogs zstd curl ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iptables e2fsprogs util-linux zstd curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 # The firecracker binary ships in the image (R11).
 ARG FC_VERSION=v1.18.0

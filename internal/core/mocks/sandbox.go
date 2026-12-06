@@ -43,6 +43,21 @@ func (m *MockSandboxDriver) EXPECT() *MockSandboxDriverMockRecorder {
 	return m.recorder
 }
 
+// Attach mocks base method.
+func (m *MockSandboxDriver) Attach(ctx context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Attach", ctx, spec)
+	ret0, _ := ret[0].(core.Sandbox)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Attach indicates an expected call of Attach.
+func (mr *MockSandboxDriverMockRecorder) Attach(ctx, spec any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Attach", reflect.TypeOf((*MockSandboxDriver)(nil).Attach), ctx, spec)
+}
+
 // Create mocks base method.
 func (m *MockSandboxDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
 	m.ctrl.T.Helper()
@@ -58,19 +73,71 @@ func (mr *MockSandboxDriverMockRecorder) Create(ctx, spec any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockSandboxDriver)(nil).Create), ctx, spec)
 }
 
-// Sweep mocks base method.
-func (m *MockSandboxDriver) Sweep(ctx context.Context) ([]string, error) {
+// Recover mocks base method.
+func (m *MockSandboxDriver) Recover(ctx context.Context) ([]string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Sweep", ctx)
+	ret := m.ctrl.Call(m, "Recover", ctx)
 	ret0, _ := ret[0].([]string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Sweep indicates an expected call of Sweep.
-func (mr *MockSandboxDriverMockRecorder) Sweep(ctx any) *gomock.Call {
+// Recover indicates an expected call of Recover.
+func (mr *MockSandboxDriverMockRecorder) Recover(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sweep", reflect.TypeOf((*MockSandboxDriver)(nil).Sweep), ctx)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Recover", reflect.TypeOf((*MockSandboxDriver)(nil).Recover), ctx)
+}
+
+// MockSleeper is a mock of Sleeper interface.
+type MockSleeper struct {
+	ctrl     *gomock.Controller
+	recorder *MockSleeperMockRecorder
+	isgomock struct{}
+}
+
+// MockSleeperMockRecorder is the mock recorder for MockSleeper.
+type MockSleeperMockRecorder struct {
+	mock *MockSleeper
+}
+
+// NewMockSleeper creates a new mock instance.
+func NewMockSleeper(ctrl *gomock.Controller) *MockSleeper {
+	mock := &MockSleeper{ctrl: ctrl}
+	mock.recorder = &MockSleeperMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSleeper) EXPECT() *MockSleeperMockRecorder {
+	return m.recorder
+}
+
+// Sleep mocks base method.
+func (m *MockSleeper) Sleep(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Sleep", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Sleep indicates an expected call of Sleep.
+func (mr *MockSleeperMockRecorder) Sleep(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sleep", reflect.TypeOf((*MockSleeper)(nil).Sleep), ctx)
+}
+
+// Wake mocks base method.
+func (m *MockSleeper) Wake(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Wake", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Wake indicates an expected call of Wake.
+func (mr *MockSleeperMockRecorder) Wake(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Wake", reflect.TypeOf((*MockSleeper)(nil).Wake), ctx)
 }
 
 // MockSandbox is a mock of Sandbox interface.
