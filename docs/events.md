@@ -98,6 +98,14 @@ counts against the rate limit) and re-reads those whose mergeable state is
 | --- | --- | --- |
 | `issue.label_added` | `label` | who added it (as `pr.label_added`) |
 | `issue.comment_added` | `comment_id`, `body` | the author |
+| `issue.closed` | none | who closed it (`closed_by` of the issue) |
+
+`issue.closed` fires when an issue turns from open to closed between two
+reads; the first read and a reopen emit nothing. The actor is a bot when it is
+`bot_login`, a bot account, or when GitHub names no closer, so
+`author: humans` never matches an orc-made close. A close by a person's
+token is a human close, even one orc causes (a person merges a pull request
+saying "closes #N").
 
 ### Jira
 

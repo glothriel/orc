@@ -302,9 +302,13 @@ func (g *GitHub) getIssue(w http.ResponseWriter, r *http.Request) {
 		for _, l := range is.Labels {
 			labels = append(labels, map[string]any{"name": l})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"number": is.Number, "title": is.Title, "body": is.Body, "state": is.State,
+		out := map[string]any{"number": is.Number, "title": is.Title, "body": is.Body, "state": is.State,
 			"labels": labels, "html_url": fmt.Sprintf("https://github.test/%s/issues/%d", is.Repo, is.Number), "user": userJSON(User{Login: "author"}),
-			"updated_at": is.Updated.UTC().Format(time.RFC3339)})
+			"updated_at": is.Updated.UTC().Format(time.RFC3339)}
+		if is.State == "closed" && is.ClosedBy.Login != "" {
+			out["closed_by"] = userJSON(is.ClosedBy)
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	if p, err := g.pr(repoOf(r), n); err == nil {

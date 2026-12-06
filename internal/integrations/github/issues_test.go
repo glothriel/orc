@@ -241,3 +241,50 @@ func TestOrcCommentIsBot(t *testing.T) {
 		require.Equal(t, core.Actor{Login: "my-bot"}, evs[1].Actor, "%s: the same account without the tag is human", ref.Kind)
 	}
 }
+
+func TestIssueClosed(t *testing.T) {
+	ref := core.EntityRef{Source: "github", Kind: "issue", ID: "org/api#1"}
+	closeBy := func(t *testing.T, u fake.User) core.Event {
+		e := newEnv(t)
+		d := github.NewDiffer("my-bot")
+		n := e.gh.AddIssue("org/api", "T", "B")
+		first, err := e.source().Fetch(context.Background(), ref)
+		require.NoError(t, err)
+		e.clock.Advance(time.Minute)
+		e.gh.CloseIssue("org/api", n, u)
+		second, err := e.source().Fetch(context.Background(), ref)
+		require.NoError(t, err)
+		evs, err := d.Diff(&first, second)
+		require.NoError(t, err)
+		require.Equal(t, []string{"issue.closed"}, types(evs))
+		require.Equal(t, "github:org/api#1:issue.closed:closed@2026-01-01T12:01:00Z", evs[0].DedupeKey)
+		require.Equal(t, map[string]any{"repo": "org/api", "number": 1, "issue": "org/api#1", "title": "T", "description": "B"}, evs[0].Data)
+		return evs[0]
+	}
+	// author: humans matches a non-bot, trusted actor (events.Matches)
+	human := func(a core.Actor) bool { return !a.Bot && !a.Untrusted }
+	person := closeBy(t, fake.User{Login: "alice"})
+	require.Equal(t, "alice", person.Actor.Login)
+	require.True(t, human(person.Actor))
+	for name, u := range map[string]fake.User{"bot_login": {Login: "my-bot"}, "bot account": {Login: "app[bot]", Bot: true}, "missing": {}} {
+		ev := closeBy(t, u)
+		require.True(t, ev.Actor.Bot, name)
+		require.False(t, human(ev.Actor), name)
+	}
+
+	e := newEnv(t)
+	d := github.NewDiffer("my-bot")
+	n := e.gh.AddIssue("org/api", "T", "B")
+	e.gh.CloseIssue("org/api", n, fake.User{Login: "alice"})
+	closed, err := e.source().Fetch(context.Background(), ref)
+	require.NoError(t, err)
+	evs, err := d.Diff(nil, closed)
+	require.NoError(t, err)
+	require.Empty(t, evs, "first read is a baseline")
+	e.gh.ReopenIssue("org/api", n)
+	reopened, err := e.source().Fetch(context.Background(), ref)
+	require.NoError(t, err)
+	evs, err = d.Diff(&closed, reopened)
+	require.NoError(t, err)
+	require.Empty(t, evs, "reopen emits nothing")
+}
