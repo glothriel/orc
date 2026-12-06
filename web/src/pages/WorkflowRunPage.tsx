@@ -39,6 +39,11 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           started <Time at={inst.created_at} />
         </span>
         <WorkflowRunActions inst={inst} interrupting={!!detail.state?.interrupted} />
+        {detail.state?.interrupted_by && (
+          <span title={`actor ${detail.state.interrupted_by.actor}, key ${detail.state.interrupted_by.dedupe_key}`}>
+            interrupted by <b>{detail.state.interrupted_by.type}</b> on {detail.state.interrupted_by.subject}
+          </span>
+        )}
         <span className={'live ' + (live ? 'on' : 'off')} title="live updates">
           {live ? '● live' : '○ reconnecting'}
         </span>

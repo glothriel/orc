@@ -349,6 +349,7 @@ func (r *run) interrupted(ctx context.Context) (bool, error) {
 	if ok {
 		r.e.d.Logger.Info("workflow run interrupted", "workflow_run", r.in.WorkflowRunID, "node", r.st.Node)
 		r.st.Interrupted = true
+		r.st.InterruptedBy = msg.Cause
 	}
 	return ok, nil
 }
@@ -660,8 +661,10 @@ func (e *Engine) cutNodeRun(ctx context.Context, nr core.NodeRun) error {
 // waits for them. ErrWorkflowRunEnded when the workflow run already ended. Once
 // the workflow run took an interrupt, another does nothing; until then it
 // is delivered and cut short again (harmless: one is taken), which
-// completes an interrupt that was cut short itself.
-func (e *Engine) Interrupt(ctx context.Context, w core.WorkflowControl, id string) error {
+// completes an interrupt that was cut short itself. cause is the event that
+// caused the interrupt (nil for a manual one); it is stored in the state
+// (InterruptedBy) and passed on to the children.
+func (e *Engine) Interrupt(ctx context.Context, w core.WorkflowControl, id string, cause *core.InterruptCause) error {
 	inst, err := e.d.Reader.Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("interrupt %s: %w", id, err)
@@ -672,7 +675,7 @@ func (e *Engine) Interrupt(ctx context.Context, w core.WorkflowControl, id strin
 	if taken, err := e.taken(ctx, id); err != nil || taken {
 		return err
 	}
-	if err := w.Send(ctx, id, core.TopicInterrupt, core.Interrupt{At: e.d.Clock.Now()}); err != nil {
+	if err := w.Send(ctx, id, core.TopicInterrupt, core.Interrupt{At: e.d.Clock.Now(), Cause: cause}); err != nil {
 		return fmt.Errorf("interrupt %s: %w", id, err)
 	}
 	e.d.Logger.Info("workflow run interrupt sent", "workflow_run", id)
@@ -696,7 +699,7 @@ func (e *Engine) Interrupt(ctx context.Context, w core.WorkflowControl, id strin
 		}
 	}
 	for _, c := range children {
-		if err := e.Interrupt(ctx, w, c.ID); err != nil && !errors.Is(err, core.ErrWorkflowRunEnded) {
+		if err := e.Interrupt(ctx, w, c.ID, cause); err != nil && !errors.Is(err, core.ErrWorkflowRunEnded) {
 			return err
 		}
 	}

@@ -52,6 +52,17 @@ type Triggers interface {
 	Triggered(eventType string) []core.Workflow
 }
 
+// Interrupts lists the latest workflows whose interrupt.event has an event type.
+type Interrupts interface {
+	Interrupting(eventType string) []core.Workflow
+}
+
+// Interrupter interrupts a workflow run like the interrupt endpoint does, with
+// the event as the cause. It returns core.ErrWorkflowRunEnded for an ended one.
+type Interrupter interface {
+	Interrupt(ctx context.Context, id string, cause core.InterruptCause) error
+}
+
 // ActiveWorkflowRuns finds running workflow runs of a workflow for a subject.
 type ActiveWorkflowRuns interface {
 	Active(ctx context.Context, workflow, subject string) ([]core.WorkflowRun, error)

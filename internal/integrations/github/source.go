@@ -390,6 +390,9 @@ type issueState struct {
 	// LabeledBy is who added each label last (labelActors).
 	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
 	Comments  []comment        `json:"comments"`
+	// ClosedBy is who closed the issue; empty while it is open or when
+	// GitHub names nobody.
+	ClosedBy actor `json:"closed_by,omitzero"`
 }
 
 // GitHub may list a labeled event a moment after the label shows: a
@@ -454,6 +457,9 @@ func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string
 		return core.EntitySnapshot{}, err
 	}
 	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: labels, LabeledBy: by, Comments: []comment{}}
+	if is.State == "closed" && is.ClosedBy != nil {
+		st.ClosedBy = s.actorOf(ctx, repo, is.ClosedBy)
+	}
 	for _, c := range ics {
 		st.Comments = append(st.Comments, s.toComment(ctx, repo, c))
 	}

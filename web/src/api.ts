@@ -54,6 +54,8 @@ export type State = {
   ports: Record<string, string> | null
   // the workflow run took an interrupt: its interrupted route runs
   interrupted?: boolean
+  // the event that caused the interrupt; absent for a manual one
+  interrupted_by?: { type: string; subject: string; dedupe_key: string; actor: string }
   // the last failed node run, set while a wait after it blocks
   failure?: Failure | null
 }

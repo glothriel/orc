@@ -1,0 +1,32 @@
+# Waits for a human to comment on a GitHub issue. When a person closes the
+# issue meanwhile, the `interrupt` event interrupts the workflow run in
+# whatever node it is, and the `interrupted` route comments and ends. A close
+# by orc's own token does not interrupt (author: humans).
+version: 1
+name: interrupt
+title: "{{input.issue}}"
+input:
+  type: object
+  required: [issue]
+  properties:
+    issue: { type: string, description: "org/name#12" }
+interrupt:
+  event:
+    - { type: issue.closed, match: { author: humans } }
+defaults: { on: { failed: bad, interrupted: closed } }
+
+nodes:
+  wait:
+    type: wait
+    event:
+      - { type: issue.comment_added, match: { issue: "{{input.issue}}", author: humans } }
+    on: { issue.comment_added: done }
+  closed:
+    type: github.comment
+    target: "{{input.issue}}"
+    as: developer
+    body: The issue was closed, so this workflow run stopped.
+    on: { done: stopped }
+  stopped: { type: end }
+  done: { type: end }
+  bad: { type: end, status: failed }

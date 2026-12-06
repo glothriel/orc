@@ -9,6 +9,9 @@ type Workflow struct {
 	Hash    string
 	Version int
 	Trigger *Trigger
+	// Interrupt lists the events that interrupt a running workflow run of
+	// this workflow with the event's subject; empty when there is none.
+	Interrupt []EventFilter
 	// Title is a template of the workflow run title, rendered with the input
 	// when the API serves a workflow run; "" when the workflow has none.
 	Title string
