@@ -80,3 +80,41 @@ func TestVM(t *testing.T) {
 	require.Contains(t, lines, time.Now().Format("2006"), "the sandbox has the host's time")
 	require.Contains(t, lines, "docker-ok")
 }
+
+// TestVMHibernate: a process started before a hibernate still runs after the
+// wake, the snapshot is gone, and a service is reachable again.
+func TestVMHibernate(t *testing.T) {
+	rootfs, boot := os.Getenv("ORC_FC_ROOTFS"), os.Getenv("ORC_FC_BOOT")
+	if rootfs == "" || boot == "" {
+		t.Skip("ORC_FC_ROOTFS and ORC_FC_BOOT (artifact directories) are not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	root := t.TempDir()
+	d := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: root, SleepMode: firecracker.SleepHibernate})
+	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmhib", Services: []string{"echo"}})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, sb.Destroy(context.Background())) }()
+	run := func(script string) string {
+		var out bytes.Buffer
+		code, err := sb.Exec(ctx, core.SandboxExec{Args: []string{"bash", "-c", script}, Stdout: &out, Stderr: &out})
+		require.NoError(t, err, out.String())
+		require.Equal(t, 0, code, out.String())
+		return out.String()
+	}
+	run(`nohup sleep 3600 >/dev/null 2>&1 & echo $! > /tmp/pid`)
+
+	sl := sb.(core.Sleeper)
+	require.NoError(t, sl.Sleep(ctx))
+	require.FileExists(t, filepath.Join(root, "vmhib", "snapshot", "state"))
+	require.NoError(t, sl.Wake(ctx))
+	require.NoDirExists(t, filepath.Join(root, "vmhib", "snapshot"))
+	require.Contains(t, run(`kill -0 "$(cat /tmp/pid)" && echo alive`), "alive")
+
+	lis, addr, err := sb.Listen("echo")
+	require.NoError(t, err)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("pong")) }), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(lis) }()
+	defer func() { _ = srv.Close() }()
+	require.Contains(t, run(`curl -sS http://`+addr+`/`), "pong")
+}

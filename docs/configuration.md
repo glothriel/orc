@@ -114,6 +114,7 @@ sandbox:
 | `sandbox.driver` | `host` | `host` (a process of the edge's user, no isolation) or `firecracker` (a microVM). See [sandboxes](setup/sandboxes.md). |
 | `sandbox.max_running` | `max_jobs` (also for 0) | Sandboxes awake at once (`firecracker` driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. |
 | `sandbox.sleep_after` | `5m` | How long a sandbox stays awake after its last job; then it sleeps and keeps its workspace. A job of its workflow run wakes it. |
+| `sandbox.sleep_mode` | `stop` | `stop` or `hibernate` (`firecracker` driver; the host driver warns when it is set). `stop` stops the VM and keeps the disk, so processes are lost. `hibernate` also keeps a memory snapshot, so processes survive the sleep; the snapshot takes the VM's memory in disk space and is deleted on wake. |
 | `sandbox.services` | none | `egress` service names a sandbox may call. |
 | `sandbox.firecracker.rootfs` | `ghcr.io/glothriel/orc/sandbox-rootfs:<version>` (`local:sandbox-rootfs` in a dev build) | Root filesystem artifact (the `sandbox` image as ext4); `local:<name>` names a cache entry. Build your own: [sandboxes](setup/sandboxes.md). |
 | `sandbox.firecracker.boot` | `ghcr.io/glothriel/orc/sandbox-boot:<version>` (`local:sandbox-boot`) | Kernel and initrd artifact. |

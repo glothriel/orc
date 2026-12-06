@@ -12,6 +12,7 @@ import (
 	"orc/internal/core"
 	durabledbos "orc/internal/durable/dbos"
 	"orc/internal/integrations/github"
+	"orc/internal/sandbox/firecracker"
 )
 
 // cpConfig is orc.yaml.
@@ -229,6 +230,12 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 	// empty stays empty: the defaults depend on the version and the host
 	// driver warning on what was set (sandboxDriver)
 	c.Sandbox.Firecracker.Cache = resolvePath(path, c.Sandbox.Firecracker.Cache)
+	switch c.Sandbox.SleepMode {
+	case "": // stop; empty keeps the host driver's warning on what was set
+	case firecracker.SleepStop, firecracker.SleepHibernate:
+	default:
+		return c, fmt.Errorf("config %s: sandbox.sleep_mode: %q is not stop or hibernate", path, c.Sandbox.SleepMode)
+	}
 	if c.GitURL == "" {
 		c.GitURL = "https://github.com/{repo}.git"
 	}
