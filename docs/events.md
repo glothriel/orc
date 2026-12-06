@@ -1,6 +1,6 @@
 # Events
 
-Events are how the outside world (GitHub, Jira, a human in a side chat) moves
+Events are how the outside world (GitHub, Jira, Slack, a human in a side chat) moves
 workflows. An event can **start a workflow run** (`trigger` in the
 [workflow](workflows.md#trigger)) or **wake a `wait` node**
 ([nodes/wait.md](nodes/wait.md)). Internals: [ARCHITECTURE.md](https://github.com/glothriel/orc/blob/master/ARCHITECTURE.md).
@@ -110,6 +110,23 @@ counts against the rate limit) and re-reads those whose mergeable state is
 | `jira.label_removed` | `label` | none |
 | `jira.status_changed` | `from`, `to` (status names) | none |
 | `jira.comment_added` | `comment_id`, `body` | the author (bot if `bot_account_id` or orc's comment) |
+
+### Slack
+
+`subject` is `slack:<channel id>:<thread ts>`. `data` always has `channel`,
+`thread_ts`, `ts`, `text`, `user` and `email`. The actor login is the e-mail,
+else the user id; a bot's message is a bot actor. Setup:
+[integrations/slack.md](integrations/slack.md); there is no poller, events
+arrive by webhook only.
+
+| Type | Extra `data` | Actor |
+| --- | --- | --- |
+| `slack.thread_started` | `history`: the messages before the starting one, empty for a top-level ping (`ts`, `user`, `email`, `text`, `bot`) | the author of the first message mentioning the bot |
+| `slack.thread_message_added` | none | the author, for every message of the thread, including the one that started it |
+
+`slack.thread_started` is emitted once per thread; a later ping in that thread
+is only a `slack.thread_message_added`. The `channels` and `users` allowlists
+apply to both types.
 
 ### `chat.feedback`
 

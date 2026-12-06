@@ -78,6 +78,9 @@ func validateAction(c *cli.Context) error {
 		if cfg.Jira == nil {
 			d.jira = nil
 		}
+		if cfg.Slack == nil {
+			d.slack = nil
+		}
 	}
 	types, err := newNodeTypes(d)
 	if err != nil {

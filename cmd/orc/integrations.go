@@ -16,6 +16,7 @@ import (
 	"orc/internal/events"
 	"orc/internal/integrations/github"
 	"orc/internal/integrations/jira"
+	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
@@ -27,6 +28,7 @@ import (
 type integrations struct {
 	github *githubDeps
 	jira   *jiraDeps
+	slack  *slackDeps
 	// githubToken is the token of the github section (a personal access
 	// token or an App installation token), for git over the egress.
 	githubToken cp.Credential
@@ -48,6 +50,11 @@ type githubDeps struct {
 
 type jiraDeps struct {
 	comments nodes.Comments
+}
+
+type slackDeps struct {
+	replies nodes.Comments
+	threads nodes.Comments
 }
 
 // env reads a required environment variable named by a config key.
@@ -119,6 +126,24 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 		ints.linkers = append(ints.linkers, jira.NewSubjectLinks(j.BaseURL))
 		ints.jira = &jiraDeps{comments: jira.NewComments(c)}
 		if err := ints.add(jira.SourceName, jira.NewSource(c, jcfg, clock), jira.NewDiffer(j.BotAccountID), poll); err != nil {
+			return nil, err
+		}
+	}
+	if s := cfg.Slack; s != nil {
+		token, err := env("slack", "bot_token_env", s.BotTokenEnv)
+		if err != nil {
+			return nil, err
+		}
+		secret, err := env("slack", "signing_secret_env", s.SigningSecretEnv)
+		if err != nil {
+			return nil, err
+		}
+		scfg := slack.Config{APIURL: s.APIURL, BotToken: token, SigningSecret: secret, Channels: s.Channels, Users: s.Users}
+		c := slack.NewClient(s.APIURL, token, nil)
+		ints.linkers = append(ints.linkers, slack.NewSubjectLinks())
+		ints.slack = &slackDeps{replies: slack.NewReplies(c), threads: slack.NewThreads(c)}
+		// no poll interval: the Slack source is driven by webhooks only
+		if err := ints.add(slack.SourceName, slack.NewSource(c, scfg, clock), slack.NewDiffer(scfg), 0); err != nil {
 			return nil, err
 		}
 	}
@@ -216,6 +241,9 @@ func newEventsRuntime(db *sqlite.DB, host events.Host, ints *integrations, defs 
 	queue := events.NewQueue(rec, events.DefaultWorkers, logger)
 	rt := &eventsRuntime{reconcile: rec, router: router, queue: queue, webhooks: events.NewWebhooks(ints.sources, queue, logger), starter: starter}
 	for _, name := range ints.sources.Names() {
+		if ints.polls[name] <= 0 {
+			continue
+		}
 		src, _ := ints.sources.Get(name)
 		rt.pollers = append(rt.pollers, events.NewPoller(name, ints.polls[name],
 			events.PollerDeps{Source: src, Cursors: db.Cursors(), Queue: queue, Clock: clock, Logger: logger}))

@@ -8,7 +8,7 @@ that are not obvious from the code.
 ## 1. The big picture
 
 One Go binary plays two roles. The **control plane (CP)** keeps the state:
-it interprets workflows durably, watches GitHub and Jira, serves
+it interprets workflows durably, watches GitHub, Jira and Slack, serves
 the API and UI. **Edges** do the work that needs a machine: git clones and
 worktrees, validation commands, and agents (Claude over ACP). An edge always
 dials out to the CP, so it can run on a laptop behind NAT. `orc dev` runs a
@@ -19,6 +19,7 @@ flowchart TB
   subgraph ext[Outside world]
     GH[GitHub<br/>webhooks + REST]
     JI[Jira<br/>webhooks + REST]
+    SL[Slack<br/>webhooks + Web API]
     HU[Humans<br/>labels, reviews, merges]
   end
 
@@ -29,7 +30,7 @@ flowchart TB
     DUR[durable<br/>DBOS on SQLite]
     ST[(store<br/>orc.db)]
     DSP[cp dispatcher + registry<br/>jobs, edge affinity]
-    INT[integration nodes<br/>github.* (pr, comment, labels, merge), jira.comment, repos.catalog]
+    INT[integration nodes<br/>github.* (pr, comment, labels, merge), jira.comment, slack.reply, slack.create_thread, repos.catalog]
   end
 
   subgraph edge[Edge: orc edge]
@@ -65,7 +66,7 @@ flowchart TB
 | `store/sqlite`, `store/memory` | workflow runs, node runs, maps, jobs, events |
 | `manifests` | central manifests read from the workflows directory |
 | `events` | pollers, webhooks, snapshot diffing, routing to triggers and waits |
-| `integrations/github`, `integrations/jira` | REST clients, sources, differs, fakes |
+| `integrations/github`, `integrations/jira`, `integrations/slack` | REST clients, sources, differs, fakes |
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
 | `edge` (`handlers`, `workspace`) | job execution on the edge machine |
 | `agent/acp`, `agent/result` | ACP client for the agent, `submit_result` MCP server |
@@ -97,7 +98,7 @@ What matters for the design:
 
 - Every node leaves through a **port**, and `on` maps ports to the next node.
   Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
-  `jira.comment`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
+  `jira.comment`, `slack.reply`, `slack.create_thread`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
   the CP.
 - `orc validate` checks a workflow statically (keys, ids, ports,
   reachability, cycles through a `wait` or a budgeted node, `nodes.X`

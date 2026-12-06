@@ -1,5 +1,5 @@
 # orc dev configuration of "make dev": the demo (examples/demo.yaml)
-# against fake GitHub and Jira servers (cmd/fakeservices, started by make
+# against fake GitHub, Jira and Slack servers (cmd/fakeservices, started by make
 # dev). Paths are relative to this file; setup.sh prepares ../.work
 # (local repositories, agent scenario). UI: http://localhost:8080, user
 # admin, password from ORC_UI_PASSWORD (make dev uses "dev" when unset).
@@ -22,3 +22,8 @@ jira:
   webhook_token_env: DEMO_JIRA_HOOK
   jql: project = DEMO
   poll_interval: 30s
+slack:
+  api_url: http://127.0.0.1:8093
+  bot_token_env: DEMO_SLACK_TOKEN
+  signing_secret_env: DEMO_SLACK_SECRET
+  channels: [C0DEMO]

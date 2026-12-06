@@ -37,6 +37,7 @@ const (
 	LinkKindIssue       = "issue"
 	LinkKindPullRequest = "pull_request"
 	LinkKindComment     = "comment"
+	LinkKindThread      = "thread"
 )
 
 // OutputLinker is optionally implemented by node types whose output holds

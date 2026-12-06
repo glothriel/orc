@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -207,4 +208,41 @@ func TestPublish(t *testing.T) {
 	require.Empty(t, un, "marked routed")
 	p.router.err = errors.New("down")
 	require.Error(t, p.rec.Publish(ctx, core.Event{Type: core.ChatFeedbackEvent, DedupeKey: "chat:c:2", At: t0}))
+}
+
+// challengeSource answers a challenge when the body is "challenge".
+type challengeSource struct{ fakeSource }
+
+func (s *challengeSource) Challenge(_ map[string][]string, body []byte) ([]byte, bool, error) {
+	switch string(body) {
+	case "challenge":
+		return []byte("pong"), true, nil
+	case "unsigned":
+		return nil, false, fmt.Errorf("signature: %w", core.ErrUnauthorized)
+	case "broken":
+		return nil, false, errors.New("bad json")
+	}
+	return nil, false, nil
+}
+
+func TestWebhookChallenge(t *testing.T) {
+	q := &recordingQueue{}
+	h := events.NewWebhooks(registry(map[string]core.Source{"c": &challengeSource{}, "plain": &tokenSource{}}), q, nil)
+	for _, tc := range []struct {
+		path, body, answer string
+		code               int
+	}{
+		{"/hooks/c", "challenge", "pong", http.StatusOK},
+		{"/hooks/c", "unsigned", "", http.StatusUnauthorized},
+		{"/hooks/c", "broken", "", http.StatusBadRequest},
+		{"/hooks/plain/tok", "challenge", "", http.StatusAccepted},
+	} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, tc.path, bytes.NewBufferString(tc.body)))
+		require.Equal(t, tc.code, rr.Code, tc.body)
+		if tc.answer != "" {
+			require.Equal(t, tc.answer, rr.Body.String())
+		}
+	}
+	require.Equal(t, []string{"J-1"}, q.ids(), "a challenge enqueues nothing")
 }

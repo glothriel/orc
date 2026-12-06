@@ -24,6 +24,7 @@ import (
 
 	ghfake "orc/internal/integrations/github/fake"
 	jirafake "orc/internal/integrations/jira/fake"
+	slackfake "orc/internal/integrations/slack/fake"
 	"orc/internal/sys"
 )
 
@@ -36,6 +37,11 @@ const (
 	jiraToken    = "demo-jira-token"
 	jiraHook     = "demo-jira-hook"
 	botAccount   = "orc-bot"
+	// the fake Slack: the bot user, a human, the channel to ping the bot in
+	slackToken   = "demo-slack-token"
+	slackSecret  = "demo-slack-secret"
+	slackBot     = "UORCBOT"
+	slackChannel = "C0DEMO"
 	issueKey     = "DEMO-1"
 	// the issue text the planner gets
 	demoSummary     = "Greeting"
@@ -43,13 +49,14 @@ const (
 )
 
 type options struct {
-	github, jira, orc, seed, repos string
+	github, jira, slack, orc, seed, repos string
 }
 
 func main() {
 	var o options
 	flag.StringVar(&o.github, "github", "127.0.0.1:8091", "address of the fake GitHub")
 	flag.StringVar(&o.jira, "jira", "127.0.0.1:8092", "address of the fake Jira")
+	flag.StringVar(&o.slack, "slack", "127.0.0.1:8093", "address of the fake Slack")
 	flag.StringVar(&o.orc, "orc", "http://127.0.0.1:8080", "orc HTTP address (webhooks, /healthz)")
 	flag.StringVar(&o.seed, "seed", "examples/.work/seed", "directory with <repo>/.orc/repo.yaml of the repositories that have a manifest")
 	flag.StringVar(&o.repos, "repos", "demo/api,demo/web,demo/worker", "repositories (comma-separated)")
@@ -65,6 +72,10 @@ func run(ctx context.Context, o options) error {
 	clock := sys.NewClock()
 	gh := ghfake.New(clock, botAccount, githubToken)
 	jira := jirafake.New(clock, botAccount, jiraEmail, jiraToken)
+	slack := slackfake.New(clock, slackBot, slackToken, slackSecret)
+	slack.AddUser(slackBot, "orc", "")
+	slack.AddUser("U0ALICE", "alice", "alice@example.com")
+	slack.AddChannel(slackChannel, "demo")
 	repos := strings.Split(o.repos, ",")
 	for _, repo := range repos {
 		gh.SetPermission(repo, "alice", "write")
@@ -84,6 +95,7 @@ func run(ctx context.Context, o options) error {
 	servers := []*http.Server{
 		{Addr: o.github, Handler: gh.Handler(), ReadHeaderTimeout: 10 * time.Second},
 		{Addr: o.jira, Handler: jira.Handler("http://" + o.jira), ReadHeaderTimeout: 10 * time.Second},
+		{Addr: o.slack, Handler: slack.Handler("http://" + o.slack), ReadHeaderTimeout: 10 * time.Second},
 	}
 	errs := make(chan error, len(servers))
 	for _, srv := range servers {
@@ -99,10 +111,11 @@ func run(ctx context.Context, o options) error {
 		}
 		gh.Close()
 		jira.Close()
+		slack.Close()
 	}()
-	log.Printf("fake GitHub on http://%s, fake Jira on http://%s", o.github, o.jira)
+	log.Printf("fake GitHub on http://%s, fake Jira on http://%s, fake Slack on http://%s (ping <@%s> in #demo)", o.github, o.jira, o.slack, slackBot)
 
-	go play(ctx, o, gh, jira, repos[0], human)
+	go play(ctx, o, gh, jira, slack, repos[0], human)
 	select {
 	case <-ctx.Done():
 		return nil
@@ -113,7 +126,7 @@ func run(ctx context.Context, o options) error {
 
 // play waits for orc, labels the issue and merges the human pull request
 // after orc's summary comment.
-func play(ctx context.Context, o options, gh *ghfake.GitHub, jira *jirafake.Jira, repo string, human int) {
+func play(ctx context.Context, o options, gh *ghfake.GitHub, jira *jirafake.Jira, slack *slackfake.Slack, repo string, human int) {
 	log.Printf("waiting for orc at %s", o.orc)
 	if !poll(ctx, func() bool {
 		resp, err := http.Get(o.orc + "/healthz") //nolint:noctx // short local probe
@@ -127,6 +140,7 @@ func play(ctx context.Context, o options, gh *ghfake.GitHub, jira *jirafake.Jira
 	}
 	gh.SetWebhook(o.orc+"/hooks/github", githubSecret)
 	jira.SetWebhook(o.orc + "/hooks/jira/" + jiraHook)
+	slack.SetWebhook(o.orc + "/hooks/slack")
 	jira.AddLabel(issueKey, "agent")
 	log.Printf("%s: label agent added", issueKey)
 	if !poll(ctx, func() bool {

@@ -20,12 +20,13 @@ type deps struct {
 	// their node types are then not registered.
 	github *githubDeps
 	jira   *jiraDeps
+	slack  *slackDeps
 }
 
 // newDeps returns validation-only dependencies with every integration
 // present (orc validate without --config).
 func newDeps() deps {
-	return deps{maps: memory.NewMaps(), defs: memory.NewWorkflows(), contract: newContract(), github: &githubDeps{}, jira: &jiraDeps{}}
+	return deps{maps: memory.NewMaps(), defs: memory.NewWorkflows(), contract: newContract(), github: &githubDeps{}, jira: &jiraDeps{}, slack: &slackDeps{}}
 }
 
 // newNodeTypes registers every node type: one line per type.
@@ -64,6 +65,10 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 	}
 	if j := d.jira; j != nil {
 		optional = append(optional, entry{"jira.comment", nodes.NewJiraComment(j.comments)})
+	}
+	if s := d.slack; s != nil {
+		optional = append(optional, entry{"slack.reply", nodes.NewSlackReply(s.replies)},
+			entry{"slack.create_thread", nodes.NewSlackCreateThread(s.threads)})
 	}
 	for _, r := range optional {
 		if err := reg.Register(r.name, r.typ); err != nil {
