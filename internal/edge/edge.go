@@ -37,6 +37,14 @@ type Config struct {
 	// Root is the state directory (results cache, repos, worktrees).
 	Root    string
 	MaxJobs int
+	// Sandboxes are the IDs of the sandboxes the driver kept from an earlier
+	// process, sent in the registration.
+	Sandboxes []string
+}
+
+// OrphanSandboxes destroys kept sandboxes by ID.
+type OrphanSandboxes interface {
+	DestroyKept(ctx context.Context, ids []string) error
 }
 
 // Deps are the edge dependencies.
@@ -47,8 +55,10 @@ type Deps struct {
 	// Sandboxes, when set, gets a lease for every job (BeginJob) and its
 	// waits reported as "sandbox" progress events.
 	Sandboxes core.WorkflowRunSandboxes
-	Clock     core.Clock
-	Logger    *slog.Logger
+	// Orphans, when set, destroys the kept sandboxes the CP names.
+	Orphans OrphanSandboxes
+	Clock   core.Clock
+	Logger  *slog.Logger
 }
 
 // Edge runs jobs sent by the control plane.
@@ -114,7 +124,7 @@ func nextBackoff(prev time.Duration, connected bool) time.Duration {
 
 // serve runs one connection; connected reports whether Connect succeeded.
 func (e *Edge) serve(ctx context.Context) (connected bool, err error) {
-	info := core.EdgeInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load())}
+	info := core.EdgeInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes}
 	if err := e.d.Client.Connect(ctx, info); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}
@@ -131,6 +141,11 @@ func (e *Edge) serve(ctx context.Context) (connected bool, err error) {
 		}
 		if msg.Cancel != "" {
 			e.cancel(msg.Cancel)
+		}
+		if len(msg.DestroySandboxes) > 0 && e.d.Orphans != nil {
+			if err := e.d.Orphans.DestroyKept(ctx, msg.DestroySandboxes); err != nil {
+				e.d.Logger.Warn("destroy orphan sandboxes", "sandboxes", msg.DestroySandboxes, "error", err)
+			}
 		}
 		if msg.FeedbackReply != nil {
 			e.answer(*msg.FeedbackReply)

@@ -58,6 +58,8 @@ func toPBResponse(m core.CPMessage) (*pb.ConnectResponse, error) {
 		f := m.FeedbackReply
 		return &pb.ConnectResponse{Msg: &pb.ConnectResponse_FeedbackReply{FeedbackReply: &pb.FeedbackReply{
 			RequestId: f.RequestID, Message: f.Message, Error: f.Error}}}, nil
+	case len(m.DestroySandboxes) > 0:
+		return &pb.ConnectResponse{Msg: &pb.ConnectResponse_DestroySandboxes{DestroySandboxes: &pb.DestroySandboxes{Sandboxes: m.DestroySandboxes}}}, nil
 	}
 	return nil, fmt.Errorf("empty CP message")
 }
@@ -74,6 +76,9 @@ func fromPBResponse(r *pb.ConnectResponse) core.CPMessage {
 	if f := r.GetFeedbackReply(); f != nil {
 		m.FeedbackReply = &core.FeedbackReply{RequestID: f.GetRequestId(), Message: f.GetMessage(), Error: f.GetError()}
 	}
+	if d := r.GetDestroySandboxes(); d != nil {
+		m.DestroySandboxes = d.GetSandboxes()
+	}
 	return m
 }
 
@@ -82,7 +87,7 @@ func toPBRequest(m core.EdgeMessage) (*pb.ConnectRequest, error) {
 	case m.Register != nil:
 		r := m.Register
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Register{Register: &pb.Register{
-			EdgeId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs)}}}, nil //nolint:gosec // job counts are small
+			EdgeId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs), Sandboxes: r.Sandboxes}}}, nil //nolint:gosec // job counts are small
 	case m.Accepted != "":
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Accepted{Accepted: &pb.Accepted{JobId: m.Accepted}}}, nil
 	case m.Event != nil:
@@ -111,7 +116,7 @@ func fromPBRequest(r *pb.ConnectRequest) (core.EdgeMessage, error) {
 	switch {
 	case r.GetRegister() != nil:
 		g := r.GetRegister()
-		m.Register = &core.EdgeInfo{ID: g.GetEdgeId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs())}
+		m.Register = &core.EdgeInfo{ID: g.GetEdgeId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs()), Sandboxes: g.GetSandboxes()}
 	case r.GetAccepted() != nil:
 		m.Accepted = r.GetAccepted().GetJobId()
 	case r.GetEvent() != nil:

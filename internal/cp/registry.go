@@ -24,12 +24,15 @@ type MessageSender interface {
 
 // RegistryDeps are the dependencies of the edge registry.
 type RegistryDeps struct {
-	Jobs    core.JobStore
-	Events  core.JobEventStore
-	Results MessageSender
-	Server  core.EdgeServer
-	Clock   core.Clock
-	Logger  *slog.Logger
+	Jobs core.JobStore
+	// WorkflowRuns, when set, lets the registry tell an edge which of its
+	// kept sandboxes to destroy.
+	WorkflowRuns core.WorkflowRunReader
+	Events       core.JobEventStore
+	Results      MessageSender
+	Server       core.EdgeServer
+	Clock        core.Clock
+	Logger       *slog.Logger
 	// Chats receives the results of chat turns (jobs chat/...) and the
 	// feedback of chat agents; nil: both are dropped.
 	Chats ChatHandler
@@ -98,7 +101,41 @@ func (r *Registry) Connected(ctx context.Context, info core.EdgeInfo) error {
 			return fmt.Errorf("resend job %s: %w", jobs[i].ID, err)
 		}
 	}
+	r.destroyOrphans(ctx, info)
 	return nil
+}
+
+// destroyOrphans tells the edge to destroy the sandboxes it kept whose
+// workflow run is not running (ended, or unknown to the CP). A workflow run
+// that waits for an event is running, so its sandbox stays.
+func (r *Registry) destroyOrphans(ctx context.Context, info core.EdgeInfo) {
+	if len(info.Sandboxes) == 0 || r.d.WorkflowRuns == nil {
+		return
+	}
+	runs, err := r.d.WorkflowRuns.List(ctx, core.WorkflowRunFilter{Status: core.WorkflowRunRunning})
+	if err != nil {
+		// keep everything: a sandbox is destroyed only on evidence
+		r.d.Logger.Warn("list running workflow runs for orphan sandboxes", "edge", info.ID, "error", err)
+		return
+	}
+	alive := make(map[string]bool, len(runs))
+	for _, run := range runs {
+		alive[core.WorkflowRunSandboxID(run.ID)] = true
+	}
+	var orphans []string
+	for _, id := range info.Sandboxes {
+		if !alive[id] {
+			orphans = append(orphans, id)
+		}
+	}
+	if len(orphans) == 0 {
+		return
+	}
+	if err := r.d.Server.SendTo(ctx, info.ID, core.CPMessage{DestroySandboxes: orphans}); err != nil {
+		r.d.Logger.Warn("send orphan sandboxes", "edge", info.ID, "error", err)
+		return
+	}
+	r.d.Logger.Info("orphan sandboxes of an edge", "edge", info.ID, "sandboxes", orphans)
 }
 
 // Message handles a message from an edge.
