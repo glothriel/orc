@@ -30,7 +30,7 @@ type Entry =
 
 // sandboxLabel names what a job waits for: a free slot of the pool or the
 // sandbox waking up.
-export function sandboxLabel(state: string): string {
+function sandboxLabel(state: string): string {
   return state === 'waiting' ? 'waiting for a sandbox' : state === 'waking' ? 'waking sandbox' : 'sandbox ' + state
 }
 
