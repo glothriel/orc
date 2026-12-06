@@ -298,3 +298,19 @@ func TestSlackReplyExecute(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, []string{"done", "failed"}, n.Ports(spec("x", nil)))
 }
+
+func TestSlackCreateThreadExecute(t *testing.T) {
+	ctx := context.Background()
+	rc := &recordComments{}
+	n := nodes.NewSlackCreateThread(rc)
+	out, err := n.Execute(ctx, intCtx(t, "github:org/api#1", nil), spec("slack.create_thread", map[string]any{"channel": "C9", "as": "planner", "body": "Hi"}))
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	require.Equal(t, "C9:1.2", out.Output["thread"])
+	require.Equal(t, core.CommentSpec{Target: "C9", Marker: "inst/n/2", Body: "*orc* · planner\n\nHi"}, rc.got[0])
+	require.Equal(t, []string{"done", "failed"}, n.Ports(spec("x", nil)))
+	require.NotEmpty(t, n.Validate(spec("slack.create_thread", map[string]any{"body": "x"}), vc(t)), "channel is required")
+	rc.err = errors.New("boom")
+	_, err = n.Execute(ctx, intCtx(t, "github:org/api#1", nil), spec("slack.create_thread", map[string]any{"channel": "C9", "body": "x"}))
+	require.Error(t, err)
+}

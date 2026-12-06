@@ -30,7 +30,7 @@ flowchart TB
     DUR[durable<br/>DBOS on SQLite]
     ST[(store<br/>orc.db)]
     DSP[cp dispatcher + registry<br/>jobs, edge affinity]
-    INT[integration nodes<br/>github.* (pr, comment, labels, merge), jira.comment, slack.reply, repos.catalog]
+    INT[integration nodes<br/>github.* (pr, comment, labels, merge), jira.comment, slack.reply, slack.create_thread, repos.catalog]
   end
 
   subgraph edge[Edge: orc edge]
@@ -98,7 +98,7 @@ What matters for the design:
 
 - Every node leaves through a **port**, and `on` maps ports to the next node.
   Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
-  `jira.comment`, `slack.reply`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
+  `jira.comment`, `slack.reply`, `slack.create_thread`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
   the CP.
 - `orc validate` checks a workflow statically (keys, ids, ports,
   reachability, cycles through a `wait` or a budgeted node, `nodes.X`

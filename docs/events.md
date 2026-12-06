@@ -121,7 +121,7 @@ arrive by webhook only.
 
 | Type | Extra `data` | Actor |
 | --- | --- | --- |
-| `slack.thread_started` | `history`: earlier messages of the thread (`ts`, `user`, `email`, `text`, `bot`) | the author of the first message mentioning the bot |
+| `slack.thread_started` | `history`: the messages before the starting one, empty for a top-level ping (`ts`, `user`, `email`, `text`, `bot`) | the author of the first message mentioning the bot |
 | `slack.thread_message_added` | none | the author, for every message of the thread, including the one that started it |
 
 `slack.thread_started` is emitted once per thread; a later ping in that thread

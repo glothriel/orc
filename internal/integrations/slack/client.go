@@ -212,10 +212,14 @@ func (c *Client) email(ctx context.Context, user string) (string, error) {
 	return res.User.Profile.Email, nil
 }
 
-// postMessage posts text into a thread; meta may be nil. It returns the ts
+// postMessage posts text into a thread, or into the channel when threadTS
+// is empty; meta may be nil. It returns the ts
 // of the new message.
 func (c *Client) postMessage(ctx context.Context, channel, threadTS, text string, meta *metadata) (string, error) {
-	in := map[string]any{"channel": channel, "thread_ts": threadTS, "text": text}
+	in := map[string]any{"channel": channel, "text": text}
+	if threadTS != "" {
+		in["thread_ts"] = threadTS
+	}
 	if meta != nil {
 		in["metadata"] = meta
 	}
@@ -227,3 +231,33 @@ func (c *Client) postMessage(ctx context.Context, channel, threadTS, text string
 	}
 	return res.TS, nil
 }
+
+// history lists the top-level messages of a channel with their metadata,
+// newest first, over at most historyPages pages.
+func (c *Client) history(ctx context.Context, channel string) ([]message, error) {
+	var all []message
+	cursor := ""
+	for range historyPages {
+		q := url.Values{"channel": {channel}, "limit": {"200"}, "include_all_metadata": {"true"}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var res struct {
+			Messages []message `json:"messages"`
+			Meta     struct {
+				NextCursor string `json:"next_cursor"`
+			} `json:"response_metadata"`
+		}
+		if err := c.do(ctx, http.MethodGet, "conversations.history", q, nil, &res); err != nil {
+			return nil, err
+		}
+		all = append(all, res.Messages...)
+		if res.Meta.NextCursor == "" || len(res.Messages) == 0 {
+			break
+		}
+		cursor = res.Meta.NextCursor
+	}
+	return all, nil
+}
+
+const historyPages = 5
