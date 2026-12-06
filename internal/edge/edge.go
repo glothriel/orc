@@ -44,8 +44,11 @@ type Deps struct {
 	Client     core.CPClient
 	Handlers   core.Lookup[core.JobHandler]
 	Workspaces core.Workspaces
-	Clock      core.Clock
-	Logger     *slog.Logger
+	// Sandboxes, when set, gets a lease for every job (BeginJob) and its
+	// waits reported as "sandbox" progress events.
+	Sandboxes core.WorkflowRunSandboxes
+	Clock     core.Clock
+	Logger    *slog.Logger
 }
 
 // Edge runs jobs sent by the control plane.
@@ -238,6 +241,15 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 	if !ok {
 		return errorResult(fmt.Errorf("no handler for job kind %q", job.Kind))
 	}
+	snk := &sink{e: e, jobID: job.ID}
+	if e.d.Sandboxes != nil {
+		var end func()
+		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.WorkflowRunID)
+		defer end()
+		ctx = core.WithSandboxState(ctx, func(state string) {
+			_ = snk.Emit(ctx, "sandbox", map[string]any{"state": state})
+		})
+	}
 	var ws core.WorkspaceDir
 	if len(job.Workspace.Repos) > 0 {
 		dir, release, err := e.d.Workspaces.Acquire(ctx, job.WorkflowRunID, job.Workspace)
@@ -247,7 +259,7 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 		defer release()
 		ws = dir
 	}
-	res, err := h.Handle(ctx, job, ws, &sink{e: e, jobID: job.ID})
+	res, err := h.Handle(ctx, job, ws, snk)
 	if err != nil {
 		return errorResult(err)
 	}

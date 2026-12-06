@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net"
 	"net/http"
@@ -106,6 +108,41 @@ type WorkflowRunSandboxes interface {
 	// Release destroys the workflow run's sandbox (nothing when it has none);
 	// later calls for the workflow run fail with ErrReleased.
 	Release(ctx context.Context, workflowRunID string) error
+	// BeginJob marks the use of the workflow run's sandbox by a job: the
+	// returned context carries a lease that the first Sandbox or Exec call
+	// with it takes (waking the sandbox, waiting for a slot when the edge
+	// runs too many), and the sandbox stays awake until end is called.
+	// A sandbox sleeps only some time after its last lease ended.
+	BeginJob(ctx context.Context, workflowRunID string) (jobCtx context.Context, end func())
+}
+
+// SandboxStateWaiting and SandboxStateWaking are the states a job's sandbox
+// state hook gets: the job waits for a slot, or wakes a sleeping sandbox.
+const (
+	SandboxStateWaiting = "waiting"
+	SandboxStateWaking  = "waking"
+)
+
+type sandboxStateKey struct{}
+
+// WithSandboxState returns a context whose jobs report what they wait for
+// (SandboxStateWaiting, SandboxStateWaking) to fn.
+func WithSandboxState(ctx context.Context, fn func(state string)) context.Context {
+	return context.WithValue(ctx, sandboxStateKey{}, fn)
+}
+
+// SandboxState reports state to the hook of ctx (WithSandboxState), if any.
+func SandboxState(ctx context.Context, state string) {
+	if fn, ok := ctx.Value(sandboxStateKey{}).(func(string)); ok && fn != nil {
+		fn(state)
+	}
+}
+
+// WorkflowRunSandboxID names the sandbox of a workflow run: workflow run IDs are
+// long and carry characters drivers do not take.
+func WorkflowRunSandboxID(workflowRunID string) string {
+	sum := sha256.Sum256([]byte(workflowRunID))
+	return "inst-" + hex.EncodeToString(sum[:8])
 }
 
 // SandboxAccess is what the commands of a grant may do through the

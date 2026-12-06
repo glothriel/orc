@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/urfave/cli/v2"
 
@@ -27,7 +28,13 @@ import (
 type sandboxConfig struct {
 	// Driver is host (a process of the edge's user; the default) or
 	// firecracker (a microVM).
-	Driver      string            `yaml:"driver"`
+	Driver string `yaml:"driver"`
+	// MaxRunning bounds the sandboxes awake at once (default max_jobs); jobs
+	// beyond it wait.
+	MaxRunning int `yaml:"max_running"`
+	// SleepAfter is how long a sandbox stays awake after its last job
+	// (default 5m); then it sleeps.
+	SleepAfter  time.Duration     `yaml:"sleep_after"`
 	Services    []string          `yaml:"services"`
 	Firecracker firecrackerConfig `yaml:"firecracker"`
 }
