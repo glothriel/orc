@@ -20,6 +20,16 @@ const PortInterrupted = "interrupted"
 // Interrupt is the message of TopicInterrupt.
 type Interrupt struct {
 	At time.Time
+	// Cause is the event that caused the interrupt; nil for a manual one.
+	Cause *InterruptCause `json:",omitempty"`
+}
+
+// InterruptCause is the event that interrupted a workflow run.
+type InterruptCause struct {
+	Type      string
+	Subject   string
+	DedupeKey string
+	Actor     string
 }
 
 // ExecContext is everything a node type needs to execute one node run.
