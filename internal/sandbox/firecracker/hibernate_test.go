@@ -34,7 +34,8 @@ esac
 	require.NoError(t, os.WriteFile(docker, []byte(script), 0o700)) //nolint:gosec // test script
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "inst-a"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "inst-a", "disk.ext4"), nil, 0o600))
-	d := firecracker.New(firecracker.Config{Root: root, Sockets: socks, Docker: docker, SleepMode: firecracker.SleepHibernate})
+	d := firecracker.New(firecracker.Config{Root: root, Sockets: socks, Docker: docker, SleepMode: firecracker.SleepHibernate,
+		FreeDisk: func(string) (uint64, uint64, error) { return 1 << 40, 1 << 41, nil }})
 	sb, err := d.Attach(context.Background(), core.SandboxSpec{ID: "inst-a"})
 	require.NoError(t, err)
 	sl, ok := sb.(core.Sleeper)
