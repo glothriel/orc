@@ -172,6 +172,37 @@ trigger:
   match: { label: agent, author: humans }
 ```
 
+## Events and `interrupt`
+
+A workflow may list events in a top-level `interrupt` (see
+[workflows.md](workflows.md#interrupt)). The router handles an event in this order:
+
+1. **Interrupts.** For each workflow whose `interrupt.event` has an entry of
+   the event's type whose `match` fits, every running workflow run of that
+   workflow **with the event's subject** is interrupted, as by
+   `orc interrupt`: the node run in progress leaves through `interrupted`.
+   The event is recorded as the cause (type, subject, dedupe key, actor).
+2. **Subscriptions.** The event goes to the waits of the other workflow runs.
+   A workflow run it interrupted gets nothing, so the interrupt wins over a
+   `wait` on the same event: it is neither pending nor consumed.
+3. **Triggers.**
+
+Only the latest loaded definition of a workflow decides. A directed event
+(`chat.feedback`) interrupts nothing, and an already ended workflow run is
+skipped. If interrupting fails, the event is routed again later.
+
+The actor is filtered only by `match`, with no default: `author: humans` skips
+closes by orc's bot token. A close that orc causes through a person's token
+(a person merges a pull request saying "closes #N") counts as a human close.
+
+```yaml
+interrupt:
+  event:
+    - { type: issue.closed, match: { author: humans } }
+```
+
+See [`examples/interrupt.yaml`](../examples/interrupt.yaml).
+
 ## Events and `wait`
 
 `wait` subscribes to a list of types, each with its own `match`, takes **one**
