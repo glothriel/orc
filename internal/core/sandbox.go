@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net"
 	"net/http"
@@ -13,10 +15,26 @@ import (
 // process on the host, a microVM, a system container.
 type SandboxDriver interface {
 	Create(ctx context.Context, spec SandboxSpec) (Sandbox, error)
-	// Sweep destroys every sandbox of the driver that is still there (an
-	// edge's sandboxes left by its previous process) and returns their
-	// IDs. Call it before creating any.
-	Sweep(ctx context.Context) ([]string, error)
+	// Recover cleans up after an edge's previous process: it stops what
+	// still runs, destroys the sandboxes that cannot be attached again and
+	// returns the IDs of the ones it keeps (sleeping, see Attach). Call it
+	// before creating any.
+	Recover(ctx context.Context) ([]string, error)
+	// Attach returns the sleeping sandbox of spec.ID that Recover kept, or
+	// ErrSandboxGone when the driver has none (spec.Services as in Create).
+	Attach(ctx context.Context, spec SandboxSpec) (Sandbox, error)
+}
+
+// Sleeper is a sandbox that can sleep: it uses no CPU or memory while it
+// sleeps and keeps its files. Not every sandbox is one (the host driver's
+// is not).
+type Sleeper interface {
+	// Sleep stops what runs in the sandbox, keeping its disk. A sandbox
+	// that sleeps cannot Exec until Wake.
+	Sleep(ctx context.Context) error
+	// Wake starts a sleeping sandbox again and returns once it serves
+	// commands.
+	Wake(ctx context.Context) error
 }
 
 // SandboxSpec describes a sandbox to create.
@@ -90,6 +108,43 @@ type WorkflowRunSandboxes interface {
 	// Release destroys the workflow run's sandbox (nothing when it has none);
 	// later calls for the workflow run fail with ErrReleased.
 	Release(ctx context.Context, workflowRunID string) error
+	// BeginJob marks the use of the workflow run's sandbox by a job: the
+	// returned context carries a lease that the first Sandbox or Exec call
+	// with it takes (waking the sandbox, waiting for a slot when the edge
+	// runs too many), and the sandbox stays awake until end is called.
+	// A sandbox sleeps only some time after its last lease ended.
+	BeginJob(ctx context.Context, workflowRunID string) (jobCtx context.Context, end func())
+}
+
+// SandboxStateWaiting and SandboxStateWaking are the states a job's sandbox
+// state hook gets: the job waits for a slot, or wakes a sleeping sandbox.
+const (
+	SandboxStateWaiting = "waiting"
+	SandboxStateWaking  = "waking"
+)
+
+type sandboxStateKey struct{}
+
+// WithSandboxState returns a context whose jobs report what they wait for
+// (SandboxStateWaiting, SandboxStateWaking) to fn, with a reason when the
+// wait has one (a declined wake: ErrNoDiskSpace).
+func WithSandboxState(ctx context.Context, fn func(state, reason string)) context.Context {
+	return context.WithValue(ctx, sandboxStateKey{}, fn)
+}
+
+// SandboxState reports state and its reason (may be empty) to the hook of
+// ctx (WithSandboxState), if any.
+func SandboxState(ctx context.Context, state, reason string) {
+	if fn, ok := ctx.Value(sandboxStateKey{}).(func(string, string)); ok && fn != nil {
+		fn(state, reason)
+	}
+}
+
+// WorkflowRunSandboxID names the sandbox of a workflow run: workflow run IDs are
+// long and carry characters drivers do not take.
+func WorkflowRunSandboxID(workflowRunID string) string {
+	sum := sha256.Sum256([]byte(workflowRunID))
+	return "inst-" + hex.EncodeToString(sum[:8])
 }
 
 // SandboxAccess is what the commands of a grant may do through the

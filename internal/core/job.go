@@ -105,6 +105,9 @@ type EdgeInfo struct {
 	Connected  bool
 	ActiveJobs int
 	LastSeen   time.Time
+	// Sandboxes are the IDs of the sandboxes the edge kept from an earlier
+	// process (set in the registration only).
+	Sandboxes []string
 }
 
 // ResultContract is the decision contract of an agent job.

@@ -32,6 +32,9 @@ type CPMessage struct {
 	Job           *Job
 	Cancel        string
 	FeedbackReply *FeedbackReply
+	// DestroySandboxes are IDs of kept sandboxes whose workflow run is not
+	// running: the edge destroys them.
+	DestroySandboxes []string
 }
 
 // EdgeHandler receives edge connections on the CP side.

@@ -111,7 +111,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	// projection stores publish their changes for the UI (SSE)
 	hub := cp.NewHub()
 	pub := cp.NewPublishing(hub, logger)
-	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
+	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), WorkflowRuns: db.WorkflowRuns(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
 	central := manifests.NewDir(cpCfg.ManifestsDir)
 	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
 	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
@@ -180,25 +180,40 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	// the sandboxes of an earlier process of this edge: their workflow runs'
-	// jobs start over in new ones
-	swept, err := driver.Sweep(ctx)
+	// the sandboxes of an earlier process of this edge: the driver destroys
+	// or keeps them
+	recovered, err := driver.Recover(ctx)
 	if err != nil {
-		return fmt.Errorf("sandbox sweep: %w", err)
+		return fmt.Errorf("sandbox recover: %w", err)
 	}
-	if len(swept) > 0 {
-		logger.Info("destroyed sandboxes of an earlier edge process", "sandboxes", swept)
+	if len(recovered) > 0 {
+		logger.Info("recovered sandboxes of an earlier edge process", "sandboxes", recovered)
 	}
+	maxJobs := edgeCfg.MaxJobs
+	if maxJobs <= 0 {
+		maxJobs = edge.DefaultMaxJobs
+	}
+	maxRunning := edgeCfg.Sandbox.MaxRunning
+	if maxRunning <= 0 {
+		maxRunning = maxJobs
+	}
+	sleepAfter := edgeCfg.Sandbox.SleepAfter
+	if sleepAfter <= 0 {
+		sleepAfter = edge.DefaultSleepAfter
+	}
+	logger.Info("sandbox pool", "max_jobs", maxJobs, "max_running", maxRunning, "sleep_after", sleepAfter)
+	clock := sys.NewClock()
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
-		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger})
+		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger},
+		edge.PoolConfig{MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
 	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
-		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: sys.NewClock(), Logger: logger})
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered},
+		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
 	return nil

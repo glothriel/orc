@@ -4,6 +4,11 @@ import "errors"
 
 // Domain error sentinels. Wrap them with fmt.Errorf("...: %w", err).
 var (
+	// ErrSandboxGone means the driver has no sandbox of that ID (to attach).
+	ErrSandboxGone = errors.New("sandbox gone")
+	// ErrNoDiskSpace means an operation was declined because it would leave
+	// less free disk than sandbox.min_free_disk.
+	ErrNoDiskSpace = errors.New("not enough free disk space")
 	// ErrBudgetExhausted means a node budget reached its maximum.
 	ErrBudgetExhausted = errors.New("budget exhausted")
 	// ErrNondeterminism means a replay diverged from the recorded journal.

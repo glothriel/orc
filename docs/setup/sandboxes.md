@@ -48,7 +48,8 @@ sandbox:
 
 Nothing to set up. Optional `sandbox: { driver: host, services: [...] }`. Sandbox
 directories live under `<root>/sandboxes`; an edge restart removes those left
-by an earlier process.
+by an earlier process. Host sandboxes never sleep and do not count against
+`sandbox.max_running`.
 
 Host requirements: as [`dev.md`](dev.md): `git`, the agent; no Docker,
 `/dev/kvm`, user namespaces or root.
@@ -153,8 +154,37 @@ image with `--device /dev/kvm`, `--device /dev/net/tun` and `--cap-add
 NET_ADMIN`; the edge reaches the VM only over vsock, and the gateway listens
 only on sockets in a private directory. The VM has NAT for `docker pull`:
 public hosts are reachable, private repositories and the model APIs need the
-CP's credentials. An edge restart destroys the sandboxes (containers, disks,
-sockets) and with them workspaces; the next job clones again.
+CP's credentials.
+
+### Sleeping
+
+A sandbox is awake while a job of its workflow run uses it and for
+`sandbox.sleep_after` (default `5m`) after the last one; then it sleeps. Only
+`workspace.release`, at the end of the workflow run, removes it.
+
+- `sandbox.sleep_mode: stop` (default) stops the VM and keeps the writable disk
+  (vdb): the workspace and everything on vdb survive. Processes are lost,
+  including containers that were running; they must be started again.
+- `sandbox.sleep_mode: hibernate` also writes a memory snapshot, so processes
+  survive. The snapshot takes the VM's memory in disk space and is deleted on wake.
+- The next job of the workflow run wakes the sandbox. Sending a chat message to
+  an agent whose sandbox sleeps wakes it too (the web UI shows `waking sandbox`);
+  reading a chat needs no VM.
+- `sandbox.max_running` (default `max_jobs`) bounds the awake sandboxes. A job
+  that needs a sleeping sandbox waits in a FIFO queue, with no timeout, until a
+  sandbox's grace period ends or a workflow run is released; the job shows
+  `waiting for a sandbox`. A full pool never puts a sandbox to sleep early.
+- Sleeping sandboxes survive an edge restart: the edge stops leftover VMs and
+  re-attaches a sandbox on first use. When an edge connects, the control plane
+  compares the sandboxes it kept with its running workflow runs and tells it to
+  destroy the others (orphan cleanup).
+- Disk guard: creating a VM, waking one and writing a snapshot are declined
+  when they would leave less free disk than `sandbox.min_free_disk` (default:
+  the smaller of a tenth of the partition and `5GiB`). A declined wake or
+  creation stays queued and retries every 30s, showing the reason; a hibernate
+  that would leave too little becomes a stop.
+
+Keys: [`../configuration.md`](../configuration.md).
 
 Host requirements:
 
