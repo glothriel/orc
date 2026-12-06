@@ -150,3 +150,29 @@ func TestChatHandler(t *testing.T) {
 		require.ErrorContains(t, err, "agent died")
 	})
 }
+
+// wakingSandboxes reports a wake-up the way the pool does when the
+// chat's sandbox sleeps.
+type wakingSandboxes struct{ *fakeSandboxes }
+
+func (w wakingSandboxes) Sandbox(ctx context.Context, id string) (core.ServiceSandbox, error) {
+	core.SandboxState(ctx, core.SandboxStateWaking)
+	return w.fakeSandboxes.Sandbox(ctx, id)
+}
+
+func TestChatWakesSleepingSandbox(t *testing.T) {
+	var states []string
+	ctx := core.WithSandboxState(context.Background(), func(s string) { states = append(states, s) })
+	ctrl := gomock.NewController(t)
+	agent, session := mocks.NewMockAgents(ctrl), mocks.NewMockAgentSession(ctrl)
+	agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(session, nil)
+	session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	session.EXPECT().ID().Return("s")
+	session.EXPECT().Close().Return(nil)
+	sbs := wakingSandboxes{newFakeSandboxes()}
+	res, err := handlers.NewChat(agent, sbs, &chatTools{}, &chatSnaps{}, &feedback{}).Handle(ctx,
+		chatJob(handlers.ChatParams{ChatID: "c", WorkflowRunID: "i", Agent: "claude", SessionID: "s", Text: "hi"}), core.WorkspaceDir{}, &recordingSink{})
+	require.NoError(t, err)
+	require.Equal(t, core.JobOK, res.Status)
+	require.Equal(t, []string{core.SandboxStateWaking}, states)
+}

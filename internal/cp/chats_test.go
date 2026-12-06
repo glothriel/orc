@@ -307,3 +307,16 @@ func TestChatStreams(t *testing.T) {
 		_ = resp.Body.Close()
 	}
 }
+
+// Reading a chat is served from the store: it needs no edge, so it starts
+// no sandbox on a sleeping one.
+func TestChatReadNeedsNoEdge(t *testing.T) {
+	f := newChatFixture(t)
+	var d cp.ChatDetail
+	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, &d))
+	require.False(t, f.registry.IsConnected("laptop"))
+	var got cp.ChatDetail
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+d.ID, "", &got))
+	require.Equal(t, d.ID, got.ID)
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", nil))
+}
