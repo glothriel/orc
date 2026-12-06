@@ -88,6 +88,7 @@ func edgeTests() map[string]func(*testing.T, transport) {
 		"cancel and errors":             testCancelAndErrors,
 		"reconnect":                     testReconnect,
 		"feedback round trip":           testFeedback,
+		"lease and sandbox event":       testLeaseAndSandboxEvent,
 	}
 }
 
@@ -328,4 +329,39 @@ func testFeedback(t *testing.T, tr transport) {
 	ccancel()
 	_, err = ed.SendFeedback(cctx, "chat/c/1", "add X")
 	require.Error(t, err)
+}
+
+// testLeaseAndSandboxEvent: a job runs under a lease of its workflow run's
+// sandbox, ended with the job, and what it waits for is a "sandbox" event.
+func testLeaseAndSandboxEvent(t *testing.T, tr transport) {
+	e := newEnv(t, tr)
+	sbs := mocks.NewMockWorkflowRunSandboxes(gomock.NewController(t))
+	ended := make(chan struct{})
+	sbs.EXPECT().BeginJob(gomock.Any(), "i").DoAndReturn(func(ctx context.Context, _ string) (context.Context, func()) {
+		return ctx, func() { close(ended) }
+	})
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, _ core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
+			core.SandboxState(ctx, core.SandboxStateWaiting)
+			select {
+			case <-ended:
+				t.Error("lease ended before the job")
+			default:
+			}
+			return core.JobResult{Status: core.JobOK, Port: "pass"}, nil
+		})
+	ed := edge.New(edge.Config{ID: "e1", Repos: []string{"org/api"}, Root: e.root},
+		edge.Deps{Client: e.tr.newClient(), Handlers: e.handlers, Workspaces: e.ws, Sandboxes: sbs, Clock: e.clock})
+	ctx, cancel := context.WithCancel(e.ctx)
+	done := make(chan struct{})
+	go func() { _ = ed.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	require.Equal(t, "e1", <-e.cp.connected)
+	e.send(testJob())
+	require.Equal(t, testJob().ID, e.cp.next(t).Accepted)
+	ev := e.cp.next(t).Event
+	require.Equal(t, "sandbox", ev.Kind)
+	require.JSONEq(t, `{"state":"waiting"}`, string(ev.Data))
+	require.Equal(t, core.JobOK, e.cp.result(t).Result.Status)
+	<-ended
 }

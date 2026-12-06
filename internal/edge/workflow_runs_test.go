@@ -11,6 +11,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/edge"
+	sysmem "orc/internal/sys/memory"
 )
 
 // countingSandboxes makes sandboxes and records their life.
@@ -52,6 +53,10 @@ func (c *countedSandbox) Destroy(context.Context) error {
 	return nil
 }
 
+func (c *countingSandboxes) Attach(context.Context, core.SandboxSpec) (core.ServiceSandbox, error) {
+	return nil, core.ErrSandboxGone
+}
+
 func (c *countingSandboxes) Create(_ context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -64,7 +69,7 @@ func (c *countingSandboxes) Create(_ context.Context, spec core.SandboxSpec) (co
 func TestWorkflowRunSandboxes(t *testing.T) {
 	ctx := context.Background()
 	drv := &countingSandboxes{}
-	is := edge.NewWorkflowRunSandboxes(drv)
+	is := edge.NewWorkflowRunSandboxes(drv, edge.PoolConfig{})
 
 	// the workflow run's jobs share one sandbox, also when they start at once
 	var wg sync.WaitGroup
@@ -83,7 +88,7 @@ func TestWorkflowRunSandboxes(t *testing.T) {
 	other, err := is.Sandbox(ctx, "demo/2")
 	require.NoError(t, err)
 	require.NotSame(t, got[0], other)
-	require.Equal(t, []string{edge.WorkflowRunSandboxID("demo/1"), edge.WorkflowRunSandboxID("demo/2")}, drv.created)
+	require.Equal(t, []string{core.WorkflowRunSandboxID("demo/1"), core.WorkflowRunSandboxID("demo/2")}, drv.created)
 	require.Regexp(t, `^inst-[0-9a-f]{16}$`, drv.created[0])
 
 	// release destroys it once; the workflow run gets no new one
@@ -106,7 +111,7 @@ func TestWorkflowRunSandboxes(t *testing.T) {
 func TestWorkflowRunExec(t *testing.T) {
 	ctx := context.Background()
 	drv := &countingSandboxes{}
-	is := edge.NewWorkflowRunSandboxes(drv)
+	is := edge.NewWorkflowRunSandboxes(drv, edge.PoolConfig{})
 	access := core.SandboxAccess{Job: "demo/1/push/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}}}
 	ex, done, err := is.Exec(ctx, "demo/1", access)
 	require.NoError(t, err)
@@ -135,4 +140,270 @@ func TestWorkflowRunExec(t *testing.T) {
 	require.NoError(t, is.Release(ctx, "demo/1"))
 	_, _, err = is.Exec(ctx, "demo/1", access)
 	require.ErrorIs(t, err, core.ErrReleased)
+}
+
+// sleepySandboxes makes sandboxes that sleep, and keeps some asleep as an
+// earlier process would have.
+type sleepySandboxes struct {
+	mu       sync.Mutex
+	kept     map[string]*sleepySandbox
+	made     map[string]*sleepySandbox
+	attached []string
+	created  []string
+	plain    bool // make sandboxes that cannot sleep
+}
+
+type sleepySandbox struct {
+	core.ServiceSandbox
+	mu        sync.Mutex
+	asleep    bool
+	sleeps    int
+	wakes     int
+	destroyed int
+}
+
+func (s *sleepySandbox) Sleep(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asleep = true
+	s.sleeps++
+	return nil
+}
+
+func (s *sleepySandbox) Wake(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asleep = false
+	s.wakes++
+	return nil
+}
+
+func (s *sleepySandbox) Destroy(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.destroyed++
+	return nil
+}
+
+func (s *sleepySandbox) state() (asleep bool, sleeps, wakes int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asleep, s.sleeps, s.wakes
+}
+
+// plainSandbox cannot sleep.
+type plainSandbox struct{ core.ServiceSandbox }
+
+func (d *sleepySandboxes) Create(_ context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.created = append(d.created, spec.ID)
+	if d.plain {
+		return plainSandbox{}, nil
+	}
+	sb := &sleepySandbox{}
+	if d.made == nil {
+		d.made = map[string]*sleepySandbox{}
+	}
+	d.made[spec.ID] = sb
+	return sb, nil
+}
+
+func (d *sleepySandboxes) Attach(_ context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	sb, ok := d.kept[spec.ID]
+	if !ok {
+		return nil, core.ErrSandboxGone
+	}
+	d.attached = append(d.attached, spec.ID)
+	return sb, nil
+}
+
+func poolEnv(drv *sleepySandboxes, max int) (*edge.WorkflowRunSandboxes, *sysmem.Clock) {
+	clock := sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	return edge.NewWorkflowRunSandboxes(drv, edge.PoolConfig{MaxRunning: max, SleepAfter: 5 * time.Minute, Clock: clock}), clock
+}
+
+// useAsync takes a lease and a sandbox of the workflow run in the background;
+// states reports the states the job went through.
+func useAsync(ctx context.Context, p *edge.WorkflowRunSandboxes, run string, states chan<- string) (done chan error, end func()) {
+	jctx, end := p.BeginJob(ctx, run)
+	jctx = core.WithSandboxState(jctx, func(s string) { states <- run + ":" + s })
+	done = make(chan error, 1)
+	go func() {
+		_, err := p.Sandbox(jctx, run)
+		done <- err
+	}()
+	return done, end
+}
+
+func waitDone(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("job did not get its sandbox")
+	}
+}
+
+func requirePending(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case <-done:
+		t.Fatal("job got a sandbox it should wait for")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// settle waits until n goroutines wait on the clock (grace timers).
+func settle(clock *sysmem.Clock, n int) { clock.BlockUntil(n) }
+
+func TestPoolSleepsAfterGraceAndWakes(t *testing.T) {
+	ctx := context.Background()
+	drv := &sleepySandboxes{}
+	p, clock := poolEnv(drv, 2)
+	jctx, end := p.BeginJob(ctx, "a")
+	_, err := p.Sandbox(jctx, "a")
+	require.NoError(t, err)
+	sb := drv.made[core.WorkflowRunSandboxID("a")]
+
+	clock.Advance(time.Hour)
+	asleep, sleeps, _ := sb.state()
+	require.False(t, asleep, "a sandbox with a lease never sleeps")
+	require.Zero(t, sleeps)
+
+	end()
+	settle(clock, 1)
+	clock.Advance(4 * time.Minute)
+	asleep, _, _ = sb.state()
+	require.False(t, asleep, "not before sleep_after since the last lease ended")
+	clock.Advance(time.Minute)
+	require.Eventually(t, func() bool { a, _, _ := sb.state(); return a }, 5*time.Second, time.Millisecond)
+
+	states := make(chan string, 4)
+	done, end2 := useAsync(ctx, p, "a", states)
+	waitDone(t, done)
+	defer end2()
+	asleep, _, wakes := sb.state()
+	require.False(t, asleep)
+	require.Equal(t, 1, wakes)
+	require.Equal(t, "a:waking", <-states)
+	require.Len(t, drv.created, 1, "the same sandbox, not a new one")
+}
+
+func TestPoolFullQueuesFIFOWithoutEarlyEviction(t *testing.T) {
+	ctx := context.Background()
+	drv := &sleepySandboxes{}
+	p, clock := poolEnv(drv, 1)
+	states := make(chan string, 8)
+	doneA, endA := useAsync(ctx, p, "a", states)
+	waitDone(t, doneA)
+	doneB, endB := useAsync(ctx, p, "b", states)
+	require.Equal(t, "b:waiting", <-states)
+	doneC, endC := useAsync(ctx, p, "c", states)
+	require.Equal(t, "c:waiting", <-states)
+	requirePending(t, doneB)
+
+	// a's job ends: b still waits for the grace period, no early eviction
+	endA()
+	settle(clock, 1)
+	clock.Advance(4 * time.Minute)
+	requirePending(t, doneB)
+	a := drv.made[core.WorkflowRunSandboxID("a")]
+	asleep, _, _ := a.state()
+	require.False(t, asleep)
+
+	clock.Advance(time.Minute)
+	waitDone(t, doneB) // first in the queue
+	requirePending(t, doneC)
+	asleep, _, _ = a.state()
+	require.True(t, asleep)
+
+	// releasing b's workflow run frees the slot at once
+	endB()
+	require.NoError(t, p.Release(ctx, "b"))
+	waitDone(t, doneC)
+	endC()
+}
+
+func TestPoolCancelledJobLeavesQueue(t *testing.T) {
+	ctx := context.Background()
+	drv := &sleepySandboxes{}
+	p, clock := poolEnv(drv, 1)
+	states := make(chan string, 8)
+	doneA, endA := useAsync(ctx, p, "a", states)
+	waitDone(t, doneA)
+
+	cctx, cancel := context.WithCancel(ctx)
+	jctx, endB := p.BeginJob(cctx, "b")
+	defer endB()
+	errB := make(chan error, 1)
+	go func() { _, err := p.Sandbox(jctx, "b"); errB <- err }()
+	requirePending(t, errB)
+	doneC, endC := useAsync(ctx, p, "c", states)
+	requirePending(t, doneC)
+	cancel()
+	require.ErrorIs(t, <-errB, context.Canceled)
+
+	endA()
+	settle(clock, 1)
+	clock.Advance(5 * time.Minute)
+	waitDone(t, doneC)
+	endC()
+	require.NotContains(t, drv.created, core.WorkflowRunSandboxID("b"), "the cancelled job made no sandbox")
+}
+
+func TestPoolReleaseOfWaitingRunEndsItsWait(t *testing.T) {
+	ctx := context.Background()
+	drv := &sleepySandboxes{}
+	p, _ := poolEnv(drv, 1)
+	states := make(chan string, 8)
+	doneA, _ := useAsync(ctx, p, "a", states)
+	waitDone(t, doneA)
+	doneB, _ := useAsync(ctx, p, "b", states)
+	requirePending(t, doneB)
+	require.NoError(t, p.Release(ctx, "b"))
+	require.ErrorIs(t, <-doneB, core.ErrReleased)
+}
+
+func TestPoolAttachesKeptSandboxAndReleasesByID(t *testing.T) {
+	ctx := context.Background()
+	kept := &sleepySandbox{asleep: true}
+	orphan := &sleepySandbox{asleep: true}
+	drv := &sleepySandboxes{kept: map[string]*sleepySandbox{
+		core.WorkflowRunSandboxID("a"): kept,
+		core.WorkflowRunSandboxID("b"): orphan,
+	}}
+	p, _ := poolEnv(drv, 2)
+	states := make(chan string, 4)
+	done, end := useAsync(ctx, p, "a", states)
+	waitDone(t, done)
+	defer end()
+	require.Equal(t, "a:waking", <-states)
+	asleep, _, wakes := kept.state()
+	require.False(t, asleep)
+	require.Equal(t, 1, wakes)
+	require.Empty(t, drv.created, "attached, not created")
+
+	// b was never opened by this process
+	require.NoError(t, p.Release(ctx, "b"))
+	require.Equal(t, 1, orphan.destroyed)
+	require.NoError(t, p.Release(ctx, "never-existed"))
+}
+
+func TestPoolIgnoresSandboxesThatCannotSleep(t *testing.T) {
+	ctx := context.Background()
+	drv := &sleepySandboxes{plain: true}
+	p, clock := poolEnv(drv, 1)
+	states := make(chan string, 4)
+	for _, run := range []string{"a", "b", "c"} {
+		done, end := useAsync(ctx, p, run, states)
+		waitDone(t, done)
+		defer end()
+	}
+	clock.Advance(time.Hour)
+	require.Empty(t, states, "no waiting, no waking")
+	require.Zero(t, clock.Waiters(), "no grace timers")
 }

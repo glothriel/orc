@@ -189,8 +189,23 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if len(recovered) > 0 {
 		logger.Info("recovered sandboxes of an earlier edge process", "sandboxes", recovered)
 	}
+	maxJobs := edgeCfg.MaxJobs
+	if maxJobs <= 0 {
+		maxJobs = edge.DefaultMaxJobs
+	}
+	maxRunning := edgeCfg.Sandbox.MaxRunning
+	if maxRunning <= 0 {
+		maxRunning = maxJobs
+	}
+	sleepAfter := edgeCfg.Sandbox.SleepAfter
+	if sleepAfter <= 0 {
+		sleepAfter = edge.DefaultSleepAfter
+	}
+	logger.Info("sandbox pool", "max_jobs", maxJobs, "max_running", maxRunning, "sleep_after", sleepAfter)
+	clock := sys.NewClock()
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
-		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger})
+		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger},
+		edge.PoolConfig{MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
 	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, edgeCfg, logger)
@@ -198,7 +213,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 		return err
 	}
 	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs},
-		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Clock: sys.NewClock(), Logger: logger})
+		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Clock: clock, Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
 	return nil
