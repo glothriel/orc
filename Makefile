@@ -30,7 +30,7 @@ test-integration:
 ## cover: line coverage per package with thresholds (85% core logic, 70% elsewhere),
 ## unit and integration tests together
 cover:
-	$(GO) test -tags integration -coverpkg=./internal/... -coverprofile=$(COVER_PROFILE) ./... > /dev/null
+	$(GO) test -tags integration -coverpkg=./internal/... -coverprofile=$(COVER_PROFILE) ./... > $(COVER_PROFILE).log 2>&1 || { cat $(COVER_PROFILE).log; exit 1; }
 	$(GO) run ./tools/covercheck -profile $(COVER_PROFILE)
 
 ## lint: golangci-lint (with the import rules of .golangci.yml) and eslint
