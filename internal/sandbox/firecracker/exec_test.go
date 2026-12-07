@@ -42,10 +42,24 @@ func fakeVsock(t *testing.T, dir string) {
 				_, _ = c.Write([]byte("OK 1073741824\n"))
 				// the host writes its request only after OK, so br holds
 				// nothing more than the CONNECT line
-				_ = serveExec(c)
+				_ = serveExec(c, testUser(t))
 			}()
 		}
 	}()
+}
+
+// testUser is the user running the tests, so no credential is set.
+func testUser(t *testing.T) *execUser {
+	t.Helper()
+	u, err := lookupExecUser(os.Getuid())
+	require.NoError(t, err)
+	return u
+}
+
+func TestLookupExecUserMissing(t *testing.T) {
+	_, err := lookupExecUser(4242424)
+	require.ErrorContains(t, err, "uid 4242424")
+	require.ErrorContains(t, err, "image contract")
 }
 
 func TestExecProtocol(t *testing.T) {

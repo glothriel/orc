@@ -14,7 +14,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"sort"
+	"strconv"
 	"sync"
 	"syscall"
 
@@ -24,13 +26,54 @@ import (
 // sandboxdEnv is the base environment of commands in the sandbox.
 var sandboxdEnv = []string{ //nolint:gochecknoglobals // constant list
 	"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-	"HOME=/root", "LANG=C.UTF-8", "TERM=dumb",
+	"LANG=C.UTF-8", "TERM=dumb",
+}
+
+// sandboxUID is the user every command of the sandbox runs as, the user
+// `orc` of the sandbox image.
+const sandboxUID = 1000
+
+// execUser is the user commands run as: its ids, groups and home.
+type execUser struct {
+	uid, gid uint32
+	groups   []uint32
+	name     string
+	home     string
+}
+
+// lookupExecUser reads the user with the given uid from the guest's passwd.
+func lookupExecUser(uid int) (*execUser, error) {
+	u, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		return nil, fmt.Errorf("the sandbox image has no user with uid %d (the image contract: user orc, uid 1000, home /home/orc, group docker, passwordless sudo): %w", uid, err)
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("gid %q of uid %d: %w", u.Gid, uid, err)
+	}
+	gids, err := u.GroupIds()
+	if err != nil {
+		return nil, fmt.Errorf("groups of uid %d: %w", uid, err)
+	}
+	eu := &execUser{uid: uint32(uid), gid: uint32(gid), name: u.Username, home: u.HomeDir} //nolint:gosec // uid is a small constant
+	for _, g := range gids {
+		n, err := strconv.ParseUint(g, 10, 32)
+		if err != nil {
+			return nil, fmt.Errorf("group %q of uid %d: %w", g, uid, err)
+		}
+		eu.groups = append(eu.groups, uint32(n))
+	}
+	return eu, nil
 }
 
 // ServeSandboxd is orc-sandboxd, run by the sandbox's init once dockerd is up:
 // it forwards the services of the kernel command line and runs the
 // host's commands until ctx is done.
 func ServeSandboxd(ctx context.Context, cmdline string, logger *slog.Logger) error {
+	eu, err := lookupExecUser(sandboxUID)
+	if err != nil {
+		return err
+	}
 	ports, err := parseForward(cmdline)
 	if err != nil {
 		return err
@@ -58,7 +101,7 @@ func ServeSandboxd(ctx context.Context, cmdline string, logger *slog.Logger) err
 			return err
 		}
 		go func() {
-			if err := serveExec(c); err != nil {
+			if err := serveExec(c, eu); err != nil {
 				logger.Warn("exec", "error", err)
 			}
 		}()
@@ -113,7 +156,7 @@ func pipe(a, b halfCloser) {
 }
 
 // serveExec runs one command of the host.
-func serveExec(c io.ReadWriteCloser) error {
+func serveExec(c io.ReadWriteCloser, eu *execUser) error {
 	defer func() { _ = c.Close() }()
 	br := bufio.NewReader(c)
 	line, err := br.ReadBytes('\n')
@@ -141,9 +184,9 @@ func serveExec(c io.ReadWriteCloser) error {
 	cmd := exec.Command(req.Args[0], req.Args[1:]...) //nolint:gosec // the host's command
 	cmd.Dir = req.Dir
 	if cmd.Dir == "" {
-		cmd.Dir = "/root"
+		cmd.Dir = eu.home
 	}
-	cmd.Env = append([]string(nil), sandboxdEnv...)
+	cmd.Env = append([]string{"HOME=" + eu.home, "USER=" + eu.name, "LOGNAME=" + eu.name}, sandboxdEnv...)
 	keys := make([]string, 0, len(req.Env))
 	for k := range req.Env {
 		keys = append(keys, k)
@@ -153,6 +196,9 @@ func serveExec(c io.ReadWriteCloser) error {
 		cmd.Env = append(cmd.Env, k+"="+req.Env[k])
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if uint32(os.Getuid()) != eu.uid || uint32(os.Getgid()) != eu.gid { //nolint:gosec // ids fit
+		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: eu.uid, Gid: eu.gid, Groups: eu.groups}
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return fmt.Errorf("exec: %w", err)
