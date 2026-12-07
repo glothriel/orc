@@ -64,7 +64,7 @@ func TestVM(t *testing.T) {
 
 	var out bytes.Buffer
 	code, err := sb.Exec(ctx, core.SandboxExec{
-		Args:   []string{"bash", "-c", `set -e; uname -r; cat | curl -sS --data-binary @- http://` + addr + `/; echo; date +%Y; docker info --format '{{.ServerVersion}}' >/dev/null && echo docker-ok`},
+		Args:   []string{"bash", "-c", `set -e; uname -r; cat | curl -sS --data-binary @- http://` + addr + `/; echo; date +%Y; docker info --format '{{.ServerVersion}}' >/dev/null 2>&1 && echo docker-ok`},
 		Stdin:  bytes.NewBufferString("from stdin"),
 		Stdout: &out, Stderr: &out,
 	})
