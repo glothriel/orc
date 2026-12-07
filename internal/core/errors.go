@@ -1,6 +1,9 @@
 package core
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Domain error sentinels. Wrap them with fmt.Errorf("...: %w", err).
 var (
@@ -55,3 +58,32 @@ var (
 	// workflow run ended).
 	ErrReleased = errors.New("the workflow run's sandbox was released")
 )
+
+// RateLimitError means an agent hit a usage or rate limit. A
+// core.AgentSession whose agent is limited returns Prompt errors wrapping it
+// (errors.As), whatever the agent or protocol.
+type RateLimitError struct {
+	// ResetsAt is when the limit resets; zero when unknown.
+	ResetsAt time.Time
+	// Type names the limit (for example "five_hour"); empty when unknown.
+	Type string
+	// Err is the underlying error.
+	Err error
+}
+
+func (e *RateLimitError) Error() string {
+	s := "agent limit reached"
+	if e.Type != "" {
+		s += " (" + e.Type + ")"
+	}
+	if !e.ResetsAt.IsZero() {
+		s += ", resets at " + e.ResetsAt.UTC().Format(time.RFC3339)
+	}
+	if e.Err != nil {
+		s += ": " + e.Err.Error()
+	}
+	return s
+}
+
+// Unwrap returns the cause.
+func (e *RateLimitError) Unwrap() error { return e.Err }
