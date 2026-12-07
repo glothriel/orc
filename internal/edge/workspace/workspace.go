@@ -33,6 +33,7 @@ type ManifestParser func(src []byte) (core.RepoManifest, error)
 type Git struct {
 	sandboxes core.WorkflowRunSandboxes
 	gitURL    string
+	identity  Identity
 	parse     ManifestParser
 	mu        sync.Mutex
 	locks     map[string]chan struct{}
@@ -42,11 +43,14 @@ type Git struct {
 
 var _ core.Workspaces = (*Git)(nil)
 
+// Identity is the author and committer of every commit made in a workspace.
+type Identity struct{ Name, Email string }
+
 // New returns a workspace manager in the workflow runs' sandboxes; gitURL is
 // a template with {repo} (e.g. https://github.com/{repo}.git, which the
 // sandbox's git service carries to the control plane).
-func New(sandboxes core.WorkflowRunSandboxes, gitURL string, parse ManifestParser) *Git {
-	return &Git{sandboxes: sandboxes, gitURL: gitURL, parse: parse,
+func New(sandboxes core.WorkflowRunSandboxes, gitURL string, identity Identity, parse ManifestParser) *Git {
+	return &Git{sandboxes: sandboxes, gitURL: gitURL, identity: identity, parse: parse,
 		locks: map[string]chan struct{}{}, repoMu: map[string]*sync.Mutex{}, roots: map[string]string{}}
 }
 
@@ -356,6 +360,11 @@ func (w *inst) sync(ctx context.Context, repo string) (string, error) {
 	}
 	if _, err := w.git(ctx, bare, "fetch", "--prune", "origin"); err != nil {
 		return "", err
+	}
+	for k, v := range map[string]string{"user.name": w.g.identity.Name, "user.email": w.g.identity.Email} {
+		if _, err := w.git(ctx, bare, "config", k, v); err != nil {
+			return "", err
+		}
 	}
 	if !w.hasRef(ctx, bare, originHead) {
 		if _, err := w.git(ctx, bare, "remote", "set-head", "origin", "--auto"); err != nil {

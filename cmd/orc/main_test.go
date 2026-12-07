@@ -361,3 +361,23 @@ func TestAPIConfigProxy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &proxyConfig{EmailHeader: "X-E", GroupsHeader: "X-G", Emails: []string{"a@x.io"}, Groups: []string{"g"}}, loaded.Auth.Proxy)
 }
+
+func TestEdgeConfigGitIdentity(t *testing.T) {
+	for _, tc := range []struct{ in, name, email string }{
+		{"", "orc", "orc@localhost"},
+		{"git_identity: {name: n, email: e@x}\n", "n", "e@x"},
+	} {
+		path := filepath.Join(t.TempDir(), "edge.yaml")
+		require.NoError(t, os.WriteFile(path, []byte("id: e\n"+tc.in), 0o600))
+		c, err := loadEdgeConfig(path)
+		require.NoError(t, err)
+		require.Equal(t, tc.name, c.GitIdentity.Name)
+		require.Equal(t, tc.email, c.GitIdentity.Email)
+	}
+	for _, in := range []string{"git_identity: {name: n}\n", "git_identity: {email: e@x}\n"} {
+		path := filepath.Join(t.TempDir(), "edge.yaml")
+		require.NoError(t, os.WriteFile(path, []byte("id: e\n"+in), 0o600))
+		_, err := loadEdgeConfig(path)
+		require.ErrorContains(t, err, "git_identity")
+	}
+}
