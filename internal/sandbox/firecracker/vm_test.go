@@ -79,6 +79,17 @@ func TestVM(t *testing.T) {
 	require.Contains(t, lines, "host got: from stdin")
 	require.Contains(t, lines, time.Now().Format("2006"), "the sandbox has the host's time")
 	require.Contains(t, lines, "docker-ok")
+
+	// commands run as the unprivileged user orc
+	out.Reset()
+	code, err = sb.Exec(ctx, core.SandboxExec{
+		Args: []string{"bash", "-c", `set -e; echo "$(id -u):$(id -g)"; echo "$HOME"; pwd; id -nG | tr ' ' '\n' | grep -x docker;
+sudo -n true; docker info >/dev/null; touch /home/orc/w; echo seeded-owner:$(stat -c %u:%g /home/orc)`},
+		Stdout: &out, Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	require.Equal(t, 0, code, out.String())
+	require.Equal(t, "1000:1000\n/home/orc\n/home/orc\ndocker\nseeded-owner:1000:1000\n", out.String())
 }
 
 // TestVMHibernate: a process started before a hibernate still runs after the

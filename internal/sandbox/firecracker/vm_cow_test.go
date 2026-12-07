@@ -70,9 +70,9 @@ func TestCopyOnWrite(t *testing.T) {
 	a, b := sbs[0], sbs[1]
 
 	// writes on the overlay root and in the work dir stay in their VM
-	run(t, ctx, a, "echo from-a > /etc/cow-marker; echo from-a > /root/cow-marker")
-	require.Equal(t, "from-a", strings.TrimSpace(run(t, ctx, a, "cat /etc/cow-marker /root/cow-marker | sort -u")))
-	require.Equal(t, "none", strings.TrimSpace(run(t, ctx, b, "ls /etc/cow-marker /root/cow-marker >/dev/null 2>&1 && echo found || echo none")))
+	run(t, ctx, a, "echo from-a > /etc/cow-marker; echo from-a > /home/orc/cow-marker")
+	require.Equal(t, "from-a", strings.TrimSpace(run(t, ctx, a, "cat /etc/cow-marker /home/orc/cow-marker | sort -u")))
+	require.Equal(t, "none", strings.TrimSpace(run(t, ctx, b, "ls /etc/cow-marker /home/orc/cow-marker >/dev/null 2>&1 && echo found || echo none")))
 
 	// docker works in both sandboxes
 	for _, sb := range sbs {
