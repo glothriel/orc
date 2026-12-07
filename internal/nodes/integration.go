@@ -121,7 +121,72 @@ func str(m map[string]any, k string) string {
 	}
 }
 
-// prTarget resolves "org/repo#12", "#12" or 12 against the workspace repo.
+// onlyWritableRepo returns the only writable repository of a rendered
+// workspace: repo/branch/from counts as one repository next to every entry
+// of repos. Leniently: string entries and a top-level mode: read-only are
+// read-only, malformed entries are skipped, a missing branch is allowed,
+// the same repository twice counts once. With none or several writable
+// repositories there is no default.
+func onlyWritableRepo(ws map[string]any) (core.RepoRef, bool) {
+	if ws["mode"] == "read-only" {
+		return core.RepoRef{}, false
+	}
+	var found []core.RepoRef
+	add := func(r core.RepoRef) {
+		for _, f := range found {
+			if f.Repo == r.Repo {
+				return
+			}
+		}
+		found = append(found, r)
+	}
+	if repo, ok := ws["repo"].(string); ok && repo != "" {
+		branch, _ := ws["branch"].(string)
+		from, _ := ws["from"].(string)
+		add(core.RepoRef{Repo: repo, Branch: branch, From: from})
+	}
+	list, _ := ws["repos"].([]any)
+	for _, e := range list {
+		m, ok := e.(map[string]any)
+		if !ok {
+			continue
+		}
+		var ref core.RepoRef
+		valid := true
+		for k, val := range m {
+			s, ok := val.(string)
+			if !ok {
+				valid = false
+				break
+			}
+			switch k {
+			case "repo":
+				ref.Repo = s
+			case "branch":
+				ref.Branch = s
+			case "from":
+				ref.From = s
+			case "mode":
+				if s != "read-only" {
+					valid = false
+				}
+				ref.ReadOnly = true
+			default:
+				valid = false
+			}
+		}
+		if valid && ref.Repo != "" && !ref.ReadOnly {
+			add(ref)
+		}
+	}
+	if len(found) != 1 {
+		return core.RepoRef{}, false
+	}
+	return found[0], true
+}
+
+// prTarget resolves "org/repo#12", "#12" or 12 against wsRepo, the only
+// writable repository of the workspace.
 func prTarget(v any, wsRepo string) (string, int, error) {
 	s := strings.TrimPrefix(str(map[string]any{"v": v}, "v"), "#")
 	repo, num, ok := strings.Cut(s, "#")
@@ -130,7 +195,7 @@ func prTarget(v any, wsRepo string) (string, int, error) {
 	}
 	n, err := strconv.Atoi(num)
 	if err != nil || n <= 0 || repo == "" {
-		return "", 0, fmt.Errorf("pull request %v: expected org/repo#N or a number with workspace.repo", v)
+		return "", 0, fmt.Errorf("pull request %v: expected org/repo#N or a number with the workspace's only writable repository", v)
 	}
 	return repo, n, nil
 }
@@ -185,4 +250,11 @@ func subjectID(subject, source string) string {
 		return ""
 	}
 	return id
+}
+
+// wsDefault is the only writable repository of the workspace, or the zero
+// RepoRef.
+func wsDefault(ws map[string]any) core.RepoRef {
+	r, _ := onlyWritableRepo(ws)
+	return r
 }

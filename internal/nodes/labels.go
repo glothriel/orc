@@ -67,7 +67,7 @@ func (n *GitHubLabels) Execute(ctx context.Context, x core.ExecContext, spec cor
 		key = "pr"
 	}
 	target := strings.TrimPrefix(str(attrs, key), "github:")
-	repo, num, err := prTarget(target, str(ws, "repo"))
+	repo, num, err := prTarget(target, wsDefault(ws).Repo)
 	if err != nil {
 		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 	}

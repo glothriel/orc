@@ -314,3 +314,50 @@ func TestSlackCreateThreadExecute(t *testing.T) {
 	_, err = n.Execute(ctx, intCtx(t, "github:org/api#1", nil), spec("slack.create_thread", map[string]any{"channel": "C9", "body": "x"}))
 	require.Error(t, err)
 }
+
+func TestGitHubNodesDefaultRepository(t *testing.T) {
+	ctx := context.Background()
+	rw := func(r string) map[string]any { return map[string]any{"repo": r, "branch": "b-" + r[4:], "from": "f"} }
+	for name, tc := range map[string]struct {
+		ws       map[string]any
+		repo     string // "" = no default
+		head     string
+		base     string
+		noBranch bool
+	}{
+		"repo/branch/from":      {map[string]any{"repo": "org/api", "branch": "b", "from": "f"}, "org/api", "b", "f", false},
+		"repo/branch, manifest": {map[string]any{"repo": "org/api", "branch": "b"}, "org/api", "b", "develop", false},
+		"one writable entry":    {map[string]any{"repos": []any{rw("org/api")}}, "org/api", "b-api", "f", false},
+		"entry among read-only": {map[string]any{"repos": []any{"org/web", rw("org/api"), map[string]any{"repo": "org/docs", "mode": "read-only"}}}, "org/api", "b-api", "f", false},
+		"repo plus read-only":   {map[string]any{"repo": "org/api", "branch": "b", "repos": []any{"org/web"}}, "org/api", "b", "develop", false},
+		"no branch":             {map[string]any{"repo": "org/api"}, "org/api", "", "", true},
+		"workspace read-only":   {map[string]any{"mode": "read-only", "repo": "org/api", "branch": "b"}, "", "", "", false},
+		"zero writable":         {map[string]any{"repos": []any{"org/api"}}, "", "", "", false},
+		"two writable":          {map[string]any{"repos": []any{rw("org/api"), rw("org/web")}}, "", "", "", false},
+		"repo plus writable":    {map[string]any{"repo": "org/api", "branch": "b", "repos": []any{rw("org/web")}}, "", "", "", false},
+		"malformed skipped":     {map[string]any{"repos": []any{rw("org/api"), 3, map[string]any{"repo": 1}}}, "org/api", "b-api", "f", false},
+	} {
+		f := newIntFixture()
+		pr := nodes.NewGitHubPR(f.gh, f.gh, nil, parseManifest)
+		out, err := pr.Execute(ctx, intCtx(t, "", tc.ws), spec("github.pr", nil))
+		if tc.repo == "" || tc.noBranch {
+			require.Error(t, err, name)
+		} else {
+			require.NoError(t, err, name)
+			require.Equal(t, tc.repo, out.Output["repo"], name)
+			require.Equal(t, tc.base, out.Output["base"], name)
+			p, _ := f.gh.PR(tc.repo, 1)
+			require.Equal(t, tc.head, p.Head, name)
+		}
+
+		n := f.gh.AddPR("org/api", "h", "main", "t")
+		lbl := nodes.NewGitHubLabels(f.gh)
+		_, err = lbl.Execute(ctx, intCtx(t, "", tc.ws), spec("github.labels", map[string]any{"pr": n, "add": "x"}))
+		switch tc.repo {
+		case "":
+			require.Error(t, err, name)
+		case "org/api":
+			require.NoError(t, err, name)
+		}
+	}
+}

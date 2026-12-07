@@ -35,16 +35,17 @@ func (*GitHubPR) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.P
 }
 
 // Execute ensures the pull request. repo, head and base default to the
-// workspace repo, branch and from; base then to the manifest base.
+// the workspace's only writable repository, its branch and from; base then to the manifest base.
 func (n *GitHubPR) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	attrs, ws, err := renderAttrs(ctx, x, spec)
 	if err != nil {
 		return core.Outcome{}, err
 	}
-	pr := core.PullRequestSpec{Repo: first(str(attrs, "repo"), str(ws, "repo")), Head: first(str(attrs, "head"), str(ws, "branch")),
-		Base: first(str(attrs, "base"), str(ws, "from")), Title: str(attrs, "title"), Body: str(attrs, "body")}
+	def := wsDefault(ws)
+	pr := core.PullRequestSpec{Repo: first(str(attrs, "repo"), def.Repo), Head: first(str(attrs, "head"), def.Branch),
+		Base: first(str(attrs, "base"), def.From), Title: str(attrs, "title"), Body: str(attrs, "body")}
 	if pr.Repo == "" || pr.Head == "" {
-		return core.Outcome{}, fmt.Errorf("node %s: repo and head are required (attributes or workspace repo and branch)", spec.ID)
+		return core.Outcome{}, fmt.Errorf("node %s: repo and head are required (attributes or the workspace's only writable repository with a branch)", spec.ID)
 	}
 	pr.Title = first(pr.Title, pr.Head)
 	if l, ok := attrs["labels"]; ok && l != nil {
