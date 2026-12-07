@@ -32,7 +32,7 @@ if command -v dockerd >/dev/null 2>&1; then
   ln -sf /usr/sbin/ip6tables-legacy /usr/local/sbin/ip6tables
   export DOCKER_INSECURE_NO_IPTABLES_RAW=1
   mkdir -p /var/log /var/run
-  dockerd --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+  dockerd -G docker --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
   i=0
   until docker info >/dev/null 2>&1; do
     i=$((i + 1))
