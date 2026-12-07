@@ -25,7 +25,7 @@ function descMatch(i: WorkflowRun, f: AttentionFilter): boolean {
 }
 
 export function WorkflowRunsPage() {
-  const [filter, setFilter] = useState<AttentionFilter>('open')
+  const [filter, setFilter] = useState<AttentionFilter>('all')
   const [archived, setArchived] = useState(false)
   const [list, setList] = useState<WorkflowRun[] | null>(null)
   const [error, setError] = useState('')
@@ -57,8 +57,9 @@ export function WorkflowRunsPage() {
 
   const rows = (i: WorkflowRun, depth: number): React.ReactNode[] => {
     const kids = i.children ?? []
-    const open = opened[i.id] ?? descMatch(i, filter)
     const a = attentionOf(i)
+    // under 'all' every descendant matches, so a done parent collapses instead
+    const open = opened[i.id] ?? (filter === 'all' ? a.state !== 'done' : descMatch(i, filter))
     const c = counters(i)
     const out: React.ReactNode[] = [
       <tr key={i.id} className={'row-link' + (depth > 0 ? ' child-row' : '')} onClick={() => navigate(workflowRunPath(i.id))}>
