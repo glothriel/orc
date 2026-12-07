@@ -1,0 +1,30 @@
+# An agent that waits out a usage limit: on a limit the node leaves through
+# `limit`, sleeps until the reset time and tries again. The budget bounds the
+# loop (a weekly limit would otherwise sleep for days).
+version: 1
+name: limit-sleep
+input:
+  type: object
+  required: [repo, branch, issue]
+  properties:
+    repo: { type: string }
+    branch: { type: string }
+    issue: { type: string }
+workspace: { repo: "{{input.repo}}", branch: "{{input.branch}}" }
+budgets:
+  limits: { max: 3 }
+defaults: { on: { failed: bad, exhausted: bad } }
+
+nodes:
+  work:
+    type: agent
+    prompt: "Implement {{input.issue}}."
+    on_limit: true
+    budget: limits
+    on: { done: done, limit: rest }
+  rest:
+    type: sleep
+    until: "{{nodes.work.resets_at}}"
+    on: { done: work }
+  done: { type: end }
+  bad: { type: end, status: failed }
