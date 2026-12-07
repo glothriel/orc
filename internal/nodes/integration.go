@@ -21,6 +21,22 @@ type PullRequests interface {
 	Merge(ctx context.Context, repo string, number int, method string) error
 }
 
+// Closer closes a pull request or an issue (github.close).
+type Closer interface {
+	// Close posts comment (when not empty), then closes the target; reason
+	// (completed, not_planned) applies to an issue only. A target already
+	// closed, or a merged pull request, is left as it is and gets no comment.
+	Close(ctx context.Context, repo string, number int, comment, reason string) error
+}
+
+// Branches deletes branches (github.branch.delete).
+type Branches interface {
+	// Delete deletes the branch of the repository; a branch that does not
+	// exist is not an error. A branch the CP does not allow to push is
+	// refused (core.ErrInvalidInput) before anything is sent.
+	Delete(ctx context.Context, repo, branch string) error
+}
+
 // Comments writes comments idempotently by marker (github.comment,
 // jira.comment).
 type Comments interface {

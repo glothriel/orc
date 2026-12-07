@@ -108,3 +108,24 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 	}
 	return ups, nil
 }
+
+// pushGuard decides which branches the CP may delete: those a git entry
+// of the egress section allows to push (its repos, else github.repos, and
+// its push_branches). A branch is allowed if any entry allows it.
+func pushGuard(cfg cpConfig) func(repo, branch string) bool {
+	return func(repo, branch string) bool {
+		for _, e := range cfg.Egress {
+			if e.Kind != "git" {
+				continue
+			}
+			repos := e.Repos
+			if len(repos) == 0 && cfg.GitHub != nil {
+				repos = cfg.GitHub.Repos
+			}
+			if cp.PushAllowed(repos, e.PushBranches, repo, branch) {
+				return true
+			}
+		}
+		return false
+	}
+}

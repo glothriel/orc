@@ -28,6 +28,8 @@
   - [`git.push`](nodes/git.push.md)
   - [`git.rebase`](nodes/git.rebase.md)
   - [`git.sync-base`](nodes/git.sync-base.md)
+  - [`github.branch.delete`](nodes/github.branch.delete.md)
+  - [`github.close`](nodes/github.close.md)
   - [`github.comment`](nodes/github.comment.md)
   - [`github.labels`](nodes/github.labels.md)
   - [`github.merge`](nodes/github.merge.md)

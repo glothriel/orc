@@ -64,3 +64,19 @@ func TestEgressConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, ups)
 }
+
+func TestPushGuard(t *testing.T) {
+	cfg := cpConfig{GitHub: &githubConfig{Repos: []string{"acme/*"}}, Egress: map[string]egressConfig{
+		"git":   {Kind: "git", PushBranches: []string{"orc/*"}},
+		"other": {Kind: "git", Repos: []string{"x/y"}, PushBranches: []string{"bot"}},
+		"api":   {URL: "https://x", Header: "h", ValueEnv: "V"},
+	}}
+	allowed := pushGuard(cfg)
+	require.True(t, allowed("acme/app", "orc/x"), "repos default to github.repos")
+	require.True(t, allowed("x/y", "bot"), "any entry allows")
+	require.False(t, allowed("acme/app", "bot"), "bot is the other entry's, for x/y only")
+	require.False(t, allowed("acme/app", "main"))
+	require.False(t, allowed("x/y", "orc/x"))
+	require.False(t, allowed("z/z", "orc/x"))
+	require.False(t, pushGuard(cpConfig{GitHub: cfg.GitHub})("acme/app", "orc/x"), "no git entry")
+}
