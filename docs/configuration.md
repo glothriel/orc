@@ -108,6 +108,7 @@ sandbox:
 | `root` | `~/.orc` | Working directory: clones, worktrees, `sandboxes/`. |
 | `max_jobs` | `4` | Jobs run at once. |
 | `git_url` | `https://github.com/{repo}.git` | Clone URL template with `{repo}` as the workflow runs' sandboxes see it. A local path (`./remotes/{repo}.git`) only works with the `host` driver. |
+| `git_identity` | `name: orc`, `email: orc@localhost` | Author and committer of every commit made in a workspace, as `git_identity: { name: ..., email: ... }`. When present, both fields are required. Written into the config of each repository's bare clone on every sync, so it does not depend on the host's or sandbox's gitconfig. `GIT_AUTHOR_*` / `GIT_COMMITTER_*` environment variables override it. See [GitHub](integrations/github.md#commit-identity). |
 | `repos` | none | Repositories the edge serves (`org/name` or `org/*`). |
 | `agents.<name>.command` | none | Agent command, speaking ACP; a bare name is looked up on `PATH`, a path is relative to the file. |
 | `agents.<name>.args`, `.env` | none | Arguments and extra environment of the command. |

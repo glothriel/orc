@@ -41,6 +41,22 @@ github:
 
 A missing or empty variable, a non-numeric ID or an unparsable key stops orc at startup. Keep the key out of git.
 
+### Commit identity
+
+Commits made in a workspace use `git_identity` of edge.yaml (default `orc <orc@localhost>`). To attribute commits to an App's bot, set its noreply email, `<id>+<login>[bot]@users.noreply.github.com`, where `<login>` is the App's slug and `<id>` is the bot user's numeric id:
+
+```
+curl -s https://api.github.com/users/<login>%5Bbot%5D | jq .id
+```
+
+```yaml
+git_identity:
+  name: "<login>[bot]"
+  email: "<id>+<login>[bot]@users.noreply.github.com"
+```
+
+`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in the environment of a process override `git_identity`; orc sets none of them.
+
 ## 2. Configure orc.yaml
 
 ```yaml
