@@ -29,14 +29,14 @@ func (*GitHubMerge) Validate(spec core.NodeSpec, _ core.ValidationContext) []cor
 	return append(probs, noWorkspace(spec)...)
 }
 
-// Execute merges pr (org/repo#N, or a number in the workspace repo) with
+// Execute merges pr (org/repo#N, or a number in the workspace's only writable repository) with
 // method, defaulting to the manifest merge, then squash.
 func (n *GitHubMerge) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	attrs, ws, err := renderAttrs(ctx, x, spec)
 	if err != nil {
 		return core.Outcome{}, err
 	}
-	repo, num, err := prTarget(attrs["pr"], str(ws, "repo"))
+	repo, num, err := prTarget(attrs["pr"], wsDefault(ws).Repo)
 	if err != nil {
 		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 	}

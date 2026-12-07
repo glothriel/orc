@@ -28,13 +28,13 @@ func (*GitHubComment) Validate(spec core.NodeSpec, _ core.ValidationContext) []c
 }
 
 // Execute writes the comment on target (org/repo#N, or a pull request
-// number in the workspace repo) with the role banner of as.
+// number in the workspace's only writable repository) with the role banner of as.
 func (n *GitHubComment) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	attrs, ws, err := renderAttrs(ctx, x, spec)
 	if err != nil {
 		return core.Outcome{}, err
 	}
-	repo, num, err := prTarget(attrs["target"], str(ws, "repo"))
+	repo, num, err := prTarget(attrs["target"], wsDefault(ws).Repo)
 	if err != nil {
 		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 	}
