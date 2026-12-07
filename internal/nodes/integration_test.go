@@ -361,3 +361,86 @@ func TestGitHubNodesDefaultRepository(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubCloseExecute(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	typ := nodes.NewGitHubClose(f.gh.Closer())
+	run := func(attrs map[string]any) (core.Outcome, error) {
+		return typ.Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.close", attrs))
+	}
+
+	open := f.gh.AddPR("org/api", "h", "main", "t")
+	out, err := run(map[string]any{"pr": float64(open), "comment": "bye"})
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	pr, _ := f.gh.PR("org/api", open)
+	require.Equal(t, "closed", pr.State)
+	require.Equal(t, []string{"bye"}, f.gh.Comments("org/api", open))
+
+	_, err = run(map[string]any{"pr": float64(open), "comment": "again"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"bye"}, f.gh.Comments("org/api", open), "a closed pull request gets no comment")
+
+	merged := f.gh.AddPR("org/api", "h2", "main", "t")
+	f.gh.MergePR("org/api", merged, ghfake.User{Login: "u"})
+	_, err = run(map[string]any{"pr": fmt.Sprintf("#%d", merged), "comment": "late"})
+	require.NoError(t, err)
+	pr, _ = f.gh.PR("org/api", merged)
+	require.True(t, pr.Merged)
+	require.Empty(t, f.gh.Comments("org/api", merged))
+
+	i1 := f.gh.AddIssue("org/api", "i", "b")
+	_, err = run(map[string]any{"pr": fmt.Sprintf("org/api#%d", i1)})
+	require.NoError(t, err)
+	is, _ := f.gh.Issue("org/api", i1)
+	require.Equal(t, "closed", is.State)
+	require.Equal(t, "not_planned", is.StateReason)
+	i2 := f.gh.AddIssue("org/api", "i", "b")
+	_, err = run(map[string]any{"pr": float64(i2), "reason": "completed"})
+	require.NoError(t, err)
+	is, _ = f.gh.Issue("org/api", i2)
+	require.Equal(t, "completed", is.StateReason)
+
+	i3 := f.gh.AddIssue("org/api", "i", "b")
+	_, err = run(map[string]any{"pr": float64(i3), "reason": "bogus", "comment": "x"})
+	require.Error(t, err)
+	is, _ = f.gh.Issue("org/api", i3)
+	require.Equal(t, "open", is.State)
+	require.Empty(t, f.gh.Comments("org/api", i3))
+
+	_, err = run(map[string]any{"pr": "org/api#99"})
+	require.ErrorIs(t, err, core.ErrNotFound)
+	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("github.close", map[string]any{"pr": 3}))
+	require.Error(t, err, "a number needs workspace.repo")
+
+	closer := nodemocks.NewMockCloser(gomock.NewController(t))
+	closer.EXPECT().Close(gomock.Any(), "org/api", 5, "c", "not_planned").Return(errors.New("comment failed"))
+	_, err = nodes.NewGitHubClose(closer).Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.close", map[string]any{"pr": 5, "comment": "c"}))
+	require.ErrorContains(t, err, "comment failed")
+}
+
+func TestGitHubBranchDeleteExecute(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	typ := nodes.NewGitHubBranchDelete(f.gh)
+	run := func(attrs map[string]any) (core.Outcome, error) {
+		return typ.Execute(ctx, intCtx(t, "", map[string]any{"input": map[string]any{"b": "orc/x"}}), spec("github.branch.delete", attrs))
+	}
+	f.gh.AddBranch("org/api", "orc/x")
+	out, err := run(map[string]any{"repo": "org/api", "branch": "orc/x"})
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	require.False(t, f.gh.HasBranch("org/api", "orc/x"))
+	out, err = run(map[string]any{"repo": "org/api", "branch": "orc/x"})
+	require.NoError(t, err, "a missing branch is done")
+	require.Equal(t, "done", out.Port)
+
+	_, err = run(map[string]any{"repo": "org/api", "branch": ""})
+	require.Error(t, err)
+
+	br := nodemocks.NewMockBranches(gomock.NewController(t))
+	br.EXPECT().Delete(gomock.Any(), "org/api", "main").Return(fmt.Errorf("%w: not allowed", core.ErrInvalidInput))
+	_, err = nodes.NewGitHubBranchDelete(br).Execute(ctx, intCtx(t, "", nil), spec("github.branch.delete", map[string]any{"repo": "org/api", "branch": "main"}))
+	require.ErrorIs(t, err, core.ErrInvalidInput)
+}

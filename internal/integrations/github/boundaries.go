@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -58,6 +59,70 @@ func (p *PullRequests) Merge(ctx context.Context, repo string, number int, metho
 		return nil
 	}
 	return p.c.do(ctx, http.MethodPut, path+"/merge", map[string]any{"merge_method": method}, nil)
+}
+
+// Closers closes pull requests and issues.
+type Closers struct{ c *Client }
+
+// NewClosers returns the close boundary.
+func NewClosers(c *Client) *Closers { return &Closers{c: c} }
+
+// Close posts the comment (when not empty), then closes the pull request
+// or issue; reason is sent for an issue only. A target that is already
+// closed (a merged pull request included) is left as it is.
+func (cl *Closers) Close(ctx context.Context, repo string, number int, comment, reason string) error {
+	path := fmt.Sprintf("/repos/%s/issues/%d", repo, number)
+	var is struct {
+		State       string          `json:"state"`
+		PullRequest json.RawMessage `json:"pull_request"`
+	}
+	if err := cl.c.do(ctx, http.MethodGet, path, nil, &is); err != nil {
+		return err
+	}
+	if is.State == "closed" {
+		return nil
+	}
+	if comment != "" {
+		if err := cl.c.do(ctx, http.MethodPost, path+"/comments", map[string]any{"body": comment}, nil); err != nil {
+			return err
+		}
+	}
+	body := map[string]any{"state": "closed"}
+	if is.PullRequest == nil {
+		body["state_reason"] = reason
+	}
+	return cl.c.do(ctx, http.MethodPatch, path, body, nil)
+}
+
+// Branches deletes branches of repositories the CP allows to push.
+type Branches struct {
+	c       *Client
+	allowed func(repo, branch string) bool
+}
+
+// NewBranches returns the branch boundary; allowed decides which
+// branches may be deleted.
+func NewBranches(c *Client, allowed func(repo, branch string) bool) *Branches {
+	return &Branches{c: c, allowed: allowed}
+}
+
+// Delete refuses a branch that is not allowed (core.ErrInvalidInput),
+// whether it exists or not, then deletes the ref. A branch that does not
+// exist (404, or 422 "Reference does not exist") is left as it is.
+func (b *Branches) Delete(ctx context.Context, repo, branch string) error {
+	if b.allowed == nil || !b.allowed(repo, branch) {
+		return fmt.Errorf("%w: branch %s of %s is not among the CP's push branches", core.ErrInvalidInput, branch, repo)
+	}
+	segs := strings.Split(branch, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	err := b.c.do(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/git/refs/heads/%s", repo, strings.Join(segs, "/")), nil, nil)
+	var se *StatusError
+	if errors.Is(err, core.ErrNotFound) || (errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity) {
+		return nil
+	}
+	return err
 }
 
 // Comments writes idempotent comments on pull requests: the marker is

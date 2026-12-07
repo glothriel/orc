@@ -16,6 +16,11 @@ type PullRequests interface {
 	Merge(ctx context.Context, repo string, number int, method string) error
 }
 
+// Closers is the close boundary.
+type Closers interface {
+	Close(ctx context.Context, repo string, number int, comment, reason string) error
+}
+
 // Comments is the idempotent comment boundary.
 type Comments interface {
 	Upsert(ctx context.Context, spec core.CommentSpec) (core.Comment, error)
@@ -61,6 +66,51 @@ func RunPullRequests(t *testing.T, newPRs func(t *testing.T) PullRequests) {
 		require.NoError(t, p.Merge(ctx, "org/api", pr.Number, "squash"))
 		require.NoError(t, p.Merge(ctx, "org/api", pr.Number, "squash"))
 		require.ErrorIs(t, p.Merge(ctx, "org/api", 999, "merge"), core.ErrNotFound)
+	})
+}
+
+// RunClosers runs the close battery; newClosers returns the boundary, a
+// function that opens a pull request, one that opens an issue, one that
+// merges a pull request and one that reads the state of a target, its
+// comments and its close reason.
+func RunClosers(t *testing.T, newClosers func(t *testing.T) (c Closers, openPR, openIssue func() int, merge func(n int), read func(n int) (state string, comments []string, reason string))) {
+	t.Helper()
+	ctx := context.Background()
+	c, openPR, openIssue, merge, read := newClosers(t)
+	const repo = "org/api"
+	t.Run("pull request", func(t *testing.T) {
+		n := openPR()
+		require.NoError(t, c.Close(ctx, repo, n, "bye", "completed"))
+		state, comments, _ := read(n)
+		require.Equal(t, "closed", state)
+		require.Equal(t, []string{"bye"}, comments)
+		require.NoError(t, c.Close(ctx, repo, n, "again", "completed"))
+		_, comments, _ = read(n)
+		require.Equal(t, []string{"bye"}, comments, "a closed pull request gets no comment")
+	})
+	t.Run("merged pull request", func(t *testing.T) {
+		n := openPR()
+		merge(n)
+		require.NoError(t, c.Close(ctx, repo, n, "late", "not_planned"))
+		_, comments, _ := read(n)
+		require.Empty(t, comments)
+	})
+	t.Run("issue", func(t *testing.T) {
+		for _, reason := range []string{"not_planned", "completed"} {
+			n := openIssue()
+			require.NoError(t, c.Close(ctx, repo, n, "", reason))
+			state, comments, got := read(n)
+			require.Equal(t, "closed", state)
+			require.Empty(t, comments, "no comment, none posted")
+			require.Equal(t, reason, got)
+			require.NoError(t, c.Close(ctx, repo, n, "again", "completed"))
+			_, comments, got = read(n)
+			require.Empty(t, comments, "a closed issue gets no comment")
+			require.Equal(t, reason, got, "a closed issue is not changed")
+		}
+	})
+	t.Run("unknown target", func(t *testing.T) {
+		require.ErrorIs(t, c.Close(ctx, repo, 9999, "x", "completed"), core.ErrNotFound)
 	})
 }
 
@@ -127,4 +177,30 @@ func RunRepoFiles(t *testing.T, newFiles func(t *testing.T) RepoFiles) {
 	r, err := f.Repo(ctx, "org/api")
 	require.NoError(t, err)
 	require.Equal(t, core.Repository{DefaultBranch: "develop", Description: "API"}, r)
+}
+
+// Branches is the branch deletion boundary.
+type Branches interface {
+	Delete(ctx context.Context, repo, branch string) error
+}
+
+// RunBranches runs the branch battery; newBranches returns the boundary
+// (allowing every branch), a function that creates a branch and one that
+// tells whether a branch exists.
+func RunBranches(t *testing.T, newBranches func(t *testing.T) (b Branches, add func(branch string), exists func(branch string) bool)) {
+	t.Helper()
+	ctx := context.Background()
+	b, add, exists := newBranches(t)
+	const repo = "org/api"
+	t.Run("existing", func(t *testing.T) {
+		add("orc/x")
+		add("orc/keep")
+		require.NoError(t, b.Delete(ctx, repo, "orc/x"))
+		require.False(t, exists("orc/x"))
+		require.True(t, exists("orc/keep"))
+	})
+	t.Run("missing", func(t *testing.T) {
+		require.NoError(t, b.Delete(ctx, repo, "orc/never"))
+		require.NoError(t, b.Delete(ctx, repo, "orc/x"))
+	})
 }
