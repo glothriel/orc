@@ -33,6 +33,7 @@ type AgentConfig struct {
 // Agent opens ACP sessions of configured agent commands.
 type Agent struct {
 	agents map[string]AgentConfig
+	limits map[string]LimitClassifier
 	logger *slog.Logger
 }
 
@@ -43,7 +44,7 @@ func NewAgent(agents map[string]AgentConfig, logger *slog.Logger) *Agent {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Agent{agents: agents, logger: logger}
+	return &Agent{agents: agents, limits: builtinLimitClassifiers(), logger: logger}
 }
 
 // Open starts the agent in spec.Sandbox, initializes ACP over the
@@ -71,7 +72,7 @@ func (r *Agent) Open(ctx context.Context, spec core.AgentSpec) (core.AgentSessio
 	procCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
-	s := &session{cancel: cancel, stdin: stdinW, exited: make(chan struct{}), stderr: &lockedBuffer{}, client: &client{logger: r.logger}}
+	s := &session{cancel: cancel, stdin: stdinW, exited: make(chan struct{}), stderr: &lockedBuffer{}, client: &client{logger: r.logger}, limit: r.limits[spec.Agent]}
 	go func() {
 		defer close(s.exited)
 		code, err := spec.Sandbox.Exec(procCtx, core.SandboxExec{
@@ -111,6 +112,7 @@ type session struct {
 	id      string
 	cwd     string
 	canFork bool
+	limit   LimitClassifier // nil: the agent's limits are not classified
 	once    sync.Once
 }
 
@@ -173,6 +175,12 @@ func (s *session) Prompt(ctx context.Context, text string, sink core.ProgressSin
 	s.client.setSink(sink)
 	defer s.client.setSink(nil)
 	if _, err := s.conn.Prompt(ctx, acpsdk.PromptRequest{SessionId: acpsdk.SessionId(s.id), Prompt: []acpsdk.ContentBlock{acpsdk.TextBlock(text)}}); err != nil {
+		if s.limit != nil {
+			if rl := s.limit.ClassifyLimit(err); rl != nil {
+				rl.Err = err
+				err = rl
+			}
+		}
 		return fmt.Errorf("acp session/prompt: %w (stderr: %s)", err, strings.TrimSpace(s.stderr.String()))
 	}
 	return nil

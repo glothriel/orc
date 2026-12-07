@@ -84,6 +84,8 @@ type Workspaces interface {
 // AgentSession is an open agent session.
 type AgentSession interface {
 	ID() string
+	// Prompt sends one prompt turn. When the agent is limited (usage or rate
+	// limit) the error wraps a *RateLimitError.
 	Prompt(ctx context.Context, text string, sink ProgressSink) error
 	// Snapshot forks the session as it is now (no prompt) and returns the
 	// fork's ID: a frozen copy later chats fork from. "" without error when
