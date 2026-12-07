@@ -19,7 +19,6 @@ nodes:
   work:
     type: agent
     prompt: "Implement {{input.issue}}."
-    on_limit: true
     budget: limits
     on: { done: done, limit: rest }
   rest:

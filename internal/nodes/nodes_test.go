@@ -95,9 +95,7 @@ func TestValidate(t *testing.T) {
 		}},
 		{"agent ok", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)",
 			"prompt": map[string]any{"file": "prompts/x.md", "with": map[string]any{}}, "result": map[string]any{"$ref": "schemas/plan.json"}}), nil},
-		{"agent on_limit ok", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "on_limit": true, "verdicts": []any{"a"}}), nil},
-		{"agent on_limit not bool", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "on_limit": "yes"}), []string{`node "n": attribute "on_limit" must be true or false`}},
-		{"agent limit verdict with on_limit", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "on_limit": true, "verdicts": []any{"limit"}}), []string{`node "n": verdict "limit" is the port of on_limit`}},
+		{"agent limit verdict", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "verdicts": []any{"limit"}}), []string{`node "n": verdict "limit" is a reserved port name`}},
 		{"agent needs role or prompt", nodes.NewAgent(nil), spec("agent", map[string]any{}), []string{`node "n": agent needs role or prompt`}},
 		{"agent bad", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "ghost", "verdicts": []any{"failed"}, "session": "resume(impl)",
 			"result": map[string]any{"$ref": "schemas/none.json"}}), []string{
@@ -359,6 +357,9 @@ func TestSleepValidate(t *testing.T) {
 		})
 	}
 	require.Equal(t, []string{"done"}, nodes.NewSleep().Ports(spec("sleep", nil)))
+	limited := spec("agent", map[string]any{"prompt": "x"})
+	limited.On = map[string]string{"limit": "rest"}
+	require.Equal(t, []string{"done", "failed", "limit"}, nodes.NewAgent(nil).Ports(limited))
 }
 
 func TestSleepExecute(t *testing.T) {

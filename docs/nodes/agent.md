@@ -13,16 +13,15 @@ Runs one turn of a coding agent (over ACP) on an edge, in the workflow run's wor
 | `session` | string `continue(<agent node>)` | new session | no | continues the agent session of another agent node on the same edge |
 | `agent` | string | `claude` | no | which agent the edge starts |
 | `commit` | string | `<node>#<number>` | yes | message of the commit of the turn's changes |
-| `on_limit` | boolean | `false` | no | adds the port `limit`: when the agent hits a usage or rate limit the node leaves through it instead of failing. A verdict named `limit` is then rejected |
 | `capabilities` | mapping of name to mapping | none | yes | [capabilities](../capabilities/README.md) granted to the agent: each adds MCP tools to the `orc` tool server. Unknown names fail the node through `failed` |
 
 ## Ports
 
-The `verdicts` (or `done` without any) and `failed`; with `on_limit: true` also `limit`.
+The `verdicts` (or `done` without any) and `failed`; also `limit` when the node routes it in `on`. A verdict named `limit` is rejected.
 
 ### The `limit` port
 
-When the agent reports a usage or rate limit, the node leaves through `limit` and nothing is committed (partial work stays in the worktree). Without `on_limit` the limit fails the node like any agent error. Output of that node run: `resets_at` (RFC 3339 UTC, empty when unknown), `limit_type` (empty when unknown) and `session_id`. Typically `limit` goes to a [`sleep`](sleep.md) that goes back to the agent, bounded by a budget (see [limit-sleep.yaml](../../examples/limit-sleep.yaml)).
+When the agent reports a usage or rate limit, a node with `on: { limit: <node> }` leaves through `limit` and nothing is committed (partial work stays in the worktree). Without `on.limit` the limit fails the node like any agent error. Output of that node run: `resets_at` (RFC 3339 UTC, empty when unknown), `limit_type` (empty when unknown) and `session_id`. Typically `limit` goes to a [`sleep`](sleep.md) that goes back to the agent, bounded by a budget (see [limit-sleep.yaml](../../examples/limit-sleep.yaml)).
 
 Detected per agent (by the name under `agents.<name>` in edge.yaml; other names are not classified):
 
