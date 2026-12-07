@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -40,6 +41,24 @@ type checkParams struct {
 	Run      string  `json:"run"`
 	Cmd      string  `json:"cmd"`
 	TimeoutS float64 `json:"timeout_s"`
+	// Env is added to the environment of every command; ORC_WORKSPACE wins.
+	Env map[string]string `json:"env"`
+}
+
+// commandEnv lists the node's env sorted by name, then ORC_WORKSPACE last.
+func commandEnv(env map[string]string, ws core.WorkspaceDir) []string {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		if k != WorkspaceEnv {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys)+1)
+	for _, k := range keys {
+		out = append(out, k+"="+env[k])
+	}
+	return append(out, WorkspaceEnv+"="+ws.Root)
 }
 
 // Handle runs the commands until the first failure.
@@ -77,7 +96,7 @@ func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	code := 0
 	for _, cmd := range cmds {
 		fmt.Fprintf(&out, "$ %s\n", cmd)
-		res, err := exec.Run(ctx, core.ExecSpec{Command: cmd, Shell: true, Dir: repo.Path, Env: []string{WorkspaceEnv + "=" + ws.Root}})
+		res, err := exec.Run(ctx, core.ExecSpec{Command: cmd, Shell: true, Dir: repo.Path, Env: commandEnv(p.Env, ws)})
 		out.WriteString(res.Stdout + res.Stderr)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			fmt.Fprintf(&out, "\ntimeout after %gs\n", p.TimeoutS)
