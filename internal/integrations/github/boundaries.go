@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -58,6 +59,39 @@ func (p *PullRequests) Merge(ctx context.Context, repo string, number int, metho
 		return nil
 	}
 	return p.c.do(ctx, http.MethodPut, path+"/merge", map[string]any{"merge_method": method}, nil)
+}
+
+// Closers closes pull requests and issues.
+type Closers struct{ c *Client }
+
+// NewClosers returns the close boundary.
+func NewClosers(c *Client) *Closers { return &Closers{c: c} }
+
+// Close posts the comment (when not empty), then closes the pull request
+// or issue; reason is sent for an issue only. A target that is already
+// closed (a merged pull request included) is left as it is.
+func (cl *Closers) Close(ctx context.Context, repo string, number int, comment, reason string) error {
+	path := fmt.Sprintf("/repos/%s/issues/%d", repo, number)
+	var is struct {
+		State       string          `json:"state"`
+		PullRequest json.RawMessage `json:"pull_request"`
+	}
+	if err := cl.c.do(ctx, http.MethodGet, path, nil, &is); err != nil {
+		return err
+	}
+	if is.State == "closed" {
+		return nil
+	}
+	if comment != "" {
+		if err := cl.c.do(ctx, http.MethodPost, path+"/comments", map[string]any{"body": comment}, nil); err != nil {
+			return err
+		}
+	}
+	body := map[string]any{"state": "closed"}
+	if is.PullRequest == nil {
+		body["state_reason"] = reason
+	}
+	return cl.c.do(ctx, http.MethodPatch, path, body, nil)
 }
 
 // Comments writes idempotent comments on pull requests: the marker is
