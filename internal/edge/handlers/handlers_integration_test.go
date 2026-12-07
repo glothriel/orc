@@ -332,6 +332,19 @@ func TestCheckTimeout(t *testing.T) {
 	require.Contains(t, res.Output["output"], "timeout after 0.2s")
 }
 
+func TestCheckEnv(t *testing.T) {
+	f := newFixture(t)
+	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/e"}}})
+	defer release()
+	check := handlers.NewCheck(f.sbs)
+	res, err := check.Handle(f.ctx, jobWith(`{"cmd":"test \"$FOO\" = x && test \"$ORC_WORKSPACE\" = '`+ws.Root+`'","env":{"FOO":"x","ORC_WORKSPACE":"/evil"}}`), ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "pass", res.Port, res.Output["output"])
+	res, err = check.Handle(f.ctx, jobWith(`{"cmd":"test -z \"$FOO\""}`), ws, f.sink)
+	require.NoError(t, err)
+	require.Equal(t, "pass", res.Port, "no env: nothing extra")
+}
+
 func TestMultiRepoReadOnly(t *testing.T) {
 	f := newFixture(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}

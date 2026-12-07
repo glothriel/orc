@@ -2,6 +2,8 @@ package nodes
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"time"
 
 	"orc/internal/core"
@@ -22,7 +24,9 @@ func (Check) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Probl
 		{name: "run", kind: kindString},
 		{name: "cmd", kind: kindString},
 		{name: "timeout", kind: kindDuration},
+		{name: "env", kind: kindMap},
 	})
+	probs = append(probs, checkEnv(spec)...)
 	_, hasRun := spec.Attrs["run"]
 	_, hasCmd := spec.Attrs["cmd"]
 	if hasRun == hasCmd {
@@ -30,6 +34,29 @@ func (Check) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Probl
 	}
 	if run, ok := spec.Attrs["run"].(string); ok && run != "validate" && run != "setup" {
 		probs = append(probs, problem(spec, "run", "run must be validate or setup, got %q", run))
+	}
+	return probs
+}
+
+// checkEnv reports env values that are not strings and names starting with ORC_.
+func checkEnv(spec core.NodeSpec) []core.Problem {
+	env, ok := spec.Attrs["env"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(env))
+	for k := range env {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var probs []core.Problem
+	for _, k := range names {
+		if strings.HasPrefix(k, "ORC_") {
+			probs = append(probs, problem(spec, "env", "env name %q is reserved: names starting with ORC_ are not allowed", k))
+		}
+		if _, ok := env[k].(string); !ok {
+			probs = append(probs, problem(spec, "env", "env value of %q must be a string", k))
+		}
 	}
 	return probs
 }
@@ -53,6 +80,9 @@ func (Check) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec
 	}
 	if cmd, ok := spec.Attrs["cmd"]; ok {
 		params["cmd"] = cmd
+	}
+	if env, ok := spec.Attrs["env"]; ok {
+		params["env"] = env
 	}
 	return runEdgeJob(ctx, x, spec, "check", params, "pass", "fail")
 }

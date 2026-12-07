@@ -64,6 +64,8 @@ func TestEdgeJobNodes(t *testing.T) {
 			`{"run":"validate","timeout_s":60}`, core.JobResult{Status: core.JobOK, Port: "pass"}, "pass"},
 		{"check cmd fail", nodes.NewCheck(), spec("check", map[string]any{"cmd": "make {{input.issue}}"}), "check",
 			`{"cmd":"make ABC-1","timeout_s":1800}`, core.JobResult{Status: core.JobFailed, Port: "fail"}, "fail"},
+		{"check env", nodes.NewCheck(), spec("check", map[string]any{"cmd": "make", "env": map[string]any{"BASE_REF": "origin/{{input.issue}}"}}), "check",
+			`{"cmd":"make","env":{"BASE_REF":"origin/ABC-1"},"timeout_s":1800}`, core.JobResult{Status: core.JobOK, Port: "pass"}, "pass"},
 		{"check error", nodes.NewCheck(), spec("check", map[string]any{"run": "setup"}), "check",
 			`{"run":"setup","timeout_s":1800}`, core.JobResult{Status: core.JobError, Error: "edge lost"}, "failed"},
 		{"sync merged", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "git.sync-base", `{}`,
