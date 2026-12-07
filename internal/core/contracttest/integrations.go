@@ -178,3 +178,29 @@ func RunRepoFiles(t *testing.T, newFiles func(t *testing.T) RepoFiles) {
 	require.NoError(t, err)
 	require.Equal(t, core.Repository{DefaultBranch: "develop", Description: "API"}, r)
 }
+
+// Branches is the branch deletion boundary.
+type Branches interface {
+	Delete(ctx context.Context, repo, branch string) error
+}
+
+// RunBranches runs the branch battery; newBranches returns the boundary
+// (allowing every branch), a function that creates a branch and one that
+// tells whether a branch exists.
+func RunBranches(t *testing.T, newBranches func(t *testing.T) (b Branches, add func(branch string), exists func(branch string) bool)) {
+	t.Helper()
+	ctx := context.Background()
+	b, add, exists := newBranches(t)
+	const repo = "org/api"
+	t.Run("existing", func(t *testing.T) {
+		add("orc/x")
+		add("orc/keep")
+		require.NoError(t, b.Delete(ctx, repo, "orc/x"))
+		require.False(t, exists("orc/x"))
+		require.True(t, exists("orc/keep"))
+	})
+	t.Run("missing", func(t *testing.T) {
+		require.NoError(t, b.Delete(ctx, repo, "orc/never"))
+		require.NoError(t, b.Delete(ctx, repo, "orc/x"))
+	})
+}
