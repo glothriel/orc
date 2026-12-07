@@ -41,7 +41,7 @@ func (s *SyncBase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDi
 	if code == 0 {
 		return core.JobResult{Status: core.JobOK, Port: "up-to-date", Output: map[string]any{"conflicts": []any{}}}, nil
 	}
-	args := append(identity(ctx, exec, repo.Path), "merge", "--no-edit", base)
+	args := []string{"merge", "--no-edit", base}
 	out, code, err := git(ctx, exec, repo.Path, args...)
 	if err != nil {
 		return core.JobResult{}, err

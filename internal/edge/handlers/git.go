@@ -34,15 +34,6 @@ func mustGit(ctx context.Context, exec core.Exec, dir string, args ...string) (s
 	return strings.TrimSpace(out), nil
 }
 
-// identity returns -c options with a fallback committer identity when
-// git has none configured.
-func identity(ctx context.Context, exec core.Exec, dir string) []string {
-	if out, code, err := git(ctx, exec, dir, "config", "user.email"); err == nil && code == 0 && strings.TrimSpace(out) != "" {
-		return nil
-	}
-	return []string{"-c", "user.name=orc", "-c", "user.email=orc@localhost"}
-}
-
 // dirty reports whether the worktree has changes or an unfinished merge.
 func dirty(ctx context.Context, exec core.Exec, dir string) (bool, error) {
 	out, err := mustGit(ctx, exec, dir, "status", "--porcelain")
@@ -95,7 +86,7 @@ func CommitAndPush(ctx context.Context, exec core.Exec, dir, message string, for
 		if _, err := mustGit(ctx, exec, dir, "add", "-A"); err != nil {
 			return "", err
 		}
-		args := append(identity(ctx, exec, dir), "commit", "--no-verify", "-m", message)
+		args := []string{"commit", "--no-verify", "-m", message}
 		if _, err := mustGit(ctx, exec, dir, args...); err != nil {
 			return "", err
 		}

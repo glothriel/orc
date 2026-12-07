@@ -88,7 +88,7 @@ func remote(t *testing.T, root string) {
 func newGit(t *testing.T) *workspace.Git {
 	root := t.TempDir()
 	remote(t, root)
-	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", parse)
+	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
 }
 
 func TestShippedManifest(t *testing.T) {
@@ -147,7 +147,7 @@ func newGit2(t *testing.T) *workspace.Git {
 	remote(t, root)
 	out, err := exec.Command("cp", "-r", filepath.Join(root, "remotes", "org", "repo.git"), filepath.Join(root, "remotes", "org", "other.git")).CombinedOutput()
 	require.NoError(t, err, string(out))
-	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", parse)
+	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
 }
 
 func TestRootSingleRepository(t *testing.T) {
@@ -203,4 +203,24 @@ func TestChatSnapshotRoot(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ws.Path, ws.Root)
 	require.DirExists(t, filepath.Join(ws.Root, "org__other"))
+}
+
+// TestGitIdentity: the identity is in the config of the worktree after
+// Acquire, and a changed identity reaches an existing worktree.
+func TestGitIdentity(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	remote(t, root)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat"}}}
+	for _, id := range []workspace.Identity{{Name: "a", Email: "a@x"}, {Name: "b", Email: "b@x"}} {
+		g := workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", id, parse)
+		ws, release, err := g.Acquire(ctx, "i1", ref)
+		require.NoError(t, err)
+		for k, want := range map[string]string{"user.name": id.Name, "user.email": id.Email} {
+			out, err := exec.Command("git", "-C", ws.Path, "config", k).Output()
+			require.NoError(t, err)
+			require.Equal(t, want, strings.TrimSpace(string(out)))
+		}
+		release()
+	}
 }
