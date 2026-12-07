@@ -239,3 +239,23 @@ func TestCheckPushBranches(t *testing.T) {
 		require.ErrorIs(t, cp.CheckPushBranches([]string{bad}), core.ErrInvalidInput, bad)
 	}
 }
+
+func TestPushAllowed(t *testing.T) {
+	repos, branches := []string{"acme/*", "o/r"}, []string{"orc/*", "bot"}
+	for _, tc := range []struct {
+		repo, branch string
+		want         bool
+	}{
+		{"acme/app", "orc/x", true},
+		{"ACME/App", "bot", true},
+		{"o/r", "orc/a/b", true},
+		{"acme/app", "main", false},
+		{"acme/app", "orc/", false},
+		{"other/app", "orc/x", false},
+		{"o/other", "bot", false},
+	} {
+		require.Equal(t, tc.want, cp.PushAllowed(repos, branches, tc.repo, tc.branch), tc.repo+" "+tc.branch)
+	}
+	require.False(t, cp.PushAllowed(repos, nil, "acme/app", "orc/x"))
+	require.False(t, cp.PushAllowed(nil, branches, "acme/app", "orc/x"))
+}

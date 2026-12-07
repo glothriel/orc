@@ -351,6 +351,13 @@ func branchAllowed(patterns []string, branch string) bool {
 	return false
 }
 
+// PushAllowed reports whether a push of branch to repo is allowed by
+// repos (owner/name or owner/* entries) and pushBranches (names and
+// prefix/* entries), as GitUpstream decides.
+func PushAllowed(repos, pushBranches []string, repo, branch string) bool {
+	return repoAllowed(repos, repo) && branchAllowed(pushBranches, branch)
+}
+
 // CheckPushBranches validates PushBranches entries: a branch name, or
 // prefix/* (never a bare *).
 func CheckPushBranches(patterns []string) error {

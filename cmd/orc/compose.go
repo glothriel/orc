@@ -60,6 +60,7 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 			entry{"github.pr", nodes.NewGitHubPR(g.prs, g.files, d.manifests, dsl.ParseManifest)},
 			entry{"github.comment", nodes.NewGitHubComment(g.comments)},
 			entry{"github.labels", nodes.NewGitHubLabels(g.issueLabels)},
+			entry{"github.branch.delete", nodes.NewGitHubBranchDelete(g.branches)},
 			entry{"github.close", nodes.NewGitHubClose(g.closers)},
 			entry{"github.merge", nodes.NewGitHubMerge(g.prs, g.files, d.manifests, dsl.ParseManifest)},
 			entry{"repos.catalog", nodes.NewReposCatalog(g.files, d.manifests, dsl.ParseManifest)})

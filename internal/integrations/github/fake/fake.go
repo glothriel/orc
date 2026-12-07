@@ -108,8 +108,10 @@ type GitHub struct {
 	prs    map[string]*PR
 	issues map[string]*Issue
 	files  map[string]string
-	repos  map[string]core.Repository
-	runs   map[string][]*run
+	// branches per repository: "repo" -> names (AddBranch)
+	branches map[string]map[string]bool
+	repos    map[string]core.Repository
+	runs     map[string][]*run
 	// labels created per repository: name -> colour; labelDenied repositories answer 403
 	labels      map[string]map[string]string
 	labelDenied map[string]bool
@@ -133,7 +135,7 @@ type GitHub struct {
 // token, when set, is required by the server as a bearer token.
 func New(clock core.Clock, bot, token string) *GitHub {
 	return &GitHub{clock: clock, token: token, bot: User{Login: bot, Bot: true}, nextID: 1000,
-		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, repos: map[string]core.Repository{},
+		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, branches: map[string]map[string]bool{}, repos: map[string]core.Repository{},
 		runs: map[string][]*run{}, labels: map[string]map[string]string{}, labelDenied: map[string]bool{}, roles: map[string]string{}}
 }
 
@@ -485,6 +487,33 @@ func (c Closer) Close(_ context.Context, repo string, n int, body, reason string
 	}
 	is.State, is.StateReason, is.ClosedBy = "closed", reason, g.bot
 	g.touchIssue(is)
+	return nil
+}
+
+// AddBranch creates a branch of a repository.
+func (g *GitHub) AddBranch(repo, branch string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.branches[repo] == nil {
+		g.branches[repo] = map[string]bool{}
+	}
+	g.branches[repo][branch] = true
+}
+
+// HasBranch reports whether a branch of a repository exists.
+func (g *GitHub) HasBranch(repo, branch string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.branches[repo][branch]
+}
+
+// Delete deletes a branch; one that does not exist is not an error, as
+// with the real boundary (which also refuses branches the CP does not
+// allow; the fake allows all).
+func (g *GitHub) Delete(_ context.Context, repo, branch string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.branches[repo], branch)
 	return nil
 }
 

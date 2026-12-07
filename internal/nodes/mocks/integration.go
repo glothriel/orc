@@ -108,6 +108,44 @@ func (mr *MockCloserMockRecorder) Close(ctx, repo, number, comment, reason any) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Close", reflect.TypeOf((*MockCloser)(nil).Close), ctx, repo, number, comment, reason)
 }
 
+// MockBranches is a mock of Branches interface.
+type MockBranches struct {
+	ctrl     *gomock.Controller
+	recorder *MockBranchesMockRecorder
+	isgomock struct{}
+}
+
+// MockBranchesMockRecorder is the mock recorder for MockBranches.
+type MockBranchesMockRecorder struct {
+	mock *MockBranches
+}
+
+// NewMockBranches creates a new mock instance.
+func NewMockBranches(ctrl *gomock.Controller) *MockBranches {
+	mock := &MockBranches{ctrl: ctrl}
+	mock.recorder = &MockBranchesMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockBranches) EXPECT() *MockBranchesMockRecorder {
+	return m.recorder
+}
+
+// Delete mocks base method.
+func (m *MockBranches) Delete(ctx context.Context, repo, branch string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Delete", ctx, repo, branch)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Delete indicates an expected call of Delete.
+func (mr *MockBranchesMockRecorder) Delete(ctx, repo, branch any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockBranches)(nil).Delete), ctx, repo, branch)
+}
+
 // MockComments is a mock of Comments interface.
 type MockComments struct {
 	ctrl     *gomock.Controller

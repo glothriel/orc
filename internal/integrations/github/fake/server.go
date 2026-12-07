@@ -36,6 +36,7 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", g.listRuns)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/commits/{sha}/pulls", g.commitPulls)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/collaborators/{login}/permission", g.getPermission)
+	mux.HandleFunc("DELETE /repos/{owner}/{repo}/git/refs/{ref...}", g.deleteRef)
 	mux.HandleFunc("GET /repos/{owner}/{repo}", g.getRepo)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/contents/{path...}", g.getContent)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", g.getInstallation)
@@ -355,6 +356,18 @@ func (g *GitHub) patchIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	g.touchIssue(is)
 	writeJSON(w, http.StatusOK, map[string]any{"number": is.Number, "state": is.State, "state_reason": is.StateReason})
+}
+
+// deleteRef deletes a branch ref; a missing one is GitHub's 422.
+func (g *GitHub) deleteRef(w http.ResponseWriter, r *http.Request) {
+	branch, ok := strings.CutPrefix(r.PathValue("ref"), "heads/")
+	repo := repoOf(r)
+	if !ok || !g.branches[repo][branch] {
+		writeErr(w, http.StatusUnprocessableEntity, "Reference does not exist")
+		return
+	}
+	delete(g.branches[repo], branch)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (g *GitHub) listComments(w http.ResponseWriter, r *http.Request) {

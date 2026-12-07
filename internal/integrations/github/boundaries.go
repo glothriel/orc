@@ -94,6 +94,37 @@ func (cl *Closers) Close(ctx context.Context, repo string, number int, comment, 
 	return cl.c.do(ctx, http.MethodPatch, path, body, nil)
 }
 
+// Branches deletes branches of repositories the CP allows to push.
+type Branches struct {
+	c       *Client
+	allowed func(repo, branch string) bool
+}
+
+// NewBranches returns the branch boundary; allowed decides which
+// branches may be deleted.
+func NewBranches(c *Client, allowed func(repo, branch string) bool) *Branches {
+	return &Branches{c: c, allowed: allowed}
+}
+
+// Delete refuses a branch that is not allowed (core.ErrInvalidInput),
+// whether it exists or not, then deletes the ref. A branch that does not
+// exist (404, or 422 "Reference does not exist") is left as it is.
+func (b *Branches) Delete(ctx context.Context, repo, branch string) error {
+	if b.allowed == nil || !b.allowed(repo, branch) {
+		return fmt.Errorf("%w: branch %s of %s is not among the CP's push branches", core.ErrInvalidInput, branch, repo)
+	}
+	segs := strings.Split(branch, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	err := b.c.do(ctx, http.MethodDelete, fmt.Sprintf("/repos/%s/git/refs/heads/%s", repo, strings.Join(segs, "/")), nil, nil)
+	var se *StatusError
+	if errors.Is(err, core.ErrNotFound) || (errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity) {
+		return nil
+	}
+	return err
+}
+
 // Comments writes idempotent comments on pull requests: the marker is
 // kept in an HTML comment at the end of the body.
 type Comments struct{ c *Client }

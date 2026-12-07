@@ -372,3 +372,28 @@ func TestGitHubCloseExecute(t *testing.T) {
 	_, err = nodes.NewGitHubClose(closer).Execute(ctx, intCtx(t, "", map[string]any{"repo": "org/api"}), spec("github.close", map[string]any{"pr": 5, "comment": "c"}))
 	require.ErrorContains(t, err, "comment failed")
 }
+
+func TestGitHubBranchDeleteExecute(t *testing.T) {
+	ctx := context.Background()
+	f := newIntFixture()
+	typ := nodes.NewGitHubBranchDelete(f.gh)
+	run := func(attrs map[string]any) (core.Outcome, error) {
+		return typ.Execute(ctx, intCtx(t, "", map[string]any{"input": map[string]any{"b": "orc/x"}}), spec("github.branch.delete", attrs))
+	}
+	f.gh.AddBranch("org/api", "orc/x")
+	out, err := run(map[string]any{"repo": "org/api", "branch": "orc/x"})
+	require.NoError(t, err)
+	require.Equal(t, "done", out.Port)
+	require.False(t, f.gh.HasBranch("org/api", "orc/x"))
+	out, err = run(map[string]any{"repo": "org/api", "branch": "orc/x"})
+	require.NoError(t, err, "a missing branch is done")
+	require.Equal(t, "done", out.Port)
+
+	_, err = run(map[string]any{"repo": "org/api", "branch": ""})
+	require.Error(t, err)
+
+	br := nodemocks.NewMockBranches(gomock.NewController(t))
+	br.EXPECT().Delete(gomock.Any(), "org/api", "main").Return(fmt.Errorf("%w: not allowed", core.ErrInvalidInput))
+	_, err = nodes.NewGitHubBranchDelete(br).Execute(ctx, intCtx(t, "", nil), spec("github.branch.delete", map[string]any{"repo": "org/api", "branch": "main"}))
+	require.ErrorIs(t, err, core.ErrInvalidInput)
+}

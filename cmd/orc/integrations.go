@@ -42,6 +42,7 @@ type integrations struct {
 type githubDeps struct {
 	prs      nodes.PullRequests
 	closers  nodes.Closer
+	branches nodes.Branches
 	comments nodes.Comments
 	files    nodes.RepoFiles
 	labels   *github.Labels
@@ -97,7 +98,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 		gcfg := github.Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos,
 			Trusted: github.Trusted{Logins: g.Trusted.Logins, Permission: g.Trusted.Permission}}
 		ints.linkers = append(ints.linkers, github.SubjectLinks{})
-		ints.github = &githubDeps{prs: github.NewPullRequests(c), closers: github.NewClosers(c), comments: github.NewComments(c), files: github.NewRepoFiles(c), labels: github.NewLabels(c, g.Repos), issueLabels: github.NewIssueLabels(c)}
+		ints.github = &githubDeps{prs: github.NewPullRequests(c), closers: github.NewClosers(c), branches: github.NewBranches(c, pushGuard(cfg)), comments: github.NewComments(c), files: github.NewRepoFiles(c), labels: github.NewLabels(c, g.Repos), issueLabels: github.NewIssueLabels(c)}
 		if err := ints.add(github.SourceName, github.NewSource(c, gcfg, clock), github.NewDiffer(botLogin), poll); err != nil {
 			return nil, err
 		}
