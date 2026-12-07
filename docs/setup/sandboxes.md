@@ -88,11 +88,30 @@ A `dev` build (from source) uses `local:sandbox-rootfs`, `local:sandbox-boot` an
 runner `orc-sandbox-runner`, which `images/firecracker/build.sh [CACHE_DIR]` builds
 into the cache (needs `docker` and `go`, no root; dev only).
 
+### User, sudo and workspace
+
+Agents, git and checks run as the user `orc` (1000:1000), not as root, with
+passwordless `sudo` (for example `sudo apt-get install ...`). `orc` is in the
+`docker` group, so `docker` works without sudo. The workspace is under
+`/home/orc`, which lives on the writable disk (vdb) and survives sleeping.
+`orc-sandboxd`, init and dockerd run as root.
+
+A sandbox created before this change keeps its workspace in the old place
+(`/root`, on its disk); release such sandboxes, or deploy while no workflow
+run is active.
+
 ### Your own sandbox image
 
 The rootfs is the filesystem the agents run in. To add tools, write a
 Dockerfile `FROM ghcr.io/glothriel/orc/sandbox:<version>` (the same version
-as the orc binary) and publish it with the reusable workflow:
+as the orc binary; a mismatch can break the contract below) and publish it
+with the reusable workflow.
+
+A derived image inherits the user. If you build the image any other way, keep
+user 1000 with home `/home/orc`, the `docker` group (with `orc` in it) and the
+sudo rule for `orc`. `orc-sandboxd` looks up uid 1000 at start and refuses to
+start, with a message naming the missing user, if the image lacks it; there is
+no fallback to root.
 
 ```yaml
 # .github/workflows/sandbox.yml in your repository
