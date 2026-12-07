@@ -10,16 +10,23 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null
 
 mount -o ro /dev/vda /ro || fail "cannot mount /dev/vda"
 mount /dev/vdb /data || fail "cannot mount /dev/vdb"
-mkdir -p /data/upper /data/work /data/docker /data/root
+mkdir -p /data/upper /data/work /data/docker
+# The home is seeded only when /data/home is new: a later boot must neither
+# overwrite the user's changes nor chown a large tree again.
+if [ ! -d /data/home ]; then
+  mkdir /data/home || fail "cannot create /data/home"
+  cp -a /ro/home/orc/. /data/home/ 2>/dev/null
+  chown -R 1000:1000 /data/home
+fi
+chown 1000:1000 /data/home
 mount -t overlay overlay \
   -o lowerdir=/ro,upperdir=/data/upper,workdir=/data/work \
   /newroot || fail "cannot mount the overlay root"
 # docker and the work dir bypass the overlay: they live on vdb directly.
-cp -a /ro/root/. /data/root/ 2>/dev/null
 # /var/lib/docker is a VOLUME of the image, so docker export leaves it out
-mkdir -p /newroot/var/lib/docker /newroot/root
+mkdir -p /newroot/var/lib/docker /newroot/home/orc
 mount --bind /data/docker /newroot/var/lib/docker || fail "docker mount failed"
-mount --bind /data/root /newroot/root || fail "work dir mount failed"
+mount --bind /data/home /newroot/home/orc || fail "work dir mount failed"
 
 # orc's own files live on a tmpfs, so the image needs none of them.
 mkdir -p /newroot/.orc
