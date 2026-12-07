@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"orc/internal/core"
 )
@@ -44,6 +45,8 @@ type agentParams struct {
 	Verdicts      []string        `json:"verdicts"`
 	ResultSchema  json.RawMessage `json:"result_schema"`
 	CommitMessage string          `json:"commit_message"`
+	// OnLimit routes an agent limit to the port limit
+	OnLimit bool `json:"on_limit"`
 	// Capabilities maps a granted capability's name to its parameters
 	Capabilities map[string]json.RawMessage `json:"capabilities"`
 }
@@ -111,13 +114,13 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	}
 	defer func() { _ = session.Close() }()
 	if err := session.Prompt(ctx, prompt, sink); err != nil {
-		return core.JobResult{}, err
+		return a.promptError(ctx, err, p, session, prompt, sink)
 	}
 	res, ok := a.results.Take(job.ID)
 	if !ok {
 		_ = sink.Emit(ctx, "reminder", map[string]any{"text": a.reminder})
 		if err := session.Prompt(ctx, a.reminder, sink); err != nil {
-			return core.JobResult{}, err
+			return a.promptError(ctx, err, p, session, prompt, sink)
 		}
 		res, ok = a.results.Take(job.ID)
 	}
@@ -149,6 +152,24 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		port = res.Verdict
 	}
 	return core.JobResult{Status: core.JobOK, Port: port, Output: output}, nil
+}
+
+// promptError turns a failed prompt into the job's outcome: with on_limit a
+// limit leaves through the port limit (nothing is committed), anything else is
+// the job error.
+func (a *Agent) promptError(ctx context.Context, err error, p agentParams, session core.AgentSession, prompt string, sink core.ProgressSink) (core.JobResult, error) {
+	var limit *core.RateLimitError
+	if !p.OnLimit || !errors.As(err, &limit) {
+		return core.JobResult{}, err
+	}
+	resetsAt := ""
+	if !limit.ResetsAt.IsZero() {
+		resetsAt = limit.ResetsAt.UTC().Format(time.RFC3339)
+	}
+	_ = sink.Emit(ctx, "rate_limit", map[string]any{"resets_at": resetsAt, "limit_type": limit.Type})
+	return core.JobResult{Status: core.JobOK, Port: "limit", Output: map[string]any{
+		"resets_at": resetsAt, "limit_type": limit.Type, "session_id": session.ID(), "prompt": prompt,
+	}}, nil
 }
 
 // commit commits and pushes what the agent changed in the writable

@@ -34,7 +34,11 @@ func (Agent) Ports(spec core.NodeSpec) []string {
 	if !ok || len(verdicts) == 0 {
 		verdicts = []string{PortDone}
 	}
-	return append(verdicts, PortFailed)
+	ports := append(verdicts, PortFailed)
+	if on, _ := spec.Attrs["on_limit"].(bool); on {
+		ports = append(ports, PortLimit)
+	}
+	return ports
 }
 
 // Validate checks attributes, referenced files and session continuation.
@@ -48,6 +52,7 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 		{name: "agent", kind: kindString},
 		{name: "commit", kind: kindString},
 		{name: "capabilities", kind: kindMap},
+		{name: "on_limit", kind: kindBool},
 	})
 	if caps, ok := spec.Attrs["capabilities"].(map[string]any); ok {
 		for _, name := range sortedKeys(caps) {
@@ -73,6 +78,9 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 				break
 			}
 			seen[verdict] = true
+			if verdict == PortLimit && onLimit(spec) {
+				probs = append(probs, problem(spec, "verdicts", "verdict %q is the port of on_limit", PortLimit))
+			}
 		}
 	}
 	if r, ok := spec.Attrs["result"].(map[string]any); ok {
@@ -169,7 +177,7 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 	if agent == "" {
 		agent = DefaultAgent
 	}
-	raw := map[string]any{"agent": agent, "verdicts": verdicts}
+	raw := map[string]any{"agent": agent, "verdicts": verdicts, "on_limit": onLimit(spec)}
 	// commit (templated) is the message of the commit of the turn's changes
 	params := map[string]any{}
 	if caps, ok := spec.Attrs["capabilities"]; ok {
@@ -298,4 +306,12 @@ func text(v any) string {
 		return fmt.Sprint(v)
 	}
 	return string(b)
+}
+
+// PortLimit is the port of an agent node with on_limit that hit a limit.
+const PortLimit = "limit"
+
+func onLimit(spec core.NodeSpec) bool {
+	on, _ := spec.Attrs["on_limit"].(bool)
+	return on
 }
