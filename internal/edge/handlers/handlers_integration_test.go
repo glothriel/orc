@@ -88,6 +88,11 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureAs(t, workspace.Identity{Name: "orc", Email: "orc@localhost"})
+}
+
+func newFixtureAs(t *testing.T, id workspace.Identity) *fixture {
+	t.Helper()
 	remotes := t.TempDir()
 	remote(t, remotes, "org/api", map[string]string{".orc/repo.yaml": manifest, "a.txt": "base\n"})
 	remoteOn(t, remotes, "org/web", "master", map[string]string{"web.txt": "web\n"}) // no manifest
@@ -99,7 +104,7 @@ func newFixture(t *testing.T) *fixture {
 	root := filepath.Join(t.TempDir(), "root")
 	sbs := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: host.Driver{Root: root}}, edge.PoolConfig{})
 	return &fixture{ctx: context.Background(), remotes: remotes, root: root, sbs: sbs, sink: sink,
-		ws: workspace.New(sbs, "file://"+remotes+"/{repo}.git", dsl.ParseManifest)}
+		ws: workspace.New(sbs, "file://"+remotes+"/{repo}.git", id, dsl.ParseManifest)}
 }
 
 // release ends a workflow run as workspace.release does.
@@ -504,4 +509,45 @@ func TestChatSnapshot(t *testing.T) {
 	require.Error(t, err)
 	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c5", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing"}}})
 	require.Error(t, err)
+}
+
+// TestCommitIdentity: with no global git config, the commits of git.push,
+// git.sync-base and git.rebase have the workspace identity as author and
+// committer.
+func TestCommitIdentity(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Setenv("HOME", t.TempDir())
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(k, "")
+		require.NoError(t, os.Unsetenv(k))
+	}
+	for name, id := range map[string]workspace.Identity{
+		"default": {Name: "orc", Email: "orc@localhost"},
+		"set":     {Name: "bot[bot]", Email: "1+bot[bot]@users.noreply.github.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixtureAs(t, id)
+			bare := filepath.Join(f.remotes, "org/api.git")
+			want := id.Name + " <" + id.Email + ">"
+			who := func(rev string) string {
+				return gitRun(t, bare, "log", "-1", "--format=%an <%ae>|%cn <%ce>", rev)
+			}
+			ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/id"}}}
+			ws, release := f.acquire(t, ref)
+			writeFiles(t, ws.Path, map[string]string{"a.txt": "branch\n"})
+			_, err := handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{"message":"own"}`), ws, f.sink)
+			require.NoError(t, err)
+			require.Equal(t, want+"|"+want, who("bot/id"))
+
+			release()
+			commitTo(t, bare, "main", map[string]string{"c.txt": "more\n"})
+			ws, release = f.acquire(t, ref)
+			defer release()
+			res, err := handlers.NewSyncBase(f.sbs).Handle(f.ctx, jobWith(`{}`), ws, f.sink)
+			require.NoError(t, err)
+			require.Equal(t, "merged", res.Port)
+			require.Equal(t, want+"|"+want, gitRun(t, ws.Path, "log", "-1", "--format=%an <%ae>|%cn <%ce>"))
+		})
+	}
 }
