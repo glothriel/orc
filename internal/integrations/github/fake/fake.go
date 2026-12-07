@@ -80,16 +80,18 @@ type PR struct {
 
 // Issue is the state of an issue.
 type Issue struct {
-	Repo     string
-	Number   int
-	Title    string
-	Body     string
-	State    string
-	ClosedBy User
-	Labels   []string
-	Updated  time.Time
-	comments []comment
-	labeled  []labelEvent
+	Repo   string
+	Number int
+	Title  string
+	Body   string
+	State  string
+	// StateReason is why it was closed (completed, not_planned).
+	StateReason string
+	ClosedBy    User
+	Labels      []string
+	Updated     time.Time
+	comments    []comment
+	labeled     []labelEvent
 }
 
 // Merger is called for every merge of a pull request (SetMerger); an
@@ -444,6 +446,46 @@ func (g *GitHub) ClosePR(repo string, n int) {
 	p := g.prs[key(repo, n)]
 	p.State = "closed"
 	g.touch(p)
+}
+
+// Closer is the close boundary of the fake (GitHub.Close stops the server).
+type Closer struct{ g *GitHub }
+
+// Closer returns the close boundary of the fake.
+func (g *GitHub) Closer() Closer { return Closer{g} }
+
+// Close closes a pull request or an issue like the real boundary: a
+// target that is already closed is left as it is and gets no comment;
+// reason applies to an issue only.
+func (c Closer) Close(_ context.Context, repo string, n int, body, reason string) error {
+	g := c.g
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		return err
+	}
+	if p, ok := g.prs[key(repo, n)]; ok {
+		if p.State != "open" {
+			return nil
+		}
+		if body != "" {
+			*th.comments = append(*th.comments, comment{id: g.id(), user: g.bot, body: body})
+		}
+		p.State = "closed"
+		g.touch(p)
+		return nil
+	}
+	is := g.issues[key(repo, n)]
+	if is.State != "open" {
+		return nil
+	}
+	if body != "" {
+		*th.comments = append(*th.comments, comment{id: g.id(), user: g.bot, body: body})
+	}
+	is.State, is.StateReason, is.ClosedBy = "closed", reason, g.bot
+	g.touchIssue(is)
+	return nil
 }
 
 // DefaultBranch is the default branch of a repository not set with

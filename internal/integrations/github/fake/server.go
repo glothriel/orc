@@ -23,6 +23,7 @@ func (g *GitHub) handler() http.Handler {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{n}/reviews", g.listReviews)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{n}/comments", g.listReviewComments)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/issues/{n}", g.getIssue)
+	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/{n}", g.patchIssue)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/issues/{n}/comments", g.listComments)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{n}/comments", g.createComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", g.updateComment)
@@ -318,6 +319,42 @@ func (g *GitHub) getIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeErr(w, http.StatusNotFound, "Not Found")
+}
+
+// patchIssue changes the state of an issue or a pull request.
+func (g *GitHub) patchIssue(w http.ResponseWriter, r *http.Request) {
+	n, _ := strconv.Atoi(r.PathValue("n"))
+	var b struct {
+		State       string `json:"state"`
+		StateReason string `json:"state_reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || (b.State != "open" && b.State != "closed") {
+		writeErr(w, http.StatusUnprocessableEntity, "Validation Failed")
+		return
+	}
+	if p, err := g.pr(repoOf(r), n); err == nil {
+		if b.State == "closed" && p.State == "open" {
+			p.State = "closed"
+		} else if b.State == "open" && !p.Merged {
+			p.State = "open"
+		}
+		g.touch(p)
+		out := pullJSON(p)
+		out["pull_request"] = map[string]any{}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	is, ok := g.issues[key(repoOf(r), n)]
+	if !ok {
+		writeErr(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	is.State, is.StateReason, is.ClosedBy = b.State, b.StateReason, User{}
+	if b.State == "closed" {
+		is.ClosedBy = g.bot
+	}
+	g.touchIssue(is)
+	writeJSON(w, http.StatusOK, map[string]any{"number": is.Number, "state": is.State, "state_reason": is.StateReason})
 }
 
 func (g *GitHub) listComments(w http.ResponseWriter, r *http.Request) {

@@ -60,6 +60,40 @@ func TestCommentsContract(t *testing.T) {
 	})
 }
 
+func TestClosersContract(t *testing.T) {
+	type env struct {
+		c                 contracttest.Closers
+		openPR, openIssue func() int
+		merge             func(n int)
+		read              func(n int) (string, []string, string)
+	}
+	build := func(c contracttest.Closers, gh *fake.GitHub) env {
+		return env{c, func() int { return gh.AddPR("org/api", "h", "main", "t") }, func() int { return gh.AddIssue("org/api", "i", "b") },
+			func(n int) { gh.MergePR("org/api", n, fake.User{Login: "u"}) },
+			func(n int) (string, []string, string) {
+				if pr, ok := gh.PR("org/api", n); ok {
+					return pr.State, gh.Comments("org/api", n), ""
+				}
+				is, _ := gh.Issue("org/api", n)
+				return is.State, gh.Comments("org/api", n), is.StateReason
+			}}
+	}
+	t.Run("fake", func(t *testing.T) {
+		contracttest.RunClosers(t, func(*testing.T) (contracttest.Closers, func() int, func() int, func(int), func(int) (string, []string, string)) {
+			gh := fake.New(sysmem.NewClock(t0()), "bot", "")
+			e := build(gh.Closer(), gh)
+			return e.c, e.openPR, e.openIssue, e.merge, e.read
+		})
+	})
+	t.Run("rest", func(t *testing.T) {
+		contracttest.RunClosers(t, func(t *testing.T) (contracttest.Closers, func() int, func() int, func(int), func(int) (string, []string, string)) {
+			x := newEnv(t)
+			e := build(github.NewClosers(x.c), x.gh)
+			return e.c, e.openPR, e.openIssue, e.merge, e.read
+		})
+	})
+}
+
 func TestIssueLabelsContract(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		contracttest.RunIssueLabels(t, func(*testing.T) (contracttest.IssueLabels, string, int) {
