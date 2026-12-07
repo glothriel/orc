@@ -39,6 +39,7 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 		{"end", nodes.NewEnd()},
 		{"script", nodes.NewScript()},
 		{"wait", nodes.NewWait()},
+		{"sleep", nodes.NewSleep()},
 		{"map", nodes.NewMap(d.maps, d.defs)},
 		{"agent", nodes.NewAgent(d.contract)},
 		{"check", nodes.NewCheck()},

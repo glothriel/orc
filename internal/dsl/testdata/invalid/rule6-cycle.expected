@@ -1,1 +1,1 @@
-rule6-cycle.yaml:8: cycle without a budget or wait node: a -> b -> a
+rule6-cycle.yaml:8: cycle without a budget, wait or sleep node: a -> b -> a
