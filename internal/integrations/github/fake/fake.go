@@ -80,16 +80,18 @@ type PR struct {
 
 // Issue is the state of an issue.
 type Issue struct {
-	Repo     string
-	Number   int
-	Title    string
-	Body     string
-	State    string
-	ClosedBy User
-	Labels   []string
-	Updated  time.Time
-	comments []comment
-	labeled  []labelEvent
+	Repo   string
+	Number int
+	Title  string
+	Body   string
+	State  string
+	// StateReason is why it was closed (completed, not_planned).
+	StateReason string
+	ClosedBy    User
+	Labels      []string
+	Updated     time.Time
+	comments    []comment
+	labeled     []labelEvent
 }
 
 // Merger is called for every merge of a pull request (SetMerger); an
@@ -106,8 +108,10 @@ type GitHub struct {
 	prs    map[string]*PR
 	issues map[string]*Issue
 	files  map[string]string
-	repos  map[string]core.Repository
-	runs   map[string][]*run
+	// branches per repository: "repo" -> names (AddBranch)
+	branches map[string]map[string]bool
+	repos    map[string]core.Repository
+	runs     map[string][]*run
 	// labels created per repository: name -> colour; labelDenied repositories answer 403
 	labels      map[string]map[string]string
 	labelDenied map[string]bool
@@ -131,7 +135,7 @@ type GitHub struct {
 // token, when set, is required by the server as a bearer token.
 func New(clock core.Clock, bot, token string) *GitHub {
 	return &GitHub{clock: clock, token: token, bot: User{Login: bot, Bot: true}, nextID: 1000,
-		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, repos: map[string]core.Repository{},
+		prs: map[string]*PR{}, issues: map[string]*Issue{}, files: map[string]string{}, branches: map[string]map[string]bool{}, repos: map[string]core.Repository{},
 		runs: map[string][]*run{}, labels: map[string]map[string]string{}, labelDenied: map[string]bool{}, roles: map[string]string{}}
 }
 
@@ -444,6 +448,73 @@ func (g *GitHub) ClosePR(repo string, n int) {
 	p := g.prs[key(repo, n)]
 	p.State = "closed"
 	g.touch(p)
+}
+
+// Closer is the close boundary of the fake (GitHub.Close stops the server).
+type Closer struct{ g *GitHub }
+
+// Closer returns the close boundary of the fake.
+func (g *GitHub) Closer() Closer { return Closer{g} }
+
+// Close closes a pull request or an issue like the real boundary: a
+// target that is already closed is left as it is and gets no comment;
+// reason applies to an issue only.
+func (c Closer) Close(_ context.Context, repo string, n int, body, reason string) error {
+	g := c.g
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	th, err := g.threadLocked(repo, n)
+	if err != nil {
+		return err
+	}
+	if p, ok := g.prs[key(repo, n)]; ok {
+		if p.State != "open" {
+			return nil
+		}
+		if body != "" {
+			*th.comments = append(*th.comments, comment{id: g.id(), user: g.bot, body: body})
+		}
+		p.State = "closed"
+		g.touch(p)
+		return nil
+	}
+	is := g.issues[key(repo, n)]
+	if is.State != "open" {
+		return nil
+	}
+	if body != "" {
+		*th.comments = append(*th.comments, comment{id: g.id(), user: g.bot, body: body})
+	}
+	is.State, is.StateReason, is.ClosedBy = "closed", reason, g.bot
+	g.touchIssue(is)
+	return nil
+}
+
+// AddBranch creates a branch of a repository.
+func (g *GitHub) AddBranch(repo, branch string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.branches[repo] == nil {
+		g.branches[repo] = map[string]bool{}
+	}
+	g.branches[repo][branch] = true
+}
+
+// HasBranch reports whether a branch of a repository exists.
+func (g *GitHub) HasBranch(repo, branch string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.branches[repo][branch]
+}
+
+// Delete deletes a branch; one that does not exist is not an error, as
+// with the real boundary (which also refuses branches the CP does not
+// allow; the fake allows all).
+func (g *GitHub) Delete(_ context.Context, repo, branch string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.branches[repo], branch)
+	return nil
 }
 
 // DefaultBranch is the default branch of a repository not set with
