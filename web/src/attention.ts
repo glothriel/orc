@@ -1,10 +1,9 @@
 // Client-side helpers for the derived attention of a workflow run.
 import type { Attention, AttentionState, Failure, WorkflowRun, WorkflowRunDetail, MapItem, NodeRun } from './api'
 
-export type AttentionFilter = 'open' | 'all' | 'needs' | 'blocked' | 'waiting' | 'working' | 'done' | 'failed'
+export type AttentionFilter = 'all' | 'needs' | 'blocked' | 'waiting' | 'working' | 'done' | 'failed'
 
 export const attentionFilters: { value: AttentionFilter; label: string }[] = [
-  { value: 'open', label: 'not done' },
   { value: 'all', label: 'all' },
   { value: 'needs', label: 'needs you' },
   { value: 'blocked', label: 'blocked' },
@@ -27,8 +26,6 @@ export function matchesFilter(i: WorkflowRun, f: AttentionFilter): boolean {
   switch (f) {
     case 'all':
       return true
-    case 'open':
-      return s !== 'done'
     case 'needs':
       return s === 'blocked' || s === 'waiting'
     default:
