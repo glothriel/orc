@@ -35,6 +35,17 @@ validate:
 A workspace of one repository has the variable too, with that one repository
 inside.
 
+A `check` node's `env` adds more variables to every command it runs (`setup`,
+`validate`, `cmd`); the values are templated. `ORC_*` names are rejected, so
+`ORC_WORKSPACE` is never overridden. A manifest command can use one with a
+default for runs without it:
+
+```yaml
+# workflow: check node with env: { BASE_REF: "{{ vars.base }}" }
+validate:
+  - git diff --stat "${BASE_REF:-origin/main}"
+```
+
 ## In the repository
 
 `.orc/repo.yaml` on the default branch. This leaves a visible trace in the

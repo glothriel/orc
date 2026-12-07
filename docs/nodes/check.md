@@ -8,6 +8,7 @@ Runs commands on an edge, in the workspace's repository: the manifest's `validat
 |---|---|---|---|---|
 | `run` | `validate` or `setup` | exactly one of `run` and `cmd` | yes | which command list of the repository's [manifest](../manifest.md) to run |
 | `cmd` | string | exactly one of `run` and `cmd` | yes | one shell command |
+| `env` | mapping of name to string | none | values | environment variables added to every command the node runs; names starting with `ORC_` are rejected by `orc validate` |
 | `timeout` | duration (`30s`, `10m`, `2h`, `14d`) | `30m` | no | the whole run, all commands together |
 
 ## Ports
