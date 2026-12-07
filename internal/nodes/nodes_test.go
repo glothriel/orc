@@ -95,6 +95,7 @@ func TestValidate(t *testing.T) {
 		}},
 		{"agent ok", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)",
 			"prompt": map[string]any{"file": "prompts/x.md", "with": map[string]any{}}, "result": map[string]any{"$ref": "schemas/plan.json"}}), nil},
+		{"agent limit verdict", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "verdicts": []any{"limit"}}), []string{`node "n": verdict "limit" is a reserved port name`}},
 		{"agent needs role or prompt", nodes.NewAgent(nil), spec("agent", map[string]any{}), []string{`node "n": agent needs role or prompt`}},
 		{"agent bad", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "ghost", "verdicts": []any{"failed"}, "session": "resume(impl)",
 			"result": map[string]any{"$ref": "schemas/none.json"}}), []string{
@@ -336,4 +337,87 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	x.Durable = d2
 	_, err = nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
 	require.ErrorContains(t, err, "host down")
+}
+
+func TestSleepValidate(t *testing.T) {
+	tests := []struct {
+		name  string
+		attrs map[string]any
+		want  []string
+	}{
+		{"until", map[string]any{"until": "{{ x }}"}, nil},
+		{"duration", map[string]any{"duration": "2h"}, nil},
+		{"neither", map[string]any{}, []string{`node "n": sleep needs exactly one of until and duration`}},
+		{"both", map[string]any{"until": "x", "duration": "1h"}, []string{`node "n": sleep needs exactly one of until and duration`}},
+		{"bad duration", map[string]any{"duration": "xd"}, []string{`node "n": attribute "duration" must be a duration (e.g. 30m, 14d)`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, messages(nodes.NewSleep().Validate(spec("sleep", tt.attrs), vc(t))))
+		})
+	}
+	require.Equal(t, []string{"done"}, nodes.NewSleep().Ports(spec("sleep", nil)))
+	limited := spec("agent", map[string]any{"prompt": "x"})
+	limited.On = map[string]string{"limit": "rest"}
+	require.Equal(t, []string{"done", "failed", "limit"}, nodes.NewAgent(nil).Ports(limited))
+}
+
+func TestSleepExecute(t *testing.T) {
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	run := func(t *testing.T, attrs map[string]any, rendered any, wantTimeout time.Duration, recvErr error, cancelled bool) (core.Outcome, error) {
+		ctrl := gomock.NewController(t)
+		d := mocks.NewMockDurable(ctrl)
+		passThrough(d)
+		ev := mocks.NewMockEvaluator(ctrl)
+		if rendered != nil {
+			ev.EXPECT().Render(gomock.Any(), gomock.Any(), attrs["until"]).Return(rendered, nil)
+		}
+		if wantTimeout > 0 {
+			d.EXPECT().Recv(gomock.Any(), "event:i/s/1", wantTimeout, gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ string, _ time.Duration, out any) (bool, error) {
+					if cancelled {
+						return true, json.Unmarshal([]byte(`{"cancelled":true}`), out)
+					}
+					return false, recvErr
+				})
+		}
+		x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "s", Number: 1, Prefix: "s#1", StartedAt: started, Durable: d, Eval: ev}
+		return nodes.NewSleep().Execute(context.Background(), x, spec("sleep", attrs))
+	}
+	t.Run("future until", func(t *testing.T) {
+		out, err := run(t, map[string]any{"until": "{{u}}"}, "2026-01-01T01:00:00Z", time.Hour+30*time.Second, nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "done", out.Port)
+		require.Equal(t, "2026-01-01T01:00:30Z", out.Output["until"])
+	})
+	t.Run("past until", func(t *testing.T) {
+		out, err := run(t, map[string]any{"until": "{{u}}"}, "2025-12-31T00:00:00Z", 0, nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "done", out.Port)
+	})
+	t.Run("empty until", func(t *testing.T) {
+		_, err := run(t, map[string]any{"until": "{{u}}"}, "", 0, nil, false)
+		require.ErrorContains(t, err, "until is empty")
+	})
+	t.Run("bad until", func(t *testing.T) {
+		_, err := run(t, map[string]any{"until": "{{u}}"}, "soon", 0, nil, false)
+		require.ErrorContains(t, err, "RFC 3339")
+	})
+	t.Run("duration", func(t *testing.T) {
+		out, err := run(t, map[string]any{"duration": "90m"}, nil, 90*time.Minute, nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "done", out.Port)
+		require.Equal(t, "2026-01-01T01:30:00Z", out.Output["until"])
+	})
+	t.Run("interrupt", func(t *testing.T) {
+		out, err := run(t, map[string]any{"duration": "1h"}, nil, time.Hour, core.ErrInterrupted, false)
+		require.NoError(t, err)
+		require.Equal(t, core.PortInterrupted, out.Port)
+	})
+	t.Run("cancelled while waiting", func(t *testing.T) {
+		// EventWaiter.Cancel (Engine.Interrupt) delivers on the node run's topic
+		out, err := run(t, map[string]any{"duration": "1h"}, nil, time.Hour, nil, true)
+		require.NoError(t, err)
+		require.Equal(t, core.PortInterrupted, out.Port)
+	})
 }

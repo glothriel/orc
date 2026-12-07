@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -102,6 +103,36 @@ func TestAgentHandler(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no kvm")
+	})
+	t.Run("limit with on_limit", func(t *testing.T) {
+		m := newAgentMocks(t)
+		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+		m.results.EXPECT().Forget(gomock.Any())
+		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
+		reset := time.Date(2026, 12, 7, 15, 30, 0, 0, time.UTC)
+		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(fmt.Errorf("prompt: %w", &core.RateLimitError{ResetsAt: reset, Type: "five_hour"}))
+		m.session.EXPECT().ID().Return("s-1")
+		m.session.EXPECT().Close().Return(nil)
+		limited := job
+		limited.Params = json.RawMessage(strings.Replace(agentJobParams, `"commit_message"`, `"on_limit":true,"commit_message"`, 1))
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R").Handle(ctx, limited, ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, core.JobOK, res.Status)
+		require.Equal(t, "limit", res.Port)
+		require.Equal(t, "2026-12-07T15:30:00Z", res.Output["resets_at"])
+		require.Equal(t, "five_hour", res.Output["limit_type"])
+		require.Equal(t, "s-1", res.Output["session_id"])
+	})
+	t.Run("limit without on_limit", func(t *testing.T) {
+		m := newAgentMocks(t)
+		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+		m.results.EXPECT().Forget(gomock.Any())
+		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
+		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(&core.RateLimitError{Type: "five_hour"})
+		m.session.EXPECT().Close().Return(nil)
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R").Handle(ctx, job, ws, m.sink)
+		var limit *core.RateLimitError
+		require.ErrorAs(t, err, &limit)
 	})
 	t.Run("errors", func(t *testing.T) {
 		m := newAgentMocks(t)

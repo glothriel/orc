@@ -14,7 +14,7 @@ import (
 )
 
 // TopicPrefix prefixes the topic of a subscription: "event:<sub>".
-const TopicPrefix = "event:"
+const TopicPrefix = core.TopicSubscriptionPrefix
 
 // RouterDeps are the dependencies of the router.
 type RouterDeps struct {

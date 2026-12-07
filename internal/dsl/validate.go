@@ -15,9 +15,9 @@ var nodeIDRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 // portExhausted is the engine port of nodes with a budget.
 const portExhausted = "exhausted"
 
-// cycleBreakerType is the node type that may close a cycle without a
-// budget (rule 6).
-const cycleBreakerType = "wait"
+// isCycleBreaker reports whether a node type may close a cycle without a
+// budget (rule 6): wait and sleep.
+func isCycleBreaker(nodeType string) bool { return nodeType == "wait" || nodeType == "sleep" }
 
 // validator builds and validates one workflow file.
 type validator struct {
@@ -635,17 +635,17 @@ func (v *validator) checkGraph(def *core.Workflow) {
 		}
 	}
 	for _, cycle := range v.unguardedCycles(def) {
-		v.add(v.nodes[cycle[0]].Line, "cycle without a budget or wait node: %s", strings.Join(append(cycle, cycle[0]), " -> "))
+		v.add(v.nodes[cycle[0]].Line, "cycle without a budget, wait or sleep node: %s", strings.Join(append(cycle, cycle[0]), " -> "))
 	}
 }
 
 // unguardedCycles returns the strongly connected components (with at
-// least one edge) of the graph without budget and wait nodes, and without
+// least one edge) of the graph without budget, wait and sleep nodes, and without
 // interrupted edges: a workflow run takes one at most once.
 func (v *validator) unguardedCycles(def *core.Workflow) [][]string {
 	guard := func(id string) bool {
 		n := v.nodes[id]
-		return n.Budget != "" || n.Type == cycleBreakerType
+		return n.Budget != "" || isCycleBreaker(n.Type)
 	}
 	index, low := map[string]int{}, map[string]int{}
 	onStack := map[string]bool{}
