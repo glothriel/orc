@@ -35,7 +35,7 @@ func (Agent) Ports(spec core.NodeSpec) []string {
 		verdicts = []string{PortDone}
 	}
 	ports := append(verdicts, PortFailed)
-	if on, _ := spec.Attrs["on_limit"].(bool); on {
+	if onLimit(spec) {
 		ports = append(ports, PortLimit)
 	}
 	return ports
@@ -52,7 +52,6 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 		{name: "agent", kind: kindString},
 		{name: "commit", kind: kindString},
 		{name: "capabilities", kind: kindMap},
-		{name: "on_limit", kind: kindBool},
 	})
 	if caps, ok := spec.Attrs["capabilities"].(map[string]any); ok {
 		for _, name := range sortedKeys(caps) {
@@ -78,8 +77,8 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 				break
 			}
 			seen[verdict] = true
-			if verdict == PortLimit && onLimit(spec) {
-				probs = append(probs, problem(spec, "verdicts", "verdict %q is the port of on_limit", PortLimit))
+			if verdict == PortLimit {
+				probs = append(probs, problem(spec, "verdicts", "verdict %q is a reserved port name", PortLimit))
 			}
 		}
 	}
@@ -308,10 +307,11 @@ func text(v any) string {
 	return string(b)
 }
 
-// PortLimit is the port of an agent node with on_limit that hit a limit.
+// PortLimit is the port of an agent node that hit a usage or rate limit; the
+// node has it when its `on` routes it.
 const PortLimit = "limit"
 
 func onLimit(spec core.NodeSpec) bool {
-	on, _ := spec.Attrs["on_limit"].(bool)
-	return on
+	_, ok := spec.On[PortLimit]
+	return ok
 }
