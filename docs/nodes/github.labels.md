@@ -6,7 +6,7 @@ Runs in the control plane: removes and adds labels on an existing issue or pull 
 
 | Key | Type | Required / default | Templated | Meaning |
 |---|---|---|---|---|
-| `issue` | string `org/repo#N`, `github:org/repo#N`, `#N` or a number | exactly one of `issue`/`pr` | yes | the issue or pull request; a bare number uses `workspace.repo` |
+| `issue` | string `org/repo#N`, `github:org/repo#N`, `#N` or a number | exactly one of `issue`/`pr` | yes | the issue or pull request; a bare number uses the workspace's only writable repository |
 | `pr` | same as `issue` | exactly one of `issue`/`pr` | yes | same as `issue`; both resolve the same way |
 | `add` | string or list of strings | at least one of `add`/`remove` | yes | labels to add; GitHub creates labels missing in the repository |
 | `remove` | string or list of strings | at least one of `add`/`remove` | yes | labels to remove; an entry ending in `*` removes every label with that prefix |
