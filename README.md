@@ -87,3 +87,7 @@ internal/         core, dsl, expr, engine, nodes, events, cp, edge, agent,
 web/              the UI (React, Vite), embedded with make build
 examples/         demo workflow and make dev configs (dev/)
 ```
+
+## License
+
+orc is released under the MIT license; see [LICENSE](LICENSE).
