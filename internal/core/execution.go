@@ -8,6 +8,12 @@ import (
 // TopicChild is the topic on which a child reports its end to its parent.
 const TopicChild = "child"
 
+// TopicSubscriptionPrefix prefixes the topic of a node run's subscription:
+// "event:<node run id>". EventWaiter.Cancel sends the cancellation of a node
+// run there (see Engine.Interrupt), so a node waiting on it, a wait or a
+// sleep, is cut short.
+const TopicSubscriptionPrefix = "event:"
+
 // TopicInterrupt is the topic on which a workflow run receives an interrupt
 // (Interrupt).
 const TopicInterrupt = "interrupt"
