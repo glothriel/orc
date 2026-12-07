@@ -11,6 +11,7 @@ import (
 	"net/http/cgi"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -148,4 +149,54 @@ env | grep -ci github_token || true`)
 	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$ORC_SERVICE_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
 	require.Equal(t, 0, code)
 	require.Equal(t, "401", out)
+}
+
+const vmCommitWorkflow = `version: 1
+name: build
+workspace: { repo: org/api, branch: "bot/{{input.issue}}", from: main }
+defaults: { on: { failed: bad } }
+output: { sha: "{{nodes.push.sha}}" }
+nodes:
+  sync:
+    type: git.sync-base
+    on: { up-to-date: commit, merged: commit, conflict: bad }
+  commit:
+    type: check
+    cmd: "echo vm > vm.txt && git add vm.txt && git commit -q -m vmcommit"
+    on: { pass: push, fail: bad }
+  push:
+    type: git.push
+    message: "unused"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }
+`
+
+// TestFirecrackerCommitIdentity: a commit made by a command inside a
+// firecracker sandbox, in the worktree the workspace prepared there from
+// edge.yaml's git_identity, has author and committer equal to it. The
+// sandbox has no global git config of its own set by the test and the edge's
+// GIT_* variables are not passed. Needs /dev/kvm, docker and the local
+// artifacts of a dev build (sandbox-rootfs, sandbox-boot, orc-sandbox-runner),
+// signalled like the VM tests by ORC_FC_ROOTFS and ORC_FC_BOOT.
+func TestFirecrackerCommitIdentity(t *testing.T) {
+	if os.Getenv("ORC_FC_ROOTFS") == "" || os.Getenv("ORC_FC_BOOT") == "" {
+		t.Skip("ORC_FC_ROOTFS and ORC_FC_BOOT (artifact directories) are not set")
+	}
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		require.NoError(t, os.Unsetenv(k))
+	}
+	t.Setenv("DEV_GH_TOKEN", "gh-token")
+	f := newDevFixture(t, map[string]string{"build.yaml": vmCommitWorkflow}, "")
+	gh := fakeGitHub(t, f.remotes, "gh-token")
+	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
+		"github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h }\n"+
+		"egress: { git: { kind: git, url: \""+gh.String()+"\", push_branches: [bot/*] } }\n"), 0o600))
+	require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\n"+
+		"git_identity: { name: Bot Name, email: bot@example.com }\n"+
+		"sandbox: { driver: firecracker, services: [git] }\n"), 0o600))
+	code, out, errOut := f.run(t, "--start", "build", "--input", "issue=ABC-1", "--exit")
+	require.Contains(t, out, " success ", "code %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	require.Equal(t, "vmcommit|Bot Name,bot@example.com,Bot Name,bot@example.com",
+		gitRun(t, f.bare, "log", "-1", "--format=%s|%an,%ae,%cn,%ce", "bot/ABC-1"))
 }

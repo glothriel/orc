@@ -277,3 +277,30 @@ func TestAgentMixedWorkspace(t *testing.T) {
 	require.Contains(t, st.Prompts[0].Text, "Specs follow the template.")
 	require.Contains(t, nodeRuns(t, f), "docs", "the check ran on the repository without a manifest")
 }
+
+// TestAgentCommitIdentity: a commit the agent makes itself in its worktree
+// (host driver) has author and committer equal to git_identity, with no
+// global git config and no GIT_AUTHOR_* / GIT_COMMITTER_* variables.
+func TestAgentCommitIdentity(t *testing.T) {
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(k, "")
+		require.NoError(t, os.Unsetenv(k))
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	f, _ := agentFixture(t, agentWorkflow, map[string]any{"rules": []any{
+		map[string]any{"match": "Implement the task for ABC-1", "actions": []any{
+			map[string]any{"run": "echo agent > agent.txt && git add agent.txt && git commit -q -m 'agent commit'"},
+			submit("committed", 1),
+		}},
+	}})
+	edge, err := os.ReadFile(f.edgeYAML)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(f.edgeYAML, append(edge, []byte("git_identity: { name: Bot Name, email: bot@example.com }\n")...), 0o600))
+	code, out, errOut := f.run(t, "--start", "work", "--input", "issue=ABC-1", "--exit")
+	require.Equal(t, 0, code, "stdout:\n%s\nstderr:\n%s", out, errOut)
+	// the workflow's own commit comes after the agent's; the agent's is its parent or earlier
+	log := gitRun(t, f.bare, "log", "--format=%s|%an,%ae,%cn,%ce", "bot/agent")
+	require.Contains(t, log, "agent commit|Bot Name,bot@example.com,Bot Name,bot@example.com")
+}
