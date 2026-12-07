@@ -206,7 +206,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
 		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger},
 		edge.PoolConfig{MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
-	ws := workspace.New(sandboxes, edgeCfg.GitURL, dsl.ParseManifest)
+	ws := workspace.New(sandboxes, edgeCfg.GitURL, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
 	feedback := &feedbackForwarder{}
 	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, edgeCfg, logger)
 	if err != nil {

@@ -117,7 +117,14 @@ type edgeConfig struct {
 	// sandboxes see it (default https://github.com/{repo}.git, which the
 	// sandbox's git service carries to the CP; a file:// or local path is
 	// only for the host driver).
-	GitURL  string                 `yaml:"git_url"`
+	GitURL string `yaml:"git_url"`
+	// GitIdentity is the author and committer of every commit made in a
+	// workspace (default orc <orc@localhost>); name and email are both
+	// required when it is present.
+	GitIdentity struct {
+		Name  string `yaml:"name"`
+		Email string `yaml:"email"`
+	} `yaml:"git_identity"`
 	Repos   []string               `yaml:"repos"`
 	Agents  map[string]agentConfig `yaml:"agents"`
 	Sandbox sandboxConfig          `yaml:"sandbox"`
@@ -238,6 +245,12 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 	}
 	if _, err := parseMinFreeDisk(c.Sandbox.MinFreeDisk); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	switch {
+	case c.GitIdentity.Name == "" && c.GitIdentity.Email == "":
+		c.GitIdentity.Name, c.GitIdentity.Email = "orc", "orc@localhost"
+	case c.GitIdentity.Name == "" || c.GitIdentity.Email == "":
+		return c, fmt.Errorf("config %s: git_identity: name and email are both required", path)
 	}
 	if c.GitURL == "" {
 		c.GitURL = "https://github.com/{repo}.git"
