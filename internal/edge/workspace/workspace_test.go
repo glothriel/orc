@@ -272,3 +272,63 @@ func TestSharedOwnerConcurrent(t *testing.T) {
 		seen[p] = true
 	}
 }
+
+// goneSandboxes has no sandbox: Exec fails like WithoutCreate does.
+type goneSandboxes struct{ core.WorkflowRunSandboxes }
+
+func (goneSandboxes) Exec(ctx context.Context, _ string, _ core.SandboxAccess) (core.Exec, func(), error) {
+	if !core.CreateForbidden(ctx) {
+		return nil, nil, errors.New("created a sandbox")
+	}
+	return nil, nil, core.ErrSandboxGone
+}
+
+func TestReleaseNonOwner(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "a"}}}
+	a, relA, err := g.Acquire(ctx, "owner", "run-a", ref)
+	require.NoError(t, err)
+	relA()
+	ref.Repos[0].Branch = "b"
+	b, relB, err := g.Acquire(ctx, "owner", "run-b", ref)
+	require.NoError(t, err)
+	relB()
+
+	require.NoError(t, g.Release(ctx, "owner", "run-a"))
+	require.NoDirExists(t, a.Path)
+	require.DirExists(t, b.Path)
+	root := strings.TrimSuffix(b.Path, b.Path[strings.Index(b.Path, "/work/"):])
+	out, err := exec.Command("git", "-C", filepath.Join(root, "repos", "org", "repo.git"), "worktree", "list").CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.NotContains(t, string(out), a.Path, "the worktree metadata is pruned")
+	require.Contains(t, string(out), b.Path)
+
+	// the owner's release leaves files to the sandbox
+	require.NoError(t, g.Release(ctx, "owner", "owner"))
+	require.DirExists(t, b.Path)
+}
+
+func TestReleaseSandboxGone(t *testing.T) {
+	g := workspace.New(goneSandboxes{}, "file:///nowhere/{repo}", workspace.Identity{}, parse)
+	require.NoError(t, g.Release(context.Background(), "owner", "child"))
+	require.NoError(t, g.Release(context.Background(), "owner", "owner"))
+}
+
+// TestCancelledAcquireKeepsSibling: a child's job cancelled in Acquire (a
+// cancel or terminate) leaves the sibling's worktree and the shared clone.
+func TestCancelledAcquireKeepsSibling(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	b, relB, err := g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}})
+	require.NoError(t, err)
+	relB()
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, err = g.Acquire(cancelled, "owner", "run-a", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "a"}}})
+	require.Error(t, err)
+	require.DirExists(t, b.Path)
+	_, relB, err = g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}})
+	require.NoError(t, err)
+	relB()
+}

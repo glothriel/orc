@@ -10,17 +10,21 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"orc/internal/core"
 	"orc/internal/core/mocks"
+	"orc/internal/cp"
 	"orc/internal/dsl"
 	"orc/internal/edge"
 	"orc/internal/edge/handlers"
 	"orc/internal/edge/workspace"
 	"orc/internal/sandbox/host"
+	storemem "orc/internal/store/memory"
+	sysmem "orc/internal/sys/memory"
 )
 
 func gitRun(t *testing.T, dir string, args ...string) string {
@@ -563,4 +567,62 @@ func TestCommitIdentity(t *testing.T) {
 			require.Equal(t, want+"|"+want, gitRun(t, ws.Path, "log", "-1", "--format=%an <%ae>|%cn <%ce>"))
 		})
 	}
+}
+
+// TestSharedSandboxRelease: two workflow runs on one sandbox owner; through
+// the real ReleasingWorkflowRuns.Finish the child's release job cleans its
+// directory and keeps the sandbox (and the sibling's worktree), the owner's
+// destroys the sandbox.
+func TestSharedSandboxRelease(t *testing.T) {
+	f := newFixture(t)
+	const owner, child, sibling = "inst/1", "inst/1/c1", "inst/1/c2"
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/x"}}}
+	acq := func(run string, branch string) core.WorkspaceDir {
+		r := ref
+		r.Repos = []core.RepoRef{{Repo: "org/api", Branch: branch}}
+		ws, release, err := f.ws.Acquire(f.ctx, owner, run, r)
+		require.NoError(t, err)
+		release()
+		return ws
+	}
+	wsChild, wsSibling := acq(child, "bot/c1"), acq(sibling, "bot/c2")
+	sandboxDir := filepath.Join(f.root, core.WorkflowRunSandboxID(owner))
+	require.DirExists(t, sandboxDir)
+
+	ctrl := gomock.NewController(t)
+	inner := mocks.NewMockWorkflowRunWriter(ctrl)
+	inner.EXPECT().Finish(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	reader := mocks.NewMockWorkflowRunReader(ctrl)
+	reader.EXPECT().Get(gomock.Any(), child).Return(core.WorkflowRun{ID: child, SandboxRunID: owner}, nil)
+	reader.EXPECT().Get(gomock.Any(), owner).Return(core.WorkflowRun{ID: owner}, nil)
+	server := mocks.NewMockEdgeServer(ctrl)
+	server.EXPECT().SendTo(gomock.Any(), "e1", gomock.Any()).DoAndReturn(func(ctx context.Context, _ string, m core.CPMessage) error {
+		_, err := handlers.NewRelease(f.ws, f.sbs).Handle(ctx, *m.Job, core.WorkspaceDir{}, f.sink)
+		return err
+	}).Times(2)
+	aff := storemem.NewAffinity()
+	require.NoError(t, aff.Put(f.ctx, child, "org/api", "e1"))
+	require.NoError(t, aff.Put(f.ctx, owner, "org/api", "e1"))
+	w := cp.NewReleasingWorkflowRuns(inner, cp.ReleaseDeps{Affinity: aff, Reader: reader, Server: server, Clock: sysmem.NewClock(time.Now())})
+	end := core.WorkflowRunEnd{Status: core.WorkflowRunSuccess}
+
+	require.NoError(t, w.Finish(f.ctx, child, end))
+	require.NoDirExists(t, wsChild.Path)
+	require.DirExists(t, wsSibling.Path, "the sibling's worktree stays")
+	require.DirExists(t, sandboxDir, "a child's release keeps the sandbox")
+	require.Empty(t, gitRun(t, wsSibling.Path, "status", "--porcelain"))
+	require.NotContains(t, gitRun(t, filepath.Join(f.root, core.WorkflowRunSandboxID(owner)), "-C", "repos/org/api.git", "worktree", "list"), "bot/c1")
+
+	// the sibling can still run a job in the sandbox
+	_, release, err := f.ws.Acquire(f.ctx, owner, sibling, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c2"}}})
+	require.NoError(t, err)
+	release()
+
+	require.NoError(t, w.Finish(f.ctx, owner, end))
+	require.NoDirExists(t, sandboxDir, "the owner's release destroys the sandbox")
+
+	// a late release of a child neither fails nor brings the sandbox back
+	_, err = handlers.NewRelease(f.ws, f.sbs).Handle(f.ctx, core.Job{ID: "late", WorkflowRunID: sibling, SandboxRunID: owner}, core.WorkspaceDir{}, f.sink)
+	require.NoError(t, err)
+	require.NoDirExists(t, sandboxDir)
 }

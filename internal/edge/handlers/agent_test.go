@@ -309,3 +309,24 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+func TestReleaseHandlerOwner(t *testing.T) {
+	ctx := context.Background()
+	ws := mocks.NewMockWorkspaces(gomock.NewController(t))
+	sbs := &fakeSandboxes{}
+	h := handlers.NewRelease(ws, sbs)
+
+	// a child cleans its own workspace and keeps the sandbox
+	ws.EXPECT().Release(ctx, "root", "root/c").Return(nil)
+	_, err := h.Handle(ctx, core.Job{WorkflowRunID: "root/c", SandboxRunID: "root"}, core.WorkspaceDir{}, nil)
+	require.NoError(t, err)
+	require.Empty(t, sbs.released)
+
+	// the owner destroys it; an empty owner is the run itself
+	ws.EXPECT().Release(ctx, "root", "root").Return(nil).Times(2)
+	_, err = h.Handle(ctx, core.Job{WorkflowRunID: "root", SandboxRunID: "root"}, core.WorkspaceDir{}, nil)
+	require.NoError(t, err)
+	_, err = h.Handle(ctx, core.Job{WorkflowRunID: "root"}, core.WorkspaceDir{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"root", "root"}, sbs.released)
+}
