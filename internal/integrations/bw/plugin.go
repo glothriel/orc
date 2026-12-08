@@ -114,7 +114,7 @@ type envelope struct {
 func (s *Store) call(ctx context.Context, method, path string) (data json.RawMessage, found bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, method, s.base+path, nil)
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("bw serve request %s: %w", path, err)
 	}
 	resp, err := s.hc.Do(req)
 	if err != nil {
@@ -191,7 +191,7 @@ func (s *Store) sync(ctx context.Context) error {
 	case <-call.done:
 		return call.err
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("waiting for sync: %w", ctx.Err())
 	}
 }
 
