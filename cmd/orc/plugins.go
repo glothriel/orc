@@ -93,6 +93,15 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 	return out, nil
 }
 
+// pluginUI returns the UI entries of contributions, sorted by plugin name.
+func pluginUI(cs map[string]plugin.Contribution) []core.UIEntry {
+	var out []core.UIEntry
+	for _, name := range sortedKeys(cs) {
+		out = append(out, cs[name].UI...)
+	}
+	return out
+}
+
 // pluginNodeTypes returns the node types of contributions, keyed by name.
 func pluginNodeTypes(cs map[string]plugin.Contribution) map[string]core.NodeType {
 	out := map[string]core.NodeType{}

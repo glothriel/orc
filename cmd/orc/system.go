@@ -39,6 +39,7 @@ type system struct {
 	chats    *cp.ChatService
 	types    *core.Registry[core.NodeType]
 	linkers  []core.SubjectLinker
+	ui       []core.UIEntry
 	eval     core.Evaluator
 	clock    core.Clock
 	events   *eventsRuntime
@@ -135,7 +136,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	if err != nil {
 		return nil, err
 	}
-	s.types, s.linkers = types, ints.linkers
+	s.types, s.linkers, s.ui = types, ints.linkers, pluginUI(ints.built)
 	hint := unknownTypeHint(newPluginRegistry(), cpCfg.Plugins)
 	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, eval, db.Workflows())
 	if err != nil {

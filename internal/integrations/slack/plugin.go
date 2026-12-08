@@ -31,7 +31,7 @@ func (slackPlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{NodeTypes: map[string]core.NodeType{
 		"slack.reply":         nodes.NewSlackReply(nil),
 		"slack.create_thread": nodes.NewSlackCreateThread(nil),
-	}}
+	}, UI: uiEntries()}
 }
 
 func (slackPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
@@ -57,6 +57,7 @@ func (slackPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Con
 			"slack.create_thread": nodes.NewSlackCreateThread(NewThreads(c)),
 		},
 		Linkers: []core.SubjectLinker{NewSubjectLinks()},
+		UI:      uiEntries(),
 	}, nil
 }
 
