@@ -228,6 +228,7 @@ label: "round {{vars.round}} of {{vars.max}}"  # mixed: the result is a string
 | `input` | The workflow run input (for a triggered workflow run `{ subject, event }`). |
 | `vars` | The workflow run variables: `vars` defaults, `set`, `script` results. |
 | `nodes.<id>` | The **last output** of each node that has run (see the node page for its fields). An event is read as `nodes.<wait id>`, the output of the `wait` that took it (see [the event](events.md#the-event)). A node not run yet has no entry (`undefined`). For an id with a dash use `nodes["check-plan"]`: `nodes.check-plan` is a subtraction in JavaScript. |
+| `now` | The start of the current node run as an RFC 3339 UTC string, e.g. `"2026-12-08T10:00:00Z"`; a replay sees the same value. `Date.parse(now)` gives milliseconds. `Date.now()` stays denied. |
 | `failure` | The last failure, `null` when there is none: `node`, `number`, `port`, `budget` (`{name, max}` when the port is `exhausted`, else `null`) and `error`. Lets a workflow explain an escalation. |
 | `item` | Only inside the keys of a `map` node that are rendered per item (`key`, `needs`, `group`, `with`). |
 
