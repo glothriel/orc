@@ -929,3 +929,32 @@ func TestAPIAttentionAfterSubscription(t *testing.T) {
 	require.Equal(t, cp.AttentionBlocked, d.WorkflowRun.Attention.State)
 	require.Empty(t, d.WorkflowRun.Attention.WaitingFor)
 }
+
+func TestPluginUI(t *testing.T) {
+	get := func(api *cp.API, auth bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/plugins/ui", nil)
+		if auth {
+			req.SetBasicAuth("admin", "pw")
+		}
+		rr := httptest.NewRecorder()
+		api.ServeHTTP(rr, req)
+		return rr
+	}
+	cfg := cp.APIConfig{Username: "admin", Password: "pw"}
+
+	rr := get(cp.NewAPI(cp.APIDeps{UI: []core.UIEntry{
+		{System: "jira", Kind: "issue", Label: "Jira", Icon: []string{"M0 0z"}},
+		{System: "github", Kind: "pr", Label: "PR", Icon: []string{"M1 1z"}},
+		{System: "github", Kind: "issue", Label: "Issue", Icon: []string{"M2 2z"}},
+	}}, cfg), true)
+	require.Equal(t, 200, rr.Code)
+	require.JSONEq(t, `{"version":1,"links":[
+		{"system":"github","kind":"issue","label":"Issue","icon":["M2 2z"]},
+		{"system":"github","kind":"pr","label":"PR","icon":["M1 1z"]},
+		{"system":"jira","kind":"issue","label":"Jira","icon":["M0 0z"]}]}`, rr.Body.String())
+
+	rr = get(cp.NewAPI(cp.APIDeps{}, cfg), true)
+	require.JSONEq(t, `{"version":1,"links":[]}`, rr.Body.String())
+
+	require.Equal(t, 401, get(cp.NewAPI(cp.APIDeps{}, cfg), false).Code)
+}
