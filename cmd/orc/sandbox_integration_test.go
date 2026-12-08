@@ -149,10 +149,10 @@ env | grep -ci github_token || true`)
 	require.Contains(t, out, "403")
 
 	// the gateway without the sandbox's token
-	code, out = run(`curl -s -o /dev/null -w '%{http_code}' "$ORC_SERVICE_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' "$GIT_PROXY_URL/acme/app.git/info/refs?service=git-upload-pack"`)
 	require.Equal(t, 0, code)
 	require.Equal(t, "401", out)
-	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$ORC_SERVICE_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$GIT_PROXY_URL/acme/app.git/info/refs?service=git-upload-pack"`)
 	require.Equal(t, 0, code)
 	require.Equal(t, "401", out)
 }
@@ -209,7 +209,7 @@ func TestFirecrackerCommitIdentity(t *testing.T) {
 
 // gitProxyEnv is the env script of the git proxy: https://github.com/ remotes
 // go through the gateway, with the token as basic auth.
-const gitProxyEnv = "return { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.http://orc:' + token + '@' + url.replace('http://', '') + '/.insteadOf', GIT_CONFIG_VALUE_0: 'https://github.com/' }"
+const gitProxyEnv = "return { GIT_PROXY_URL: url, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.http://orc:' + token + '@' + url.replace('http://', '') + '/.insteadOf', GIT_CONFIG_VALUE_0: 'https://github.com/' }"
 
 func gitProxy(t *testing.T) edge.Proxy {
 	t.Helper()

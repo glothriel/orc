@@ -63,7 +63,7 @@ Done (A2):
 - `GitUpstream`: receive-pack (and its `info/refs`) only with a push
   scope for the repository; the ref update pkt-lines are read from the
   body (passed on unchanged) and every ref must be a branch of the scope
-  and of the CP-wide `push_branches` (names or `prefix/*`, no bare `*`;
+  and of the CP-wide `push_branches` (since replaced by `plugins.github.delete_branches` and the proxy script) (names or `prefix/*`, no bare `*`;
   none: no pushes). Gzip bodies and push certificates are refused.
 - Agent and chat grants are read only: an agent can no longer push
   through egress at all. Tested with real git (`TestSandboxGitThroughCP`).

@@ -30,9 +30,25 @@ const prelude = `(function (g) {
   var deny = function (name) {
     return function () { throw new Error(name + " is not allowed in scripts"); };
   };
-  Date.now = deny("Date.now");
   Math.random = deny("Math.random");
   g.eval = deny("eval");
+  var RealDate = Date;
+  var denyNow = deny("new Date()");
+  var D = function (a, b, c, d, e, f, h) {
+    if (!new.target) { return deny("Date()")(); }
+    if (arguments.length === 0) { return denyNow(); }
+    return new RealDate(...arguments);
+  };
+  D.prototype = RealDate.prototype;
+  D.parse = RealDate.parse;
+  D.UTC = RealDate.UTC;
+  D.now = deny("Date.now");
+  RealDate.prototype.constructor = D;
+  g.Date = D;
+  var F = deny("Function");
+  F.prototype = Function.prototype;
+  Function.prototype.constructor = F;
+  g.Function = F;
 })(this);`
 
 // Script is a compiled function body. It is safe for concurrent use; runs
@@ -57,7 +73,7 @@ func Compile(label string, params []string, body string) (*Script, error) {
 	if err := rt.Set("btoa", btoa()); err != nil {
 		return nil, fmt.Errorf("%s: %w", label, err)
 	}
-	src := "(function (" + strings.Join(params, ", ") + ") {\n" + body + "\n})"
+	src := "(function (" + strings.Join(params, ", ") + ") {\n\"use strict\";\n" + body + "\n})"
 	prg, err := goja.Compile(label, src, false)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w: %w", label, ErrCompile, err)

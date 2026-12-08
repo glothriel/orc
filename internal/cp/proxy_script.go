@@ -84,9 +84,10 @@ func (c *call) fail(err error) {
 func (u *ScriptUpstream) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
 	c := &call{u: u, ctx: ctx, req: req}
 	var reqObj *goja.Object
+	var hdrs *headerObject
 	origHeaders := map[string]string{}
 	for k, v := range req.Header {
-		origHeaders[k] = strings.Join(v, ", ")
+		origHeaders[strings.ToLower(k)] = strings.Join(v, ", ")
 	}
 	timeout := u.ScriptTimeout
 	if timeout == 0 {
@@ -96,17 +97,19 @@ func (u *ScriptUpstream) Prepare(ctx context.Context, _ string, access core.Sand
 		reqObj = rt.NewObject()
 		query := map[string]string{}
 		for k, v := range req.URL.Query() {
+			if len(v) > 1 {
+				err := fmt.Errorf("%w: query parameter %q is repeated", ErrRefused, k)
+				c.fail(err)
+				return err
+			}
 			query[k] = v[0]
 		}
-		hdr := map[string]any{}
-		for k, v := range origHeaders {
-			hdr[k] = v
-		}
+		hdrs = newHeaderObject(rt, origHeaders)
 		push := make([]any, 0, len(access.Push))
 		for _, p := range access.Push {
 			push = append(push, map[string]any{"repo": p.Repo, "branch": p.Branch})
 		}
-		for k, v := range map[string]any{"method": req.Method, "path": req.URL.Path, "query": query, "headers": hdr} {
+		for k, v := range map[string]any{"method": req.Method, "path": req.URL.Path, "query": query, "headers": rt.NewDynamicObject(hdrs)} {
 			if err := reqObj.Set(k, v); err != nil {
 				return fmt.Errorf("req.%s: %w", k, err)
 			}
@@ -179,7 +182,7 @@ func (u *ScriptUpstream) Prepare(ctx context.Context, _ string, access core.Sand
 	if err != nil {
 		return fmt.Errorf("proxy %s: %w: %w", u.Name, ErrScript, err)
 	}
-	return u.apply(reqObj, origHeaders, req)
+	return u.apply(reqObj, hdrs, origHeaders, req)
 }
 
 func mapKeys[K comparable, V any](m map[K]V) func(yield func(K) bool) {
@@ -194,7 +197,7 @@ func mapKeys[K comparable, V any](m map[K]V) func(yield func(K) bool) {
 
 // apply reads the changed path and headers back from the script's req and
 // points req at Base.
-func (u *ScriptUpstream) apply(obj *goja.Object, orig map[string]string, req *http.Request) error {
+func (u *ScriptUpstream) apply(obj *goja.Object, hdrs *headerObject, orig map[string]string, req *http.Request) error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("proxy %s: %w: %s", u.Name, ErrScript, fmt.Sprintf(format, a...))
 	}
@@ -202,20 +205,16 @@ func (u *ScriptUpstream) apply(obj *goja.Object, orig map[string]string, req *ht
 	if !ok || !strings.HasPrefix(p, "/") {
 		return fail("req.path must be a string starting with /")
 	}
-	hm, ok := obj.Get("headers").Export().(map[string]any)
-	if !ok {
-		return fail("req.headers must be an object")
-	}
 	next := map[string]string{}
-	for _, k := range slices.Sorted(mapKeys(hm)) {
-		if hm[k] == nil {
+	for k, v := range hdrs.m {
+		if v == nil {
 			continue
 		}
-		v, ok := hm[k].(string)
+		str, ok := v.Export().(string)
 		if !ok {
 			return fail("req.headers[%q] must be a string", k)
 		}
-		next[http.CanonicalHeaderKey(k)] = v
+		next[k] = str
 	}
 	for k := range orig {
 		if _, ok := next[k]; !ok {
@@ -318,3 +317,42 @@ func (c *call) pushRefs(ctx context.Context, _ []any) (any, error) {
 		return nil, fmt.Errorf("git.pushRefs: %w", ctx.Err())
 	}
 }
+
+// headerObject is req.headers in the script: an object whose keys are
+// case-insensitive (stored lowercase), so a script reads, sets and deletes a
+// header whatever its spelling and nothing depends on the order of keys.
+type headerObject struct {
+	m map[string]goja.Value
+}
+
+func newHeaderObject(rt *goja.Runtime, orig map[string]string) *headerObject {
+	h := &headerObject{m: map[string]goja.Value{}}
+	for k, v := range orig {
+		h.m[k] = rt.ToValue(v)
+	}
+	return h
+}
+
+func (h *headerObject) Get(key string) goja.Value {
+	if v, ok := h.m[strings.ToLower(key)]; ok {
+		return v
+	}
+	return nil
+}
+
+func (h *headerObject) Set(key string, val goja.Value) bool {
+	h.m[strings.ToLower(key)] = val
+	return true
+}
+
+func (h *headerObject) Has(key string) bool {
+	_, ok := h.m[strings.ToLower(key)]
+	return ok
+}
+
+func (h *headerObject) Delete(key string) bool {
+	delete(h.m, strings.ToLower(key))
+	return true
+}
+
+func (h *headerObject) Keys() []string { return slices.Sorted(mapKeys(h.m)) }
