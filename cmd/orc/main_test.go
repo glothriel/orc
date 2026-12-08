@@ -88,7 +88,7 @@ func TestValidatePluginNodeTypes(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "slack.reply"`)
 	require.Contains(t, errOut.String(), `plugin "slack" is not configured`)
-	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\nplugins:\n  slack: { bot_token_env: X, signing_secret_env: Y }\n"), 0o600))
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\nplugins:\n  slack: { bot_token: \"env:X\", signing_secret: \"env:Y\" }\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", cfg, wf}, &out, &errOut), errOut.String())

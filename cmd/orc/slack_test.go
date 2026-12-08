@@ -27,15 +27,15 @@ func TestSlackPluginWiring(t *testing.T) {
 		require.Empty(t, ints.linkers)
 		require.False(t, slackNodeTypes(t, deps{plugins: ints.pluginTypes}))
 	})
-	t.Run("missing env", func(t *testing.T) {
+	t.Run("unset env is not read at build", func(t *testing.T) {
 		t.Setenv("SLACK_TOK", "")
 		t.Setenv("SLACK_SECRET", "s")
-		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token_env": "SLACK_TOK", "signing_secret_env": "SLACK_SECRET"}}}
+		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token": "env:SLACK_TOK", "signing_secret": "env:SLACK_SECRET"}}}
 		_, err := newIntegrations(cfg, clock, nil)
-		require.ErrorContains(t, err, "plugins.slack.bot_token_env")
-		cfg.Plugins["slack"] = map[string]any{"signing_secret_env": "SLACK_SECRET"}
+		require.NoError(t, err)
+		cfg.Plugins["slack"] = map[string]any{"signing_secret": "env:SLACK_SECRET"}
 		_, err = newIntegrations(cfg, clock, nil)
-		require.ErrorContains(t, err, "plugins.slack.bot_token_env is required")
+		require.ErrorContains(t, err, "plugins.slack.bot_token is required")
 	})
 	t.Run("unknown key", func(t *testing.T) {
 		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"nope": 1}}}
@@ -45,7 +45,7 @@ func TestSlackPluginWiring(t *testing.T) {
 	t.Run("with the section", func(t *testing.T) {
 		t.Setenv("SLACK_TOK", "xoxb-1")
 		t.Setenv("SLACK_SECRET", "s")
-		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token_env": "SLACK_TOK", "signing_secret_env": "SLACK_SECRET"}}}
+		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token": "env:SLACK_TOK", "signing_secret": "env:SLACK_SECRET"}}}
 		ints, err := newIntegrations(cfg, clock, nil)
 		require.NoError(t, err)
 		_, ok := ints.sources.Get("slack")
@@ -66,11 +66,15 @@ func TestPluginConfigFile(t *testing.T) {
 		require.NoError(t, os.WriteFile(p, []byte("workflows_dir: d\n"+body), 0o600))
 		return p
 	}
-	_, err := loadCPConfig(write("slack: { bot_token_env: X }\n"))
+	_, err := loadCPConfig(write("slack: { bot_token: \"env:X\" }\n"))
 	require.ErrorContains(t, err, "slack", "top-level slack is a config error")
 	_, err = loadCPConfig(write("plugins:\n  nope: {}\n"))
 	require.ErrorContains(t, err, `unknown plugin "nope"`)
 	require.ErrorContains(t, err, "slack", "lists the bundled names")
-	_, err = loadCPConfig(write("plugins:\n  slack: { bot_token_env: X }\n"))
+	_, err = loadCPConfig(write("plugins:\n  slack: { bot_token: \"env:X\" }\n"))
+	require.ErrorContains(t, err, "plugins.slack.signing_secret is required")
+	_, err = loadCPConfig(write("plugins:\n  slack: { bot_token: \"X\", signing_secret: \"env:Y\" }\n"))
+	require.ErrorContains(t, err, "plugins.slack.bot_token")
+	_, err = loadCPConfig(write("plugins:\n  slack: { bot_token: \"env:X\", signing_secret: \"env:Y\" }\n"))
 	require.NoError(t, err)
 }

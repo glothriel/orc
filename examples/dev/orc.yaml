@@ -28,5 +28,5 @@ plugins:
   slack:
     api_url: http://127.0.0.1:8093
     bot_token: "env:DEMO_SLACK_TOKEN"
-    signing_secret_env: DEMO_SLACK_SECRET
+    signing_secret: "env:DEMO_SLACK_SECRET"
     channels: [C0DEMO]

@@ -1,8 +1,8 @@
 package slack
 
 import (
+	"context"
 	"fmt"
-	"os"
 
 	"orc/internal/core"
 	"orc/internal/nodes"
@@ -13,11 +13,11 @@ import (
 // PluginConfig is the plugins.slack section of orc.yaml. The Slack source
 // has no poll interval: threads are read when a webhook names them.
 type PluginConfig struct {
-	APIURL           string   `yaml:"api_url"`
-	BotTokenEnv      string   `yaml:"bot_token_env"`
-	SigningSecretEnv string   `yaml:"signing_secret_env"`
-	Channels         []string `yaml:"channels"`
-	Users            []string `yaml:"users"`
+	APIURL        string   `yaml:"api_url"`
+	BotToken      string   `yaml:"bot_token"`
+	SigningSecret string   `yaml:"signing_secret"`
+	Channels      []string `yaml:"channels"`
+	Users         []string `yaml:"users"`
 }
 
 type slackPlugin struct{}
@@ -36,9 +36,25 @@ func (slackPlugin) Offline() plugin.Contribution {
 }
 
 // Check decodes the config strictly.
-func (slackPlugin) Check(cfg plugin.Decoder, _ *secret.Checker) error {
+func (slackPlugin) Check(cfg plugin.Decoder, refs *secret.Checker) error {
 	var s PluginConfig
-	return cfg.Decode(&s)
+	if err := cfg.Decode(&s); err != nil {
+		return err
+	}
+	return s.check(refs)
+}
+
+// check requires both refs and validates them.
+func (s PluginConfig) check(refs *secret.Checker) error {
+	for _, k := range []struct{ key, ref string }{{"bot_token", s.BotToken}, {"signing_secret", s.SigningSecret}} {
+		if k.ref == "" {
+			return fmt.Errorf("config: plugins.slack.%s is required", k.key)
+		}
+		if err := refs.Check(k.ref); err != nil {
+			return fmt.Errorf("config: plugins.slack.%s: %w", k.key, err)
+		}
+	}
+	return nil
 }
 
 // GitFiles is nil: slack has no git host.
@@ -51,16 +67,14 @@ func (slackPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Con
 	if err := cfg.Decode(&s); err != nil {
 		return plugin.Contribution{}, err
 	}
-	token, err := env("bot_token_env", s.BotTokenEnv)
-	if err != nil {
-		return plugin.Contribution{}, err
+	if s.BotToken == "" || s.SigningSecret == "" {
+		return plugin.Contribution{}, s.check(secret.NewChecker(nil, nil))
 	}
-	secret, err := env("signing_secret_env", s.SigningSecretEnv)
-	if err != nil {
-		return plugin.Contribution{}, err
-	}
-	scfg := Config{APIURL: s.APIURL, BotToken: token, SigningSecret: secret, Channels: s.Channels, Users: s.Users}
-	c := NewClient(s.APIURL, token, nil)
+	resolve := Resolve(func(ctx context.Context, ref string) (string, error) {
+		return deps.Secrets.Resolve(ctx, ref)
+	})
+	scfg := Config{APIURL: s.APIURL, BotToken: s.BotToken, SigningSecret: s.SigningSecret, Resolve: resolve, Channels: s.Channels, Users: s.Users}
+	c := NewClient(s.APIURL, s.BotToken, resolve, nil)
 	return plugin.Contribution{
 		Source: NewSource(c, scfg, deps.Clock),
 		Differ: NewDiffer(scfg),
@@ -71,16 +85,4 @@ func (slackPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Con
 		Linkers: []core.SubjectLinker{NewSubjectLinks()},
 		UI:      uiEntries(),
 	}, nil
-}
-
-// env reads a required environment variable named by a plugins.slack key.
-func env(key, name string) (string, error) {
-	if name == "" {
-		return "", fmt.Errorf("config: plugins.slack.%s is required", key)
-	}
-	v := os.Getenv(name)
-	if v == "" {
-		return "", fmt.Errorf("config: plugins.slack.%s: environment variable %s is not set", key, name)
-	}
-	return v, nil
 }

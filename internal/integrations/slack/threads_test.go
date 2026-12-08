@@ -19,7 +19,7 @@ func TestThreadsUpsert(t *testing.T) {
 	f.AddChannel("C1", "demo")
 	srv := f.Server()
 	defer f.Close()
-	th := slack.NewThreads(slack.NewClient(srv.URL, "tok", nil))
+	th := slack.NewThreads(slack.NewClient(srv.URL, "env:TOK", func(context.Context, string) (string, error) { return "tok", nil }, nil))
 
 	got, err := th.Upsert(ctx, core.CommentSpec{Target: "C1", Marker: "m1", Body: "hello"})
 	require.NoError(t, err)
