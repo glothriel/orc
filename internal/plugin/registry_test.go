@@ -1,0 +1,128 @@
+package plugin
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+)
+
+type fakePlugin struct {
+	name string
+	c    Contribution
+}
+
+func (f fakePlugin) Name() string                                    { return f.name }
+func (f fakePlugin) Build(PluginDeps, Decoder) (Contribution, error) { return f.c, nil }
+func (f fakePlugin) Offline() Contribution {
+	return Contribution{NodeTypes: f.c.NodeTypes, UI: f.c.UI}
+}
+
+type fakeSource struct{ ref core.EntityRef }
+
+func (s fakeSource) Changed(context.Context, core.PollCursor) ([]core.EntityRef, core.PollCursor, error) {
+	return []core.EntityRef{s.ref}, core.PollCursor{}, nil
+}
+func (s fakeSource) Webhook(context.Context, map[string][]string, []byte) ([]core.EntityRef, error) {
+	return []core.EntityRef{s.ref}, nil
+}
+func (s fakeSource) Fetch(context.Context, core.EntityRef) (core.EntitySnapshot, error) {
+	return core.EntitySnapshot{Ref: s.ref}, nil
+}
+
+type fakeDiffer struct{ subject string }
+
+func (d fakeDiffer) Diff(*core.EntitySnapshot, core.EntitySnapshot) ([]core.Event, error) {
+	return []core.Event{{Type: "x.changed", Subject: d.subject}}, nil
+}
+
+type nodeStub struct{ core.NodeType }
+
+func goodUI() core.UIEntry {
+	return core.UIEntry{System: "acme", Kind: "issue", Label: "Acme", Icon: []string{"M0 0L1 1"}}
+}
+
+func TestAddRejectsDuplicateAndCoreNames(t *testing.T) {
+	r := NewRegistry()
+	if err := r.Add(fakePlugin{name: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Add(fakePlugin{name: "acme"}); !errors.Is(err, core.ErrAlreadyExists) {
+		t.Errorf("duplicate: %v", err)
+	}
+	for _, n := range []string{"chat", "git", "repos", ""} {
+		if err := r.Add(fakePlugin{name: n}); err == nil {
+			t.Errorf("name %q accepted", n)
+		}
+	}
+	if got := r.Names(); len(got) != 1 || got[0] != "acme" {
+		t.Errorf("names: %v", got)
+	}
+}
+
+func TestCheckRejectsForeignContributions(t *testing.T) {
+	cases := map[string]Contribution{
+		"node type":   {NodeTypes: map[string]core.NodeType{"other.do": nodeStub{}}},
+		"egress kind": {EgressKinds: map[string]EgressKind{"other:x": func(Decoder) (cp.Upstream, error) { return nil, nil }}},
+		"ui system":   {UI: []core.UIEntry{{System: "other", Label: "O", Icon: []string{"M0 0"}}}},
+		"ui icon":     {UI: []core.UIEntry{{System: "acme", Label: "O", Icon: []string{"<svg>"}}}},
+		"source only": {Source: fakeSource{}},
+	}
+	for name, c := range cases {
+		if _, err := Check("acme", c); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	ok := Contribution{
+		NodeTypes:   map[string]core.NodeType{"acme.do": nodeStub{}},
+		EgressKinds: map[string]EgressKind{"acme:x": func(Decoder) (cp.Upstream, error) { return nil, nil }},
+		UI:          []core.UIEntry{goodUI()},
+	}
+	if _, err := Check("acme", ok); err != nil {
+		t.Errorf("valid: %v", err)
+	}
+}
+
+func TestSourceWrapper(t *testing.T) {
+	c, err := Check("acme", Contribution{Source: fakeSource{ref: core.EntityRef{Source: "other"}}, Differ: fakeDiffer{subject: "acme:1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, _, err := c.Source.Changed(ctx, core.PollCursor{}); err == nil {
+		t.Error("Changed: foreign source accepted")
+	}
+	if _, err := c.Source.Webhook(ctx, nil, nil); err == nil {
+		t.Error("Webhook: foreign source accepted")
+	}
+	if _, err := c.Source.Fetch(ctx, core.EntityRef{}); err == nil {
+		t.Error("Fetch: foreign source accepted")
+	}
+	c, _ = Check("acme", Contribution{Source: fakeSource{ref: core.EntityRef{Source: "acme"}}, Differ: fakeDiffer{subject: "acme:1"}})
+	if _, _, err := c.Source.Changed(ctx, core.PollCursor{}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDifferWrapper(t *testing.T) {
+	c, _ := Check("acme", Contribution{Source: fakeSource{}, Differ: fakeDiffer{subject: "github:1"}})
+	_, err := c.Differ.Diff(nil, core.EntitySnapshot{})
+	if err == nil || !strings.Contains(err.Error(), "github:1") {
+		t.Errorf("foreign subject: %v", err)
+	}
+	c, _ = Check("acme", Contribution{Source: fakeSource{}, Differ: fakeDiffer{subject: "acme:1"}})
+	if _, err := c.Differ.Diff(nil, core.EntitySnapshot{}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTestPluginOnFake(t *testing.T) {
+	p := fakePlugin{name: "acme", c: Contribution{
+		Source: fakeSource{ref: core.EntityRef{Source: "acme"}}, Differ: fakeDiffer{subject: "acme:1"},
+		NodeTypes: map[string]core.NodeType{"acme.do": nodeStub{}}, UI: []core.UIEntry{goodUI()},
+	}}
+	TestPlugin(t, p, p.c)
+}
