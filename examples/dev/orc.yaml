@@ -7,13 +7,6 @@ listen: { http: "127.0.0.1:8080" }
 data_dir: ../.work/data
 workflows_dir: ..
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
-github:
-  api_url: http://127.0.0.1:8091
-  token_env: DEMO_GITHUB_TOKEN
-  bot_login: orc-bot
-  webhook_secret_env: DEMO_GITHUB_SECRET
-  repos: [demo/api, demo/web, demo/worker]
-  poll_interval: 30s
 jira:
   base_url: http://127.0.0.1:8092
   email_env: DEMO_JIRA_EMAIL
@@ -23,6 +16,13 @@ jira:
   jql: project = DEMO
   poll_interval: 30s
 plugins:
+  github:
+    api_url: http://127.0.0.1:8091
+    token_env: DEMO_GITHUB_TOKEN
+    bot_login: orc-bot
+    webhook_secret_env: DEMO_GITHUB_SECRET
+    repos: [demo/api, demo/web, demo/worker]
+    poll_interval: 30s
   slack:
     api_url: http://127.0.0.1:8093
     bot_token_env: DEMO_SLACK_TOKEN

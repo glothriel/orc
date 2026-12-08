@@ -126,7 +126,8 @@ func newParallelFixture(t *testing.T) *demoFixture {
 workflows_dir: %s
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
-github: { api_url: %q, app_id_env: PAR_GH_APP_ID, private_key_env: PAR_GH_APP_KEY, webhook_secret_env: PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
+plugins:
+  github: { api_url: %q, app_id_env: PAR_GH_APP_ID, private_key_env: PAR_GH_APP_KEY, webhook_secret_env: PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
 `, defs, addr, f.gh.Server().URL)), 0o600))
 	edgeYAML := filepath.Join(f.dir, "edge.yaml")
 	require.NoError(t, os.WriteFile(edgeYAML, []byte(fmt.Sprintf(`id: laptop

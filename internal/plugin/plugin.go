@@ -62,8 +62,11 @@ type Contribution struct {
 	// EgressKinds are keyed by kind, which starts with "<name>:".
 	EgressKinds map[string]EgressKind
 	GitHost     *GitHost
-	Projects    *ProjectCatalog
-	UI          []core.UIEntry
+	// HasGitHost is set by Offline when Build contributes a GitHost, which
+	// Offline cannot build without clients.
+	HasGitHost bool
+	Projects   *ProjectCatalog
+	UI         []core.UIEntry
 	// OnWorkflows is called with the workflows when they are loaded.
 	OnWorkflows func(ctx context.Context, workflows []core.Workflow)
 }

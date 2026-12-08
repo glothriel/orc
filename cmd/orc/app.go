@@ -70,12 +70,6 @@ func validateAction(c *cli.Context) error {
 		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel
 		}
-		if cfg.GitHub != nil {
-			files = func() (nodes.RepoFiles, error) { return githubRepoFiles(cfg.GitHub) }
-		}
-		if cfg.GitHub == nil {
-			d.github = nil
-		}
 		if cfg.Jira == nil {
 			d.jira = nil
 		}
@@ -84,6 +78,10 @@ func validateAction(c *cli.Context) error {
 			names = append(names, n)
 		}
 		d.plugins = offlineNodeTypes(newPluginRegistry(), names)
+		d.catalog = offlineGitHost(newPluginRegistry(), names)
+		if d.catalog {
+			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
+		}
 		hint = unknownTypeHint(newPluginRegistry(), cfg.Plugins)
 	}
 	types, err := newNodeTypes(d)

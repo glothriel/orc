@@ -14,7 +14,6 @@ import (
 	"orc/internal/cp"
 	"orc/internal/dsl"
 	"orc/internal/events"
-	"orc/internal/integrations/github"
 	"orc/internal/integrations/jira"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
@@ -22,33 +21,23 @@ import (
 	"orc/internal/sys"
 )
 
-// integrations are the configured GitHub and Jira integrations: node
+// integrations are the configured plugins and the Jira integration: node
 // boundaries, event sources, differs and poll intervals. An absent config
 // section leaves its fields nil and nothing of it is registered.
 type integrations struct {
-	github *githubDeps
-	jira   *jiraDeps
+	jira *jiraDeps
+	// built are the contributions of the configured plugins, by name.
+	built map[string]plugin.Contribution
 	// pluginTypes are the node types of the configured plugins.
 	pluginTypes map[string]core.NodeType
-	// githubToken is the token of the github section (a personal access
-	// token or an App installation token), for git over the egress.
-	githubToken cp.Credential
-	sources     *core.Registry[core.Source]
-	differs     *core.Registry[core.Differ]
-	polls       map[string]time.Duration
+	// gitEntries are the resolved egress entries of kind git, which the
+	// branch push guard derives from (set by egressUpstreams).
+	gitEntries []gitEntry
+	sources    *core.Registry[core.Source]
+	differs    *core.Registry[core.Differ]
+	polls      map[string]time.Duration
 	// linkers give the subject links of the configured integrations.
 	linkers []core.SubjectLinker
-}
-
-type githubDeps struct {
-	prs      nodes.PullRequests
-	closers  nodes.Closer
-	branches nodes.Branches
-	comments nodes.Comments
-	files    nodes.RepoFiles
-	labels   *github.Labels
-	// issueLabels backs github.labels.
-	issueLabels nodes.IssueLabels
 }
 
 type jiraDeps struct {
@@ -75,30 +64,8 @@ func optionalEnv(section, key, name string) (string, error) {
 	return env(section, key, name)
 }
 
-func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
+func newIntegrations(cfg cpConfig, clock core.Clock, central core.CentralManifests) (*integrations, error) {
 	ints := &integrations{sources: core.NewRegistry[core.Source](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}}
-	if g := cfg.GitHub; g != nil {
-		c, tokens, botLogin, err := githubClient(g, clock)
-		if err != nil {
-			return nil, err
-		}
-		ints.githubToken = tokens.Token
-		secret, err := optionalEnv("github", "webhook_secret_env", g.WebhookSecretEnv)
-		if err != nil {
-			return nil, err
-		}
-		poll, err := pollInterval("github", g.PollInterval, events.GitHubPollInterval)
-		if err != nil {
-			return nil, err
-		}
-		gcfg := github.Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos,
-			Trusted: github.Trusted{Logins: g.Trusted.Logins, Permission: g.Trusted.Permission}}
-		ints.linkers = append(ints.linkers, github.SubjectLinks{})
-		ints.github = &githubDeps{prs: github.NewPullRequests(c), closers: github.NewClosers(c), branches: github.NewBranches(c, pushGuard(cfg)), comments: github.NewComments(c), files: github.NewRepoFiles(c), labels: github.NewLabels(c, g.Repos), issueLabels: github.NewIssueLabels(c)}
-		if err := ints.add(github.SourceName, github.NewSource(c, gcfg, clock), github.NewDiffer(botLogin), poll); err != nil {
-			return nil, err
-		}
-	}
 	if j := cfg.Jira; j != nil {
 		if j.BaseURL == "" {
 			return nil, fmt.Errorf("config: jira.base_url is required")
@@ -128,10 +95,12 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 		}
 	}
 	reg := newPluginRegistry()
-	built, err := buildPlugins(reg, cfg.Plugins, plugin.PluginDeps{Clock: clock, Logger: slog.Default()})
+	built, err := buildPlugins(reg, cfg.Plugins, plugin.PluginDeps{Clock: clock, Logger: slog.Default(), Manifests: central,
+		ParseManifest: dsl.ParseManifest, PushGuard: ints.pushGuard})
 	if err != nil {
 		return nil, err
 	}
+	ints.built = built
 	for _, name := range reg.Names() {
 		c, ok := built[name]
 		if !ok {
@@ -148,53 +117,23 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 	return ints, nil
 }
 
-// appLookupTimeout bounds the GitHub App bot login lookup at start.
-const appLookupTimeout = 30 * time.Second
+// onWorkflows calls the OnWorkflows hook of every configured plugin.
+func (i *integrations) onWorkflows(ctx context.Context, defs []core.Workflow) {
+	for _, name := range sortedKeys(i.built) {
+		if f := i.built[name].OnWorkflows; f != nil {
+			f(ctx, defs)
+		}
+	}
+}
 
-// githubClient returns the REST client of the github section (token_env:
-// a personal access token; app_id_env and private_key_env: a GitHub App
-// installation), its token source and the bot login (bot_login, or
-// <app slug>[bot] for an App without one).
-func githubClient(g *githubConfig, clock core.Clock) (*github.Client, github.TokenSource, string, error) {
-	hasApp := g.AppIDEnv != "" || g.PrivateKeyEnv != ""
-	switch {
-	case hasApp && g.TokenEnv != "":
-		return nil, nil, "", fmt.Errorf("config: github.token_env and github.app_id_env/github.private_key_env are mutually exclusive")
-	case (g.AppIDEnv == "") != (g.PrivateKeyEnv == "") && g.TokenEnv == "":
-		return nil, nil, "", fmt.Errorf("config: github.app_id_env and github.private_key_env must be set together")
-	case !hasApp && g.TokenEnv == "":
-		return nil, nil, "", fmt.Errorf("config: github needs a credential: github.token_env, or github.app_id_env and github.private_key_env")
-	case !hasApp:
-		token, err := env("github", "token_env", g.TokenEnv)
-		if err != nil {
-			return nil, nil, "", err
-		}
-		return github.NewClient(g.APIURL, token, nil), github.StaticToken(token), g.BotLogin, nil
-	case len(g.Repos) == 0:
-		return nil, nil, "", fmt.Errorf("config: github.app_id_env needs github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
+// gitFiles returns the repository file reader of the only git host, nil
+// without one or with several.
+func (i *integrations) gitFiles() nodes.RepoFiles {
+	hosts := pluginsWithGitHost(i.built)
+	if len(hosts) != 1 {
+		return nil
 	}
-	id, err := env("github", "app_id_env", g.AppIDEnv)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	pemText, err := env("github", "private_key_env", g.PrivateKeyEnv)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	creds, err := github.ParseAppCredentials(id, []byte(pemText))
-	if err != nil {
-		return nil, nil, "", fmt.Errorf("config: github.app_id_env (%s), github.private_key_env (%s): %w", g.AppIDEnv, g.PrivateKeyEnv, err)
-	}
-	app := github.NewApp(g.APIURL, creds, g.Repos[0], clock, nil)
-	login := g.BotLogin
-	if login == "" {
-		ctx, cancel := context.WithTimeout(context.Background(), appLookupTimeout)
-		defer cancel()
-		if login, err = app.BotLogin(ctx); err != nil {
-			return nil, nil, "", fmt.Errorf("config: github.app_id_env: %w", err)
-		}
-	}
-	return github.NewClientWithTokens(g.APIURL, app, nil), app, login, nil
+	return i.built[hosts[0]].GitHost.Files
 }
 
 // pollInterval parses the poll_interval of a config section (def when empty).
@@ -326,14 +265,4 @@ func (rt *eventsRuntime) Accepting(ctx context.Context, ev core.Event) (bool, er
 
 func (rt *eventsRuntime) Publish(ctx context.Context, ev core.Event) error {
 	return rt.reconcile.Publish(ctx, ev)
-}
-
-// githubRepoFiles returns the repository file boundary of the github
-// section (validate compares central manifests with repository files).
-func githubRepoFiles(g *githubConfig) (nodes.RepoFiles, error) {
-	c, _, _, err := githubClient(g, sys.NewClock())
-	if err != nil {
-		return nil, err
-	}
-	return github.NewRepoFiles(c), nil
 }

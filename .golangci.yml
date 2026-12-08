@@ -107,6 +107,7 @@ linters:
             - "**/internal/sys/**/*.go"
             - "!$test"
             - "!**/internal/integrations/*/plugin.go"
+            - "!**/internal/integrations/*/edge.go"
           allow:
             # code generated from proto/ for the gRPC transport (its own package)
             - orc/internal/transport/grpc/orcv1
@@ -161,6 +162,33 @@ linters:
               desc: a plugin does not depend on events
             - pkg: orc/internal/edge
               desc: a plugin does not depend on the edge
+            - pkg: orc/internal/durable
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/store
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/transport
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/agent
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sandbox
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sys
+              desc: an implementation never imports another implementation
+        edge-plugin-files:
+          # integrations/*/edge.go is the edge side of a plugin: it builds
+          # the edge capabilities (edge/capabilities).
+          list-mode: lax
+          files:
+            - "**/internal/integrations/*/edge.go"
+          deny:
+            - pkg: orc/internal/engine
+              desc: a plugin does not depend on the engine
+            - pkg: orc/internal/dsl
+              desc: a plugin does not depend on the dsl
+            - pkg: orc/internal/expr
+              desc: a plugin does not depend on expr
+            - pkg: orc/internal/events
+              desc: a plugin does not depend on events
             - pkg: orc/internal/durable
               desc: an implementation never imports another implementation
             - pkg: orc/internal/store
@@ -249,6 +277,8 @@ linters:
             - orc/internal/core
             - orc/internal/integrations
             - orc/internal/plugin
+            - orc/internal/cp
+            - github.com/goccy/go-yaml
             - orc/internal/durable
             - orc/internal/store
             - orc/internal/sys

@@ -21,7 +21,7 @@ func TestSlackPluginWiring(t *testing.T) {
 		return ok
 	}
 	t.Run("without the section nothing is registered", func(t *testing.T) {
-		ints, err := newIntegrations(cpConfig{}, clock)
+		ints, err := newIntegrations(cpConfig{}, clock, nil)
 		require.NoError(t, err)
 		require.Empty(t, ints.sources.Names())
 		require.Empty(t, ints.linkers)
@@ -31,22 +31,22 @@ func TestSlackPluginWiring(t *testing.T) {
 		t.Setenv("SLACK_TOK", "")
 		t.Setenv("SLACK_SECRET", "s")
 		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token_env": "SLACK_TOK", "signing_secret_env": "SLACK_SECRET"}}}
-		_, err := newIntegrations(cfg, clock)
+		_, err := newIntegrations(cfg, clock, nil)
 		require.ErrorContains(t, err, "plugins.slack.bot_token_env")
 		cfg.Plugins["slack"] = map[string]any{"signing_secret_env": "SLACK_SECRET"}
-		_, err = newIntegrations(cfg, clock)
+		_, err = newIntegrations(cfg, clock, nil)
 		require.ErrorContains(t, err, "plugins.slack.bot_token_env is required")
 	})
 	t.Run("unknown key", func(t *testing.T) {
 		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"nope": 1}}}
-		_, err := newIntegrations(cfg, clock)
+		_, err := newIntegrations(cfg, clock, nil)
 		require.ErrorContains(t, err, "plugins.slack")
 	})
 	t.Run("with the section", func(t *testing.T) {
 		t.Setenv("SLACK_TOK", "xoxb-1")
 		t.Setenv("SLACK_SECRET", "s")
 		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token_env": "SLACK_TOK", "signing_secret_env": "SLACK_SECRET"}}}
-		ints, err := newIntegrations(cfg, clock)
+		ints, err := newIntegrations(cfg, clock, nil)
 		require.NoError(t, err)
 		_, ok := ints.sources.Get("slack")
 		require.True(t, ok)

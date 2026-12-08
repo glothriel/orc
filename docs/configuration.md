@@ -20,10 +20,10 @@ manifests_dir: manifests
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 edges:
   - { id: laptop, token_env: ORC_EDGE_TOKEN }
-github: { ... }   # integrations/github.md
 jira: { ... }     # integrations/jira.md
 plugins:
-  slack: { ... }  # integrations/slack.md, plugins.md
+  github: { ... } # integrations/github.md, plugins.md
+  slack: { ... }  # integrations/slack.md
 egress: { ... }   # below
 dbos: { poll_interval: 1s }
 ```
@@ -62,27 +62,29 @@ egress:
   git:
     kind: git
     url: https://github.com        # default
-    repos: [acme/api, acme/web]    # default: github.repos
+    git_host: github               # default: the only plugin with a git host
+    repos: [acme/api, acme/web]    # default: plugins.github.repos
     push_branches: ["orc/*"]
-  github-actions:
-    kind: github-actions
+  github:actions:
+    kind: github:actions
     url: https://api.github.com    # default
-    repos: [acme/api, acme/web]    # default: github.repos
+    repos: [acme/api, acme/web]    # default: plugins.github.repos
 ```
 
-Kind `github-actions` lets an edge read the job list of a GitHub workflow run (`GET /repos/{owner}/{name}/actions/runs/{id}/jobs`) and the logs of a job (`GET /repos/{owner}/{name}/actions/jobs/{id}/logs`) with the github section's token, and nothing else. The logs endpoint's redirect is passed on unfollowed.
+Kind `github:actions` (of the github plugin) lets an edge read the job list of a GitHub workflow run (`GET /repos/{owner}/{name}/actions/runs/{id}/jobs`) and the logs of a job (`GET /repos/{owner}/{name}/actions/jobs/{id}/logs`) with the token of `plugins.github`, and nothing else. The logs endpoint's redirect is passed on unfollowed.
 
 | Key | Kind | Meaning |
 |---|---|---|
-| `kind` | all | `http` (default), `git` or `github-actions`. |
-| `url` | all | Absolute URL. Required for `http`; `git` defaults to `https://github.com`, `github-actions` to `https://api.github.com`. |
+| `kind` | all | `http` (default), `git` or a kind of a plugin (`github:actions`). |
+| `url` | all | Absolute URL. Required for `http`; `git` defaults to the clone URL of its git host (`https://github.com`), `github:actions` to `https://api.github.com`. |
 | `header`, `value_env` | http | Credential header and the variable holding its value. Required. |
 | `prefix` | http | Put before the value, e.g. `"Bearer "`. |
 | `headers` | http | Extra headers on every request. |
-| `repos` | git, github-actions | Repositories the service may reach; defaults to `github.repos`. One of them is required. |
+| `git_host` | git | The plugin whose git host and token the entry uses. Defaults to the only plugin with a git host; with none or several it is a config error naming the choices. |
+| `repos` | git, github:actions | Repositories the service may reach; defaults to the repos of the git host (`plugins.github.repos`). One of them is required. |
 | `push_branches` | git | The only branches a push may update: names or `prefix/*`. Empty means git is read only. Keep default branches out of it. |
 
-A `git` entry takes its credential from the `github` section, so it needs one, and it must not set `header`, `prefix`, `value_env` or `headers`; an `http` entry must not set `repos` or `push_branches`. Provider keys: [models](integrations/models.md).
+A `git` entry takes its credential from a git host (a plugin that has one, `plugins.github`), and it must not set `header`, `prefix`, `value_env` or `headers`; an `http` entry must not set `repos` or `push_branches`. Provider keys: [models](integrations/models.md).
 
 ## edge.yaml
 
@@ -134,7 +136,7 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 | `auth.password_env` | CP | HTTP Basic password of the API and UI. Required unless `auth.proxy` is set. |
 | `edges[].token_env` | CP | Bearer token of an edge; must equal the value the edge has. |
 | `cp.token_env` | edge | The edge's token for connecting to the CP. |
-| `github.token_env` | CP | GitHub personal access token (or use `github.app_id_env` and `github.private_key_env`; they exclude `token_env`). |
+| `plugins.github.token_env` | CP | GitHub personal access token (or use `plugins.github.app_id_env` and `plugins.github.private_key_env`; they exclude `token_env`). |
 | `github.app_id_env`, `github.private_key_env` | CP | GitHub App ID and PEM private key, each in its own variable; set together, instead of `token_env`. |
 | `github.webhook_secret_env` | CP | HMAC secret of GitHub webhooks. |
 | `jira.email_env` | CP | E-mail of the Jira account. |
@@ -160,14 +162,14 @@ Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds on
 
 **A push is refused (`refused: ...` from the git egress)**: the branch is not in the `egress.git.push_branches` list, the list is empty (read only), or the job's own access does not allow pushing that repository or branch (the workflow's `git.push` and `workspace` decide that). Add `prefix/*` for the branches workflows push, never the default branch.
 
-**A GitHub workflow run's jobs or logs are refused (`refused: ...` from the github-actions egress)**: the repository is not in `egress.github-actions.repos` (or `github.repos`), or the request is not a GET of a run's jobs or a job's logs.
+**A GitHub workflow run's jobs or logs are refused (`refused: ...` from the github:actions egress)**: the repository is not in `egress.github:actions.repos` (or `plugins.github.repos`), or the request is not a GET of a run's jobs or a job's logs.
 
-**`git` fails with the repository not allowed**: the repository is not in `egress.git.repos` (or `github.repos`).
+**`git` fails with the repository not allowed**: the repository is not in `egress.git.repos` (or `plugins.github.repos`).
 
 **`/dev/kvm` missing or permission denied** (firecracker driver): the host has no KVM (a VM without nested virtualization, a container) or the edge's user is not in the `kvm` group; `ls -l /dev/kvm`. Use `driver: host` where KVM is unavailable. If the edge fails pulling the rootfs or boot artifact, run `orc sandbox pull --config edge.yaml` and check the registry credentials in the docker config; a dev build needs `images/firecracker/build.sh` first.
 
 **A sandbox cannot reach a service**: the service is not in the edge's `sandbox.services`, or not in the CP's `egress` (an unknown service is an error at start). A model API answering 401 means the CP's key is wrong.
 
-**`github.app_id_env needs github.repos`**: the installation is looked up through the first repository (or organization) of the list.
+**`plugins.github.app_id_env needs plugins.github.repos`**: the installation is looked up through the first repository (or organization) of the list.
 
-**Nothing starts for a pull request or issue**: the trigger's `match` does not hold, or the repository is not in `github.repos`; see [events](events.md). Run `orc validate <dir> --config orc.yaml` to check workflows.
+**Nothing starts for a pull request or issue**: the trigger's `match` does not hold, or the repository is not in `plugins.github.repos`; see [events](events.md). Run `orc validate <dir> --config orc.yaml` to check workflows.
