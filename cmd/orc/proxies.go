@@ -68,7 +68,7 @@ func proxyUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, e
 	}
 	ups := make(map[string]cp.Upstream, len(compiled))
 	for name, p := range compiled {
-		ups[name] = &cp.ScriptUpstream{Name: name, Base: p.base, Script: p.script, Funcs: funcs}
+		ups[name] = &cp.ScriptUpstream{Name: name, Base: p.base, Script: p.script, Funcs: funcs, Secrets: ints.secrets}
 	}
 	return ups, nil
 }

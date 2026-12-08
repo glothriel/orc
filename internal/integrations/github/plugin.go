@@ -11,6 +11,7 @@ import (
 	"orc/internal/cp"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/secret"
 )
 
 const (
@@ -130,7 +131,7 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 }
 
 // Check decodes and statically checks the config.
-func (githubPlugin) Check(dec plugin.Decoder) error {
+func (githubPlugin) Check(dec plugin.Decoder, _ *secret.Checker) error {
 	_, _, err := checkConfig(dec)
 	return err
 }

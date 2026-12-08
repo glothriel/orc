@@ -14,6 +14,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/cp"
 	"orc/internal/nodes"
+	"orc/internal/secret"
 
 	"github.com/stretchr/testify/require"
 )
@@ -310,20 +311,27 @@ func TestValidateManifests(t *testing.T) {
 
 func TestAPIConfigProxy(t *testing.T) {
 	t.Setenv("ORC_TEST_PW", "secret")
-	_, err := apiConfig(cpConfig{})
-	require.ErrorContains(t, err, "auth.password_env is required")
+	res := secret.NewResolver(nil)
+	_, err := apiConfig(cpConfig{}, res)
+	require.ErrorContains(t, err, "auth.password is required")
 
 	var cfg cpConfig
 	cfg.Auth.Proxy = &authProxyConfig{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}
-	ac, err := apiConfig(cfg)
+	ac, err := apiConfig(cfg, res)
 	require.NoError(t, err)
-	require.Empty(t, ac.Password)
+	require.Nil(t, ac.PasswordFunc)
 	require.Equal(t, &cp.ProxyAuth{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}, ac.Proxy)
 
-	cfg.Auth.PasswordEnv = "ORC_TEST_PW"
-	ac, err = apiConfig(cfg)
+	cfg.Auth.Password = "env:ORC_TEST_PW"
+	ac, err = apiConfig(cfg, res)
 	require.NoError(t, err)
-	require.Equal(t, "secret", ac.Password)
+	got, err := ac.PasswordFunc(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "secret", got)
+	t.Setenv("ORC_TEST_PW", "rotated")
+	got, err = ac.PasswordFunc(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "rotated", got)
 
 	path := filepath.Join(t.TempDir(), "orc.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\nauth:\n  proxy: {email_header: X-E, groups_header: X-G, emails: [a@x.io], groups: [g]}\n"), 0o600))
@@ -359,4 +367,21 @@ func TestReposCatalogRegistration(t *testing.T) {
 	require.False(t, offlineCatalog(reg, []string{"jira"}), "no git host")
 	require.False(t, offlineCatalog(reg, []string{"slack"}))
 	require.Nil(t, projectCatalog(nil))
+}
+
+func TestConfigChecksRefs(t *testing.T) {
+	dir := t.TempDir()
+	load := func(body string) error {
+		path := filepath.Join(dir, "orc.yaml")
+		require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\n"+body), 0o600))
+		_, err := loadCPConfig(path)
+		return err
+	}
+	require.NoError(t, load("auth: { password: \"env:PW\" }\n"))
+	require.ErrorContains(t, load("auth: { password: PW }\n"), "auth.password")
+	require.ErrorContains(t, load("auth: { password: \"vault:x\" }\n"), "unknown store")
+	require.ErrorContains(t, load("auth: { password: \"op:v/i/f\" }\n"), "plugins.op")
+	require.NoError(t, load("auth: { password: \"op:v/i/f\" }\nplugins: { op: {} }\n"))
+	require.NoError(t, load("auth: { password: \"bw:id\" }\nplugins: { bw: {} }\n"))
+	require.Error(t, load("auth: { password_env: PW }\n"))
 }

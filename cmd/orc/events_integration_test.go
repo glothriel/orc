@@ -152,7 +152,7 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 	cfg := fmt.Sprintf(`data_dir: data
 workflows_dir: defs
 listen: { http: %q }
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
   jira: { base_url: %q, email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, %swebhook_token_env: JIRA_HOOK, jql: "project = ABC", projects: { ABC: [org/api] } }
   github: { api_url: %q, token_env: GH_TOKEN, %swebhook_secret_env: GH_SECRET, repos: [org/api] }

@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	secret = "shh"
-	botID  = "UBOT"
+	signingKey = "shh"
+	botID      = "UBOT"
 )
 
 func t0() time.Time { return time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC) }
@@ -99,7 +99,7 @@ func newAPI(t *testing.T) (*api, *Client) {
 
 func sign(body []byte, at time.Time) map[string][]string {
 	tsStr := strconv.FormatInt(at.Unix(), 10)
-	mac := hmac.New(sha256.New, []byte(secret))
+	mac := hmac.New(sha256.New, []byte(signingKey))
 	mac.Write([]byte("v0:" + tsStr + ":" + string(body)))
 	return map[string][]string{"X-Slack-Signature": {"v0=" + hex.EncodeToString(mac.Sum(nil))}, "X-Slack-Request-Timestamp": {tsStr}}
 }
@@ -113,7 +113,7 @@ func event(typ, channel, text, ts, threadTS, subtype string) []byte {
 func TestWebhook(t *testing.T) {
 	_, c := newAPI(t)
 	clock := sysmem.NewClock(t0())
-	s := NewSource(c, Config{SigningSecret: secret, Channels: []string{"C1"}}, clock)
+	s := NewSource(c, Config{SigningSecret: signingKey, Channels: []string{"C1"}}, clock)
 	ctx := context.Background()
 	hook := func(body []byte) ([]core.EntityRef, error) { return s.Webhook(ctx, sign(body, t0()), body) }
 	ref := []core.EntityRef{{Source: "slack", Kind: "thread", ID: "C1:10.1"}}
@@ -148,7 +148,7 @@ func TestWebhook(t *testing.T) {
 
 func TestChallenge(t *testing.T) {
 	_, c := newAPI(t)
-	s := NewSource(c, Config{SigningSecret: secret}, sysmem.NewClock(t0()))
+	s := NewSource(c, Config{SigningSecret: signingKey}, sysmem.NewClock(t0()))
 	body := []byte(`{"type":"url_verification","challenge":"abc"}`)
 	ans, ok, err := s.Challenge(sign(body, t0()), body)
 	require.NoError(t, err)

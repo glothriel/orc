@@ -8,11 +8,12 @@ import (
 	"sync"
 
 	"orc/internal/core"
+	"orc/internal/secret"
 )
 
 // reserved reports the names core owns; a plugin may not take one.
 func reserved(name string) bool {
-	return name == "chat" || name == "git" || name == "repos"
+	return name == "chat" || name == "git" || name == "repos" || name == secret.EnvStore
 }
 
 // Registry holds the registered plugins by name.
@@ -70,6 +71,9 @@ func (r *Registry) Names() []string {
 func Check(name string, c Contribution) (Contribution, error) {
 	if (c.Source == nil) != (c.Differ == nil) {
 		return c, fmt.Errorf("plugin %q: source and differ are contributed together", name)
+	}
+	if c.SecretStore != nil && name == secret.EnvStore {
+		return c, fmt.Errorf("plugin %q: the store %q is built in", name, secret.EnvStore)
 	}
 	for t := range c.NodeTypes {
 		if !strings.HasPrefix(t, name+".") {

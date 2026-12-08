@@ -9,6 +9,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/secret"
 )
 
 // DefaultPollInterval is how often the source polls when poll_interval is empty.
@@ -72,7 +73,7 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 }
 
 // Check decodes and statically checks the config.
-func (jiraPlugin) Check(dec plugin.Decoder) error {
+func (jiraPlugin) Check(dec plugin.Decoder, _ *secret.Checker) error {
 	_, _, err := checkConfig(dec)
 	return err
 }

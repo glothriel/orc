@@ -126,8 +126,12 @@ func (p *ProxyAuth) allows(email string, groupHeaders []string) bool {
 // proxy header authentication.
 type APIConfig struct {
 	Username string
-	Password string
-	Proxy    *ProxyAuth
+	// Password is a fixed password; PasswordFunc, when set, replaces it and
+	// is called for every request that authenticates (a secret ref resolved
+	// at use). A failing PasswordFunc rejects the request.
+	Password     string
+	PasswordFunc func(ctx context.Context) (string, error)
+	Proxy        *ProxyAuth
 }
 
 // APIDeps are the dependencies of the HTTP API. Front serves every path
@@ -236,9 +240,20 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) basicOK(r *http.Request) bool {
 	u, p, ok := r.BasicAuth()
-	return ok && a.cfg.Password != "" &&
+	if !ok {
+		return false
+	}
+	password := a.cfg.Password
+	if a.cfg.PasswordFunc != nil {
+		var err error
+		if password, err = a.cfg.PasswordFunc(r.Context()); err != nil {
+			a.d.Logger.Error("auth.password cannot be resolved", "err", err)
+			return false
+		}
+	}
+	return password != "" &&
 		subtle.ConstantTimeCompare([]byte(u), []byte(a.cfg.Username)) == 1 &&
-		subtle.ConstantTimeCompare([]byte(p), []byte(a.cfg.Password)) == 1
+		subtle.ConstantTimeCompare([]byte(p), []byte(password)) == 1
 }
 
 // StartRequest is the body of POST /api/workflow-runs.

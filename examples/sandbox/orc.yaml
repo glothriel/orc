@@ -3,7 +3,7 @@
 listen: { http: "127.0.0.1:8095", grpc: "127.0.0.1:9095" }
 data_dir: ../.work/sandbox/data
 workflows_dir: workflows
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 edges:
   - { id: local, token_env: ORC_EDGE_TOKEN }
 plugins:
@@ -15,11 +15,11 @@ proxies:
   anthropic:
     url: https://api.anthropic.com
     prepare: |
-      req.headers["x-api-key"] = secret("ANTHROPIC_API_KEY");
+      req.headers["x-api-key"] = secret("env:ANTHROPIC_API_KEY");
   openai:
     url: https://api.openai.com
     prepare: |
-      req.headers["Authorization"] = "Bearer " + secret("OPENAI_API_KEY");
+      req.headers["Authorization"] = "Bearer " + secret("env:OPENAI_API_KEY");
   git:
     url: https://github.com
     prepare: |

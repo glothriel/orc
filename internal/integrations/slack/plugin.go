@@ -7,6 +7,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/secret"
 )
 
 // PluginConfig is the plugins.slack section of orc.yaml. The Slack source
@@ -35,7 +36,7 @@ func (slackPlugin) Offline() plugin.Contribution {
 }
 
 // Check decodes the config strictly.
-func (slackPlugin) Check(cfg plugin.Decoder) error {
+func (slackPlugin) Check(cfg plugin.Decoder, _ *secret.Checker) error {
 	var s PluginConfig
 	return cfg.Decode(&s)
 }

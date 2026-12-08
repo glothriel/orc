@@ -17,6 +17,10 @@ import (
 // EnvStore is the name of the built-in store that reads environment variables.
 const EnvStore = "env"
 
+// DefaultTTL is how long a store plugin's values are cached when it sets no
+// cache_ttl.
+const DefaultTTL = time.Minute
+
 // Ref is a parsed secret ref.
 type Ref struct {
 	Store string
