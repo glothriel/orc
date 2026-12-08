@@ -1,5 +1,5 @@
-// Live workflow run detail: the SSE stream is opened first and the snapshot
-// loaded on every (re)connect; events that arrive while the snapshot is
+// Live workflow run detail: the SSE stream is opened first, the snapshot is
+// loaded at mount and again on every (re)connect; events that arrive while the snapshot is
 // loading are applied on top of it, so no change is lost.
 import { useEffect, useRef, useState } from 'react'
 import { type WorkflowRun, type WorkflowRunDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
@@ -60,6 +60,9 @@ export function useWorkflowRun(id: string): { detail: WorkflowRunDetail | null; 
           if (!closed && e.name !== 'AbortError') setError(e.message)
         })
     }
+    // load at mount: Firefox may delay `open`; onopen reloads after the
+    // server has subscribed, so no event is lost
+    load()
     // the stream does not cover map children: poll while running
     const timer = window.setInterval(() => {
       if (!closed && runningRef.current) load()
