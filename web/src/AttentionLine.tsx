@@ -1,7 +1,7 @@
 // The one line saying why a workflow run is in its attention state, as in the
 // list, the map items and the banner.
 import type { Attention } from './api'
-import { Filters } from './components'
+import { LinkIcon } from './components'
 
 // Via lists the bubbled path: each map item down to the origin child.
 function Via({ a }: { a: Attention }) {
@@ -12,6 +12,17 @@ function Via({ a }: { a: Attention }) {
           <b>{p.key}</b> <span className="muted">({p.node})</span> —{' '}
         </span>
       ))}
+    </>
+  )
+}
+
+// WaitsOn is the plain-words wait of a waiting or blocked workflow run, with its link.
+export function WaitsOn({ a }: { a: Attention }) {
+  if (!a.waiting_on) return <>waiting for an event</>
+  return (
+    <>
+      waiting for {a.waiting_on.text}
+      {a.waiting_on.link && <LinkIcon link={a.waiting_on.link} stopPropagation />}
     </>
   )
 }
@@ -38,15 +49,7 @@ export function OneLine({ a }: { a: Attention }) {
       return (
         <>
           <Via a={a} />
-          {a.waiting_for?.length ? (
-            <>
-              waiting for <Filters list={a.waiting_for} />
-            </>
-          ) : (
-            <>
-              waiting at <code>{a.node}</code>
-            </>
-          )}
+          <WaitsOn a={a} />
         </>
       )
     case 'blocked':
@@ -54,9 +57,9 @@ export function OneLine({ a }: { a: Attention }) {
         <>
           <Via a={a} />
           <b>{a.reason || 'blocked'}</b>
-          {a.waiting_for?.length ? (
+          {a.waiting_on ? (
             <>
-              ; waiting for <Filters list={a.waiting_for} />
+              ; <WaitsOn a={a} />
             </>
           ) : null}
         </>
