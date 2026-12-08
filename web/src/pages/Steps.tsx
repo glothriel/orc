@@ -19,7 +19,7 @@ const stateLabel: Record<NodeState, string> = { working: 'working', waiting: 'wa
 const stateClass: Record<NodeState, string> = { working: 'working', waiting: 'waiting', blocked: 'blocked', failnow: 'failed', ok: 'done', none: 'none' }
 
 // order: the nodes that ran by first start, then the ones never run.
-export function stepOrder(d: WorkflowRunDetail): DefNode[] {
+function stepOrder(d: WorkflowRunDetail): DefNode[] {
   const first = (id: string) => d.node_runs.filter((r) => r.node === id).reduce<string | undefined>((m, r) => (m === undefined || r.started_at < m ? r.started_at : m), undefined)
   const ran = d.workflow.nodes.filter((n) => first(n.id)).sort((a, b) => (first(a.id) as string).localeCompare(first(b.id) as string))
   return [...ran, ...d.workflow.nodes.filter((n) => !first(n.id))]
