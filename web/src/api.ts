@@ -82,6 +82,7 @@ export type NodeRun = {
   started_at: string
   finished_at?: string
   links?: WorkflowRunLink[]
+  effects?: { kind: string; label: string }[]
 }
 
 export type MapItem = {

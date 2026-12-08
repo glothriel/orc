@@ -39,10 +39,20 @@ func (n *GitHubBranchDelete) Execute(ctx context.Context, x core.ExecContext, sp
 		if err := n.branches.Delete(ctx, repo, branch); err != nil {
 			return nil, fmt.Errorf("delete branch %s of %s: %w", branch, repo, err)
 		}
-		return map[string]any{}, nil
+		return map[string]any{"repo": repo, "branch": branch}, nil
 	})
 	if err != nil {
 		return core.Outcome{}, err
 	}
 	return core.Outcome{Port: PortDone, Output: out}, nil
+}
+
+// OutputEffects reports the branch deleted.
+func (*GitHubBranchDelete) OutputEffects(output map[string]any) []core.Effect {
+	repo, _ := output["repo"].(string)
+	branch, _ := output["branch"].(string)
+	if repo == "" || branch == "" {
+		return nil
+	}
+	return []core.Effect{{Kind: core.EffectKindBranch, Label: "Branch " + repo + ":" + branch + " deleted"}}
 }

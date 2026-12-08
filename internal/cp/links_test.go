@@ -30,12 +30,13 @@ func TestAPILinks(t *testing.T) {
 	types := core.NewRegistry[core.NodeType]()
 	require.NoError(t, types.Register("github.pr", nodes.NewGitHubPR(nil, nil, nil, nil)))
 	require.NoError(t, types.Register("wait", nodes.NewWait()))
+	require.NoError(t, types.Register("git.push", nodes.NewGitPush()))
 	api := cp.NewAPI(cp.APIDeps{WorkflowRuns: f.workflowRuns, Workflows: f.defs, NodeRuns: f.runs, Maps: f.maps, JobEvents: f.jobEvents,
 		SubjectLinkers: []core.SubjectLinker{subjectLinker{}}, NodeTypes: types, Broadcaster: f.hub},
 		cp.APIConfig{Username: "admin", Password: "pw"})
 	f.api = api
 	ctx := context.Background()
-	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "pr", Type: "github.pr"}, {ID: "other", Type: "unknown"}, {ID: "w", Type: "wait"}}}))
+	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "d", Hash: "h", Nodes: []core.NodeSpec{{ID: "pr", Type: "github.pr"}, {ID: "other", Type: "unknown"}, {ID: "w", Type: "wait"}, {ID: "push", Type: "git.push"}}}))
 	mk := func(id, subject string) {
 		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, WorkflowName: "d", WorkflowHash: "h", Subject: subject, Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	}
@@ -47,14 +48,19 @@ func TestAPILinks(t *testing.T) {
 	run("pr", map[string]any{"url": "https://github.com/org/repo/pull/9"})
 	run("other", map[string]any{"url": "https://x"})
 	run("w", map[string]any{"url": ""})
+	run("push", map[string]any{"sha": "abcdef1234", "repo": "org/repo", "branch": "orc/x"})
 
 	var d cp.WorkflowRunDetail
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/"+url.PathEscape("d/1"), &d))
 	require.Equal(t, []core.Link{{Label: "org/repo#7", URL: "https://github.com/org/repo/issues/7", System: "github", Kind: core.LinkKindIssue}}, d.WorkflowRun.Links)
 	links := map[string][]core.Link{}
+	effects := map[string][]core.Effect{}
 	for _, r := range d.NodeRuns {
 		links[r.Node] = r.Links
+		effects[r.Node] = r.Effects
 	}
+	require.Equal(t, []core.Effect{{Kind: core.EffectKindCommit, Label: "Commit abcdef1 pushed"}, {Kind: core.EffectKindBranch, Label: "Branch org/repo:orc/x pushed"}}, effects["push"])
+	require.Empty(t, effects["pr"])
 	require.Equal(t, []core.Link{{Label: "Pull request", URL: "https://github.com/org/repo/pull/9", System: "github", Kind: core.LinkKindPullRequest}}, links["pr"])
 	require.Empty(t, links["other"], "unknown node type")
 	require.Empty(t, links["w"], "no linker or no url")

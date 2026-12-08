@@ -548,6 +548,7 @@ func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
 		v := nodeRunView(run)
 		if defFound {
 			v.Links = a.outputLinks(def, run)
+			v.Effects = a.outputEffects(def, run)
 		}
 		if run.Status == core.NodeRunRunning && a.d.Jobs != nil {
 			v.Waiting = a.waitingReason(ctx, v.JobID)
@@ -779,6 +780,29 @@ func (a *API) outputLinks(def core.Workflow, run core.NodeRun) []core.Link {
 		}
 		link.URL = url
 		return []core.Link{link}
+	}
+	return nil
+}
+
+// outputEffects returns the effects of the run's output, when its node
+// type reports any.
+func (a *API) outputEffects(def core.Workflow, run core.NodeRun) []core.Effect {
+	if a.d.NodeTypes == nil || run.Output == nil {
+		return nil
+	}
+	for _, spec := range def.Nodes {
+		if spec.ID != run.NodeID {
+			continue
+		}
+		t, ok := a.d.NodeTypes.Get(spec.Type)
+		if !ok {
+			return nil
+		}
+		oe, ok := t.(core.OutputEffector)
+		if !ok {
+			return nil
+		}
+		return oe.OutputEffects(run.Output)
 	}
 	return nil
 }

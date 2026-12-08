@@ -86,6 +86,8 @@ type NodeRunView struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	// Links come from the outputs the node type declares as links.
 	Links []core.Link `json:"links,omitempty"`
+	// Effects come from the outputs of node types that implement OutputEffector.
+	Effects []core.Effect `json:"effects,omitempty"`
 }
 
 // MapView is the expansion of a map node.
