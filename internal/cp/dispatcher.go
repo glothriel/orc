@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"orc/internal/core"
@@ -18,6 +19,11 @@ const (
 	// jobs fail with core.ErrAffinityLost.
 	lostAfter = 5 * time.Minute
 )
+
+// sandboxAffinityKey is the affinity key under which the edge of a sandbox is
+// recorded for its owner. Every repository key is `org/repo` and contains a
+// `/`, so this key cannot collide with one.
+const sandboxAffinityKey = "sandbox"
 
 // DispatcherDeps are the dependencies of the job dispatcher.
 type DispatcherDeps struct {
@@ -35,6 +41,9 @@ type DispatcherDeps struct {
 // Dispatcher runs jobs on edges from a workflow (core.JobDispatcher).
 type Dispatcher struct {
 	d DispatcherDeps
+	// ownerMu serialises choosing and recording the edge per sandbox owner,
+	// so concurrent first jobs of siblings end on one edge.
+	ownerMu sync.Map // owner ID -> *sync.Mutex
 }
 
 var _ core.JobDispatcher = (*Dispatcher)(nil)
@@ -135,6 +144,9 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 	if err := s.fillManifests(ctx, &req); err != nil {
 		return core.Job{}, err
 	}
+	owner := req.SandboxOwner()
+	unlock := s.lockOwner(owner)
+	defer unlock()
 	edge, err := s.pick(ctx, req)
 	if err != nil {
 		return core.Job{}, err
@@ -145,6 +157,9 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 		return core.Job{}, fmt.Errorf("store job: %w", err)
 	}
 	if edge != "" {
+		if err := s.d.Affinity.Put(ctx, owner, sandboxAffinityKey, edge); err != nil {
+			return core.Job{}, fmt.Errorf("store sandbox affinity: %w", err)
+		}
 		for _, key := range affinityKeys(req.Workspace, edge) {
 			if err := s.d.Affinity.Put(ctx, req.WorkflowRunID, key, edge); err != nil {
 				return core.Job{}, fmt.Errorf("store affinity: %w", err)
@@ -152,6 +167,17 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 		}
 	}
 	return job, s.send(ctx, job)
+}
+
+// lockOwner locks the mutex of a sandbox owner and returns its unlock.
+func (s *Dispatcher) lockOwner(owner string) func() {
+	v, _ := s.ownerMu.LoadOrStore(owner, &sync.Mutex{})
+	mu, ok := v.(*sync.Mutex)
+	if !ok {
+		return func() {}
+	}
+	mu.Lock()
+	return mu.Unlock
 }
 
 // fillManifests sets RepoRef.Manifest of every repository that has a
@@ -177,7 +203,7 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 }
 
 // pick chooses the edge: the edge requested by the job (session
-// continuation), the (workflow run, repo) affinity of the workspace's
+// continuation), the edge of the sandbox of another owner, the (workflow run, repo) affinity of the workspace's
 // worktrees on branches, then the least busy edge that has every
 // repository.
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
@@ -196,6 +222,15 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 	}
 	if params.Edge != "" {
 		return params.Edge, s.checkAgent(params.Edge, agent)
+	}
+	if owner := req.SandboxOwner(); owner != req.WorkflowRunID {
+		edge, err := s.d.Affinity.Get(ctx, owner, sandboxAffinityKey)
+		if err == nil {
+			return edge, s.checkAgent(edge, agent)
+		}
+		if !errors.Is(err, core.ErrNotFound) {
+			return "", fmt.Errorf("load sandbox affinity: %w", err)
+		}
 	}
 	// the worktrees on branches of the workspace must all live on one edge
 	found := ""

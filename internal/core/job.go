@@ -277,3 +277,12 @@ func (j Job) SandboxOwner() string {
 	}
 	return j.WorkflowRunID
 }
+
+// SandboxOwner returns the ID of the workflow run that owns the sandbox the
+// job will run in: SandboxRunID, else WorkflowRunID.
+func (r JobRequest) SandboxOwner() string {
+	if r.SandboxRunID != "" {
+		return r.SandboxRunID
+	}
+	return r.WorkflowRunID
+}
