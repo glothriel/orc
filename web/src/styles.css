@@ -1032,3 +1032,34 @@ tr.needs-you .subject { font-weight: 700; }
 .run-chats h3:first-child { margin-top: 0; }
 .chat-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .chat-btn { white-space: nowrap; font-size: 12px; padding: 2px 8px; }
+
+/* Steps tab: one grid row per step, child workflow runs nested under map items */
+.steps { border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; overflow: hidden; }
+.steps.nested { margin: 0; border: 0; border-radius: 0; }
+.step { display: grid; grid-template-columns: calc(22px + var(--ind, 0px)) 10px minmax(130px, 190px) 76px 56px 44px 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
+.step:hover { background: var(--panel); }
+.step.sel { background: var(--running-bg); box-shadow: inset 3px 0 0 var(--running); }
+.step.none { opacity: 0.5; }
+.step.item { background: var(--panel); cursor: default; }
+.step.loading { color: var(--muted); }
+.step.failed-step { background: var(--failed-bg); }
+.step.waiting:not(.sel) { background: var(--waiting-bg); }
+.step.flash { animation: step-flash 4s ease-out; }
+@keyframes step-flash { 0% { background: var(--done-bg); box-shadow: inset 0 0 0 2px var(--done); } 100% { box-shadow: inset 0 0 0 0 transparent; } }
+.step .caret { justify-self: end; }
+.step .toggle { padding: 0 4px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--none); }
+.dot.working { background: var(--running); animation: dot-pulse 1.4s infinite; }
+.dot.waiting { background: var(--waiting); }
+.dot.blocked { background: var(--blocked); }
+.dot.failed { background: var(--failed); }
+.dot.done { background: var(--done); }
+@keyframes dot-pulse { 50% { opacity: 0.35; } }
+.step-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step-dur { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.step-extras { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; min-width: 0; }
+.step-link { white-space: nowrap; display: inline-flex; align-items: center; }
+.step-link .ext { margin-left: 0; margin-right: 2px; }
+.step-error { color: var(--failed); font-size: 12px; font-weight: 600; }
+.step-wait { color: var(--waiting); font-size: 12px; }
+.item-ico { color: var(--muted); }
