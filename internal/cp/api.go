@@ -154,7 +154,9 @@ type APIDeps struct {
 	// SubjectLinkers give the subject links; NodeTypes the output links of
 	// node runs; both optional.
 	SubjectLinkers []core.SubjectLinker
-	NodeTypes      NodeTypeGetter
+	// EventDescribers say in words what the filters of a wait wait for.
+	EventDescribers []core.EventDescriber
+	NodeTypes       NodeTypeGetter
 	// Eval renders the workflow run titles; nil: no titles.
 	Eval  core.Evaluator
 	Edges EdgeLister

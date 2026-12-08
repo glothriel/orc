@@ -82,7 +82,7 @@ GitHub workflow run.
   sandbox's own `orc` MCP service is the **tool server**, not a proxy.
 - **plugin**: a package that adds one integration (GitHub, Jira, Slack, 1Password, Bitwarden, OCI registries) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
-  linkers, script functions, secret stores, a git host, edge capabilities and UI metadata, all
+  linkers, event describers, script functions, secret stores, a git host, edge capabilities and UI metadata, all
   carrying its name. Not a node type, not an agent and not an edge.
 - **ref**: `<store>:<key>`, the value of a config key or of `secret(...)` that
   says where a secret is (`env:NAME`, `opconnect:vault/item/field`, `bwserve:<item>/<field>`, `bwcli:<item>/<field>`).

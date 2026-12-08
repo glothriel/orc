@@ -35,6 +35,7 @@ export type Attention = {
   state: AttentionState
   reason?: string
   waiting_for?: string[]
+  waiting_on?: { text: string; link?: { label: string; url: string; system: string; kind: string } }
   since?: string
   node?: string
   // the node's failed node run, when the state comes from a failure

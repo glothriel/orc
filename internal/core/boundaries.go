@@ -76,6 +76,21 @@ type SubjectLinker interface {
 	SubjectLink(subject string) (Link, bool)
 }
 
+// EventDescription says in words what an event filter waits for: What (a
+// review), the Target it is about (glothriel/orc#334) and a Link to it.
+type EventDescription struct {
+	What   string
+	Target string
+	Link   *Link
+}
+
+// EventDescriber is implemented by the integration owning event types.
+type EventDescriber interface {
+	// DescribeEvent describes a filter; ok is false for event types the
+	// integration does not own.
+	DescribeEvent(f EventFilter) (EventDescription, bool)
+}
+
 // ValidationContext gives node types access to the workflow being
 // validated and its surroundings.
 type ValidationContext interface {

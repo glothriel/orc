@@ -196,6 +196,7 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 		PollInterval:    poll,
 		NodeTypes:       nodeTypes(b, deps),
 		Linkers:         []core.SubjectLinker{SubjectLinks{}},
+		Describers:      []core.EventDescriber{EventDescriptions{}},
 		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
 		GitHost:         &plugin.GitHost{Repos: g.Repos, Files: files},
 		UI:              uiEntries(),
