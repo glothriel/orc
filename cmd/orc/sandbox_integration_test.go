@@ -239,7 +239,8 @@ const gitPrepareBody = `
 const m = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(req.path);
 if (!m) refuse(req.path + " is not a git smart HTTP path");
 const repo = m[1] + "/" + m[2];
-if (!repos.includes(repo.toLowerCase())) refuse("repository " + repo + " is not allowed");
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+if (!repos.some(r => same(r, repo))) refuse("repository " + repo + " is not allowed");
 const mayPush = access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
 if (m[3] === "info/refs") {
   const svc = req.query.service;
