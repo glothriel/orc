@@ -70,6 +70,8 @@ type PluginDeps struct {
 	// Secrets is the shared resolver of secret refs. Plugins resolve at use,
 	// never in Build: the stores are registered after the plugins are built.
 	Secrets *secret.Resolver
+	// DataDir is the control plane's data_dir, where plugins keep their state.
+	DataDir string
 }
 
 // Contribution is everything a plugin adds.
