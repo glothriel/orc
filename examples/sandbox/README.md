@@ -1,4 +1,4 @@
-# Sandbox egress example
+# Sandbox proxies example
 
 A command runs in a sandbox (a Firecracker microVM, or a plain process
 with `driver: host`) and reaches git and the model APIs only through

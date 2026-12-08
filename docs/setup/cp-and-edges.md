@@ -9,8 +9,8 @@ build machine, your laptop, several edges).
 
 | Process | Runs | Holds |
 |---|---|---|
-| `orc cp --config orc.yaml` | workflow interpretation (SQLite in `data_dir`), HTTP (API, UI, `/hooks/`), gRPC for edges, pollers, egress to model APIs and git | GitHub/Jira tokens, webhook secrets, model API keys (`egress`), UI password, one token per edge |
-| `orc edge --config edge.yaml` | git worktrees, checks, agents, sandboxes | the edge token; no model API keys when sandboxes use egress |
+| `orc cp --config orc.yaml` | workflow interpretation (SQLite in `data_dir`), HTTP (API, UI, `/hooks/`), gRPC for edges, pollers, egress to model APIs and git | GitHub/Jira tokens, webhook secrets, model API keys (`proxies`), UI password, one token per edge |
+| `orc edge --config edge.yaml` | git worktrees, checks, agents, sandboxes | the edge token; no model API keys when sandboxes use proxies |
 
 - Ports: `listen.http` (default none: set it) and `listen.grpc` (default
   `:9090`) of `orc.yaml`. Edges dial the CP's gRPC address (`cp.addr` of
@@ -49,7 +49,7 @@ orc edge --config edge.yaml       # on the build machine
 ```
 
 The edge `git_url` defaults to `https://github.com/{repo}.git`, which a
-sandbox reaches through the CP's `git` egress service; see
+sandbox reaches through the CP's `git` proxy; see
 [`sandboxes.md`](sandboxes.md).
 
 ## Host requirements
