@@ -17,9 +17,9 @@ func TestDescribeEvent(t *testing.T) {
 		target string
 		url    string
 	}{
-		{core.EventFilter{Type: "pr.review_submitted", Match: map[string]any{"pr": "o/r#3"}}, "a review", "o/r#3", "https://github.com/o/r/pull/3"},
-		{core.EventFilter{Type: "pr.merged"}, "a merge", "", ""},
-		{core.EventFilter{Type: "issue.closed", Match: map[string]any{"issue": "o/r#4"}}, "a close", "o/r#4", "https://github.com/o/r/issues/4"},
+		{core.EventFilter{Type: "github.pr_review_submitted", Match: map[string]any{"pr": "o/r#3"}}, "a review", "o/r#3", "https://github.com/o/r/pull/3"},
+		{core.EventFilter{Type: "github.pr_merged"}, "a merge", "", ""},
+		{core.EventFilter{Type: "github.issue_closed", Match: map[string]any{"issue": "o/r#4"}}, "a close", "o/r#4", "https://github.com/o/r/issues/4"},
 	} {
 		got, ok := d.DescribeEvent(tc.f)
 		require.True(t, ok, tc.f.Type)

@@ -21,10 +21,10 @@ nodes:
   wait:
     type: wait
     event:
-      - { type: pr.merged, match: { pr: "{{input.pr}}" } }
-      - { type: pr.closed, match: { pr: "{{input.pr}}" } }
-      - { type: pr.conflicted, match: { pr: "{{input.pr}}" } }
-    on: { pr.merged: done, pr.closed: bad, pr.conflicted: sync }
+      - { type: github.pr_merged, match: { pr: "{{input.pr}}" } }
+      - { type: github.pr_closed, match: { pr: "{{input.pr}}" } }
+      - { type: github.pr_conflicted, match: { pr: "{{input.pr}}" } }
+    on: { github.pr_merged: done, github.pr_closed: bad, github.pr_conflicted: sync }
   sync:
     type: git.sync-base
     on: { up-to-date: wait, merged: push, conflict: resolve }

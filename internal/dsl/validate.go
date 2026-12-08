@@ -140,6 +140,7 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 		switch q.key {
 		case "on":
 			t.On = v.str(q, "trigger.on")
+			v.checkEventType(q.line, "trigger.on", t.On)
 		case "match":
 			t.Match = v.mapping(q, "trigger.match")
 		default:
@@ -152,7 +153,7 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 	return t
 }
 
-const interruptForm = "interrupt: {event: [{type: issue.closed, match: {author: humans}}]}"
+const interruptForm = "interrupt: {event: [{type: github.issue_closed, match: {author: humans}}]}"
 
 // interrupt reads interrupt.event: a non-empty list of {type, match} with
 // unique types and literal match values.
@@ -202,6 +203,7 @@ func (v *validator) interrupt(p ypair) []core.EventFilter {
 				v.add(q.line, "interrupt.event[%d]: unknown key %q (type, match)", i, q.key)
 			}
 		}
+		v.checkEventType(it.line, fmt.Sprintf("interrupt.event[%d]", i), f.Type)
 		switch {
 		case f.Type == "":
 			v.add(it.line, "interrupt.event[%d]: type is required", i)
@@ -468,6 +470,12 @@ func (v *validator) checkNode(def *core.Workflow, n core.NodeSpec) core.NodeSpec
 		}
 		v.add(n.Lines["type"], "%s", msg)
 		return n
+	}
+	if n.Type == "wait" {
+		for _, e := range eventEntries(n.Attrs["event"]) {
+			t, _ := e["type"].(string)
+			v.checkEventType(n.Lines["event"], fmt.Sprintf("node %q: event", n.ID), t)
+		}
 	}
 	own := v.ownOn[n.ID]
 	n.On = own
@@ -748,4 +756,16 @@ func (c *vctx) Script(spec core.NodeSpec, attr, code string) []core.Problem {
 		}
 	}
 	return probs
+}
+
+// eventEntries returns the mapping entries of a wait's event list.
+func eventEntries(v any) []map[string]any {
+	list, _ := v.([]any)
+	var out []map[string]any
+	for _, e := range list {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
 }

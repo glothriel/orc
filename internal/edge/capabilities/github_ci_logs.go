@@ -82,7 +82,7 @@ func (c CILogs) Tools(params json.RawMessage) ([]core.CapabilityTool, error) {
 }
 
 // parseRuns reads run ids from the run URLs: a list of URL strings or of
-// objects with a url (the failed list of a pr.ci_failed event).
+// objects with a url (the failed list of a github.pr_ci_failed event).
 func parseRuns(repo string, raw json.RawMessage) ([]int64, error) {
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		return nil, nil

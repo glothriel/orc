@@ -51,8 +51,8 @@ nodes:
   human:
     type: wait
     event:
-      - { type: issue.label_added, match: { issue: "org/api#{{input.n}}", label: "orc:resume" } }
-    on: { issue.label_added: park }
+      - { type: github.issue_label_added, match: { issue: "org/api#{{input.n}}", label: "orc:resume" } }
+    on: { github.issue_label_added: park }
   park:
     type: check
     cmd: "sleep 120"
@@ -99,7 +99,7 @@ func TestBlockedChildBubblesAndResumes(t *testing.T) {
 	require.Contains(t, a.Reason, "exhausted budget tries (max 1)")
 	require.Equal(t, "human", a.Node)
 	require.Equal(t, []cp.PathStep{{WorkflowRun: child, Node: "fan", Key: "a"}}, a.Path)
-	require.Equal(t, []string{fmt.Sprintf(`issue.label_added {"issue":"org/api#%d","label":"orc:resume"}`, n)}, a.WaitingFor)
+	require.Equal(t, []string{fmt.Sprintf(`github.issue_label_added {"issue":"org/api#%d","label":"orc:resume"}`, n)}, a.WaitingFor)
 	require.False(t, a.Since.IsZero())
 	require.Len(t, parent.Maps, 1)
 	require.Equal(t, cp.AttentionBlocked, parent.Maps[0].Items[0].Attention.State)

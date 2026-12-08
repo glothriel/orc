@@ -276,7 +276,7 @@ func TestUndeclaredPortIsNodeFailure(t *testing.T) {
 }
 
 func TestWaitPorts(t *testing.T) {
-	ev := core.Event{Type: "pr.merged", Subject: "github:org/api#1", Actor: core.Actor{Login: "alice"}, Data: map[string]any{"pr": "org/api#1"}}
+	ev := core.Event{Type: "github.pr_merged", Subject: "github:org/api#1", Actor: core.Actor{Login: "alice"}, Data: map[string]any{"pr": "org/api#1"}}
 	tests := []struct {
 		name     string
 		wait     core.NodeSpec
@@ -286,21 +286,21 @@ func TestWaitPorts(t *testing.T) {
 	}{
 		{
 			name: "one type with a match",
-			wait: n("w", "wait", on("pr.merged", "after"),
-				map[string]any{"event": []any{map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "{{input.pr}}"}}}}),
+			wait: n("w", "wait", on("github.pr_merged", "after"),
+				map[string]any{"event": []any{map[string]any{"type": "github.pr_merged", "match": map[string]any{"pr": "{{input.pr}}"}}}}),
 			deliver:  &ev,
-			wantPort: "pr.merged",
+			wantPort: "github.pr_merged",
 		},
 		{
 			name: "list of types",
-			wait: n("w", "wait", on("pr.closed", "after", "pr.merged", "after"),
-				map[string]any{"event": []any{map[string]any{"type": "pr.closed"}, map[string]any{"type": "pr.merged"}}}),
+			wait: n("w", "wait", on("github.pr_closed", "after", "github.pr_merged", "after"),
+				map[string]any{"event": []any{map[string]any{"type": "github.pr_closed"}, map[string]any{"type": "github.pr_merged"}}}),
 			deliver:  &ev,
-			wantPort: "pr.merged",
+			wantPort: "github.pr_merged",
 		},
 		{
 			name:     "timeout",
-			wait:     n("w", "wait", on("pr.merged", "after", "timeout", "after"), map[string]any{"event": []any{map[string]any{"type": "pr.merged"}}, "timeout": "14d"}),
+			wait:     n("w", "wait", on("github.pr_merged", "after", "timeout", "after"), map[string]any{"event": []any{map[string]any{"type": "github.pr_merged"}}, "timeout": "14d"}),
 			advance:  14 * 24 * time.Hour,
 			wantPort: "timeout",
 		},
@@ -326,7 +326,7 @@ func TestWaitPorts(t *testing.T) {
 			require.Equal(t, tt.wantPort, st.Ports["w"])
 			if tt.deliver != nil {
 				require.Equal(t, "org/api#1", st.Outputs["after"]["output"], "event is in the scope")
-				require.Equal(t, "pr.merged", st.Outputs["w"]["type"])
+				require.Equal(t, "github.pr_merged", st.Outputs["w"]["type"])
 				require.Equal(t, "alice", st.Outputs["w"]["actor"].(map[string]any)["login"])
 			}
 		})

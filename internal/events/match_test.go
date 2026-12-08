@@ -11,7 +11,7 @@ import (
 )
 
 func TestMatches(t *testing.T) {
-	human := core.Event{Type: "pr.comment_added", Subject: "github:org/api#3", Actor: core.Actor{Login: "alice"},
+	human := core.Event{Type: "github.pr_comment_added", Subject: "github:org/api#3", Actor: core.Actor{Login: "alice"},
 		Data: map[string]any{"pr": "org/api#3", "number": 3, "label": "agent"}}
 	bot := human
 	bot.Actor = core.Actor{Login: "my-bot", Bot: true}

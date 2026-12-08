@@ -5,6 +5,6 @@ nodes:
     type: teleport
   wait:
     type: wait
-    event: [{ type: pr.merged }, { type: pr.merged }]
+    event: [{ type: github.pr_merged }, { type: github.pr_merged }]
     timeout: soon
   done: { type: end, status: maybe, workspace: { repo: org/api } }

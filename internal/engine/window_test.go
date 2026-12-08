@@ -28,12 +28,12 @@ func TestWaitSeesEventsSinceItsLastNodeRun(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("fix", actNode{fn: func() {
 		h.clock.Advance(time.Minute)
-		h.observe(humanEvent("pr.comment_added", "c1", h.clock.Now()))
+		h.observe(humanEvent("github.pr_comment_added", "c1", h.clock.Now()))
 		h.clock.Advance(10 * time.Minute)
 	}}))
 	h.tick(5 * time.Minute)
 	h.put(def("d",
-		waitFor("wait-review", map[string]string{"pr.checks_failed": "fix-ci", "pr.comment_added": "done"}, "pr.checks_failed", "pr.comment_added"),
+		waitFor("wait-review", map[string]string{"github.pr_ci_failed": "fix-ci", "github.pr_comment_added": "done"}, "github.pr_ci_failed", "github.pr_comment_added"),
 		n("fix-ci", "fix", on("done", "push"), nil),
 		n("push", "tick", on("done", "reply"), nil),
 		n("reply", "tick", on("done", "wait-review"), nil),
@@ -41,11 +41,11 @@ func TestWaitSeesEventsSinceItsLastNodeRun(t *testing.T) {
 	h.start("i", "d", nil)
 	h.idle()
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.checks_failed", "ci", h.clock.Now()))
+	h.observe(humanEvent("github.pr_ci_failed", "ci", h.clock.Now()))
 	inst := h.wait("i")
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st := h.state("i")
-	require.Equal(t, "pr.comment_added", st.Ports["wait-review"], "the comment posted during fix-ci is lost")
+	require.Equal(t, "github.pr_comment_added", st.Ports["wait-review"], "the comment posted during fix-ci is lost")
 	require.Equal(t, []string{"ci", "c1"}, st.Consumed)
 }
 
@@ -57,14 +57,14 @@ func TestFirstNodeRunIgnoresEventsBeforePreviousNode(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("tasks", actNode{fn: func() {
 		h.clock.Advance(time.Minute)
-		h.observe(humanEvent("pr.merged", "unrelated", h.clock.Now()))
+		h.observe(humanEvent("github.pr_merged", "unrelated", h.clock.Now()))
 		h.clock.Advance(time.Hour)
 	}}))
 	h.tick(time.Minute)
 	h.put(def("d",
 		n("tasks", "tasks", on("done", "summary"), nil),
 		n("summary", "tick", on("done", "merged"), nil),
-		waitFor("merged", map[string]string{"pr.merged": "done"}, "pr.merged"),
+		waitFor("merged", map[string]string{"github.pr_merged": "done"}, "github.pr_merged"),
 		end("done")))
 	h.start("i", "d", nil)
 	h.idle()
@@ -73,7 +73,7 @@ func TestFirstNodeRunIgnoresEventsBeforePreviousNode(t *testing.T) {
 	require.Equal(t, core.WorkflowRunRunning, inst.Status, "the first number took a merge from before the previous node")
 
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.merged", "merge", h.clock.Now()))
+	h.observe(humanEvent("github.pr_merged", "merge", h.clock.Now()))
 	inst = h.wait("i")
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"merge"}, h.state("i").Consumed)
@@ -87,27 +87,27 @@ func TestWaitWindowIsPerNode(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("intent", actNode{fn: func() {
 		h.clock.Advance(time.Minute)
-		h.observe(humanEvent("pr.review_submitted", "early", h.clock.Now()))
+		h.observe(humanEvent("github.pr_review_submitted", "early", h.clock.Now()))
 		h.clock.Advance(10 * time.Minute)
 	}}))
 	h.tick(time.Minute)
 	h.put(def("d",
-		waitFor("w1", map[string]string{"pr.comment_added": "intent"}, "pr.comment_added"),
+		waitFor("w1", map[string]string{"github.pr_comment_added": "intent"}, "github.pr_comment_added"),
 		n("intent", "intent", on("done", "ask"), nil),
 		n("ask", "tick", on("done", "w2"), nil),
-		waitFor("w2", map[string]string{"pr.review_submitted": "done"}, "pr.review_submitted"),
+		waitFor("w2", map[string]string{"github.pr_review_submitted": "done"}, "github.pr_review_submitted"),
 		end("done")))
 	h.start("i", "d", nil)
 	h.idle()
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.comment_added", "c1", h.clock.Now()))
+	h.observe(humanEvent("github.pr_comment_added", "c1", h.clock.Now()))
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
 	require.Equal(t, core.WorkflowRunRunning, inst.Status, "w2 took a review from before the previous node (w1's window)")
 
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.review_submitted", "late", h.clock.Now()))
+	h.observe(humanEvent("github.pr_review_submitted", "late", h.clock.Now()))
 	inst = h.wait("i")
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"c1", "late"}, h.state("i").Consumed)
@@ -121,8 +121,8 @@ func TestWaitIgnoresEventsBeforeItsLastNodeRunEnded(t *testing.T) {
 	for _, ending := range []string{"event", "timeout"} {
 		t.Run(ending, func(t *testing.T) {
 			h := newEventsHarness(t)
-			w := n("w", "wait", on("pr.comment_added", "next", "timeout", "next"), map[string]any{
-				"event":   []any{map[string]any{"type": "pr.comment_added", "match": map[string]any{"pr": "{{vars.pr}}"}}},
+			w := n("w", "wait", on("github.pr_comment_added", "next", "timeout", "next"), map[string]any{
+				"event":   []any{map[string]any{"type": "github.pr_comment_added", "match": map[string]any{"pr": "{{vars.pr}}"}}},
 				"timeout": "1h"})
 			d := def("d",
 				w,
@@ -134,11 +134,11 @@ func TestWaitIgnoresEventsBeforeItsLastNodeRunEnded(t *testing.T) {
 			h.start("i", "d", nil)
 			h.idle()
 			h.clock.Advance(time.Second)
-			h.observe(prEvent("pr.comment_added", "old", "org/api#2", h.clock.Now()))
+			h.observe(prEvent("github.pr_comment_added", "old", "org/api#2", h.clock.Now()))
 			h.idle()
 			if ending == "event" {
 				h.clock.Advance(time.Second)
-				h.observe(prEvent("pr.comment_added", "c1", "org/api#1", h.clock.Now()))
+				h.observe(prEvent("github.pr_comment_added", "c1", "org/api#1", h.clock.Now()))
 			} else {
 				h.clock.Advance(time.Hour)
 			}
@@ -151,7 +151,7 @@ func TestWaitIgnoresEventsBeforeItsLastNodeRunEnded(t *testing.T) {
 			require.Empty(t, st.Pending)
 
 			h.clock.Advance(time.Second)
-			h.observe(prEvent("pr.comment_added", "new", "org/api#2", h.clock.Now()))
+			h.observe(prEvent("github.pr_comment_added", "new", "org/api#2", h.clock.Now()))
 			inst = h.wait("i")
 			require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 			require.Equal(t, "new", h.state("i").Outputs["w"]["dedupe_key"])
@@ -167,12 +167,12 @@ func TestPendingWaitKeepsTheWindow(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("work", actNode{fn: func() {
 		h.clock.Advance(time.Minute)
-		h.observe(humanEvent("pr.review_submitted", "r", h.clock.Now()))
+		h.observe(humanEvent("github.pr_review_submitted", "r", h.clock.Now()))
 		h.clock.Advance(time.Minute)
 	}}))
 	h.tick(time.Hour)
 	d := def("d",
-		waitFor("w", map[string]string{"pr.comment_added": "route", "pr.review_submitted": "done"}, "pr.comment_added", "pr.review_submitted"),
+		waitFor("w", map[string]string{"github.pr_comment_added": "route", "github.pr_review_submitted": "done"}, "github.pr_comment_added", "github.pr_review_submitted"),
 		script("route", "return { port: vars.n === 0 ? 'work' : 'later', vars: { n: vars.n + 1 } }", map[string]string{"work": "work", "later": "later"}),
 		n("work", "work", on("done", "w"), nil),
 		n("later", "tick", on("done", "w"), nil),
@@ -180,7 +180,7 @@ func TestPendingWaitKeepsTheWindow(t *testing.T) {
 	d.Vars = map[string]any{"n": 0}
 	h.put(d)
 	now := h.clock.Now()
-	for _, ev := range []core.Event{humanEvent("pr.comment_added", "c1", now), humanEvent("pr.comment_added", "c2", now.Add(time.Millisecond))} {
+	for _, ev := range []core.Event{humanEvent("github.pr_comment_added", "c1", now), humanEvent("github.pr_comment_added", "c2", now.Add(time.Millisecond))} {
 		_, err := h.inbox.Add(h.ctx, ev)
 		require.NoError(t, err)
 	}
@@ -238,7 +238,7 @@ func TestEventWindowSurvivesCrash(t *testing.T) {
 		require.NoError(t, h.types.Register("work", actNode{fn: func() {
 			h.clock.Advance(30 * time.Second)
 			// a replayed node run runs again: the event is observed once
-			ev := humanEvent("pr.review_submitted", "r", h.clock.Now())
+			ev := humanEvent("github.pr_review_submitted", "r", h.clock.Now())
 			isNew, err := h.inbox.Add(h.ctx, ev)
 			require.NoError(t, err)
 			if isNew {
@@ -248,11 +248,11 @@ func TestEventWindowSurvivesCrash(t *testing.T) {
 		}}))
 		h.tick(time.Minute)
 		h.put(def("d",
-			waitFor("w", map[string]string{"pr.comment_added": "t1", "pr.review_submitted": "done"}, "pr.comment_added", "pr.review_submitted"),
+			waitFor("w", map[string]string{"github.pr_comment_added": "t1", "github.pr_review_submitted": "done"}, "github.pr_comment_added", "github.pr_review_submitted"),
 			n("t1", "work", on("done", "t2"), nil),
 			n("t2", "tick", on("done", "w"), nil),
 			end("done")))
-		_, err := h.inbox.Add(h.ctx, humanEvent("pr.comment_added", "c", h.clock.Now()))
+		_, err := h.inbox.Add(h.ctx, humanEvent("github.pr_comment_added", "c", h.clock.Now()))
 		require.NoError(t, err)
 		return h
 	}

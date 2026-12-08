@@ -37,10 +37,10 @@ nodes:
   merged:
     type: wait
     event:
-      - { type: pr.merged, match: { author: humans } }
-      - { type: pr.closed }
+      - { type: github.pr_merged, match: { author: humans } }
+      - { type: github.pr_closed }
     timeout: 14d
-    on: { pr.merged: done, pr.closed: bad, timeout: bad, interrupted: done }
+    on: { github.pr_merged: done, github.pr_closed: bad, timeout: bad, interrupted: done }
   cleanup:
     type: jira.comment
     body: "Interrupted at {{failure}}"

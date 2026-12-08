@@ -42,7 +42,7 @@ func RunInbox(t *testing.T, newStore func(t *testing.T) core.Inbox) {
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	ev := func(key string, min int) core.Event {
-		return core.Event{Type: "pr.comment_added", Subject: "github:org/api#1", DedupeKey: key,
+		return core.Event{Type: "github.pr_comment_added", Subject: "github:org/api#1", DedupeKey: key,
 			Actor: core.Actor{Login: "alice"}, Data: map[string]any{"body": key}, At: at.Add(time.Duration(min) * time.Minute)}
 	}
 	t.Run("add dedupes", func(t *testing.T) {
@@ -112,29 +112,29 @@ func RunSubscriptionStore(t *testing.T, newStore func(t *testing.T) core.Subscri
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	t.Run("add matching remove", func(t *testing.T) {
 		s := newStore(t)
-		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", WorkflowRunID: "i2", Events: []core.EventFilter{{Type: "pr.merged"}, {Type: "pr.closed"}}, Since: at}))
+		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", WorkflowRunID: "i2", Events: []core.EventFilter{{Type: "github.pr_merged"}, {Type: "github.pr_closed"}}, Since: at}))
 		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/1", WorkflowRunID: "i1",
-			Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}}, Since: at}))
+			Events: []core.EventFilter{{Type: "github.pr_merged", Match: map[string]any{"pr": "org/api#1"}}}, Since: at}))
 		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i3/w/1", WorkflowRunID: "i3", Events: []core.EventFilter{{Type: "jira.comment_added"}}, Since: at}))
-		got, err := s.Matching(ctx, core.Event{Type: "pr.merged"})
+		got, err := s.Matching(ctx, core.Event{Type: "github.pr_merged"})
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 		require.Equal(t, "i1/w/1", got[0].ID)
-		require.Equal(t, []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}}, got[0].Events)
+		require.Equal(t, []core.EventFilter{{Type: "github.pr_merged", Match: map[string]any{"pr": "org/api#1"}}}, got[0].Events)
 		require.True(t, got[0].Since.Equal(at))
 		require.Equal(t, "i2/w/1", got[1].ID)
 		require.NoError(t, s.Remove(ctx, "i1/w/1"))
 		require.NoError(t, s.Remove(ctx, "i1/w/1"), "remove is idempotent")
-		got, err = s.Matching(ctx, core.Event{Type: "pr.merged"})
+		got, err = s.Matching(ctx, core.Event{Type: "github.pr_merged"})
 		require.NoError(t, err)
 		require.Len(t, got, 1)
-		got, err = s.Matching(ctx, core.Event{Type: "pr.label_added"})
+		got, err = s.Matching(ctx, core.Event{Type: "github.pr_label_added"})
 		require.NoError(t, err)
 		require.Empty(t, got)
 	})
 	t.Run("for workflow run", func(t *testing.T) {
 		s := newStore(t)
-		filters := []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/api#1"}}, {Type: "pr.closed"}}
+		filters := []core.EventFilter{{Type: "github.pr_merged", Match: map[string]any{"pr": "org/api#1"}}, {Type: "github.pr_closed"}}
 		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i1/w/2", WorkflowRunID: "i1", Events: filters, Since: at}))
 		require.NoError(t, s.Add(ctx, core.Subscription{ID: "i2/w/1", WorkflowRunID: "i2", Events: []core.EventFilter{{Type: "x"}}, Since: at}))
 		got, err := s.ForWorkflowRun(ctx, "i1")
@@ -152,10 +152,10 @@ func RunSubscriptionStore(t *testing.T, newStore func(t *testing.T) core.Subscri
 	})
 	t.Run("add is idempotent", func(t *testing.T) {
 		s := newStore(t)
-		sub := core.Subscription{ID: "i1/w/1", WorkflowRunID: "i1", Events: []core.EventFilter{{Type: "pr.merged"}}, Since: at}
+		sub := core.Subscription{ID: "i1/w/1", WorkflowRunID: "i1", Events: []core.EventFilter{{Type: "github.pr_merged"}}, Since: at}
 		require.NoError(t, s.Add(ctx, sub))
 		require.NoError(t, s.Add(ctx, sub))
-		got, err := s.Matching(ctx, core.Event{Type: "pr.merged"})
+		got, err := s.Matching(ctx, core.Event{Type: "github.pr_merged"})
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 	})

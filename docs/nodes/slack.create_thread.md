@@ -31,7 +31,7 @@ Runs in the control plane: posts a message as the first message of a new Slack t
 ```yaml
 version: 1
 name: slack-create-thread-example
-trigger: { on: pr.merged }
+trigger: { on: github.pr_merged }
 nodes:
   open:
     type: slack.create_thread

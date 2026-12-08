@@ -80,6 +80,13 @@ func Check(name string, c Contribution) (Contribution, error) {
 			return c, fmt.Errorf("plugin %q: node type %q must start with %q", name, t, name+".")
 		}
 	}
+	declared := make(map[string]bool, len(c.EventTypes))
+	for _, t := range c.EventTypes {
+		if !strings.HasPrefix(t, name+".") {
+			return c, fmt.Errorf("plugin %q: event type %q must start with %q", name, t, name+".")
+		}
+		declared[t] = true
+	}
 	for k := range c.ScriptFunctions {
 		if !strings.HasPrefix(k, name+".") {
 			return c, fmt.Errorf("plugin %q: script function %q must start with %q", name, k, name+".")
@@ -98,7 +105,7 @@ func Check(name string, c Contribution) (Contribution, error) {
 	}
 	if c.Source != nil {
 		c.Source = &namedSource{name: name, inner: c.Source}
-		c.Differ = &namedDiffer{name: name, inner: c.Differ}
+		c.Differ = &namedDiffer{name: name, inner: c.Differ, declared: declared}
 	}
 	return c, nil
 }
@@ -159,10 +166,13 @@ func (s *namedSource) Fetch(ctx context.Context, ref core.EntityRef) (core.Entit
 	return snap, nil
 }
 
-// namedDiffer errors on an event whose subject lacks the plugin's prefix.
+// namedDiffer errors on an event whose subject lacks the plugin's prefix or
+// whose type is not declared.
 type namedDiffer struct {
 	name  string
 	inner core.Differ
+	// declared are the event types of the plugin.
+	declared map[string]bool
 }
 
 func (d *namedDiffer) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
@@ -171,6 +181,9 @@ func (d *namedDiffer) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 		return nil, err
 	}
 	for _, ev := range evs {
+		if !d.declared[ev.Type] {
+			return nil, fmt.Errorf("plugin %q: differ emitted undeclared event type %q", d.name, ev.Type)
+		}
 		if !strings.HasPrefix(ev.Subject, d.name+":") {
 			return nil, fmt.Errorf("plugin %q: differ emitted event %q with subject %q outside %q", d.name, ev.Type, ev.Subject, d.name+":")
 		}

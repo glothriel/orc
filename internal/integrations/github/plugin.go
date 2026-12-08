@@ -63,6 +63,7 @@ func (githubPlugin) Name() string { return SourceName }
 func (githubPlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{
 		NodeTypes:  nodeTypes(nil, plugin.PluginDeps{}),
+		EventTypes: eventTypes(),
 		HasGitHost: true,
 		UI:         uiEntries(),
 	}
@@ -195,6 +196,7 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 		Differ:          NewLookupDiffer(botLogin),
 		PollInterval:    poll,
 		NodeTypes:       nodeTypes(b, deps),
+		EventTypes:      eventTypes(),
 		Linkers:         []core.SubjectLinker{SubjectLinks{}},
 		Describers:      []core.EventDescriber{EventDescriptions{}},
 		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},

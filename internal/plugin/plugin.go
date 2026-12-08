@@ -1,6 +1,6 @@
 // Package plugin is the abstraction GitHub, Jira and Slack sit behind: a
 // plugin is named, built from its own config node, and contributes sources,
-// differs, node types, subject linkers, script functions, a git host, edge
+// differs, event types, node types, subject linkers, script functions, a git host, edge
 // capabilities and UI metadata only through Contribution. The Registry
 // enforces that everything a plugin contributes carries the plugin's name.
 package plugin
@@ -17,7 +17,7 @@ import (
 )
 
 // Plugin is one integration. Name is the plugin's name: its source and
-// differ, node type prefix (<name>.), script function prefix (<name>.), subject
+// differ, node type prefix (<name>.), event type prefix (<name>.), script function prefix (<name>.), subject
 // prefix (<name>:) and UI system all equal or start with it.
 type Plugin interface {
 	Name() string
@@ -82,7 +82,10 @@ type Contribution struct {
 	PollInterval time.Duration
 	// NodeTypes are keyed by node type name, which starts with "<name>.".
 	NodeTypes map[string]core.NodeType
-	Linkers   []core.SubjectLinker
+	// EventTypes are the event types the differ emits, each starting with
+	// "<name>."; also set by Offline.
+	EventTypes []string
+	Linkers    []core.SubjectLinker
 	// Describers say in words what the filters of the plugin's event types
 	// wait for; their links carry the plugin name as system.
 	Describers []core.EventDescriber

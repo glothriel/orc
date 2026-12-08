@@ -103,7 +103,7 @@ input of your own; such workflows may omit `trigger`.
 ```yaml
 interrupt:
   event:
-    - { type: issue.closed, match: { author: humans } }
+    - { type: github.issue_closed, match: { author: humans } }
 ```
 
 | Key | Type | Required | Meaning |
@@ -377,10 +377,10 @@ it and never sees it unless a human sends feedback.
   wait-review:
     type: wait
     event:
-      - { type: pr.merged, match: { pr: "{{vars.pr}}" } }
+      - { type: github.pr_merged, match: { pr: "{{vars.pr}}" } }
       - { type: chat.feedback }
     timeout: 14d
-    on: { pr.merged: done, chat.feedback: replan, timeout: bad }
+    on: { github.pr_merged: done, chat.feedback: replan, timeout: bad }
   replan:
     type: agent
     prompt: |
@@ -399,7 +399,7 @@ it and never sees it unless a human sends feedback.
 ```yaml
 version: 1
 name: fix
-trigger: { on: issue.label_added, match: { label: bot, author: humans } }
+trigger: { on: github.issue_label_added, match: { label: bot, author: humans } }
 input: { type: object, required: [subject, event] }
 vars: { round: 0 }
 budgets: { fix: { max: 2 } }
