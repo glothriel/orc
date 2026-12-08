@@ -66,7 +66,7 @@ func TestValidateWithConfig(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "jira.comment"`, "integrations absent from the config are not registered")
 	full := filepath.Join(dir, "full.yaml")
-	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token_env: X}\n  jira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
+	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token: env:X}\n  jira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", full, "../../internal/dsl/testdata/valid"}, &out, &errOut), errOut.String())
@@ -129,8 +129,8 @@ func TestSplitConfigErrors(t *testing.T) {
 		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "workflows_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token: \"env:ORC_TEST_SET\"}]\n")}, "grpc listen"},
 		{"edge without cp", []string{"edge", "--config", write("d.yaml", "id: e1\n")}, "cp.addr and cp.token are required"},
 		{"edge bad repo pattern", []string{"edge", "--config", write("f.yaml", "id: e1\nrepos: [\"org/a*\"]\n")}, `repos: repository "org/a*": expected org/name or org/*`},
-		{"cp bad repo pattern", []string{"cp", "--config", write("g.yaml", "workflows_dir: d\nplugins:\n  github: {token_env: ORC_TEST_SET, repos: [\"*/x\"]}\n")}, `plugins.github.repos: repository "*/x"`},
-		{"cp top-level github", []string{"cp", "--config", write("h.yaml", "workflows_dir: d\ngithub: {token_env: ORC_TEST_SET}\n")}, "github"},
+		{"cp bad repo pattern", []string{"cp", "--config", write("g.yaml", "workflows_dir: d\nplugins:\n  github: {token: env:ORC_TEST_SET, repos: [\"*/x\"]}\n")}, `plugins.github.repos: repository "*/x"`},
+		{"cp top-level github", []string{"cp", "--config", write("h.yaml", "workflows_dir: d\ngithub: {token: env:ORC_TEST_SET}\n")}, "github"},
 		{"edge token not set", []string{"edge", "--config", write("e.yaml", "id: e1\ncp: {addr: \"localhost:1\", token: \"env:ORC_TEST_EMPTY\"}\n")}, "environment variable ORC_TEST_EMPTY is not set"},
 	}
 	for _, tt := range tests {

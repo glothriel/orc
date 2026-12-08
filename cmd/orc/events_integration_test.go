@@ -155,7 +155,7 @@ listen: { http: %q }
 auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
   jira: { base_url: %q, email: "env:JIRA_EMAIL", token: "env:JIRA_TOKEN", %swebhook_token: "env:JIRA_HOOK", jql: "project = ABC", projects: { ABC: [org/api] } }
-  github: { api_url: %q, token: "env:GH_TOKEN", %swebhook_secret_env: GH_SECRET, repos: [org/api] }
+  github: { api_url: %q, token: "env:GH_TOKEN", %swebhook_secret: "env:GH_SECRET", repos: [org/api] }
 `, addr, f.jira.Server().URL, jiraBot, f.gh.Server().URL, ghBot)
 	require.NoError(t, os.WriteFile(dev.orcYAML, []byte(cfg), 0o600))
 	cpCfg, err := loadCPConfig(dev.orcYAML)

@@ -32,6 +32,25 @@ type StaticToken string
 // Token returns the token.
 func (s StaticToken) Token(context.Context) (string, error) { return string(s), nil }
 
+// RefToken is a token read through a resolver at each use (a personal
+// access token kept in a secret store).
+type RefToken struct {
+	Resolve func(ctx context.Context, ref string) (string, error)
+	Ref     string
+}
+
+// Token resolves the ref.
+func (r RefToken) Token(ctx context.Context) (string, error) {
+	v, err := r.Resolve(ctx, r.Ref)
+	if err != nil {
+		return "", fmt.Errorf("github token: %w", err)
+	}
+	if v == "" {
+		return "", fmt.Errorf("github token: %s is empty", r.Ref)
+	}
+	return v, nil
+}
+
 // tokenRefreshMargin: an installation token is renewed this long before
 // it expires.
 const tokenRefreshMargin = 5 * time.Minute
@@ -41,8 +60,7 @@ const tokenRefreshMargin = 5 * time.Minute
 // exchanges the JWT for an installation access token, cached until
 // shortly before it expires.
 type App struct {
-	id    string
-	key   *rsa.PrivateKey
+	creds func(ctx context.Context) (AppCredentials, error)
 	repo  string
 	clock core.Clock
 	jwt   *Client // the API authenticated with the app JWT
@@ -96,7 +114,13 @@ func ParsePrivateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
 // repo (org/name, or org/* for the organization's installation); apiURL
 // and hc as for NewClient.
 func NewApp(apiURL string, creds AppCredentials, repo string, clock core.Clock, hc *http.Client) *App {
-	a := &App{id: creds.ID, key: creds.Key, repo: repo, clock: clock}
+	return NewLazyApp(apiURL, func(context.Context) (AppCredentials, error) { return creds, nil }, repo, clock, hc)
+}
+
+// NewLazyApp is NewApp with credentials read at each JWT signing, so a
+// rotated app ID or private key is followed.
+func NewLazyApp(apiURL string, creds func(ctx context.Context) (AppCredentials, error), repo string, clock core.Clock, hc *http.Client) *App {
+	a := &App{creds: creds, repo: repo, clock: clock}
 	a.jwt = NewClientWithTokens(apiURL, appJWT{a: a}, hc)
 	return a
 }
@@ -149,17 +173,21 @@ func (a *App) BotLogin(ctx context.Context) (string, error) {
 
 // signJWT returns the RS256 JWT of the app: iss = app ID, iat = now - 60 s
 // (clock skew), exp = now + 540 s (GitHub accepts at most 10 minutes).
-func (a *App) signJWT() (string, error) {
+func (a *App) signJWT(ctx context.Context) (string, error) {
+	creds, err := a.creds(ctx)
+	if err != nil {
+		return "", err
+	}
 	now := a.clock.Now().Unix()
 	enc := base64.RawURLEncoding
 	header := enc.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	claims, err := json.Marshal(map[string]any{"iss": a.id, "iat": now - 60, "exp": now + 540})
+	claims, err := json.Marshal(map[string]any{"iss": creds.ID, "iat": now - 60, "exp": now + 540})
 	if err != nil {
 		return "", fmt.Errorf("github app jwt: %w", err)
 	}
 	signed := header + "." + enc.EncodeToString(claims)
 	sum := sha256.Sum256([]byte(signed))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, a.key, crypto.SHA256, sum[:])
+	sig, err := rsa.SignPKCS1v15(rand.Reader, creds.Key, crypto.SHA256, sum[:])
 	if err != nil {
 		return "", fmt.Errorf("github app jwt: %w", err)
 	}
@@ -169,7 +197,7 @@ func (a *App) signJWT() (string, error) {
 // appJWT is the token source of the app endpoints (a fresh JWT per call).
 type appJWT struct{ a *App }
 
-func (j appJWT) Token(context.Context) (string, error) { return j.a.signJWT() }
+func (j appJWT) Token(ctx context.Context) (string, error) { return j.a.signJWT(ctx) }
 
 // isBot reports whether a login is the configured bot.
 func isBot(login, botLogin string) bool {

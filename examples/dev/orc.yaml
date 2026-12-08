@@ -22,7 +22,7 @@ plugins:
     api_url: http://127.0.0.1:8091
     token: "env:DEMO_GITHUB_TOKEN"
     bot_login: orc-bot
-    webhook_secret_env: DEMO_GITHUB_SECRET
+    webhook_secret: "env:DEMO_GITHUB_SECRET"
     repos: [demo/api, demo/web, demo/worker]
     poll_interval: 30s
   slack:
