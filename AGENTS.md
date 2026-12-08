@@ -33,6 +33,43 @@ Follow the existing patterns, naming and structure of the repository by
 default, unless the user asks otherwise. This does not weaken the Vocabulary
 and Plugins rules.
 
+## UI prototyping
+
+To build or check a UI view without a control plane, serve it from the mock
+backend in `web/src/mock/`, which works only in the Vite dev server:
+
+```sh
+cd web && npm run dev -- --port 5199 --strictPort
+```
+
+Pick a port that is free; `--strictPort` fails instead of moving to another
+one. Open `http://localhost:5199/?mock=1`. The flag is kept for the tab until
+`?mock=0`. The `scenario` parameter picks a state of the list: `loading`,
+`empty`, `error` or `nochats` (no chats and no chat targets); combine values
+with commas (`?mock=1&scenario=empty,nochats`). A path the mock does not
+answer gives 501 `not mocked: <METHOD> <path>`.
+
+- To show a new state or field, add or extend a fixture in
+  `web/src/mock/data.ts` (typed by `web/src/api.ts`), and a route in
+  `web/src/mock/routes.ts` if the view calls a new path, with a case in
+  `routes.test.ts`.
+- To see the result, write a JSON file of entries (`name`, `url`, and optional
+  `actions` of `{click: selector}`, `{fill: selector, value}` and
+  `{wait: ms | selector}`) and take screenshots to a directory outside the
+  repository:
+
+  ```sh
+  echo '[{"name": "list", "url": "http://localhost:5199/?mock=1"},
+         {"name": "empty", "url": "http://localhost:5199/?mock=1&scenario=empty",
+          "actions": [{"wait": 500}]}]' > /tmp/entries.json
+  cd web && node scripts/screens.mjs /tmp/entries.json --out /tmp/screens
+  ```
+
+  It writes `<name>.png` per entry and exits 1 on a page error, a console
+  error or a failed action. Set `CHROME_BIN` if it finds no Chrome.
+- A change of the API (a path, a field, a state) updates the fixtures and the
+  mock routes in the same change.
+
 ## Glossary
 
 Each term has a definition and what it is not.
