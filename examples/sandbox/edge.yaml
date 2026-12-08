@@ -4,4 +4,18 @@ cp: { addr: "127.0.0.1:9095", token_env: ORC_EDGE_TOKEN }
 root: ../.work/sandbox/edge
 sandbox:
   driver: firecracker   # or host (no isolation, the local mode)
-  services: [anthropic, openai, git]
+  proxies:
+    - name: anthropic
+      env: |
+        return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token };
+    - name: openai
+      env: |
+        return { OPENAI_BASE_URL: url + "/v1", OPENAI_API_KEY: token };
+    - name: git
+      env: |
+        // https://github.com/ remotes go through the gateway, the token is the basic auth
+        return {
+          GIT_CONFIG_COUNT: "1",
+          GIT_CONFIG_KEY_0: "url.http://orc:" + token + "@" + url.replace("http://", "") + "/.insteadOf",
+          GIT_CONFIG_VALUE_0: "https://github.com/",
+        };

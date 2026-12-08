@@ -295,7 +295,9 @@ type Register struct {
 	Agents     []string               `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`
 	ActiveJobs int32                  `protobuf:"varint,5,opt,name=active_jobs,json=activeJobs,proto3" json:"active_jobs,omitempty"`
 	// sandboxes the edge kept from an earlier process (see DestroySandboxes)
-	Sandboxes     []string `protobuf:"bytes,6,rep,name=sandboxes,proto3" json:"sandboxes,omitempty"`
+	Sandboxes []string `protobuf:"bytes,6,rep,name=sandboxes,proto3" json:"sandboxes,omitempty"`
+	// names of the proxies the edge uses (sandbox.proxies)
+	Proxies       []string `protobuf:"bytes,7,rep,name=proxies,proto3" json:"proxies,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -368,6 +370,13 @@ func (x *Register) GetActiveJobs() int32 {
 func (x *Register) GetSandboxes() []string {
 	if x != nil {
 		return x.Sandboxes
+	}
+	return nil
+}
+
+func (x *Register) GetProxies() []string {
+	if x != nil {
+		return x.Proxies
 	}
 	return nil
 }
@@ -1061,7 +1070,7 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\x06cancel\x18\x02 \x01(\v2\x0e.orc.v1.CancelH\x00R\x06cancel\x12>\n" +
 	"\x0efeedback_reply\x18\x03 \x01(\v2\x15.orc.v1.FeedbackReplyH\x00R\rfeedbackReply\x12G\n" +
 	"\x11destroy_sandboxes\x18\x04 \x01(\v2\x18.orc.v1.DestroySandboxesH\x00R\x10destroySandboxesB\x05\n" +
-	"\x03msg\"\xaa\x01\n" +
+	"\x03msg\"\xc4\x01\n" +
 	"\bRegister\x12\x17\n" +
 	"\aedge_id\x18\x01 \x01(\tR\x06edgeId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x14\n" +
@@ -1069,7 +1078,8 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\x06agents\x18\x04 \x03(\tR\x06agents\x12\x1f\n" +
 	"\vactive_jobs\x18\x05 \x01(\x05R\n" +
 	"activeJobs\x12\x1c\n" +
-	"\tsandboxes\x18\x06 \x03(\tR\tsandboxes\"0\n" +
+	"\tsandboxes\x18\x06 \x03(\tR\tsandboxes\x12\x18\n" +
+	"\aproxies\x18\a \x03(\tR\aproxies\"0\n" +
 	"\x10DestroySandboxes\x12\x1c\n" +
 	"\tsandboxes\x18\x01 \x03(\tR\tsandboxes\"!\n" +
 	"\bAccepted\x12\x15\n" +

@@ -108,6 +108,9 @@ type EdgeInfo struct {
 	// Sandboxes are the IDs of the sandboxes the edge kept from an earlier
 	// process (set in the registration only).
 	Sandboxes []string
+	// Proxies are the names of the proxies the edge uses (set in the
+	// registration only).
+	Proxies []string
 }
 
 // ResultContract is the decision contract of an agent job.

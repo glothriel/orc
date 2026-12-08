@@ -88,3 +88,31 @@ func TestMinFreeDiskConfig(t *testing.T) {
 	_, err = loadEdgeConfig(p)
 	require.ErrorContains(t, err, "sandbox.min_free_disk")
 }
+
+func writeEdgeYAML(t *testing.T, sandbox string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "edge.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("id: e\nsandbox:\n"+sandbox), 0o600))
+	return path
+}
+
+func TestEdgeSandboxProxiesConfig(t *testing.T) {
+	cfg, err := loadEdgeConfig(writeEdgeYAML(t, "  proxies:\n    - { name: a, env: 'return { A: url }' }\n    - { name: b }\n"))
+	require.NoError(t, err)
+	proxies, err := cfg.Sandbox.compileProxies()
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b"}, proxyNames(proxies))
+
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"duplicate":    {"  proxies:\n    - { name: a }\n    - { name: a }\n", "proxy a is listed twice"},
+		"no name":      {"  proxies:\n    - { env: 'return {}' }\n", "sandbox.proxies[0]: name is required"},
+		"tool server":  {"  proxies:\n    - { name: orc }\n", "tool server"},
+		"bad script":   {"  proxies:\n    - { name: a, env: 'return {' }\n", "sandbox.proxies.a.env"},
+		"old services": {"  services: [git]\n", "services"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadEdgeConfig(writeEdgeYAML(t, tc.yaml))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}

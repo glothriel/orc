@@ -18,11 +18,28 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dop251/goja"
+
 	"orc/internal/core"
+	"orc/internal/script"
 )
 
+// EnvTimeout bounds the JavaScript execution of one proxy's env script.
+const EnvTimeout = 2 * time.Second
+
+// EnvParams are the parameter names of an env script.
+var EnvParams = []string{"url", "token"} //nolint:gochecknoglobals // constant list
+
+// Proxy is a gateway in every sandbox, forwarding to the CP proxy of the same
+// name; its Env script declares the variables a grant gives the commands.
+type Proxy struct {
+	Name string
+	// Env runs at each grant with url and token and returns a string map.
+	Env *script.Script
+}
+
 // ServiceDriver decorates a sandbox driver with the edge's services
-// (core.ServiceSandboxes): the egress services, each tunnelled to the CP,
+// (core.ServiceSandboxes): the proxies, each tunnelled to the CP,
 // and the tool server (Local, core.ToolServer), each served inside
 // every sandbox at its own address. They take only the tokens the
 // sandbox granted and has not revoked: random secrets the edge hands to
@@ -33,8 +50,8 @@ import (
 type ServiceDriver struct {
 	Driver core.SandboxDriver
 	Tunnel core.EgressTunnel
-	// Egress are the egress services.
-	Egress []string
+	// Proxies are the gateways to the CP's proxies.
+	Proxies []Proxy
 	// Local are the services the edge serves itself, by name.
 	Local  map[string]core.SandboxService
 	Logger *slog.Logger
@@ -61,7 +78,13 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	services := append(slices.Clone(d.Egress), slices.Sorted(maps.Keys(d.Local))...)
+	proxies := make([]string, len(d.Proxies))
+	envs := make(map[string]*script.Script, len(d.Proxies))
+	for i, p := range d.Proxies {
+		proxies[i] = p.Name
+		envs[p.Name] = p.Env
+	}
+	services := append(slices.Clone(proxies), slices.Sorted(maps.Keys(d.Local))...)
 	for _, svc := range spec.Services {
 		if slices.Contains(services, svc) {
 			return nil, fmt.Errorf("sandbox %s: service %s is the edge's", spec.ID, svc)
@@ -71,7 +94,7 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 	if err != nil {
 		return nil, fmt.Errorf("sandbox %s: %w", spec.ID, err)
 	}
-	s := &serviceSandbox{inner: inner, services: services, urls: map[string]string{}, grants: map[string]core.SandboxAccess{}}
+	s := &serviceSandbox{inner: inner, services: services, proxies: proxies, envs: envs, urls: map[string]string{}, grants: map[string]core.SandboxAccess{}}
 	for _, svc := range services {
 		lis, addr, err := inner.Listen(svc)
 		if err != nil {
@@ -130,11 +153,14 @@ func (s *sleepingServiceSandbox) Wake(ctx context.Context) error {
 type serviceSandbox struct {
 	inner    core.Sandbox
 	services []string
-	urls     map[string]string
-	servers  []*http.Server
-	wg       sync.WaitGroup
-	mu       sync.Mutex
-	grants   map[string]core.SandboxAccess
+	// proxies are the names of the services that are proxies, in order.
+	proxies []string
+	envs    map[string]*script.Script
+	urls    map[string]string
+	servers []*http.Server
+	wg      sync.WaitGroup
+	mu      sync.Mutex
+	grants  map[string]core.SandboxAccess
 }
 
 // Grant issues a token for access.
@@ -143,13 +169,13 @@ func (s *serviceSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, er
 	if err != nil {
 		return core.SandboxGrant{}, err
 	}
+	env, err := s.grantEnv(token)
+	if err != nil {
+		return core.SandboxGrant{}, err
+	}
 	s.mu.Lock()
 	s.grants[token] = access
 	s.mu.Unlock()
-	env := map[string]string{}
-	for svc, base := range s.urls {
-		serviceEnv(env, svc, base, token)
-	}
 	return core.SandboxGrant{Token: token, URLs: maps.Clone(s.urls), Env: env}, nil
 }
 
@@ -216,24 +242,57 @@ func newToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// serviceEnv adds the variables of one service: the generic
-// ORC_SERVICE_<NAME> and those its usual clients read.
-func serviceEnv(env map[string]string, service, base, token string) {
-	env["ORC_SERVICE_"+strings.ToUpper(strings.ReplaceAll(service, "-", "_"))] = base
-	switch service {
-	case "anthropic":
-		env["ANTHROPIC_BASE_URL"] = base
-		env["ANTHROPIC_API_KEY"] = token
-	case "openai":
-		env["OPENAI_BASE_URL"] = base + "/v1"
-		env["OPENAI_API_KEY"] = token
-	case "git":
-		// https://github.com/... remotes go through the gateway, with the
-		// token as basic auth; the remote URL stays the real one.
-		env["GIT_CONFIG_COUNT"] = "1"
-		env["GIT_CONFIG_KEY_0"] = "url.http://orc:" + token + "@" + strings.TrimPrefix(base, "http://") + "/.insteadOf"
-		env["GIT_CONFIG_VALUE_0"] = "https://github.com/"
+// grantEnv runs the env script of every proxy and merges the maps; a variable
+// set by two proxies, a script error and a timeout fail the grant.
+func (s *serviceSandbox) grantEnv(token string) (map[string]string, error) {
+	env := map[string]string{}
+	owner := map[string]string{}
+	for _, name := range s.proxies {
+		vars, err := runEnv(s.envs[name], name, s.urls[name], token)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range vars {
+			if prev, dup := owner[k]; dup {
+				return nil, fmt.Errorf("proxy %s: env variable %s is also set by proxy %s", name, k, prev)
+			}
+			owner[k] = name
+			env[k] = v
+		}
 	}
+	return env, nil
+}
+
+// runEnv runs one env script and checks it returned a map of strings.
+func runEnv(sc *script.Script, name, url, token string) (map[string]string, error) {
+	if sc == nil {
+		return nil, nil
+	}
+	res, err := sc.Run(context.Background(), EnvTimeout, func(rt *goja.Runtime) error {
+		if err := rt.Set("url", url); err != nil {
+			return err //nolint:wrapcheck // wrapped by Run
+		}
+		return rt.Set("token", token) //nolint:wrapcheck // wrapped by Run
+	})
+	if err != nil {
+		return nil, fmt.Errorf("proxy %s: env: %w", name, err)
+	}
+	if res == nil {
+		return nil, nil
+	}
+	m, ok := res.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("proxy %s: env returned %T, not an object", name, res)
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		str, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("proxy %s: env variable %s is %T, not a string", name, k, v)
+		}
+		out[k] = str
+	}
+	return out, nil
 }
 
 // gateway serves one service of a sandbox: through the tunnel, or the

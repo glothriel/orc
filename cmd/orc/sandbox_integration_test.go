@@ -22,7 +22,9 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/cp"
+	"orc/internal/edge"
 	"orc/internal/sandbox/host"
+	"orc/internal/script"
 	"orc/internal/sys"
 	grpctransport "orc/internal/transport/grpc"
 )
@@ -80,7 +82,7 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	pusher := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}
 	runAs := func(access core.SandboxAccess, script string) (int, string) {
 		var out bytes.Buffer
-		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []string{"git"}, access, core.SandboxExec{
+		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []edge.Proxy{gitProxy(t)}, access, core.SandboxExec{
 			Args:   []string{"bash", "-c", script},
 			Env:    map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"},
 			Stdout: &out, Stderr: &out,
@@ -194,9 +196,20 @@ func TestFirecrackerCommitIdentity(t *testing.T) {
 		"egress: { git: { kind: git, url: \""+gh.String()+"\", push_branches: [bot/*] } }\n"), 0o600))
 	require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\n"+
 		"git_identity: { name: Bot Name, email: bot@example.com }\n"+
-		"sandbox: { driver: firecracker, services: [git] }\n"), 0o600))
+		"sandbox: { driver: firecracker, proxies: [{ name: git, env: \""+gitProxyEnv+"\" }] }\n"), 0o600))
 	code, out, errOut := f.run(t, "--start", "build", "--input", "issue=ABC-1", "--exit")
 	require.Contains(t, out, " success ", "code %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 	require.Equal(t, "vmcommit|Bot Name,bot@example.com,Bot Name,bot@example.com",
 		gitRun(t, f.bare, "log", "-1", "--format=%s|%an,%ae,%cn,%ce", "bot/ABC-1"))
+}
+
+// gitProxyEnv is the env script of the git proxy: https://github.com/ remotes
+// go through the gateway, with the token as basic auth.
+const gitProxyEnv = "return { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.http://orc:' + token + '@' + url.replace('http://', '') + '/.insteadOf', GIT_CONFIG_VALUE_0: 'https://github.com/' }"
+
+func gitProxy(t *testing.T) edge.Proxy {
+	t.Helper()
+	sc, err := script.Compile("git", edge.EnvParams, gitProxyEnv)
+	require.NoError(t, err)
+	return edge.Proxy{Name: "git", Env: sc}
 }

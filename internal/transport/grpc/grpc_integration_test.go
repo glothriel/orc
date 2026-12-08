@@ -112,10 +112,10 @@ func TestAuthentication(t *testing.T) {
 	require.Empty(t, rec.connected)
 
 	c := grpctransport.NewClient(addr, "secret-2")
-	require.NoError(t, c.Connect(context.Background(), core.EdgeInfo{ID: "e2", Repos: []string{"org/api"}}))
+	require.NoError(t, c.Connect(context.Background(), core.EdgeInfo{ID: "e2", Repos: []string{"org/api"}, Proxies: []string{"git"}}))
 	defer func() { require.NoError(t, c.Close()) }()
 	info := <-rec.connected
-	require.Equal(t, core.EdgeInfo{ID: "e2", Repos: []string{"org/api"}, Connected: true}, info)
+	require.Equal(t, core.EdgeInfo{ID: "e2", Repos: []string{"org/api"}, Proxies: []string{"git"}, Connected: true}, info)
 }
 
 func TestMessagesBothWays(t *testing.T) {
