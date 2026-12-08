@@ -724,7 +724,7 @@ func (r *run) env() core.EvalEnv {
 	for k, v := range r.st.Outputs {
 		nodes[k] = v
 	}
-	scope := map[string]any{"input": r.in.Input, "vars": r.st.Vars, "nodes": nodes, "failure": nil}
+	scope := map[string]any{"input": r.in.Input, "vars": r.st.Vars, "nodes": nodes, "failure": nil, "now": r.st.LastStartedAt.UTC().Format(time.RFC3339)}
 	if r.st.Failure != nil {
 		scope["failure"] = r.st.Failure
 	}
