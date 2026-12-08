@@ -37,7 +37,10 @@ func newWaitFixture(t *testing.T) *waitFixture {
 	f.host = durablemem.NewHost(f.clock, func(ctx context.Context, d core.Durable, in core.RunInput) error {
 		req := core.WaitRequest{SubscriptionID: in.WorkflowRunID + "/w/1", WorkflowRunID: in.WorkflowRunID, Prefix: "w#1",
 			Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0}
-		if m, ok := in.Input["match"].(map[string]any); ok {
+		if in.Input["none"] == true {
+			req.Events = nil
+		}
+		if m, ok := in.Input["match"].(map[string]any); ok && req.Events != nil {
 			req.Events[0].Match = m
 		}
 		if tm, ok := in.Input["timeout"].(float64); ok {
@@ -271,4 +274,16 @@ func keys(evs []core.Event) []string {
 		out = append(out, e.DedupeKey)
 	}
 	return out
+}
+
+func TestWaitNoEventsTimesOut(t *testing.T) {
+	ctx := context.Background()
+	f := newWaitFixture(t)
+	_, err := f.inbox.Add(ctx, comment("k1", t0.Add(time.Minute), false))
+	require.NoError(t, err)
+	f.start(t, "i1", map[string]any{"timeout": 5.0, "none": true})
+	require.NoError(t, f.host.WaitIdle(ctx))
+	f.clock.Advance(5 * time.Minute)
+	res := <-f.results
+	require.True(t, res.TimedOut)
 }

@@ -50,12 +50,17 @@ func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Proble
 		return []core.Problem{problem(spec, "match", "wait has no match: give each event its own, %s", waitForm)}
 	}
 	probs := checkAttrs(spec, []attr{
-		{name: "event", kind: kindAny, required: true},
+		{name: "event", kind: kindAny},
 		{name: "timeout", kind: kindDuration},
 	})
 	list, ok := spec.Attrs["event"].([]any)
-	if _, has := spec.Attrs["event"]; has && (!ok || len(list) == 0) {
-		return append(probs, problem(spec, "event", "event must be a non-empty list: %s", waitForm))
+	_, hasEvent := spec.Attrs["event"]
+	_, hasTimeout := spec.Attrs["timeout"]
+	switch {
+	case hasEvent && !ok && spec.Attrs["event"] != nil:
+		return append(probs, problem(spec, "event", "event must be a list: %s", waitForm))
+	case len(list) == 0 && !hasTimeout:
+		return append(probs, problem(spec, "", "wait needs a non-empty event list or a timeout: %s", waitForm))
 	}
 	seen := map[string]bool{}
 	for i, e := range list {
@@ -104,9 +109,26 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		Pending:        x.Pending,
 	}
 	if t, ok := spec.Attrs["timeout"].(string); ok {
-		d, err := parseDuration(t)
+		var rendered string
+		if err := x.Durable.Step(ctx, x.Prefix+"/timeout", func(ctx context.Context) (any, error) {
+			v, err := x.Eval.Render(ctx, x.Env, t)
+			if err != nil {
+				return nil, fmt.Errorf("render timeout: %w", err)
+			}
+			s, _ := v.(string)
+			return s, nil
+		}, &rendered); err != nil {
+			return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
+		}
+		if rendered == "" {
+			return core.Outcome{}, fmt.Errorf("node %s: timeout is empty", spec.ID)
+		}
+		d, err := parseRenderedDuration(rendered)
 		if err != nil {
-			return core.Outcome{}, err
+			return core.Outcome{}, fmt.Errorf("node %s: timeout: %w", spec.ID, err)
+		}
+		if d <= 0 {
+			return core.Outcome{Port: PortTimeout, Output: map[string]any{}, Waited: true}, nil
 		}
 		req.Timeout = d
 	}
@@ -114,17 +136,19 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		Type  string         `json:"type"`
 		Match map[string]any `json:"match"`
 	}
-	if err := x.Durable.Step(ctx, x.Prefix+"/match", func(ctx context.Context) (any, error) {
-		v, err := x.Eval.Render(ctx, x.Env, spec.Attrs["event"])
-		if err != nil {
-			return nil, fmt.Errorf("render event: %w", err)
+	if len(eventEntries(spec.Attrs["event"])) > 0 {
+		if err := x.Durable.Step(ctx, x.Prefix+"/match", func(ctx context.Context) (any, error) {
+			v, err := x.Eval.Render(ctx, x.Env, spec.Attrs["event"])
+			if err != nil {
+				return nil, fmt.Errorf("render event: %w", err)
+			}
+			return v, nil
+		}, &rendered); err != nil {
+			return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 		}
-		return v, nil
-	}, &rendered); err != nil {
-		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
-	}
-	for _, e := range rendered {
-		req.Events = append(req.Events, core.EventFilter{Type: e.Type, Match: e.Match})
+		for _, e := range rendered {
+			req.Events = append(req.Events, core.EventFilter{Type: e.Type, Match: e.Match})
+		}
 	}
 	res, err := x.Events.Wait(ctx, x.Durable, req)
 	if err != nil {

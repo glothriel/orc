@@ -88,6 +88,9 @@ func hasKind(v any, k kind) bool {
 		if !ok {
 			return false
 		}
+		if strings.Contains(s, "{{") {
+			return true
+		}
 		_, err := parseDuration(s)
 		return err == nil
 	default:
@@ -150,4 +153,21 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// parseRenderedDuration parses a rendered timeout: like parseDuration, but
+// zero and negative values are valid (the timer is over at once).
+func parseRenderedDuration(s string) (time.Duration, error) {
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil {
+			return 0, fmt.Errorf("invalid duration %q", s)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("invalid duration %q", s)
+	}
+	return d, nil
 }
