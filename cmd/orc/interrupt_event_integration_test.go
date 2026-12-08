@@ -14,22 +14,22 @@ import (
 	ghfake "orc/internal/integrations/github/fake"
 )
 
-// closeWatchedWorkflow waits for a merge and also for issue.closed; the
-// interrupt on issue.closed wins over that wait.
+// closeWatchedWorkflow waits for a merge and also for github.issue_closed; the
+// interrupt on github.issue_closed wins over that wait.
 const closeWatchedWorkflow = `version: 1
 name: closewatched
 input: { type: object, required: [n] }
 interrupt:
   event:
-    - { type: issue.closed, match: { author: humans } }
+    - { type: github.issue_closed, match: { author: humans } }
 defaults: { on: { interrupted: goodbye } }
 nodes:
   human:
     type: wait
     event:
-      - { type: pr.merged, match: { pr: "org/api#{{input.n}}" } }
-      - { type: issue.closed }
-    on: { pr.merged: done, issue.closed: bad }
+      - { type: github.pr_merged, match: { pr: "org/api#{{input.n}}" } }
+      - { type: github.issue_closed }
+    on: { github.pr_merged: done, github.issue_closed: bad }
   goodbye: { type: end, status: failed }
   done: { type: end }
   bad: { type: end, status: failed }

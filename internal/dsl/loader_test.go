@@ -232,15 +232,15 @@ func TestLabels(t *testing.T) {
 
 func TestInterruptLoads(t *testing.T) {
 	dir := writeDir(t, map[string]string{
-		"a.yaml": "version: 1\nname: a\ninterrupt: { event: [{ type: issue.closed, match: { author: humans } }, { type: pr.closed }] }\nnodes:\n  done: { type: end }\n",
+		"a.yaml": "version: 1\nname: a\ninterrupt: { event: [{ type: github.issue_closed, match: { author: humans } }, { type: github.pr_closed }] }\nnodes:\n  done: { type: end }\n",
 		"b.yaml": "version: 1\nname: b\nnodes:\n  done: { type: end }\n",
 	})
 	a, probs, err := loader(t).LoadFile(filepath.Join(dir, "a.yaml"))
 	require.NoError(t, err)
 	require.Empty(t, probs)
 	require.Equal(t, []core.EventFilter{
-		{Type: "issue.closed", Match: map[string]any{"author": "humans"}},
-		{Type: "pr.closed"},
+		{Type: "github.issue_closed", Match: map[string]any{"author": "humans"}},
+		{Type: "github.pr_closed"},
 	}, a.Interrupt)
 	b, probs, err := loader(t).LoadFile(filepath.Join(dir, "b.yaml"))
 	require.NoError(t, err)

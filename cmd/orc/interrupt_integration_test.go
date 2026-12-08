@@ -23,8 +23,8 @@ nodes:
   human:
     type: wait
     event:
-      - { type: pr.merged, match: { pr: "org/api#{{input.n}}" } }
-    on: { pr.merged: done }
+      - { type: github.pr_merged, match: { pr: "org/api#{{input.n}}" } }
+    on: { github.pr_merged: done }
   goodbye:
     type: github.comment
     target: "org/api#{{input.n}}"
