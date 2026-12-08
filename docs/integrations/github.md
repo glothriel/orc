@@ -4,7 +4,7 @@ The `github` section of `orc.yaml` (control plane) gives orc a GitHub client for
 
 ## 1. Choose the credential
 
-`token` and the App pair `app_id` + `private_key` are mutually exclusive; set exactly one credential. `app_id` and `private_key` are set together. Each is a [ref](../configuration.md#secret-refs) (`env:NAME`, `op:...`, `bw:...`) resolved when used, so a rotated value is picked up after the cache TTL.
+`token` and the App pair `app_id` + `private_key` are mutually exclusive; set exactly one credential. `app_id` and `private_key` are set together. Each is a [ref](../configuration.md#secret-refs) (`env:NAME`, `op:...`, `bwserve:...`) resolved when used, so a rotated value is picked up after the cache TTL.
 
 | | Personal access token | GitHub App |
 |---|---|---|
