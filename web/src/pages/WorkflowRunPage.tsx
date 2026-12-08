@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { type WorkflowRun, type WorkflowRunDetail, enc, getJSON, postJSON } from '../api'
 import { Link, Status, Time } from '../components'
+import { NodePanel } from '../NodePanel'
+import { type Selection, defaultSelection } from '../selection'
 import { GraphView } from '../graph/Graph'
 import { type WorkflowRunTab, workflowRunPath } from '../router'
 import { useChats } from '../useChats'
@@ -11,11 +13,13 @@ import { Timeline } from './Timeline'
 
 export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }) {
   const { detail, error, live } = useWorkflowRun(id)
+  const [picked, setPicked] = useState<Selection | null>(null)
 
   if (error && !detail) return <main className="page error">{error}</main>
   if (!detail) return <main className="page muted">Loading…</main>
 
   const inst = detail.workflow_run
+  const selection = picked ?? defaultSelection(detail)
   return (
     <main className="page">
       {inst.parent_id && <Crumbs inst={inst} />}
@@ -50,16 +54,42 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
       <Banner detail={detail} />
       <WorkflowRunChats id={id} />
       <nav className="tabs">
-        <Link to={workflowRunPath(id)} className={'tab' + (tab === 'timeline' ? ' on' : '')}>
-          Timeline
+        <Link to={workflowRunPath(id)} className={'tab' + (tab === 'steps' ? ' on' : '')}>
+          Steps
         </Link>
         <Link to={workflowRunPath(id, 'graph')} className={'tab' + (tab === 'graph' ? ' on' : '')}>
           Graph
         </Link>
       </nav>
-      {tab === 'graph' ? <GraphView detail={detail} /> : <Timeline detail={detail} />}
+      <div className="runwrap">
+        <div className="runmain">
+          {tab === 'graph' ? (
+            <GraphView detail={detail} selected={selection?.run === id ? selection.node : null} onSelect={(node) => setPicked({ run: id, node })} />
+          ) : (
+            <Timeline detail={detail} selected={selection} onSelect={setPicked} />
+          )}
+        </div>
+        <aside className="side">
+          {selection ? (
+            <PanelOf key={selection.run + '/' + selection.node} selection={selection} />
+          ) : (
+            <div className="empty">
+              <b>No step selected</b>
+              <p className="muted">Click a step, or a node in the graph, to see its node runs, output and transcript.</p>
+            </div>
+          )}
+        </aside>
+      </div>
     </main>
   )
+}
+
+// PanelOf loads the workflow run of the selection and shows its node.
+function PanelOf({ selection }: { selection: Selection }) {
+  const { detail, error } = useWorkflowRun(selection.run)
+  const node = detail?.workflow.nodes.find((n) => n.id === selection.node)
+  if (!detail || !node) return <p className="muted">{error || 'Loading…'}</p>
+  return <NodePanel detail={detail} node={node} />
 }
 
 // Crumbs lead from a map child to its item in the parent.

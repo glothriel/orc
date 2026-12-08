@@ -2,7 +2,6 @@
 // happened (legend), with the node runs of a clicked node beside it.
 import { useEffect, useMemo, useState } from 'react'
 import type { WorkflowRunDetail } from '../api'
-import { NodePanel } from '../NodePanel'
 import { type Layout, type Point, layout, layoutKey } from './layout'
 import { nodeRunInfo } from './nodeRuns'
 
@@ -103,8 +102,7 @@ function GraphSVG({ detail, lay, selected, onSelect }: { detail: WorkflowRunDeta
   )
 }
 
-export function GraphView({ detail }: { detail: WorkflowRunDetail }) {
-  const [selected, setSelected] = useState<string | null>(null)
+export function GraphView({ detail, selected, onSelect }: { detail: WorkflowRunDetail; selected: string | null; onSelect: (node: string) => void }) {
   const [lay, setLay] = useState<{ key: string; layout: Layout } | null>(null)
   // laid out once per graph shape, not on every status change
   const key = layoutKey(detail.workflow)
@@ -119,25 +117,17 @@ export function GraphView({ detail }: { detail: WorkflowRunDetail }) {
     // the workflow object changes on every update; key captures its shape
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  const node = selected ? detail.workflow.nodes.find((n) => n.id === selected) : undefined
   return (
     <>
       <Legend />
       <div className="graphwrap">
         <div className="graph-canvas">
           {lay?.key === key ? (
-            <GraphSVG detail={detail} lay={lay.layout} selected={selected} onSelect={setSelected} />
+            <GraphSVG detail={detail} lay={lay.layout} selected={selected} onSelect={onSelect} />
           ) : (
             <p className="muted">Laying out…</p>
           )}
         </div>
-        <aside className="side">
-          {node ? (
-            <NodePanel key={node.id} detail={detail} node={node} onClose={() => setSelected(null)} />
-          ) : (
-            <span className="muted">click a node to see its node runs</span>
-          )}
-        </aside>
       </div>
     </>
   )

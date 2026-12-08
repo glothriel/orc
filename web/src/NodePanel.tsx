@@ -1,14 +1,15 @@
 // Side panel of a graph node: its node runs (pick one for its output, error,
 // agent prompt and the live transcript of its job) and, for a map, its items.
 import { useState } from 'react'
-import { type ChatView, type DefNode, type WorkflowRunDetail, enc, postJSON } from './api'
+import type { DefNode, WorkflowRunDetail } from './api'
 import { attentionOf, currentRun, isFailed, itemState, recoveredIn } from './attention'
 import { JSONView, Link, Status, Time } from './components'
-import { chatPath, workflowRunPath, navigate } from './router'
+import { workflowRunPath } from './router'
 import { formatTime } from './time'
 import { Transcript } from './Transcript'
+import { useOpenChat } from './useChats'
 
-export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail; node: DefNode; onClose: () => void }) {
+export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: DefNode }) {
   const runs = detail.node_runs.filter((r) => r.node === node.id).sort((a, b) => a.number - b.number)
   const [picked, setPicked] = useState<number | null>(null)
   const run = runs.find((r) => r.number === picked) ?? runs[runs.length - 1]
@@ -21,12 +22,9 @@ export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail
   // chats are only on running workflow runs
   const canChat =
     detail.workflow_run.status === 'running' && typeof output?.chat_session_id === 'string' && output.chat_session_id !== ''
-  const [chatError, setChatError] = useState('')
+  const { open, error: chatError } = useOpenChat()
   const openChat = () => {
-    if (!run) return
-    postJSON<ChatView>(`/api/workflow-runs/${enc(detail.workflow_run.id)}/chats`, { node: node.id, number: run.number })
-      .then((c) => navigate(chatPath(c.id)))
-      .catch((e: Error) => setChatError(e.message))
+    if (run) open(detail.workflow_run.id, node.id, run.number)
   }
 
   return (
@@ -36,9 +34,6 @@ export function NodePanel({ detail, node, onClose }: { detail: WorkflowRunDetail
           <code>{node.id}</code>
         </b>
         <span className="kind">{node.type}</span>
-        <button onClick={onClose} aria-label="close">
-          ×
-        </button>
       </div>
       {runs.length === 0 ? (
         <p className="muted">never run in this workflow run</p>

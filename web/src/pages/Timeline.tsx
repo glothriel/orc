@@ -5,6 +5,7 @@ import { attentionOf, blockedWhy, currentRun, isFailed, itemState, ownFailure, r
 import { OneLine } from '../AttentionLine'
 import { Filters, Link, LinkIcon, Since, Status, Time } from '../components'
 import { workflowRunPath } from '../router'
+import type { Selection } from '../selection'
 import { took } from '../time'
 
 function Kind({ kind }: { kind?: string }) {
@@ -58,7 +59,7 @@ function ItemsTable({ map }: { map: MapExpansion }) {
 }
 
 // NowCard is the current node: a map's items, else what it does or waits for.
-function NowCard({ detail, run, a }: { detail: WorkflowRunDetail; run: NodeRun; a: Attention }) {
+function NowCard({ detail, run, a, picked, onSelect }: { detail: WorkflowRunDetail; run: NodeRun; a: Attention; picked: boolean; onSelect: () => void }) {
   const kind = detail.workflow.nodes.find((n) => n.id === run.node)?.type
   const map = kind === 'map' ? detail.maps.find((m) => m.node === run.node) : undefined
   const own = !a.path?.length
@@ -66,7 +67,7 @@ function NowCard({ detail, run, a }: { detail: WorkflowRunDetail; run: NodeRun; 
   const state = map || own ? a.state : 'working'
   const since = map || own ? a.since : run.started_at
   return (
-    <div className={'card ' + state}>
+    <div className={'card selectable ' + state + (picked ? ' picked' : '')} onClick={onSelect}>
       <div className="t">
         <code>
           {run.node}#{run.number}
@@ -140,7 +141,9 @@ function finished(r: NodeRun): boolean {
   return !!r.finished_at && !r.finished_at.startsWith('0001-')
 }
 
-export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
+export function Timeline({ detail, selected, onSelect }: { detail: WorkflowRunDetail; selected: Selection | null; onSelect: (s: Selection) => void }) {
+  const id = detail.workflow_run.id
+  const isPicked = (node: string) => selected?.run === id && selected.node === node
   const runs = detail.node_runs
   const cur = currentRun(detail)
   const fail = detail.workflow_run.status === 'running' ? detail.state?.failure : undefined
@@ -160,7 +163,7 @@ export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
         <>
           <h2>Now</h2>
           <div className="now-list">
-            <NowCard detail={detail} run={cur} a={attentionOf(detail.workflow_run)} />
+            <NowCard detail={detail} run={cur} a={attentionOf(detail.workflow_run)} picked={isPicked(cur.node)} onSelect={() => onSelect({ run: id, node: cur.node })} />
           </div>
         </>
       )}
@@ -182,9 +185,9 @@ export function Timeline({ detail }: { detail: WorkflowRunDetail }) {
             const blocking = failed && !!fail && fail.node === r.node && fail.number === r.number
             const rec = failed && !blocking ? recoveredIn(runs, r) : undefined
             const map = mapOf(r)
-            const cls = ['hist', failed ? 'err' : '', rec !== undefined ? 'recovered' : '', blocking ? 'cause' : ''].filter(Boolean).join(' ')
+            const cls = ['hist', failed ? 'err' : '', rec !== undefined ? 'recovered' : '', blocking ? 'cause' : '', 'selectable', isPicked(r.node) ? 'picked' : ''].filter(Boolean).join(' ')
             return (
-              <tr key={`${r.node}#${r.number}`} className={cls}>
+              <tr key={`${r.node}#${r.number}`} className={cls} onClick={() => onSelect({ run: id, node: r.node })}>
                 <td>
                   <Time at={r.started_at} />
                 </td>

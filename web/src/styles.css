@@ -943,3 +943,12 @@ tr.needs-you .subject { font-weight: 700; }
 .error-box { border: 1px solid var(--failed); background: var(--failed-bg); padding: 10px 14px; border-radius: 8px; }
 .empty { border: 1px dashed var(--line); border-radius: 8px; padding: 28px; text-align: center; margin: 12px 0; }
 .skel-row { height: 34px; margin: 8px 0; border-radius: 6px; background: linear-gradient(90deg, var(--panel), var(--line), var(--panel)); opacity: 0.7; }
+
+/* run page: tabs on the left, the details panel always beside them */
+.runwrap { display: flex; gap: 16px; align-items: flex-start; }
+.runmain { flex: 1; min-width: 0; }
+.runwrap .side { flex: none; width: 440px; min-width: 0; margin-top: 14px; top: 8px; max-height: calc(100vh - 20px); }
+.runwrap .graph-canvas { max-width: 100%; }
+.timeline tr.selectable, .timeline .card.selectable { cursor: pointer; }
+.timeline tr.picked td { background: var(--panel); }
+.timeline .card.picked { outline: 2px solid var(--fg); }
