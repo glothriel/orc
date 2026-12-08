@@ -16,8 +16,8 @@ import (
 	"orc/internal/events"
 	"orc/internal/integrations/github"
 	"orc/internal/integrations/jira"
-	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
+	"orc/internal/plugin"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
 )
@@ -28,7 +28,8 @@ import (
 type integrations struct {
 	github *githubDeps
 	jira   *jiraDeps
-	slack  *slackDeps
+	// pluginTypes are the node types of the configured plugins.
+	pluginTypes map[string]core.NodeType
 	// githubToken is the token of the github section (a personal access
 	// token or an App installation token), for git over the egress.
 	githubToken cp.Credential
@@ -52,11 +53,6 @@ type githubDeps struct {
 
 type jiraDeps struct {
 	comments nodes.Comments
-}
-
-type slackDeps struct {
-	replies nodes.Comments
-	threads nodes.Comments
 }
 
 // env reads a required environment variable named by a config key.
@@ -131,24 +127,24 @@ func newIntegrations(cfg cpConfig, clock core.Clock) (*integrations, error) {
 			return nil, err
 		}
 	}
-	if s := cfg.Slack; s != nil {
-		token, err := env("slack", "bot_token_env", s.BotTokenEnv)
-		if err != nil {
-			return nil, err
+	reg := newPluginRegistry()
+	built, err := buildPlugins(reg, cfg.Plugins, plugin.PluginDeps{Clock: clock, Logger: slog.Default()})
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range reg.Names() {
+		c, ok := built[name]
+		if !ok {
+			continue
 		}
-		secret, err := env("slack", "signing_secret_env", s.SigningSecretEnv)
-		if err != nil {
-			return nil, err
-		}
-		scfg := slack.Config{APIURL: s.APIURL, BotToken: token, SigningSecret: secret, Channels: s.Channels, Users: s.Users}
-		c := slack.NewClient(s.APIURL, token, nil)
-		ints.linkers = append(ints.linkers, slack.NewSubjectLinks())
-		ints.slack = &slackDeps{replies: slack.NewReplies(c), threads: slack.NewThreads(c)}
-		// no poll interval: the Slack source is driven by webhooks only
-		if err := ints.add(slack.SourceName, slack.NewSource(c, scfg, clock), slack.NewDiffer(scfg), 0); err != nil {
-			return nil, err
+		ints.linkers = append(ints.linkers, c.Linkers...)
+		if c.Source != nil {
+			if err := ints.add(name, c.Source, c.Differ, c.PollInterval); err != nil {
+				return nil, err
+			}
 		}
 	}
+	ints.pluginTypes = pluginNodeTypes(built)
 	return ints, nil
 }
 

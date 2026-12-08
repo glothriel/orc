@@ -59,6 +59,7 @@ func validateAction(c *cli.Context) error {
 		return fmt.Errorf("validate: %w", err)
 	}
 	d := newDeps()
+	hint := unknownTypeHint(newPluginRegistry(), nil)
 	manifestsName := "manifests"
 	var files func() (nodes.RepoFiles, error)
 	if path := c.String("config"); path != "" {
@@ -78,15 +79,18 @@ func validateAction(c *cli.Context) error {
 		if cfg.Jira == nil {
 			d.jira = nil
 		}
-		if cfg.Slack == nil {
-			d.slack = nil
+		names := make([]string, 0, len(cfg.Plugins))
+		for n := range cfg.Plugins {
+			names = append(names, n)
 		}
+		d.plugins = offlineNodeTypes(newPluginRegistry(), names)
+		hint = unknownTypeHint(newPluginRegistry(), cfg.Plugins)
 	}
 	types, err := newNodeTypes(d)
 	if err != nil {
 		return err
 	}
-	loader := dsl.NewLoader(types, expr.New(0))
+	loader := dsl.NewLoader(types, expr.New(0)).WithUnknownTypeHint(hint)
 	var defs []core.Workflow
 	var probs []core.Problem
 	if info.IsDir() {

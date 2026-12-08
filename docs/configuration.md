@@ -22,7 +22,8 @@ edges:
   - { id: laptop, token_env: ORC_EDGE_TOKEN }
 github: { ... }   # integrations/github.md
 jira: { ... }     # integrations/jira.md
-slack: { ... }    # integrations/slack.md
+plugins:
+  slack: { ... }  # integrations/slack.md, plugins.md
 egress: { ... }   # below
 dbos: { poll_interval: 1s }
 ```
@@ -40,7 +41,7 @@ dbos: { poll_interval: 1s }
 | `edges[].id`, `edges[].token_env` | none | One entry per edge that may connect (`orc cp`): its id and the variable with its bearer token. Both required. |
 | `github.*` | section absent | See [GitHub](integrations/github.md): `api_url`, `token_env`, `app_id_env`, `private_key_env`, `bot_login`, `webhook_secret_env`, `repos`, `poll_interval`. |
 | `jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email_env`, `token_env`, `bot_account_id`, `webhook_token_env`, `jql`, `poll_interval`. |
-| `slack.*` | section absent | See [Slack](integrations/slack.md): `api_url`, `bot_token_env`, `signing_secret_env`, `channels`, `users`. |
+| `plugins.slack.*` | section absent | See [Slack](integrations/slack.md) and [plugins](plugins.md): `api_url`, `bot_token_env`, `signing_secret_env`, `channels`, `users`. |
 | `egress.<service>.*` | none | Outside services edges reach through the CP; below. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
 
@@ -139,8 +140,8 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 | `jira.email_env` | CP | E-mail of the Jira account. |
 | `jira.token_env` | CP | Jira API token. |
 | `jira.webhook_token_env` | CP | Token in the Jira webhook URL. |
-| `slack.bot_token_env` | CP | Slack bot token. |
-| `slack.signing_secret_env` | CP | Signing secret of Slack webhooks. |
+| `plugins.slack.bot_token_env` | CP | Slack bot token. |
+| `plugins.slack.signing_secret_env` | CP | Signing secret of Slack webhooks. |
 | `egress.<name>.value_env` | CP | Credential of an outside service (provider API keys). |
 
 Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds only its own token. (Exception: `agents.*.env` with the `host` driver is plain configuration on the edge, see [models](integrations/models.md).)

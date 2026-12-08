@@ -1,6 +1,6 @@
 # Slack integration
 
-The `slack` section of `orc.yaml` (control plane) gives orc the `slack.reply` node and the events of Slack threads. A ping of the orc bot starts a workflow run whose subject is the thread; while a workflow run waits, every message of the thread reaches it without a further ping. It runs on the CP only and uses the Events API (webhooks, no Socket Mode, no polling).
+The `plugins.slack` section of `orc.yaml` (control plane) gives orc the `slack.reply` node and the events of Slack threads. A ping of the orc bot starts a workflow run whose subject is the thread; while a workflow run waits, every message of the thread reaches it without a further ping. It runs on the CP only and uses the Events API (webhooks, no Socket Mode, no polling).
 
 ## 1. Create the Slack app
 
@@ -25,12 +25,15 @@ and subscribe the bot to `app_mention`, `message.channels` and `message.groups`.
 ## 3. Configure orc.yaml
 
 ```yaml
-slack:
-  bot_token_env: SLACK_BOT_TOKEN
-  signing_secret_env: SLACK_SIGNING_SECRET
-  channels: [C0123456789]
-  users: [alice@acme.com]
+plugins:
+  slack:
+    bot_token_env: SLACK_BOT_TOKEN
+    signing_secret_env: SLACK_SIGNING_SECRET
+    channels: [C0123456789]
+    users: [alice@acme.com]
 ```
+
+Slack is a [plugin](../plugins.md). The `slack.reply` and `slack.create_thread` nodes exist only when `plugins.slack` is configured; without it validation reports `unknown type "slack.reply"` and that the plugin is not configured. The former top-level `slack:` key is a config error, see [the migration](../migration-plugins.md).
 
 - `bot_token_env`, `signing_secret_env` (required): variables with the bot token and the signing secret; both must be set.
 - `api_url`: default `https://slack.com/api`; point it at a fake Slack in development.

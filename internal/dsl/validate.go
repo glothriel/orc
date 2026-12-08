@@ -460,7 +460,13 @@ func (v *validator) checkNode(def *core.Workflow, n core.NodeSpec) core.NodeSpec
 	}
 	typ, ok := v.l.types.Get(n.Type)
 	if !ok {
-		v.add(n.Lines["type"], "node %q: unknown type %q", n.ID, n.Type)
+		msg := fmt.Sprintf("node %q: unknown type %q", n.ID, n.Type)
+		if v.l.unknownHint != nil {
+			if h := v.l.unknownHint(n.Type); h != "" {
+				msg += ": " + h
+			}
+		}
+		v.add(n.Lines["type"], "%s", msg)
 		return n
 	}
 	own := v.ownOn[n.ID]
