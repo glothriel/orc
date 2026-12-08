@@ -53,12 +53,12 @@ func TestFetchAndDiffIssue(t *testing.T) {
 	require.NoError(t, err)
 	evs, err := d.Diff(nil, first)
 	require.NoError(t, err)
-	require.Equal(t, []string{"issue.label_added"}, types(evs), "first read: only labels")
+	require.Equal(t, []string{"github.issue_label_added"}, types(evs), "first read: only labels")
 	ev := evs[0]
 	require.Equal(t, "github:org/api#1", ev.Subject)
 	require.Equal(t, map[string]any{"repo": "org/api", "number": 1, "issue": "org/api#1", "title": "Greeting",
 		"description": "Say hello.", "label": "agent"}, ev.Data)
-	require.Equal(t, "github:org/api#1:issue.label_added:agent@2026-01-01T12:00:00Z", ev.DedupeKey)
+	require.Equal(t, "github:org/api#1:github.issue_label_added:agent@2026-01-01T12:00:00Z", ev.DedupeKey)
 	require.Equal(t, core.Actor{Login: "alice"}, ev.Actor)
 
 	e.clock.Advance(time.Minute)
@@ -71,7 +71,7 @@ func TestFetchAndDiffIssue(t *testing.T) {
 	require.NoError(t, err)
 	evs, err = d.Diff(&first, second)
 	require.NoError(t, err)
-	require.Equal(t, []string{"issue.label_added", "issue.comment_added", "issue.comment_added", "issue.comment_added"}, types(evs))
+	require.Equal(t, []string{"github.issue_label_added", "github.issue_comment_added", "github.issue_comment_added", "github.issue_comment_added"}, types(evs))
 	require.Equal(t, "resume", evs[0].Data["label"])
 	require.Equal(t, core.Actor{Login: "bob"}, evs[0].Actor)
 	c := evs[1]
@@ -256,8 +256,8 @@ func TestIssueClosed(t *testing.T) {
 		require.NoError(t, err)
 		evs, err := d.Diff(&first, second)
 		require.NoError(t, err)
-		require.Equal(t, []string{"issue.closed"}, types(evs))
-		require.Equal(t, "github:org/api#1:issue.closed:closed@2026-01-01T12:01:00Z", evs[0].DedupeKey)
+		require.Equal(t, []string{"github.issue_closed"}, types(evs))
+		require.Equal(t, "github:org/api#1:github.issue_closed:closed@2026-01-01T12:01:00Z", evs[0].DedupeKey)
 		require.Equal(t, map[string]any{"repo": "org/api", "number": 1, "issue": "org/api#1", "title": "T", "description": "B"}, evs[0].Data)
 		return evs[0]
 	}

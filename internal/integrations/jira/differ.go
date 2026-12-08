@@ -93,3 +93,8 @@ func set(list []string) map[string]bool {
 	}
 	return m
 }
+
+// eventTypes are the event types the differ emits.
+func eventTypes() []string {
+	return []string{EventLabelAdded, EventLabelRemoved, EventStatusChanged, EventCommentAdded}
+}

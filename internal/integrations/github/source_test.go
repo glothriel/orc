@@ -103,12 +103,12 @@ func TestFetchAndDiff(t *testing.T) {
 	first := fetch(t, e, "org/api#1")
 	evs, err := d.Diff(nil, first)
 	require.NoError(t, err)
-	require.Equal(t, []string{"pr.label_added"}, types(evs), "first read: only labels, compared with the empty set")
+	require.Equal(t, []string{"github.pr_label_added"}, types(evs), "first read: only labels, compared with the empty set")
 	require.Equal(t, "orc", evs[0].Data["label"])
 	require.Equal(t, core.Actor{Login: "alice"}, evs[0].Actor, "who added the label, from its labeled event")
 	require.Equal(t, "github:org/api#1", evs[0].Subject)
 	require.Equal(t, "org/api#1", evs[0].Data["pr"])
-	require.Equal(t, "github:org/api#1:pr.label_added:orc@2026-01-01T12:00:00Z", evs[0].DedupeKey)
+	require.Equal(t, "github:org/api#1:github.pr_label_added:orc@2026-01-01T12:00:00Z", evs[0].DedupeKey)
 
 	e.clock.Advance(time.Minute)
 	rid := e.gh.AddReview("org/api", n, fake.User{Login: "bob"}, "CHANGES_REQUESTED", "fix it",
@@ -120,14 +120,14 @@ func TestFetchAndDiff(t *testing.T) {
 	second := fetch(t, e, "org/api#1")
 	evs, err = d.Diff(&first, second)
 	require.NoError(t, err)
-	require.Equal(t, []string{"pr.review_submitted", "pr.comment_added", "pr.comment_added"}, types(evs))
+	require.Equal(t, []string{"github.pr_review_submitted", "github.pr_comment_added", "github.pr_comment_added"}, types(evs))
 	rv := evs[0]
 	require.Equal(t, "bob", rv.Actor.Login)
 	require.False(t, rv.Actor.Bot)
 	require.Equal(t, "CHANGES_REQUESTED", rv.Data["state"])
 	require.Equal(t, rid, rv.Data["review_id"])
 	require.Equal(t, []any{map[string]any{"path": "a.go", "line": 3, "body": "here"}}, rv.Data["comments"])
-	require.Equal(t, "github:org/api#1:pr.review_submitted:"+itoa(int(rid)), rv.DedupeKey)
+	require.Equal(t, "github:org/api#1:github.pr_review_submitted:"+itoa(int(rid)), rv.DedupeKey)
 	require.True(t, evs[1].Actor.Bot, "bot_login marks the bot")
 	require.Equal(t, cid, evs[1].Data["comment_id"])
 	require.True(t, evs[2].Actor.Bot, "GitHub type Bot marks the bot")
@@ -137,7 +137,7 @@ func TestFetchAndDiff(t *testing.T) {
 	third := fetch(t, e, "org/api#1")
 	evs, err = d.Diff(&second, third)
 	require.NoError(t, err)
-	require.Equal(t, []string{"pr.merged"}, types(evs))
+	require.Equal(t, []string{"github.pr_merged"}, types(evs))
 	require.Equal(t, "carol", evs[0].Actor.Login)
 
 	m := e.gh.AddPR("org/api", "g", "main", "t")
@@ -146,7 +146,7 @@ func TestFetchAndDiff(t *testing.T) {
 	after := fetch(t, e, "org/api#2")
 	evs, err = d.Diff(&before, after)
 	require.NoError(t, err)
-	require.Equal(t, []string{"pr.closed"}, types(evs))
+	require.Equal(t, []string{"github.pr_closed"}, types(evs))
 	evs, err = d.Diff(nil, after)
 	require.NoError(t, err)
 	require.Empty(t, evs, "first read of a closed PR: baseline")
@@ -195,7 +195,7 @@ func TestFetchCI(t *testing.T) {
 	}}}, ciOf(third))
 	evs, err := d.Diff(&second, third)
 	require.NoError(t, err)
-	require.Equal(t, []string{"pr.ci_failed"}, types(evs))
+	require.Equal(t, []string{"github.pr_ci_failed"}, types(evs))
 
 	after, _ := e.gh.PR("org/api", n)
 	require.True(t, after.Updated.Equal(pr.Updated), "runs do not update the pull request")
@@ -294,7 +294,7 @@ func TestChangedCIOrgPattern(t *testing.T) {
 }
 
 // TestCIFailedByPolling: a failing run is noticed by polling alone and
-// diffs to pr.ci_failed; a rerun failing again does so once more.
+// diffs to github.pr_ci_failed; a rerun failing again does so once more.
 func TestCIFailedByPolling(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
@@ -326,7 +326,7 @@ func TestCIFailedByPolling(t *testing.T) {
 	e.clock.Advance(5 * time.Minute)
 	e.gh.UpdateRun("org/api", run, "completed", "failure")
 	e.clock.Advance(time.Minute)
-	require.Equal(t, []string{"pr.ci_failed"}, poll())
+	require.Equal(t, []string{"github.pr_ci_failed"}, poll())
 
 	e.clock.Advance(5 * time.Minute)
 	e.gh.UpdateRun("org/api", run, "in_progress", "")
@@ -335,7 +335,7 @@ func TestCIFailedByPolling(t *testing.T) {
 	e.clock.Advance(5 * time.Minute)
 	e.gh.UpdateRun("org/api", run, "completed", "failure")
 	e.clock.Advance(time.Minute)
-	require.Equal(t, []string{"pr.ci_failed"}, poll())
+	require.Equal(t, []string{"github.pr_ci_failed"}, poll())
 }
 
 // TestWebhookWorkflowRun: a workflow_run delivery yields the pull
@@ -419,7 +419,7 @@ func TestFakeWorkflowRunWebhook(t *testing.T) {
 	require.True(t, after.Updated.Equal(pr.Updated), "runs do not update the pull request")
 }
 
-// TestConflictedEvent: pr.conflicted on the first read of a dirty PR and on
+// TestConflictedEvent: github.pr_conflicted on the first read of a dirty PR and on
 // a transition to dirty; never for unknown or dirty to dirty.
 func TestConflictedEvent(t *testing.T) {
 	e := newEnv(t)
@@ -441,7 +441,7 @@ func TestConflictedEvent(t *testing.T) {
 	require.Empty(t, evs)
 	e.gh.SetMergeableState("org/api", n, "dirty")
 	c, evs := diff(&b)
-	require.Equal(t, []string{"pr.conflicted"}, types(evs))
+	require.Equal(t, []string{"github.pr_conflicted"}, types(evs))
 	require.Equal(t, core.Actor{Login: "", Bot: true}, evs[0].Actor)
 	require.Equal(t, c.Data["head_sha"], evs[0].Data["sha"])
 	key := evs[0].DedupeKey
@@ -461,12 +461,12 @@ func TestConflictedEvent(t *testing.T) {
 	cur := fetch(t, e, "org/api#2")
 	evs, err := d.Diff(nil, cur)
 	require.NoError(t, err)
-	require.Equal(t, []string{"pr.conflicted"}, types(evs))
+	require.Equal(t, []string{"github.pr_conflicted"}, types(evs))
 }
 
 // TestChangedConflict: a base push makes a stale open PR dirty without
 // touching it; Changed returns it until resolved and the differ emits
-// pr.conflicted once. Unknown PRs are returned until computed, clean ones
+// github.pr_conflicted once. Unknown PRs are returned until computed, clean ones
 // cost one GET and no snapshot read; a failing GET fails the pass.
 func TestChangedConflict(t *testing.T) {
 	ctx := context.Background()
@@ -501,7 +501,7 @@ func TestChangedConflict(t *testing.T) {
 		all = append(all, types(evs)...)
 		last = snap
 	}
-	require.Equal(t, []string{"pr.conflicted"}, all, "emitted once")
+	require.Equal(t, []string{"github.pr_conflicted"}, all, "emitted once")
 
 	e.gh.SetMergeableState("org/api", n, "unknown")
 	refs, _, err = src.Changed(ctx, cur)

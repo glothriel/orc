@@ -32,7 +32,7 @@ func (slackPlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{NodeTypes: map[string]core.NodeType{
 		"slack.reply":         nodes.NewSlackReply(nil),
 		"slack.create_thread": nodes.NewSlackCreateThread(nil),
-	}, UI: uiEntries()}
+	}, EventTypes: eventTypes(), UI: uiEntries()}
 }
 
 // Check decodes the config strictly.
@@ -82,7 +82,8 @@ func (slackPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Con
 			"slack.reply":         nodes.NewSlackReply(NewReplies(c)),
 			"slack.create_thread": nodes.NewSlackCreateThread(NewThreads(c)),
 		},
-		Linkers: []core.SubjectLinker{NewSubjectLinks()},
-		UI:      uiEntries(),
+		Linkers:    []core.SubjectLinker{NewSubjectLinks()},
+		EventTypes: eventTypes(),
+		UI:         uiEntries(),
 	}, nil
 }
