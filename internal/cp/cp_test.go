@@ -416,8 +416,19 @@ func TestDispatchErrors(t *testing.T) {
 			jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{}, core.ErrNotFound)
 			aff.EXPECT().Get(gomock.Any(), "i", "org/api").Return("e", nil)
 			jobs.EXPECT().Put(gomock.Any(), gomock.Any()).Return(nil)
+			aff.EXPECT().Put(gomock.Any(), "i", "sandbox", "e").Return(nil)
 			aff.EXPECT().Put(gomock.Any(), "i", "org/api", "e").Return(boom)
 		}, req},
+		{"put sandbox affinity", func() {
+			jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{}, core.ErrNotFound)
+			aff.EXPECT().Get(gomock.Any(), "i", "org/api").Return("e", nil)
+			jobs.EXPECT().Put(gomock.Any(), gomock.Any()).Return(nil)
+			aff.EXPECT().Put(gomock.Any(), "i", "sandbox", "e").Return(boom)
+		}, req},
+		{"load sandbox affinity", func() {
+			jobs.EXPECT().Get(gomock.Any(), "j5").Return(core.Job{}, core.ErrNotFound)
+			aff.EXPECT().Get(gomock.Any(), "owner", "sandbox").Return("", boom)
+		}, core.JobRequest{ID: "j5", WorkflowRunID: "i", SandboxRunID: "owner"}},
 		{"send", func() {
 			jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{ID: "j", Edge: "e"}, nil)
 			server.EXPECT().SendTo(gomock.Any(), "e", gomock.Any()).Return(boom)
