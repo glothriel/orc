@@ -1,7 +1,7 @@
 rule3-types.yaml:5: node "first": unknown type "teleport"
-rule3-types.yaml:6: node "wait": port "pr.merged" is not connected
+rule3-types.yaml:6: node "wait": port "github.pr_merged" is not connected
 rule3-types.yaml:6: node "wait": port "timeout" is not connected
-rule3-types.yaml:8: node "wait": event[1]: type pr.merged appears twice
+rule3-types.yaml:8: node "wait": event[1]: type github.pr_merged appears twice
 rule3-types.yaml:9: node "wait": attribute "timeout" must be a duration (e.g. 30m, 14d)
 rule3-types.yaml:10: node "done": status must be success or failed, got "maybe"
 rule3-types.yaml:10: node "done": type end does not accept workspace
