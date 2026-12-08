@@ -5,7 +5,7 @@ MDBOOK        ?= mdbook
 COVER_PROFILE ?= coverage.out
 VERSION       ?= dev
 
-.PHONY: generate build test test-integration cover lint docs dev demo stop clean
+.PHONY: generate build test test-op test-integration cover lint docs dev demo stop clean
 
 ## generate: regenerate mocks and protobuf code; idempotent
 generate:
@@ -22,6 +22,11 @@ build:
 ## test: unit tests, no network, no external processes besides the shell
 test:
 	$(GO) test -race ./...
+
+## test-op: the variant built with -tags op (1Password SDK store): vet everything, test the op package and cmd
+test-op:
+	$(GO) vet -tags op ./...
+	$(GO) test -race -tags op ./internal/integrations/op/... ./cmd/...
 
 ## test-integration: tests with the integration build tag (SQLite, DBOS, gRPC, git)
 test-integration:

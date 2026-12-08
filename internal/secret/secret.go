@@ -187,6 +187,7 @@ func (r *Resolver) fetch(p Ref, reg registered, e *entry, c *call) {
 type Checker struct {
 	known      []string
 	configured map[string]bool
+	notBuilt   map[string]string
 }
 
 // NewChecker takes the store names bundled plugins offer and the names of the
@@ -201,12 +202,22 @@ func NewChecker(known []string, configured []string) *Checker {
 	return &Checker{known: k, configured: cfg}
 }
 
+// WithNotBuilt sets the reasons stores are missing from this build, by store
+// name; Check returns the reason for a ref of such a store.
+func (c *Checker) WithNotBuilt(reasons map[string]string) *Checker {
+	c.notBuilt = reasons
+	return c
+}
+
 // Check rejects a bare name, an unknown store and a store whose plugin is not
 // configured.
 func (c *Checker) Check(ref string) error {
 	p, err := Parse(ref)
 	if err != nil {
 		return err
+	}
+	if reason := c.notBuilt[p.Store]; reason != "" {
+		return fmt.Errorf("secret ref %q: %s", ref, reason)
 	}
 	if !slicesContains(c.known, p.Store) {
 		return fmt.Errorf("secret ref %q: unknown store %q (known: %s)", ref, p.Store, strings.Join(c.known, ", "))

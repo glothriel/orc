@@ -15,6 +15,7 @@ import (
 	"orc/internal/integrations/jira"
 	"orc/internal/integrations/oci"
 	"orc/internal/integrations/op"
+	"orc/internal/integrations/opconnect"
 	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
@@ -29,6 +30,7 @@ func bundledPlugins() []plugin.Plugin {
 		jira.Plugin(),
 		slack.Plugin(),
 		op.Plugin(),
+		opconnect.Plugin(),
 		bwserve.Plugin(),
 		bwcli.Plugin(),
 		oci.Plugin(),
@@ -66,15 +68,21 @@ func checkPluginNames(reg *plugin.Registry, cfg map[string]any) error {
 // plugins offer, and the plugins configured under plugins:.
 func newSecretChecker(reg *plugin.Registry, cfg map[string]any) *secret.Checker {
 	var known, configured []string
+	notBuilt := map[string]string{}
 	for _, name := range reg.Names() {
-		if p, _ := reg.Get(name); p.Offline().HasSecretStore {
+		p, _ := reg.Get(name)
+		off := p.Offline()
+		if off.HasSecretStore {
 			known = append(known, name)
+		}
+		if off.NotBuilt != "" {
+			notBuilt[name] = off.NotBuilt
 		}
 		if _, ok := cfg[name]; ok {
 			configured = append(configured, name)
 		}
 	}
-	return secret.NewChecker(known, configured)
+	return secret.NewChecker(known, configured).WithNotBuilt(notBuilt)
 }
 
 // checkPlugins checks the plugin names and the static config of each

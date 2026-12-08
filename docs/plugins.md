@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin adds one integration to the control plane through `plugin.Plugin`. GitHub, Jira, Slack, 1Password (`op`), Bitwarden (`bwserve`, `bwcli`) and `oci` are the bundled plugins.
+A plugin adds one integration to the control plane through `plugin.Plugin`. GitHub, Jira, Slack, 1Password through Connect (`opconnect`), Bitwarden (`bwserve`, `bwcli`) and `oci` are the bundled plugins. `op` (1Password through the SDK) is bundled only in an orc built with `-tags op`; a default build knows the name and rejects `plugins.op` and `op:` refs.
 
 ## Configuration
 
