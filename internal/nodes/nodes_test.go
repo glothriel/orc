@@ -98,6 +98,9 @@ func TestValidate(t *testing.T) {
 			`node "n": unknown concurrency key "max"`,
 			`node "n": concurrency.total must be a positive integer`,
 		}},
+		{"map sandbox parent", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "sandbox": "parent"}), nil},
+		{"map sandbox bad", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "sandbox": "other"}), []string{`node "n": sandbox must be "own" or "parent" (not templated), got "other"`}},
+		{"map sandbox templated", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "sandbox": "{{vars.s}}"}), []string{`node "n": sandbox must be "own" or "parent" (not templated), got "{{vars.s}}"`}},
 		{"agent ok", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)",
 			"prompt": map[string]any{"file": "prompts/x.md", "with": map[string]any{}}, "result": map[string]any{"$ref": "schemas/plan.json"}}), nil},
 		{"agent limit verdict", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "verdicts": []any{"limit"}}), []string{`node "n": verdict "limit" is a reserved port name`}},
@@ -387,6 +390,49 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	x.Durable = d2
 	_, err = nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
 	require.ErrorContains(t, err, "host down")
+}
+
+func TestMapSandboxOwner(t *testing.T) {
+	for _, tc := range []struct {
+		name, sandbox string
+		run           core.RunInput
+		want          string
+	}{
+		{"parent of a root", "parent", core.RunInput{WorkflowRunID: "i"}, "i"},
+		{"parent is transitive", "parent", core.RunInput{WorkflowRunID: "i/m/a", SandboxRunID: "i"}, "i"},
+		{"own", "own", core.RunInput{WorkflowRunID: "i", SandboxRunID: "x"}, ""},
+		{"no key", "", core.RunInput{WorkflowRunID: "i", SandboxRunID: "x"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			d := mocks.NewMockDurable(ctrl)
+			passThrough(d)
+			ev := mocks.NewMockEvaluator(ctrl)
+			ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, env core.EvalEnv, v any) (any, error) {
+				if v == "{{items}}" {
+					return []any{"a"}, nil
+				}
+				return env.Scope["item"], nil
+			}).AnyTimes()
+			maps := mocks.NewMockMapStore(ctrl)
+			maps.EXPECT().Get(gomock.Any(), gomock.Any(), "m").Return(core.MapExpansion{}, core.ErrNotFound)
+			maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
+			defs := mocks.NewMockWorkflowStore(ctrl)
+			defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Workflow{Hash: "h"}, nil)
+			attrs := map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task"}
+			if tc.sandbox != "" {
+				attrs["sandbox"] = tc.sandbox
+			}
+			s := spec("map", attrs)
+			s.ID = "m"
+			x := core.ExecContext{WorkflowRun: tc.run, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
+				Interrupted: func(context.Context) (bool, error) { return false, nil }}
+			d.EXPECT().StartChild(gomock.Any(), core.RunInput{WorkflowRunID: tc.run.WorkflowRunID + "/m/a", WorkflowHash: "h", Input: map[string]any{},
+				ParentID: tc.run.WorkflowRunID, ParentNode: "m", Key: "a", SandboxRunID: tc.want}).Return(errors.New("stop"))
+			_, err := nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
+			require.ErrorContains(t, err, "stop")
+		})
+	}
 }
 
 func TestAgentLimitPorts(t *testing.T) {
