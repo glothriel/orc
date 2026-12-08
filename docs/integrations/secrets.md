@@ -31,31 +31,60 @@ proxies:
 
 The SDK client is created on first use (about 3 seconds) and shared afterwards; concurrent first uses share one creation. A failed creation fails that use, and the next use tries again. An error names the ref (`op:ci/github/token`), never a value.
 
-## Bitwarden Secrets Manager (`bw`)
+## Bitwarden (`bw`)
+
+The `bw` plugin reads from `bw serve`, the local server of the Bitwarden CLI (the Vault Management API over HTTP). It works with any Bitwarden account, including the free and Families plans, and with Vaultwarden. The operator runs `bw serve` beside the control plane, logged in and unlocked; orc does not start, log in to or unlock it.
 
 ```yaml
 plugins:
   bw:
-    access_token: "env:BWS_ACCESS_TOKEN"   # required, env: only
-    api_url: https://api.bitwarden.com     # optional, the US endpoint
-    identity_url: https://identity.bitwarden.com
-    cache_ttl: 1m                          # optional
+    url: http://127.0.0.1:8087   # optional, the default
+    cache_ttl: 1m                # optional
 ```
 
-- `access_token`: a machine account access token.
-- `api_url`, `identity_url`: default to the US endpoints; set them for the EU cloud or a self-hosted server.
-- `cache_ttl`: a positive Go duration, default `1m`.
+- `url`: where `bw serve` listens.
+- `cache_ttl`: a positive Go duration, default `1m`. It is also how old the last sync may be: `bw serve` serves its local copy of the vault, so before a fetch orc calls `POST /sync` when the last successful sync is older than `cache_ttl`. Concurrent fetches share one sync. A failed sync fails the fetch.
 
-Ref form: `bw:<secret id>`, the UUID of a secret in Secrets Manager.
+There is no token. **`bw serve` has no authentication of its own: anything that can reach its port can read the whole vault.** It must listen on localhost only, on a host with no other users.
+
+Ref form: `bw:<item>/<field>`.
+
+- `<item>` is an item id or an exact item name. A name must match exactly one item; no match or several matches is an error naming the ref. Names may contain `/`: the ref is split at the last `/`.
+- `<field>` is `username`, `password`, `notes`, `totp` or the name of a custom field. A missing field is an error naming the ref.
 
 ```yaml
 plugins:
   slack:
-    bot_token: "bw:0a1b2c3d-0000-4000-8000-000000000000"
+    bot_token: "bw:slack/bot-token"
     signing_secret: "env:SLACK_SIGNING_SECRET"
 ```
 
-The client is written in Go without the Bitwarden SDK: [the protocol it implements](bitwarden-protocol.md). It logs in on first use, again when the bearer token expires and once on a 401. Errors never contain the access token or a value.
+Errors: a locked vault says to unlock `bw serve`; a refused connection says that `bw serve` is not running at `url`. No error contains a value.
+
+### Running `bw serve` with systemd
+
+```ini
+# /etc/systemd/system/bw-serve.service
+[Unit]
+Description=Bitwarden CLI server for orc
+After=network-online.target
+
+[Service]
+User=bw
+Environment=BITWARDENCLI_APPDATA_DIR=/var/lib/bw
+# BW_CLIENTID, BW_CLIENTSECRET (API key) and BW_PASSWORD (master password)
+EnvironmentFile=/etc/bw-serve.env
+ExecStartPre=/usr/local/bin/bw login --apikey
+ExecStartPre=/bin/sh -c '/usr/local/bin/bw unlock --passwordenv BW_PASSWORD --raw > /run/bw-serve/session'
+ExecStart=/bin/sh -c 'BW_SESSION=$(cat /run/bw-serve/session) exec /usr/local/bin/bw serve --hostname 127.0.0.1 --port 8087'
+RuntimeDirectory=bw-serve
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Keep `/etc/bw-serve.env` readable by `bw` only. To read the master password from a file instead, use `ExecStartPre=/bin/sh -c '/usr/local/bin/bw unlock --passwordfile /etc/bw-password --raw > /run/bw-serve/session'`. A restart of the unit logs in again; if `bw login` reports an existing login, run `bw logout` first.
 
 ## Checking
 

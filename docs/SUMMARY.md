@@ -18,7 +18,6 @@
 - [Slack](integrations/slack.md)
 - [Secret stores](integrations/secrets.md)
 - [OCI registries](integrations/oci.md)
-- [Bitwarden protocol](integrations/bitwarden-protocol.md)
 - [Plugins](plugins.md)
 - [Model providers](integrations/models.md)
 

@@ -18,12 +18,12 @@ A ref is `<store>:<key>`, split at the first colon. A bare name, an empty store 
 |---|---|---|
 | `env` | `NAME` | The environment variable `NAME` of the process that reads the ref. Built in; an unset or empty variable is an error naming it. Not cached. |
 | `op` | `<vault>/<item>/<field>` | 1Password, with `plugins.op`. See [secrets](integrations/secrets.md). |
-| `bw` | `<secret id>` | Bitwarden Secrets Manager, with `plugins.bw`. See [secrets](integrations/secrets.md). |
+| `bw` | `<item>/<field>` | Bitwarden, through `bw serve`, with `plugins.bw`. See [secrets](integrations/secrets.md). |
 
 - **Lazy.** A ref is resolved at the use that needs it (a `prepare` run, a webhook check, a login, a client request), never when the control plane starts. An unreachable or failing store does not stop `orc cp`; it fails the uses that need it.
 - **Cache.** A store's values are cached in memory per key for `cache_ttl` (default `1m`, set on the store's plugin). After that the store is read again; if that fails, the use fails (a `prepare` run answers 502). A stale value is never used, so a rotated secret is picked up within one `cache_ttl`. Concurrent reads of one key make one call to the store. Values are never logged.
 - **Validation.** `orc validate --config` rejects a bare name, an unknown store and a store whose plugin is not configured, for every ref key of the control plane and of the edge. It reads no value.
-- **Bootstrap.** The credential of a store plugin (`plugins.op.token`, `plugins.bw.access_token`) must be an `env:` ref.
+- **Bootstrap.** The credential of a store plugin (`plugins.op.token`) must be an `env:` ref. `plugins.bw` has no credential.
 - **Edge and CLI.** An edge builds no plugins, so `cp.token` of `edge.yaml` and the `--password` flag of CLI commands take `env:` refs only.
 
 ## orc.yaml
@@ -57,7 +57,7 @@ dbos: { poll_interval: 1s }
 | `edges[].id`, `edges[].token` | none | One entry per edge that may connect (`orc cp`): its id and a ref to its bearer token, resolved when the edge connects or sends a request. Both required. |
 | `plugins.jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email`, `token`, `bot_account_id`, `webhook_token`, `jql`, `poll_interval`, `projects`. |
 | `plugins.slack.*` | section absent | See [Slack](integrations/slack.md) and [plugins](plugins.md): `api_url`, `bot_token`, `signing_secret`, `channels`, `users`. |
-| `plugins.op.*`, `plugins.bw.*` | section absent | Secret stores, see [secrets](integrations/secrets.md): `token` or `access_token` (an `env:` ref), `cache_ttl`, and for `bw` `api_url` and `identity_url`. |
+| `plugins.op.*`, `plugins.bw.*` | section absent | Secret stores, see [secrets](integrations/secrets.md): `token` (an `env:` ref) for `op`, `url` for `bw`, and `cache_ttl` for both. |
 | `plugins.oci.*` | section absent | No keys; contributes `oci.token`, see [OCI registries](integrations/oci.md). |
 | `proxies.<name>.*` | none | Outside services edges reach through the CP: `url` and `prepare`; below. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
@@ -193,7 +193,7 @@ Every key that takes a [ref](#secret-refs). "Side" is the process that resolves 
 | `plugins.slack.bot_token` | CP | Slack bot token. |
 | `plugins.slack.signing_secret` | CP | Signing secret of Slack webhooks. |
 | `plugins.op.token` | CP | 1Password service account token; `env:` only. |
-| `plugins.bw.access_token` | CP | Bitwarden Secrets Manager access token; `env:` only. |
+| `plugins.bw.url` | CP | URL of `bw serve`, default `http://127.0.0.1:8087`. |
 | `secret(ref)` in `proxies.<name>.prepare` | CP | Credential of an outside service (provider API keys, registry passwords). |
 
 Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds only its own token. (Exception: `agents.*.env` with the `host` driver is plain configuration on the edge, see [models](integrations/models.md).)
