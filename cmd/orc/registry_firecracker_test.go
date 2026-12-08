@@ -243,9 +243,9 @@ req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
 	withCred, withoutCred := startCP(authed), startCP(plain)
 
 	port := freePort(t)
-	envSc, err := script.Compile("registry", edge.EnvParams, "return { REG_URL: url, REG_TOKEN: token }")
+	envSc, err := script.Compile("registry", edge.EnvParams, "return { REG_URL: url }")
 	require.NoError(t, err)
-	proxies := []edge.Proxy{{Name: "registry", Env: envSc, Port: port}}
+	proxies := []edge.Proxy{{Name: "registry", Env: envSc, Port: port, NoToken: true}}
 	driver := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: t.TempDir()})
 	runIn := func(tunnel *grpctransport.EgressClient, body string) (int, string) {
 		var out bytes.Buffer
@@ -254,19 +254,17 @@ req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
 		return code, out.String()
 	}
 
-	// hosts.toml makes the registry name resolve to the gateway, with the
-	// sandbox's own gateway token (not a registry credential)
+	// a static hosts.toml, as documented in docs/integrations/oci.md: no
+	// header and no token, the proxy has `token: none`. server is the
+	// registry's own address, unreachable from the sandbox, so only the mirror
+	// entry can succeed; the mirror is plain http, so no skip_verify.
 	setup := fmt.Sprintf(`set -e
-hdr=$(printf 'orc:%%s' "$REG_TOKEN" | base64 -w0)
-d=/etc/containerd/certs.d/%[1]s
+d=/etc/docker/certs.d/%[1]s
 sudo mkdir -p "$d"
 sudo tee "$d/hosts.toml" >/dev/null <<TOML
-server = "http://127.0.0.1:%[2]d"
+server = "https://%[1]s"
 [host."http://127.0.0.1:%[2]d"]
-  capabilities = ["pull", "resolve"]
-  skip_verify = true
-  [host."http://127.0.0.1:%[2]d".header]
-    Authorization = "Basic $hdr"
+  capabilities = ["pull", "resolve", "referrers"]
 TOML
 test "$REG_URL" = "http://127.0.0.1:%[2]d"
 `, regHost, port)
@@ -281,7 +279,7 @@ echo pulled-and-built
 # no registry credential anywhere in the sandbox
 if env | grep -F -e %[2]q -e %[3]q; then echo credential-in-env; exit 1; fi
 if [ -d ~/.docker ] && grep -rF -e %[2]q -e %[3]q ~/.docker; then echo credential-in-docker-config; exit 1; fi
-if sudo grep -rF -e %[3]q /etc/containerd /etc/docker 2>/dev/null; then echo credential-in-etc; exit 1; fi
+if sudo grep -rF -e %[3]q /etc/docker 2>/dev/null; then echo credential-in-etc; exit 1; fi
 `, regHost, regUser, regPass))
 	require.Equal(t, 0, code, out)
 	require.Contains(t, out, "pulled-and-built")

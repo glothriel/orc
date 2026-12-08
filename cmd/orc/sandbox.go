@@ -60,6 +60,9 @@ type sandboxProxyConfig struct {
 	// Port is the fixed port of the gateway inside the sandbox
 	// (1024-65535, unique; firecracker driver only); 0: automatic.
 	Port int `yaml:"port"`
+	// Token is empty (the gateway requires a granted token) or none (it
+	// accepts requests without one; firecracker driver only).
+	Token string `yaml:"token"`
 }
 
 // compileProxies checks the names and compiles the env scripts.
@@ -90,11 +93,20 @@ func (c sandboxConfig) compileProxies() ([]edge.Proxy, error) {
 			}
 			ports[p.Port] = p.Name
 		}
+		switch p.Token {
+		case "":
+		case "none":
+			if c.Driver != "firecracker" {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: token none needs sandbox.driver firecracker", p.Name)
+			}
+		default:
+			return nil, fmt.Errorf("sandbox.proxies: proxy %s: token %q is not none", p.Name, p.Token)
+		}
 		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", edge.EnvParams, p.Env)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox.proxies: %w", err)
 		}
-		out = append(out, edge.Proxy{Name: p.Name, Env: sc, Port: p.Port})
+		out = append(out, edge.Proxy{Name: p.Name, Env: sc, Port: p.Port, NoToken: p.Token == "none"})
 	}
 	return out, nil
 }
