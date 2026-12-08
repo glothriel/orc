@@ -165,3 +165,31 @@ if (git.pushRefs(req).length !== 1) refuse("refs");`, map[string]cp.ScriptFunc{"
 	require.Equal(t, "ok:"+push, body)
 	require.Equal(t, "Bearer tok-a", (<-got).Header.Get("Authorization"))
 }
+
+func TestScriptHeaderCase(t *testing.T) {
+	base, got := upstream(t)
+	e := cp.NewEgress(map[string]cp.Upstream{
+		"h": scriptProxyAt(t, "h", `
+req.headers["X-GitHub-Api-Version"] = "2022-11-28";
+delete req.headers["accept-encoding"];
+req.headers["ANTHROPIC-BETA"] = req.headers["anthropic-beta"] + ",oauth";
+`, nil, base),
+	}, nil, nil)
+	code, _ := call(t, e, "h", http.MethodGet, "/x", "", map[string]string{
+		"X-Github-Api-Version": "old", "Accept-Encoding": "gzip", "Anthropic-Beta": "a",
+	})
+	require.Equal(t, http.StatusOK, code)
+	r := <-got
+	require.Equal(t, "2022-11-28", r.Header.Get("X-Github-Api-Version"))
+	require.Empty(t, r.Header.Values("Accept-Encoding"))
+	require.Equal(t, "a,oauth", r.Header.Get("Anthropic-Beta"))
+}
+
+func TestScriptRepeatedQuery(t *testing.T) {
+	base, got := upstream(t)
+	e := cp.NewEgress(map[string]cp.Upstream{"q": scriptProxyAt(t, "q", `req.query.service;`, nil, base)}, nil, nil)
+	code, body := call(t, e, "q", http.MethodGet, "/x?service=a&service=b", "", nil)
+	require.Equal(t, http.StatusForbidden, code)
+	require.Contains(t, body, "repeated")
+	require.Empty(t, got)
+}

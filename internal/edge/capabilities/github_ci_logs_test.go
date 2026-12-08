@@ -110,7 +110,7 @@ func TestCILogsErrors(t *testing.T) {
 	}{
 		{404, "", "not found"},
 		{403, "refused", "forbidden"},
-		{404, `orc egress: no service "gh-logs"`, "not configured"},
+		{404, `orc egress: no proxy "gh-logs"`, "not configured"},
 	} {
 		ft := &fakeTunnel{handler: func(string) (int, string, http.Header) { return tc.code, tc.body, nil }}
 		_, err := tool(t, CILogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), nil)

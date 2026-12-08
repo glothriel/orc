@@ -64,7 +64,7 @@ var hopHeaders = []string{ //nolint:gochecknoglobals // constant list
 func (e *Egress) Egress(ctx context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	up, ok := e.upstreams[service]
 	if !ok {
-		return textResponse(http.StatusNotFound, fmt.Sprintf("orc egress: no service %q\n", service)), nil
+		return textResponse(http.StatusNotFound, fmt.Sprintf("orc egress: no proxy %q\n", service)), nil
 	}
 	for _, h := range hopHeaders {
 		req.Header.Del(h)

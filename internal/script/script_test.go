@@ -116,3 +116,24 @@ func TestDeniedGlobals(t *testing.T) {
 		}
 	}
 }
+
+func TestStrictAndDeniedConstructors(t *testing.T) {
+	try := func(body string) error {
+		sc, err := Compile("t", nil, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = sc.Run(context.Background(), time.Second, nil)
+		return err
+	}
+	for _, body := range []string{
+		`leaked = 1`, `new Date()`, `Date()`, `Function("return 1")()`, `(function(){}).constructor("return 1")()`,
+	} {
+		if err := try(body); !errors.Is(err, ErrThrown) {
+			t.Errorf("%s: want ErrThrown, got %v", body, err)
+		}
+	}
+	if err := try(`return new Date("2026-01-01T00:00:00Z").getTime() + Date.parse("2026-01-01T00:00:00Z")`); err != nil {
+		t.Error(err)
+	}
+}

@@ -77,13 +77,13 @@ What `prepare` sees:
 
 | Name | Meaning |
 |---|---|
-| `req` | The request: `method`, `path`, `query` (a map), `headers` (a map). `path` and `headers` can be set; the body is not visible and passes untouched. |
+| `req` | The request: `method`, `path`, `query` (a map; a request that repeats a query parameter is refused), `headers` (a map whose keys are case-insensitive: read, set and delete a header in any spelling). `path` and `headers` can be set; the body is not visible and passes untouched. |
 | `access` | What the job's grant allows: `job` and `push`, a list of `{repo, branch}` the job may push to. Agents and chats have an empty list (read only). |
 | `secret(name)` | The value of the CP's environment variable `name`; an unset variable is an error. A script has no other access to the environment. |
 | `refuse(msg)` | Ends the request with 403 and the message. |
 | `git.pushRefs(req)` | The refs a git push (`git-receive-pack`) updates, read from the start of the body while it stays a stream. A compressed or malformed body, or more than 1000 ref updates, is refused. |
 | `github.token()` | A function of a plugin (`<plugin>.<function>`): the App installation token or the personal access token of `plugins.github`. Plugins contribute these functions, see [plugins](plugins.md). |
-| `btoa(s)` | Base64 of a string. `eval`, `Date.now` and `Math.random` do not exist. |
+| `btoa(s)` | Base64 of a string. `eval`, `Function`, `new Date()` with no argument, `Date.now` and `Math.random` throw; scripts run in strict mode. |
 
 A script that throws, runs longer than 2 seconds of its own JavaScript, or calls a function that fails or takes over 30 seconds answers 502 naming the proxy; `refuse` answers 403. A proxy runs one request's script at a time. Provider keys: [models](integrations/models.md).
 

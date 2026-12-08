@@ -284,7 +284,7 @@ func (t *ciLogsTool) statusError(resp *http.Response, what string) error {
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	text := strings.TrimSpace(string(msg))
 	switch {
-	case resp.StatusCode == http.StatusNotFound && strings.Contains(text, "no service"):
+	case resp.StatusCode == http.StatusNotFound && strings.Contains(text, "no proxy"):
 		return fmt.Errorf("the %s proxy is not configured on the control plane", t.c.Proxy)
 	case resp.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("%s not found (or its logs expired)", what)

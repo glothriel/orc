@@ -45,7 +45,9 @@ proxies:
     url: https://api.anthropic.com
     prepare: |
       req.headers["Authorization"] = "Bearer " + secret("CLAUDE_CODE_OAUTH_TOKEN");
-      req.headers["anthropic-beta"] = "oauth-2025-04-20";
+      const beta = (req.headers["anthropic-beta"] || "").split(",").map(f => f.trim()).filter(Boolean);
+      if (!beta.includes("oauth-2025-04-20")) beta.push("oauth-2025-04-20");
+      req.headers["anthropic-beta"] = beta.join(",");
 ```
 
 ## 3. Agents without a sandbox

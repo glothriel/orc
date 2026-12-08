@@ -236,7 +236,7 @@ In `trigger.match` only `event` is in scope, in `title` only `input`.
 
 Built-in helpers: `unique(list)`, `values(object)`, `keys(object)` plus
 everything in your `lib/`. Evaluations are deterministic and limited: no
-`Date.now`, `Math.random` or `eval` (they throw) and a 2 second timeout.
+`Date.now`, `new Date()`, `Math.random`, `Function` or `eval` (they throw) and a 2 second timeout.
 
 ### YAML quoting
 

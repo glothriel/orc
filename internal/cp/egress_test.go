@@ -66,7 +66,7 @@ func TestEgressUnknownProxy(t *testing.T) {
 	e := cp.NewEgress(map[string]cp.Upstream{}, nil, nil)
 	code, body := call(t, e, "nope", "GET", "/x", "", nil)
 	require.Equal(t, http.StatusNotFound, code)
-	require.Contains(t, body, `no service "nope"`)
+	require.Contains(t, body, `no proxy "nope"`)
 }
 
 func TestEgressUpstreamDown(t *testing.T) {
