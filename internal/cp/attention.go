@@ -35,8 +35,11 @@ type AttentionView struct {
 	Reason string `json:"reason,omitempty"`
 	// WaitingFor is the current wait's stored subscription filters, one
 	// entry per event type: the type, then the match as JSON.
-	WaitingFor []string  `json:"waiting_for,omitempty"`
-	Since      time.Time `json:"since"`
+	WaitingFor []string `json:"waiting_for,omitempty"`
+	// WaitingOn says the wait in plain words, with a link when a plugin
+	// gives one; set whenever WaitingFor is.
+	WaitingOn *WaitingOnView `json:"waiting_on,omitempty"`
+	Since     time.Time      `json:"since"`
 	// Node is the node the state comes from (of the origin when bubbled);
 	// Node run is its failed node run when the state comes from a failure.
 	Node   string `json:"node,omitempty"`
@@ -44,6 +47,13 @@ type AttentionView struct {
 	// Path lists the workflow runs from the parent down to the origin; empty
 	// when the attention is the workflow run's own.
 	Path []PathStep `json:"path,omitempty"`
+}
+
+// WaitingOnView is what a workflow run waits on in words, e.g. "a review or
+// a comment on glothriel/orc#334", and where to see it.
+type WaitingOnView struct {
+	Text string     `json:"text"`
+	Link *core.Link `json:"link,omitempty"`
 }
 
 func attentionRank(state string) int {
@@ -298,11 +308,14 @@ func (a *attentionDeriver) own(ctx context.Context, inst core.WorkflowRun, st co
 		if len(subs) == 0 && (cur == nil || !cur.Subscribed) {
 			return v, nil
 		}
+		var filters []core.EventFilter
 		for _, s := range subs {
 			for _, f := range s.Events {
 				v.WaitingFor = append(v.WaitingFor, filterString(f))
+				filters = append(filters, f)
 			}
 		}
+		v.WaitingOn = describeWait(a.d.EventDescribers, filters)
 	}
 	v.State = AttentionWaiting
 	if f := st.Failure; f != nil {
@@ -346,4 +359,68 @@ func failureWhy(f *core.Failure) string {
 		parts = append(parts, f.Error)
 	}
 	return strings.Join(parts, ": ")
+}
+
+// describeWait puts the filters of a wait in words: the whats of one target
+// are grouped ("a review or a comment on org/repo#1"); a filter no describer
+// knows is "an event <type>". The link is the first one given. nil without
+// filters.
+func describeWait(describers []core.EventDescriber, filters []core.EventFilter) *WaitingOnView {
+	type group struct {
+		target string
+		whats  []string
+	}
+	var groups []*group
+	var link *core.Link
+	add := func(target, what string) {
+		for _, g := range groups {
+			if g.target == target {
+				for _, w := range g.whats {
+					if w == what {
+						return
+					}
+				}
+				g.whats = append(g.whats, what)
+				return
+			}
+		}
+		groups = append(groups, &group{target: target, whats: []string{what}})
+	}
+	for _, f := range filters {
+		var d core.EventDescription
+		found := false
+		for _, ds := range describers {
+			if d, found = ds.DescribeEvent(f); found {
+				break
+			}
+		}
+		if !found {
+			add("", "an event "+f.Type)
+			continue
+		}
+		if link == nil && d.Link != nil {
+			l := *d.Link
+			link = &l
+		}
+		add(d.Target, d.What)
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	parts := make([]string, len(groups))
+	for i, g := range groups {
+		parts[i] = joinOr(g.whats)
+		if g.target != "" {
+			parts[i] += " on " + g.target
+		}
+	}
+	return &WaitingOnView{Text: strings.Join(parts, " or "), Link: link}
+}
+
+// joinOr is "a", "a or b", "a, b or c".
+func joinOr(ws []string) string {
+	if len(ws) < 2 {
+		return strings.Join(ws, "")
+	}
+	return strings.Join(ws[:len(ws)-1], ", ") + " or " + ws[len(ws)-1]
 }

@@ -93,6 +93,9 @@ func Check(name string, c Contribution) (Contribution, error) {
 			return c, fmt.Errorf("plugin %q: %w", name, err)
 		}
 	}
+	for i, d := range c.Describers {
+		c.Describers[i] = &namedDescriber{name: name, inner: d}
+	}
 	if c.Source != nil {
 		c.Source = &namedSource{name: name, inner: c.Source}
 		c.Differ = &namedDiffer{name: name, inner: c.Differ}
@@ -173,4 +176,19 @@ func (d *namedDiffer) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 		}
 	}
 	return evs, nil
+}
+
+// namedDescriber drops a description whose link is of another system than
+// the plugin.
+type namedDescriber struct {
+	name  string
+	inner core.EventDescriber
+}
+
+func (d *namedDescriber) DescribeEvent(f core.EventFilter) (core.EventDescription, bool) {
+	desc, ok := d.inner.DescribeEvent(f)
+	if !ok || (desc.Link != nil && desc.Link.System != d.name) {
+		return core.EventDescription{}, false
+	}
+	return desc, true
 }

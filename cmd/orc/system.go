@@ -34,21 +34,22 @@ type system struct {
 	db   *sqlite.DB
 	host *durabledbos.Host
 	// hub carries live projection changes to SSE; registry lists edges.
-	hub      *cp.Hub
-	registry *cp.Registry
-	chats    *cp.ChatService
-	types    *core.Registry[core.NodeType]
-	linkers  []core.SubjectLinker
-	ui       []core.UIEntry
-	eval     core.Evaluator
-	clock    core.Clock
-	events   *eventsRuntime
-	secrets  *secret.Resolver
-	cpCfg    cpConfig
-	logger   *slog.Logger
-	runCtx   context.Context //nolint:containedctx // lifetime of the background goroutines
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
+	hub        *cp.Hub
+	registry   *cp.Registry
+	chats      *cp.ChatService
+	types      *core.Registry[core.NodeType]
+	linkers    []core.SubjectLinker
+	describers []core.EventDescriber
+	ui         []core.UIEntry
+	eval       core.Evaluator
+	clock      core.Clock
+	events     *eventsRuntime
+	secrets    *secret.Resolver
+	cpCfg      cpConfig
+	logger     *slog.Logger
+	runCtx     context.Context //nolint:containedctx // lifetime of the background goroutines
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
 
 	// stopper terminates and interrupts workflow runs (engine on host).
 	stopper cp.WorkflowRunStopper
@@ -140,6 +141,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	s.types, s.linkers, s.ui = types, ints.linkers, pluginUI(ints.built)
+	s.describers = ints.describers
 	hint := unknownTypeHint(newPluginRegistry(), cpCfg.Plugins)
 	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, eval, db.Workflows())
 	if err != nil {

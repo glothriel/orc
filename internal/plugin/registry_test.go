@@ -150,3 +150,19 @@ func TestSecretStoreContribution(t *testing.T) {
 		t.Error("env must be a reserved plugin name")
 	}
 }
+
+type foreignDescriber struct{}
+
+func (foreignDescriber) DescribeEvent(core.EventFilter) (core.EventDescription, bool) {
+	return core.EventDescription{What: "a thing", Link: &core.Link{System: "other"}}, true
+}
+
+func TestCheckDropsForeignDescription(t *testing.T) {
+	c, err := Check("mine", Contribution{Describers: []core.EventDescriber{foreignDescriber{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Describers[0].DescribeEvent(core.EventFilter{Type: "mine.x"}); ok {
+		t.Error("a description linking to another system must be dropped")
+	}
+}
