@@ -224,3 +224,22 @@ func TestGitIdentity(t *testing.T) {
 		release()
 	}
 }
+
+func TestPerRunDirectory(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}
+	a, relA, err := g.Acquire(ctx, "org/repo#1@a", ref)
+	require.NoError(t, err)
+	defer relA()
+	b, relB, err := g.Acquire(ctx, "org/repo#1@b", ref)
+	require.NoError(t, err)
+	defer relB()
+	require.NotEqual(t, a.Path, b.Path)
+	require.Contains(t, a.Path, string(filepath.Separator)+filepath.Join("work", workspace.RunDir("org/repo#1@a"))+string(filepath.Separator))
+	require.Contains(t, b.Path, filepath.Join("work", workspace.RunDir("org/repo#1@b")))
+	require.Len(t, workspace.RunDir("x"), 12)
+	// One bare clone, shared.
+	root := strings.TrimSuffix(a.Path, a.Path[strings.Index(a.Path, "/work/"):])
+	require.DirExists(t, filepath.Join(root, "repos", "org", "repo.git"))
+}

@@ -61,7 +61,8 @@ type inst struct {
 	id   string
 	exec core.Exec
 	// root is the sandbox's work directory: repos/ holds the bare
-	// clones, work/ the worktrees.
+	// clones (shared by the runs of the sandbox), work/<run>/ the files of one
+	// workflow run.
 	root string
 }
 
@@ -519,8 +520,17 @@ func (g *Git) lock(ctx context.Context, workflowRunID, dir string) (func(), erro
 	return func() { once.Do(func() { <-ch }) }, nil
 }
 
-// dir holds the workflow run's worktrees.
-func (w *inst) dir() string { return path.Join(w.root, "work") }
+// RunDir is the name of a workflow run's directory under work/: the first
+// 12 hex digits of the SHA-256 of the workflow run ID (the ID has `/` and
+// `@`). Runs sharing a sandbox never share it.
+func RunDir(workflowRunID string) string {
+	sum := sha256.Sum256([]byte(workflowRunID))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// dir holds the workflow run's worktrees, base checkouts, views and chat
+// snapshots: work/<RunDir>.
+func (w *inst) dir() string { return path.Join(w.root, "work", RunDir(w.id)) }
 
 func (w *inst) barePath(repo string) string {
 	return path.Join(w.root, "repos", repo+".git")
