@@ -70,7 +70,7 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	makeRemote(t, remotes, "acme/secret", map[string]string{"README.md": "secret\n"})
 
 	gh := fakeGitHub(t, remotes, "gh-token")
-	srv := grpctransport.NewServer("127.0.0.1:0", map[string]string{"e1": "edge-token"}, sys.NewClock(), nil)
+	srv := grpctransport.NewServer("127.0.0.1:0", []string{"e1"}, func(context.Context, string) (string, error) { return "edge-token", nil }, sys.NewClock(), nil)
 	gitScript, err := script.Compile("git", cp.ScriptParams, gitPrepare([]string{"acme/app"}, []string{"orc/"}))
 	require.NoError(t, err)
 	srv.HandleEgress(cp.NewEgress(map[string]cp.Upstream{
