@@ -72,6 +72,7 @@ func (githubPlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{
 		NodeTypes:  nodeTypes(nil, plugin.PluginDeps{}),
 		HasGitHost: true,
+		UI:         uiEntries(),
 	}
 }
 
@@ -144,6 +145,7 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 		Linkers:      []core.SubjectLinker{SubjectLinks{}},
 		EgressKinds:  map[string]plugin.EgressKind{ActionsKind: actionsKind(tokens.Token, g.Repos)},
 		GitHost:      &plugin.GitHost{CloneURL: DefaultCloneURL, Token: tokens.Token, Repos: g.Repos, Files: files},
+		UI:           uiEntries(),
 		OnWorkflows:  func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
 	}, nil
 }
