@@ -59,7 +59,7 @@ func TestCILogsFailedJobsOnly(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 	for _, r := range ft.requests {
-		if !strings.HasPrefix(r, "github:actions ") || strings.Contains(r, "jobs/1/") {
+		if !strings.HasPrefix(r, "github-actions ") || strings.Contains(r, "jobs/1/") {
 			t.Fatalf("request %s", r)
 		}
 	}
@@ -110,7 +110,7 @@ func TestCILogsErrors(t *testing.T) {
 	}{
 		{404, "", "not found"},
 		{403, "refused", "forbidden"},
-		{404, `orc egress: no service "github:actions"`, "not configured"},
+		{404, `orc egress: no service "github-actions"`, "not configured"},
 	} {
 		ft := &fakeTunnel{handler: func(string) (int, string, http.Header) { return tc.code, tc.body, nil }}
 		_, err := tool(t, CILogs{Tunnel: ft}, runParams).Call(context.Background(), nil)

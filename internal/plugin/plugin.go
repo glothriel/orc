@@ -25,6 +25,16 @@ type Plugin interface {
 	// Offline returns the node types and UI metadata only, with no clients,
 	// for `orc validate` without a config.
 	Offline() Contribution
+	// Check decodes and statically checks the config node, with no
+	// environment and no clients, for `orc validate --config`.
+	Check(cfg Decoder) error
+}
+
+// GitHostPlugin is implemented by plugins with a git host. GitFiles builds
+// only the file reader of the git host from the config node, with no
+// webhook, no labels and no other environment.
+type GitHostPlugin interface {
+	GitFiles(deps PluginDeps, cfg Decoder) (nodes.RepoFiles, error)
 }
 
 // EdgePlugin is implemented by plugins that add capabilities to the edge,

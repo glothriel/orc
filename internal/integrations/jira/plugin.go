@@ -44,13 +44,48 @@ func (jiraPlugin) Offline() plugin.Contribution {
 	}
 }
 
-func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Contribution, error) {
+// checkConfig decodes the config and checks the keys that need no
+// environment.
+func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 	var j PluginConfig
 	if err := dec.Decode(&j); err != nil {
-		return plugin.Contribution{}, err
+		return j, 0, err
 	}
 	if j.BaseURL == "" {
-		return plugin.Contribution{}, fmt.Errorf("config: plugins.jira.base_url is required")
+		return j, 0, fmt.Errorf("config: plugins.jira.base_url is required")
+	}
+	poll := DefaultPollInterval
+	if j.PollInterval != "" {
+		var err error
+		if poll, err = time.ParseDuration(j.PollInterval); err != nil || poll <= 0 {
+			return j, 0, fmt.Errorf("config: plugins.jira.poll_interval: %q is not a positive duration", j.PollInterval)
+		}
+	}
+	for project, repos := range j.Projects {
+		for _, r := range repos {
+			if err := core.CheckRepoPattern(r); err != nil {
+				return j, 0, fmt.Errorf("config: plugins.jira.projects.%s: %w", project, err)
+			}
+		}
+	}
+	return j, poll, nil
+}
+
+// Check decodes and statically checks the config.
+func (jiraPlugin) Check(dec plugin.Decoder) error {
+	_, _, err := checkConfig(dec)
+	return err
+}
+
+// GitFiles is nil: jira has no git host.
+func (jiraPlugin) GitFiles(plugin.PluginDeps, plugin.Decoder) (nodes.RepoFiles, error) {
+	return nil, nil
+}
+
+func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Contribution, error) {
+	j, poll, err := checkConfig(dec)
+	if err != nil {
+		return plugin.Contribution{}, err
 	}
 	email, err := env("email_env", j.EmailEnv, true)
 	if err != nil {
@@ -63,19 +98,6 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 	hook, err := env("webhook_token_env", j.WebhookTokenEnv, false)
 	if err != nil {
 		return plugin.Contribution{}, err
-	}
-	poll := DefaultPollInterval
-	if j.PollInterval != "" {
-		if poll, err = time.ParseDuration(j.PollInterval); err != nil || poll <= 0 {
-			return plugin.Contribution{}, fmt.Errorf("config: plugins.jira.poll_interval: %q is not a positive duration", j.PollInterval)
-		}
-	}
-	for project, repos := range j.Projects {
-		for _, r := range repos {
-			if err := core.CheckRepoPattern(r); err != nil {
-				return plugin.Contribution{}, fmt.Errorf("config: plugins.jira.projects.%s: %w", project, err)
-			}
-		}
 	}
 	c := NewClient(j.BaseURL, email, token, nil)
 	jcfg := Config{BaseURL: j.BaseURL, Email: email, Token: token, BotAccountID: j.BotAccountID, WebhookToken: hook, JQL: j.JQL}
