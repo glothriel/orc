@@ -24,13 +24,12 @@ the CP's placeholder key, which still shows the whole path works.
 A Claude subscription token (`claude setup-token`) instead of an API key:
 
 ```yaml
-egress:
+proxies:
   anthropic:
     url: https://api.anthropic.com
-    header: Authorization
-    prefix: "Bearer "
-    value_env: CLAUDE_CODE_OAUTH_TOKEN
-    headers: { anthropic-beta: oauth-2025-04-20 }
+    prepare: |
+      req.headers["Authorization"] = "Bearer " + secret("CLAUDE_CODE_OAUTH_TOKEN");
+      req.headers["anthropic-beta"] = "oauth-2025-04-20";
 ```
 
 The VM has NAT to the internet (for `docker pull`): public repositories

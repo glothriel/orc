@@ -29,15 +29,15 @@ type cpConfig struct {
 		Username    string `yaml:"username"`
 		PasswordEnv string `yaml:"password_env"`
 		// Proxy trusts the identity headers of an OAuth proxy in front of orc.
-		Proxy *proxyConfig `yaml:"proxy"`
+		Proxy *authProxyConfig `yaml:"proxy"`
 	} `yaml:"auth"`
 	Edges []struct {
 		ID       string `yaml:"id"`
 		TokenEnv string `yaml:"token_env"`
 	} `yaml:"edges"`
-	// Egress are the outside services edges reach through the CP, by
-	// service name.
-	Egress map[string]egressConfig `yaml:"egress"`
+	// Proxies are the outside services sandboxes reach through the CP, by
+	// proxy name.
+	Proxies map[string]proxyConfig `yaml:"proxies"`
 	// Plugins are the configs of the bundled plugins, by plugin name.
 	Plugins map[string]any `yaml:"plugins"`
 	DBOS    struct {
@@ -153,6 +153,9 @@ func loadCPConfig(path string) (cpConfig, error) {
 		return c, fmt.Errorf("config %s: manifests_dir %q must be a relative path under workflows_dir, without \"..\"", path, c.ManifestsDir)
 	}
 	c.ManifestsDir = filepath.Join(c.WorkflowsDir, c.ManifestsDir)
+	if _, err := compileProxies(c.Proxies); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
 	if _, err := c.dbosPollInterval(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
@@ -215,8 +218,8 @@ func (c cpConfig) dbosPollInterval() (time.Duration, error) {
 	return pollInterval("dbos", c.DBOS.PollInterval, durabledbos.DefaultPollInterval)
 }
 
-// proxyConfig is auth.proxy; empty header names take the defaults of cp.ProxyAuth.
-type proxyConfig struct {
+// authProxyConfig is auth.proxy; empty header names take the defaults of cp.ProxyAuth.
+type authProxyConfig struct {
 	EmailHeader  string   `yaml:"email_header"`
 	GroupsHeader string   `yaml:"groups_header"`
 	Emails       []string `yaml:"emails"`
