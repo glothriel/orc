@@ -14,6 +14,7 @@ import (
 	"orc/internal/integrations/jira"
 	"orc/internal/integrations/oci"
 	"orc/internal/integrations/op"
+	"orc/internal/integrations/opconnect"
 	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
@@ -28,6 +29,7 @@ func bundledPlugins() []plugin.Plugin {
 		jira.Plugin(),
 		slack.Plugin(),
 		op.Plugin(),
+		opconnect.Plugin(),
 		bw.Plugin(),
 		oci.Plugin(),
 	}
