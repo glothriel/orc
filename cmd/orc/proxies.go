@@ -76,10 +76,18 @@ func proxyUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, e
 // checkEdgeProxies fails when the edge names a proxy the CP has not: the
 // proxies of sandbox.proxies (and the other proxy names the edge uses).
 func checkEdgeProxies(cpCfg cpConfig, edgeCfg edgeConfig) error {
-	var missing []string
+	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, nil)
+	if err != nil {
+		return err
+	}
+	names := pluginProxies
 	for _, p := range edgeCfg.Sandbox.Proxies {
-		if _, ok := cpCfg.Proxies[p.Name]; !ok {
-			missing = append(missing, p.Name)
+		names = append(names, p.Name)
+	}
+	var missing []string
+	for _, n := range names {
+		if _, ok := cpCfg.Proxies[n]; !ok {
+			missing = append(missing, n)
 		}
 	}
 	if len(missing) == 0 {

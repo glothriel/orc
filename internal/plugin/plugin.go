@@ -37,10 +37,20 @@ type GitHostPlugin interface {
 	GitFiles(deps PluginDeps, cfg Decoder) (nodes.RepoFiles, error)
 }
 
-// EdgePlugin is implemented by plugins that add capabilities to the edge,
-// which has no plugin config: it only has the tunnel.
+// EdgePlugin is implemented by plugins that add capabilities to the edge.
+// Capabilities is called for a plugin configured under plugins: in
+// edge.yaml, with that node; the tunnel is nil when only the config is
+// checked.
 type EdgePlugin interface {
-	Capabilities(tunnel core.EgressTunnel) []core.Capability
+	Capabilities(tunnel core.EgressTunnel, cfg Decoder) (EdgeContribution, error)
+}
+
+// EdgeContribution is what a plugin adds to the edge.
+type EdgeContribution struct {
+	Capabilities []core.Capability
+	// Proxies are the names of the CP's proxies the capabilities read; they
+	// count as proxy names the CP must have.
+	Proxies []string
 }
 
 // Decoder strictly decodes the plugin's YAML node into v: unknown keys are

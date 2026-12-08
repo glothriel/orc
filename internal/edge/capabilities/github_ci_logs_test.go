@@ -51,7 +51,7 @@ func TestCILogsFailedJobsOnly(t *testing.T) {
 		}
 		return 404, "", nil
 	}}
-	out, err := tool(t, CILogs{Tunnel: ft}, runParams).Call(context.Background(), json.RawMessage(`{}`))
+	out, err := tool(t, CILogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestCILogsFailedJobsOnly(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 	for _, r := range ft.requests {
-		if !strings.HasPrefix(r, "github-actions ") || strings.Contains(r, "jobs/1/") {
+		if !strings.HasPrefix(r, "gh-logs ") || strings.Contains(r, "jobs/1/") {
 			t.Fatalf("request %s", r)
 		}
 	}
@@ -67,7 +67,7 @@ func TestCILogsFailedJobsOnly(t *testing.T) {
 
 func TestCILogsRunScoping(t *testing.T) {
 	ft := &fakeTunnel{handler: func(string) (int, string, http.Header) { return 200, `{"jobs":[]}`, nil }}
-	c := tool(t, CILogs{Tunnel: ft}, runParams)
+	c := tool(t, CILogs{Tunnel: ft, Proxy: "gh-logs"}, runParams)
 	for _, arg := range []string{`{"run":"8"}`, `{"run":"https://github.com/x/y/actions/runs/7"}`, `{"run":"nope"}`} {
 		if _, err := c.Call(context.Background(), json.RawMessage(arg)); err == nil {
 			t.Fatalf("%s accepted", arg)
@@ -80,7 +80,7 @@ func TestCILogsRunScoping(t *testing.T) {
 	if err != nil || out != "" {
 		t.Fatalf("out %q err %v", out, err)
 	}
-	if _, err := (CILogs{Tunnel: ft}).Tools(json.RawMessage(`{"repo":"o/r","runs":["https://github.com/x/y/actions/runs/7"]}`)); err == nil {
+	if _, err := (CILogs{Tunnel: ft, Proxy: "gh-logs"}).Tools(json.RawMessage(`{"repo":"o/r","runs":["https://github.com/x/y/actions/runs/7"]}`)); err == nil {
 		t.Fatal("foreign run URL granted")
 	}
 }
@@ -93,7 +93,7 @@ func TestCILogsTruncation(t *testing.T) {
 		}
 		return 200, long + "THE END\n", nil
 	}}
-	out, err := tool(t, CILogs{Tunnel: ft}, runParams).Call(context.Background(), nil)
+	out, err := tool(t, CILogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +110,10 @@ func TestCILogsErrors(t *testing.T) {
 	}{
 		{404, "", "not found"},
 		{403, "refused", "forbidden"},
-		{404, `orc egress: no service "github-actions"`, "not configured"},
+		{404, `orc egress: no service "gh-logs"`, "not configured"},
 	} {
 		ft := &fakeTunnel{handler: func(string) (int, string, http.Header) { return tc.code, tc.body, nil }}
-		_, err := tool(t, CILogs{Tunnel: ft}, runParams).Call(context.Background(), nil)
+		_, err := tool(t, CILogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%d: %v", tc.code, err)
 		}
@@ -133,7 +133,7 @@ func TestCILogsRedirect(t *testing.T) {
 		}
 		return 302, "", http.Header{"Location": {target.URL + "/blob"}}
 	}}
-	out, err := tool(t, CILogs{Tunnel: ft}, runParams).Call(context.Background(), nil)
+	out, err := tool(t, CILogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), nil)
 	if err != nil || !strings.Contains(out, "from storage") || auth != "" {
 		t.Fatalf("out %q err %v auth %q", out, err, auth)
 	}
@@ -152,7 +152,7 @@ func TestCILogsJobsPaging(t *testing.T) {
 		}
 		return 200, `{"jobs":[]}`, nil
 	}
-	if _, err := tool(t, CILogs{Tunnel: ft}, runParams).Call(context.Background(), nil); err != nil {
+	if _, err := tool(t, CILogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(ft.requests) != 2 || !strings.Contains(ft.requests[1], "page=2") {

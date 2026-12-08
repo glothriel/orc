@@ -86,3 +86,26 @@ func TestProxiesConfigFiles(t *testing.T) {
 	require.Equal(t, 1, run([]string{"orc", "dev", "--config", good, "--edge", edgeBad}, &o, &e))
 	require.Contains(t, e.String(), `proxy "gitlab" is not configured on the control plane`)
 }
+
+func TestEdgePluginProxies(t *testing.T) {
+	caps, proxies, err := edgePlugins(map[string]any{"github": map[string]any{}}, nil)
+	require.NoError(t, err)
+	require.Empty(t, caps)
+	require.Empty(t, proxies)
+
+	caps, proxies, err = edgePlugins(map[string]any{"github": map[string]any{"ci_logs_proxy": "gh"}}, nil)
+	require.NoError(t, err)
+	require.Contains(t, caps, "github.ci-logs")
+	require.Equal(t, []string{"gh"}, proxies)
+
+	_, _, err = edgePlugins(map[string]any{"nope": map[string]any{}}, nil)
+	require.ErrorContains(t, err, `unknown plugin "nope"`)
+	_, _, err = edgePlugins(map[string]any{"github": map[string]any{"bogus": 1}}, nil)
+	require.Error(t, err)
+
+	cpCfg := cpConfig{Proxies: map[string]proxyConfig{"git": {}}}
+	edgeCfg := edgeConfig{ID: "e1", Plugins: map[string]any{"github": map[string]any{"ci_logs_proxy": "gh"}}}
+	require.ErrorContains(t, checkEdgeProxies(cpCfg, edgeCfg), `proxy "gh" is not configured`)
+	cpCfg.Proxies["gh"] = proxyConfig{}
+	require.NoError(t, checkEdgeProxies(cpCfg, edgeCfg))
+}
