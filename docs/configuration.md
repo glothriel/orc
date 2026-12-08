@@ -20,8 +20,8 @@ manifests_dir: manifests
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 edges:
   - { id: laptop, token_env: ORC_EDGE_TOKEN }
-jira: { ... }     # integrations/jira.md
 plugins:
+  jira: { ... }   # integrations/jira.md
   github: { ... } # integrations/github.md, plugins.md
   slack: { ... }  # integrations/slack.md
 egress: { ... }   # below
@@ -33,14 +33,13 @@ dbos: { poll_interval: 1s }
 | `listen.http` | none | Address of the HTTP API, the UI, `/hooks/` and `/healthz`. |
 | `listen.grpc` | `:9090` | gRPC address edges connect to (`orc cp`; `orc dev` runs the edge in-process). |
 | `data_dir` | `data` | SQLite database and DBOS state. |
-| `workflows_dir` | required | Workflows, `lib/`, `projects.yaml` and central manifests. Usually a checkout of the config repository. |
+| `workflows_dir` | required | Workflows, `lib/` and central manifests. Usually a checkout of the config repository. |
 | `manifests_dir` | `manifests` | Central [manifests](manifest.md), relative to `workflows_dir`, no `..`. |
 | `auth.username` | none | HTTP Basic user for the API and UI. |
 | `auth.password_env` | required unless `auth.proxy` is set | Variable with the password. Without it, Basic is off. |
 | `auth.proxy` | none | Trust an authenticating proxy: `email_header` (e.g. `X-Forwarded-Email`), `groups_header`, `emails`, `groups`. A request carrying the email header is allowed when its email or a group is listed; both lists empty allows any email. orc trusts these headers, so run it only behind the proxy and pass `/hooks/` through unauthenticated (webhooks carry their own secrets). |
 | `edges[].id`, `edges[].token_env` | none | One entry per edge that may connect (`orc cp`): its id and the variable with its bearer token. Both required. |
-| `github.*` | section absent | See [GitHub](integrations/github.md): `api_url`, `token_env`, `app_id_env`, `private_key_env`, `bot_login`, `webhook_secret_env`, `repos`, `poll_interval`. |
-| `jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email_env`, `token_env`, `bot_account_id`, `webhook_token_env`, `jql`, `poll_interval`. |
+| `plugins.jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email_env`, `token_env`, `bot_account_id`, `webhook_token_env`, `jql`, `poll_interval`, `projects`. |
 | `plugins.slack.*` | section absent | See [Slack](integrations/slack.md) and [plugins](plugins.md): `api_url`, `bot_token_env`, `signing_secret_env`, `channels`, `users`. |
 | `egress.<service>.*` | none | Outside services edges reach through the CP; below. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
@@ -139,9 +138,9 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 | `plugins.github.token_env` | CP | GitHub personal access token (or use `plugins.github.app_id_env` and `plugins.github.private_key_env`; they exclude `token_env`). |
 | `github.app_id_env`, `github.private_key_env` | CP | GitHub App ID and PEM private key, each in its own variable; set together, instead of `token_env`. |
 | `github.webhook_secret_env` | CP | HMAC secret of GitHub webhooks. |
-| `jira.email_env` | CP | E-mail of the Jira account. |
-| `jira.token_env` | CP | Jira API token. |
-| `jira.webhook_token_env` | CP | Token in the Jira webhook URL. |
+| `plugins.jira.email_env` | CP | E-mail of the Jira account. |
+| `plugins.jira.token_env` | CP | Jira API token. |
+| `plugins.jira.webhook_token_env` | CP | Token in the Jira webhook URL. |
 | `plugins.slack.bot_token_env` | CP | Slack bot token. |
 | `plugins.slack.signing_secret_env` | CP | Signing secret of Slack webhooks. |
 | `egress.<name>.value_env` | CP | Credential of an outside service (provider API keys). |

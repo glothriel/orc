@@ -14,18 +14,15 @@ import (
 	"orc/internal/cp"
 	"orc/internal/dsl"
 	"orc/internal/events"
-	"orc/internal/integrations/jira"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
 )
 
-// integrations are the configured plugins and the Jira integration: node
-// boundaries, event sources, differs and poll intervals. An absent config
-// section leaves its fields nil and nothing of it is registered.
+// integrations are the configured plugins: node types, event sources, differs
+// and poll intervals. A plugin absent from the config registers nothing.
 type integrations struct {
-	jira *jiraDeps
 	// built are the contributions of the configured plugins, by name.
 	built map[string]plugin.Contribution
 	// pluginTypes are the node types of the configured plugins.
@@ -38,10 +35,6 @@ type integrations struct {
 	polls      map[string]time.Duration
 	// linkers give the subject links of the configured integrations.
 	linkers []core.SubjectLinker
-}
-
-type jiraDeps struct {
-	comments nodes.Comments
 }
 
 // env reads a required environment variable named by a config key.
@@ -66,34 +59,6 @@ func optionalEnv(section, key, name string) (string, error) {
 
 func newIntegrations(cfg cpConfig, clock core.Clock, central core.CentralManifests) (*integrations, error) {
 	ints := &integrations{sources: core.NewRegistry[core.Source](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}}
-	if j := cfg.Jira; j != nil {
-		if j.BaseURL == "" {
-			return nil, fmt.Errorf("config: jira.base_url is required")
-		}
-		email, err := env("jira", "email_env", j.EmailEnv)
-		if err != nil {
-			return nil, err
-		}
-		token, err := env("jira", "token_env", j.TokenEnv)
-		if err != nil {
-			return nil, err
-		}
-		hook, err := optionalEnv("jira", "webhook_token_env", j.WebhookTokenEnv)
-		if err != nil {
-			return nil, err
-		}
-		poll, err := pollInterval("jira", j.PollInterval, events.JiraPollInterval)
-		if err != nil {
-			return nil, err
-		}
-		c := jira.NewClient(j.BaseURL, email, token, nil)
-		jcfg := jira.Config{BaseURL: j.BaseURL, Email: email, Token: token, BotAccountID: j.BotAccountID, WebhookToken: hook, JQL: j.JQL}
-		ints.linkers = append(ints.linkers, jira.NewSubjectLinks(j.BaseURL))
-		ints.jira = &jiraDeps{comments: jira.NewComments(c)}
-		if err := ints.add(jira.SourceName, jira.NewSource(c, jcfg, clock), jira.NewDiffer(j.BotAccountID), poll); err != nil {
-			return nil, err
-		}
-	}
 	reg := newPluginRegistry()
 	built, err := buildPlugins(reg, cfg.Plugins, plugin.PluginDeps{Clock: clock, Logger: slog.Default(), Manifests: central,
 		ParseManifest: dsl.ParseManifest, PushGuard: ints.pushGuard})
@@ -134,18 +99,6 @@ func (i *integrations) gitFiles() nodes.RepoFiles {
 		return nil
 	}
 	return i.built[hosts[0]].GitHost.Files
-}
-
-// pollInterval parses the poll_interval of a config section (def when empty).
-func pollInterval(section, value string, def time.Duration) (time.Duration, error) {
-	if value == "" {
-		return def, nil
-	}
-	d, err := time.ParseDuration(value)
-	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("config: %s.poll_interval: %q is not a positive duration", section, value)
-	}
-	return d, nil
 }
 
 func (i *integrations) add(name string, src core.Source, d core.Differ, interval time.Duration) error {
@@ -265,4 +218,16 @@ func (rt *eventsRuntime) Accepting(ctx context.Context, ev core.Event) (bool, er
 
 func (rt *eventsRuntime) Publish(ctx context.Context, ev core.Event) error {
 	return rt.reconcile.Publish(ctx, ev)
+}
+
+// pollInterval parses a poll_interval of a config section (def when empty).
+func pollInterval(section, value string, def time.Duration) (time.Duration, error) {
+	if value == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("config: %s.poll_interval: %q is not a positive duration", section, value)
+	}
+	return d, nil
 }

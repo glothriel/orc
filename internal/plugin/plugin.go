@@ -66,7 +66,9 @@ type Contribution struct {
 	// Offline cannot build without clients.
 	HasGitHost bool
 	Projects   *ProjectCatalog
-	UI         []core.UIEntry
+	// HasProjects is set by Offline when Build contributes Projects.
+	HasProjects bool
+	UI          []core.UIEntry
 	// OnWorkflows is called with the workflows when they are loaded.
 	OnWorkflows func(ctx context.Context, workflows []core.Workflow)
 }

@@ -19,9 +19,6 @@ import (
 	"orc/internal/core"
 )
 
-// ProjectsFile maps Jira projects to repositories; it is not a workflow.
-const ProjectsFile = "projects.yaml"
-
 // Loader loads and validates workflows from a workflows directory.
 type Loader struct {
 	types       core.Lookup[core.NodeType]
@@ -45,13 +42,11 @@ func (l *Loader) WithUnknownTypeHint(hint func(nodeType string) string) *Loader 
 
 // dirContext is the shared content of a workflows directory.
 type dirContext struct {
-	dir         string
-	files       map[string]string
-	projects    map[string][]string
-	projectsRaw []byte
-	defFiles    []string
-	defNames    map[string]bool
-	problems    []core.Problem
+	dir      string
+	files    map[string]string
+	defFiles []string
+	defNames map[string]bool
+	problems []core.Problem
 }
 
 // LoadDir loads and validates every workflow in dir. Workflows with
@@ -99,7 +94,7 @@ func (l *Loader) loadContext(dir string) (*dirContext, error) {
 	for _, e := range entries {
 		name := e.Name()
 		ext := filepath.Ext(name)
-		if e.IsDir() || name == ProjectsFile || (ext != ".yaml" && ext != ".yml") {
+		if e.IsDir() || (ext != ".yaml" && ext != ".yml") {
 			continue
 		}
 		dc.defFiles = append(dc.defFiles, name)
@@ -109,9 +104,6 @@ func (l *Loader) loadContext(dir string) (*dirContext, error) {
 		if err := dc.readTree(sub); err != nil {
 			return nil, err
 		}
-	}
-	if err := dc.readProjects(); err != nil {
-		return nil, err
 	}
 	dc.checkContent(l.analyzer)
 	return dc, nil
@@ -139,36 +131,6 @@ func (dc *dirContext) readTree(sub string) error {
 	})
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read %s: %w", sub, err)
-	}
-	return nil
-}
-
-func (dc *dirContext) readProjects() error {
-	b, err := os.ReadFile(filepath.Join(dc.dir, ProjectsFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", ProjectsFile, err)
-	}
-	dc.projectsRaw = b
-	root, err := parseYAML(b)
-	if err != nil {
-		dc.problems = append(dc.problems, yamlProblem(ProjectsFile, err))
-		return nil
-	}
-	dc.projects = map[string][]string{}
-	if !root.isMap {
-		dc.problems = append(dc.problems, core.Problem{File: ProjectsFile, Line: root.line, Message: "projects must map a Jira project to a list of repositories"})
-		return nil
-	}
-	for _, p := range root.pairs {
-		repos, ok := stringList(p.val.toAny())
-		if !ok {
-			dc.problems = append(dc.problems, core.Problem{File: ProjectsFile, Line: p.line, Message: fmt.Sprintf("project %q must be a list of repositories", p.key)})
-			continue
-		}
-		dc.projects[p.key] = repos
 	}
 	return nil
 }
@@ -218,7 +180,6 @@ func (l *Loader) loadWorkflow(dc *dirContext, file string) (core.Workflow, []cor
 	v := &validator{l: l, dc: dc, file: file}
 	def := v.build(root)
 	def.Files = dc.files
-	def.Projects = dc.projects
 	def.Hash = hashWorkflow(src, dc)
 	v.validate(&def)
 	sort.SliceStable(v.probs, func(i, j int) bool { return v.probs[i].Line < v.probs[j].Line })
@@ -246,7 +207,6 @@ func hashWorkflow(src []byte, dc *dirContext) string {
 	for _, name := range sortedKeys(dc.files) {
 		write(name, dc.files[name])
 	}
-	write(ProjectsFile, string(dc.projectsRaw))
 	return hex.EncodeToString(h.Sum(nil))
 }
 

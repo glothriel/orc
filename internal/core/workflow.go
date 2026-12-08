@@ -28,8 +28,6 @@ type Workflow struct {
 	// Files maps a path relative to the workflows dir (prompts/x.md,
 	// schemas/x.json, lib/x.js) to its content.
 	Files map[string]string
-	// Projects maps a Jira project key to its allowed repositories.
-	Projects map[string][]string
 }
 
 // Trigger starts a workflow on a domain event.

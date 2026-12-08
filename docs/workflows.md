@@ -24,16 +24,16 @@ workflows/
   prompts/           text files (referenced by templates and nodes)
   schemas/           JSON schemas (input, agent results)
   lib/               JavaScript helpers, available in templates and scripts
-  projects.yaml      Jira project -> repositories (not a workflow)
 ```
 
-`projects.yaml` maps a Jira project key to a list of repositories
-(`DEMO: [org/api, org/web]`); `repos.catalog` reads it.
+Every `.yaml` file of the directory is a workflow. The Jira projects and
+their repositories (`DEMO: [org/api, org/web]`) are `plugins.jira.projects`
+in `orc.yaml`; `repos.catalog` reads them.
 
 ### Hash pinning
 
 The hash of a workflow covers its YAML **and every file** under
-`prompts/`, `schemas/`, `lib/` plus `projects.yaml`. When you change any of
+`prompts/`, `schemas/` and `lib/`. When you change any of
 them, new workflow runs start with the new hash; **a running workflow run stays
 pinned to the hash it started with** and never sees the change. To move an
 workflow run to a new version, start a new one.

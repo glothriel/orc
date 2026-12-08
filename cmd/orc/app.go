@@ -70,15 +70,12 @@ func validateAction(c *cli.Context) error {
 		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel
 		}
-		if cfg.Jira == nil {
-			d.jira = nil
-		}
 		names := make([]string, 0, len(cfg.Plugins))
 		for n := range cfg.Plugins {
 			names = append(names, n)
 		}
 		d.plugins = offlineNodeTypes(newPluginRegistry(), names)
-		d.catalog = offlineGitHost(newPluginRegistry(), names)
+		d.catalog = offlineCatalog(newPluginRegistry(), names)
 		if d.catalog {
 			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
 		}

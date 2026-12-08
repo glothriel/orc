@@ -38,7 +38,6 @@ type cpConfig struct {
 	// Egress are the outside services edges reach through the CP, by
 	// service name.
 	Egress map[string]egressConfig `yaml:"egress"`
-	Jira   *jiraConfig             `yaml:"jira"`
 	// Plugins are the configs of the bundled plugins, by plugin name.
 	Plugins map[string]any `yaml:"plugins"`
 	DBOS    struct {
@@ -46,18 +45,6 @@ type cpConfig struct {
 		// how often DBOS checks for messages written by another process.
 		PollInterval string `yaml:"poll_interval"`
 	} `yaml:"dbos"`
-}
-
-// jiraConfig is the optional jira section of orc.yaml.
-type jiraConfig struct {
-	BaseURL         string `yaml:"base_url"`
-	EmailEnv        string `yaml:"email_env"`
-	TokenEnv        string `yaml:"token_env"`
-	BotAccountID    string `yaml:"bot_account_id"`
-	WebhookTokenEnv string `yaml:"webhook_token_env"`
-	JQL             string `yaml:"jql"`
-	// PollInterval is a Go duration (default events.JiraPollInterval).
-	PollInterval string `yaml:"poll_interval"`
 }
 
 // agentConfig is one agent of edge.yaml.

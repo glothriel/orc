@@ -65,7 +65,7 @@ func TestValidateWithConfig(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "jira.comment"`, "integrations absent from the config are not registered")
 	full := filepath.Join(dir, "full.yaml")
-	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token_env: X}\njira: {base_url: x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token_env: X}\n  jira: {base_url: x}\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", full, "../../internal/dsl/testdata/valid"}, &out, &errOut), errOut.String())
@@ -94,28 +94,16 @@ func TestValidatePluginNodeTypes(t *testing.T) {
 }
 
 func TestIntegrationConfigErrors(t *testing.T) {
-	t.Setenv("ORC_TEST_SET", "x")
-	t.Setenv("ORC_TEST_EMPTY", "")
-	for _, tc := range []struct {
-		name string
-		cfg  cpConfig
-		want string
-	}{
-		{"jira url", cpConfig{Jira: &jiraConfig{}}, "jira.base_url is required"},
-		{"jira email", cpConfig{Jira: &jiraConfig{BaseURL: "x"}}, "jira.email_env is required"},
-		{"jira token", cpConfig{Jira: &jiraConfig{BaseURL: "x", EmailEnv: "ORC_TEST_SET"}}, "jira.token_env is required"},
-		{"jira poll interval", cpConfig{Jira: &jiraConfig{BaseURL: "x", EmailEnv: "ORC_TEST_SET", TokenEnv: "ORC_TEST_SET", PollInterval: "-1s"}}, "jira.poll_interval"},
-		{"jira hook", cpConfig{Jira: &jiraConfig{BaseURL: "x", EmailEnv: "ORC_TEST_SET", TokenEnv: "ORC_TEST_SET", WebhookTokenEnv: "ORC_TEST_EMPTY"}}, "jira.webhook_token_env"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := newIntegrations(tc.cfg, nil, nil)
-			require.ErrorContains(t, err, tc.want)
-		})
-	}
 	ints, err := newIntegrations(cpConfig{}, nil, nil)
 	require.NoError(t, err)
 	require.Empty(t, ints.sources.Names())
-	require.Nil(t, ints.jira)
+}
+
+func TestTopLevelJiraIsAnError(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "orc.yaml")
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\njira: {base_url: x}\n"), 0o600))
+	_, err := loadCPConfig(cfg)
+	require.ErrorContains(t, err, "jira")
 }
 
 func TestSplitConfigErrors(t *testing.T) {
@@ -292,7 +280,7 @@ func TestValidateManifests(t *testing.T) {
 	t.Run("custom directory name", func(t *testing.T) {
 		dir := copyValid(t)
 		cfg := filepath.Join(t.TempDir(), "orc.yaml")
-		require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: "+dir+"\nmanifests_dir: repos\njira: {base_url: x}\n"), 0o600))
+		require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: "+dir+"\nmanifests_dir: repos\nplugins:\n  jira: {base_url: x}\n"), 0o600))
 		p := filepath.Join(dir, "repos", "org")
 		require.NoError(t, os.MkdirAll(p, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(p, "api.yaml"), []byte("bogus: 1\n"), 0o600))
@@ -362,4 +350,13 @@ func TestEdgeConfigGitIdentity(t *testing.T) {
 		_, err := loadEdgeConfig(path)
 		require.ErrorContains(t, err, "git_identity")
 	}
+}
+
+func TestReposCatalogRegistration(t *testing.T) {
+	reg := newPluginRegistry()
+	require.True(t, offlineCatalog(reg, nil), "a git host and a project catalog")
+	require.False(t, offlineCatalog(reg, []string{"github"}), "no project catalog")
+	require.False(t, offlineCatalog(reg, []string{"jira"}), "no git host")
+	require.False(t, offlineCatalog(reg, []string{"slack"}))
+	require.Nil(t, projectCatalog(nil))
 }

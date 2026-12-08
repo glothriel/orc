@@ -82,7 +82,7 @@ use fakes from `*/memory` or the `fake` packages.
 ## 2. Workflows
 
 A workflow is one YAML file in the workflows directory, next to
-`prompts/`, `schemas/`, `lib/` and `projects.yaml`. Its hash covers the YAML
+`prompts/`, `schemas/` and `lib/`. Its hash covers the YAML
 and all of these files; a running workflow run stays pinned to the hash it
 started with.
 

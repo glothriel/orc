@@ -16,13 +16,13 @@ type deps struct {
 	contract nodes.ContractRenderer
 	// manifests are the central repository manifests (nil: none).
 	manifests core.CentralManifests
-	// jira is nil when the integration is not configured; its node types are
-	// then not registered.
-	jira *jiraDeps
-	// files reads repository files from the git host (nil: none) and catalog
-	// registers repos.catalog.
+	// files reads repository files from the git host (nil: none); catalog
+	// registers repos.catalog with the project catalog (repos and project)
+	// and the files.
 	files   nodes.RepoFiles
 	catalog bool
+	repos   nodes.ProjectRepos
+	project nodes.SubjectProject
 	// plugins are the node types of plugins, by node type name.
 	plugins map[string]core.NodeType
 }
@@ -30,7 +30,7 @@ type deps struct {
 // newDeps returns validation-only dependencies with every integration
 // present (orc validate without --config).
 func newDeps() deps {
-	return deps{maps: memory.NewMaps(), defs: memory.NewWorkflows(), contract: newContract(), jira: &jiraDeps{}, plugins: offlineNodeTypes(newPluginRegistry(), nil), catalog: offlineGitHost(newPluginRegistry(), nil)}
+	return deps{maps: memory.NewMaps(), defs: memory.NewWorkflows(), contract: newContract(), plugins: offlineNodeTypes(newPluginRegistry(), nil), catalog: offlineCatalog(newPluginRegistry(), nil)}
 }
 
 // newNodeTypes registers every node type: one line per type.
@@ -60,10 +60,7 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 	}
 	var optional []entry
 	if d.catalog {
-		optional = append(optional, entry{"repos.catalog", nodes.NewReposCatalog(d.files, d.manifests, dsl.ParseManifest)})
-	}
-	if j := d.jira; j != nil {
-		optional = append(optional, entry{"jira.comment", nodes.NewJiraComment(j.comments)})
+		optional = append(optional, entry{"repos.catalog", nodes.NewReposCatalog(d.repos, d.project, d.files, d.manifests, dsl.ParseManifest)})
 	}
 	for name, typ := range d.plugins {
 		optional = append(optional, entry{name, typ})

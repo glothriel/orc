@@ -1,12 +1,14 @@
 # `repos.catalog`
 
-Runs in the control plane: lists the repositories of a project from `projects.yaml` together with their [manifests](../manifest.md).
+Runs in the control plane: lists the repositories of a project from `plugins.jira.projects` together with their [manifests](../manifest.md).
 
 ## Keys
 
 | Key | Type | Required / default | Templated | Meaning |
 |---|---|---|---|---|
-| `project` | string | the key prefix of the workflow run's `jira:KEY-N` subject | yes | a project of `projects.yaml` |
+| `project` | string | the key prefix of the workflow run's `jira:KEY-N` subject | yes | a project of `plugins.jira.projects` |
+
+It exists when a plugin with a git host (`plugins.github`) and a plugin with projects (`plugins.jira`) are configured.
 
 ## Ports
 
@@ -18,7 +20,7 @@ Runs in the control plane: lists the repositories of a project from `projects.ya
 
 ## Pitfalls
 
-- A project that is not in `projects.yaml` (next to the workflows) makes the node error, as does a workflow run without a `project` and without a Jira subject.
+- A project that is not in `plugins.jira.projects` makes the node error (`project "X" is not in plugins.jira.projects`), as does a workflow run without a `project` and without a Jira subject.
 - `base` and `description` fall back to the repository's default branch and GitHub description when the manifest has none; a repository without a manifest gives an otherwise empty one.
 - Typical use is `set: { catalog: "{{nodes.repos.repos}}" }`, then `workspace.repos: "{{vars.catalog.map(r => r.repo)}}"` with `mode: read-only` for a planning agent.
 - It does not accept `workspace`.

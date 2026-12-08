@@ -7,15 +7,17 @@ listen: { http: "127.0.0.1:8080" }
 data_dir: ../.work/data
 workflows_dir: ..
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
-jira:
-  base_url: http://127.0.0.1:8092
-  email_env: DEMO_JIRA_EMAIL
-  token_env: DEMO_JIRA_TOKEN
-  bot_account_id: orc-bot
-  webhook_token_env: DEMO_JIRA_HOOK
-  jql: project = DEMO
-  poll_interval: 30s
 plugins:
+  jira:
+    base_url: http://127.0.0.1:8092
+    email_env: DEMO_JIRA_EMAIL
+    token_env: DEMO_JIRA_TOKEN
+    bot_account_id: orc-bot
+    webhook_token_env: DEMO_JIRA_HOOK
+    jql: project = DEMO
+    poll_interval: 30s
+    projects:
+      DEMO: [demo/api, demo/web, demo/worker]
   github:
     api_url: http://127.0.0.1:8091
     token_env: DEMO_GITHUB_TOKEN
