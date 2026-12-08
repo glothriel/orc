@@ -264,7 +264,7 @@ sudo mkdir -p "$d"
 sudo tee "$d/hosts.toml" >/dev/null <<TOML
 server = "https://%[1]s"
 [host."http://127.0.0.1:%[2]d"]
-  capabilities = ["pull", "resolve"]
+  capabilities = ["pull", "resolve", "referrers"]
 TOML
 test "$REG_URL" = "http://127.0.0.1:%[2]d"
 `, regHost, port)

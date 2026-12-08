@@ -77,10 +77,10 @@ The sandbox's base image cannot ship this file (the host and port belong to your
 server = "https://acme.azurecr.io"
 
 [host."http://127.0.0.1:5001"]
-  capabilities = ["pull", "resolve"]
+  capabilities = ["pull", "resolve", "referrers"]
 ```
 
-`127.0.0.1:5001` is the proxy of step 3 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. The file has no header and no credential.
+`127.0.0.1:5001` is the proxy of step 3 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. The file has no header and no credential. `referrers` is needed because dockerd's referrers lookup otherwise goes to `server`, not to the mirror.
 
 **Docker Hub** (proxy `dockerhub` of step 2, `port: 5002`, `token: none` in `sandbox.proxies`):
 
@@ -89,7 +89,7 @@ server = "https://acme.azurecr.io"
 server = "https://registry-1.docker.io"
 
 [host."http://127.0.0.1:5002"]
-  capabilities = ["pull", "resolve"]
+  capabilities = ["pull", "resolve", "referrers"]
 ```
 
 ## The fallback pitfall
@@ -101,6 +101,7 @@ When the mirror in `hosts.toml` fails, containerd falls back to `server`, the re
 - Check three things:
   - the proxy is in the edge's `sandbox.proxies`, its `port` matches the `hosts.toml`, and it has `token: none`;
   - the directory under `certs.d` is the exact registry host as it appears in the image name;
-  - the mirror entry in `hosts.toml` is the proxy's address, not the registry's.
+  - the mirror entry in `hosts.toml` is the proxy's address, not the registry's, and its `capabilities` include `referrers`.
+- A pull that downloads the layers and then fails on `.../referrers/...` against the registry itself means the mirror entry lacks `referrers`.
 
-No registry credential is ever in the sandbox, so the fallback can never succeed: any `401` from the registry means the mirror path failed first.
+No registry credential is ever in the sandbox, so the fallback can never authenticate: for a private registry any `401` means the mirror path failed. A sandbox can have a route out, so for public images (Docker Hub) the fallback can succeed anonymously, bypassing the proxy, and a broken mirror can go unnoticed.
