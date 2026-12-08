@@ -21,11 +21,12 @@ import (
 	"orc/internal/sandbox/firecracker"
 	"orc/internal/sandbox/firecracker/artifact"
 	"orc/internal/sandbox/host"
+	"orc/internal/script"
 	grpctransport "orc/internal/transport/grpc"
 )
 
 // sandboxConfig is edge.yaml's sandbox section: where sandboxed work runs
-// and which egress services it reaches.
+// and which proxies it reaches.
 type sandboxConfig struct {
 	// Driver is host (a process of the edge's user; the default) or
 	// firecracker (a microVM).
@@ -42,9 +43,53 @@ type sandboxConfig struct {
 	// MinFreeDisk is the free disk space (such as 5GiB) that creating a VM,
 	// waking one and writing a snapshot must leave; empty: the smaller of a
 	// tenth of the partition and 5 GiB. Firecracker driver only.
-	MinFreeDisk string            `yaml:"min_free_disk"`
-	Services    []string          `yaml:"services"`
-	Firecracker firecrackerConfig `yaml:"firecracker"`
+	MinFreeDisk string `yaml:"min_free_disk"`
+	// Proxies are the gateways in every sandbox, each to the CP proxy of the
+	// same name.
+	Proxies     []sandboxProxyConfig `yaml:"proxies"`
+	Firecracker firecrackerConfig    `yaml:"firecracker"`
+}
+
+// sandboxProxyConfig is one entry of sandbox.proxies.
+type sandboxProxyConfig struct {
+	// Name is the CP proxy the gateway forwards to.
+	Name string `yaml:"name"`
+	// Env is the body of a function of url and token that returns the
+	// variables the sandbox gets, as an object of strings.
+	Env string `yaml:"env"`
+}
+
+// compileProxies checks the names and compiles the env scripts.
+func (c sandboxConfig) compileProxies() ([]edge.Proxy, error) {
+	out := make([]edge.Proxy, 0, len(c.Proxies))
+	seen := map[string]bool{}
+	for i, p := range c.Proxies {
+		if p.Name == "" {
+			return nil, fmt.Errorf("sandbox.proxies[%d]: name is required", i)
+		}
+		if seen[p.Name] {
+			return nil, fmt.Errorf("sandbox.proxies: proxy %s is listed twice", p.Name)
+		}
+		seen[p.Name] = true
+		if p.Name == core.ToolServer {
+			return nil, fmt.Errorf("sandbox.proxies: %s is the tool server, not a proxy", p.Name)
+		}
+		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", edge.EnvParams, p.Env)
+		if err != nil {
+			return nil, fmt.Errorf("sandbox.proxies: %w", err)
+		}
+		out = append(out, edge.Proxy{Name: p.Name, Env: sc})
+	}
+	return out, nil
+}
+
+// proxyNames are the names of the proxies, in order.
+func proxyNames(proxies []edge.Proxy) []string {
+	names := make([]string, len(proxies))
+	for i, p := range proxies {
+		names[i] = p.Name
+	}
+	return names
 }
 
 // firecrackerConfig is the firecracker driver's setup.
@@ -164,7 +209,7 @@ func sandboxCommand() *cli.Command {
 			Action: sandboxPullAction,
 		}, {
 			Name:      "run",
-			Usage:     "run a command in a new sandbox of the edge's driver, with the egress services served through the CP; the sandbox is destroyed afterwards",
+			Usage:     "run a command in a new sandbox of the edge's driver, with the proxies served through the CP; the sandbox is destroyed afterwards",
 			ArgsUsage: "-- <command> [args...]",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "config", Value: "edge.yaml"},
@@ -215,7 +260,11 @@ func sandboxRunAction(c *cli.Context) error {
 	defer stop()
 	tunnel := grpctransport.NewEgressClient(cfg.CP.Addr, token)
 	defer func() { _ = tunnel.Close() }()
-	code, err := runInSandbox(ctx, driver, tunnel, cfg.Sandbox.Services, core.SandboxAccess{}, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	proxies, err := cfg.Sandbox.compileProxies()
+	if err != nil {
+		return err
+	}
+	code, err := runInSandbox(ctx, driver, tunnel, proxies, core.SandboxAccess{}, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
 	if err != nil {
 		return err
 	}
@@ -225,15 +274,15 @@ func sandboxRunAction(c *cli.Context) error {
 	return nil
 }
 
-// runInSandbox runs a command in a new sandbox of driver (with the egress
-// services, granted to the command with access) and destroys the sandbox.
-func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, services []string, access core.SandboxAccess, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+// runInSandbox runs a command in a new sandbox of driver (with the
+// proxies, granted to the command with access) and destroys the sandbox.
+func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []edge.Proxy, access core.SandboxAccess, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return 0, fmt.Errorf("sandbox id: %w", err)
 	}
 	id := "run-" + hex.EncodeToString(b)
-	sb, err := edge.ServiceDriver{Driver: driver, Tunnel: tunnel, Egress: services, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
+	sb, err := edge.ServiceDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
 	if err != nil {
 		return 0, err
 	}
@@ -246,7 +295,7 @@ func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.Eg
 	env := maps.Clone(grant.Env)
 	maps.Copy(env, cmd.Env)
 	cmd.Env = env
-	logger.Info("sandbox started", "id", id, "services", services)
+	logger.Info("sandbox started", "id", id, "proxies", proxyNames(proxies))
 	code, err := sb.Exec(ctx, cmd)
 	if err != nil {
 		return 0, fmt.Errorf("sandbox run: %w", err)

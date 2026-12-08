@@ -14,6 +14,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/edge"
+	"orc/internal/script"
 )
 
 // loopSandbox is a sandbox whose inside is the host's loopback.
@@ -90,7 +91,7 @@ func TestSandboxGateway(t *testing.T) {
 	ctx := context.Background()
 	drv := &loopSandbox{}
 	tun := recordingTunnel{got: make(chan *http.Request, 10), access: make(chan core.SandboxAccess, 10)}
-	sbs := edge.ServiceDriver{Driver: drv, Tunnel: tun, Egress: []string{"anthropic", "openai", "git"}, Local: map[string]core.SandboxService{"orc": jobService{}}}
+	sbs := edge.ServiceDriver{Driver: drv, Tunnel: tun, Proxies: []edge.Proxy{proxy(t, "anthropic", anthropicEnv), proxy(t, "openai", openaiEnv), proxy(t, "git", gitEnv)}, Local: map[string]core.SandboxService{"orc": jobService{}}}
 	for _, svc := range []string{"git", "orc"} {
 		_, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb0", Services: []string{svc}})
 		require.ErrorContains(t, err, "is the edge's")
@@ -121,12 +122,15 @@ func TestSandboxGateway(t *testing.T) {
 	require.Len(t, token, 64)
 	require.Equal(t, token, env["ANTHROPIC_API_KEY"])
 	require.Equal(t, token, env["OPENAI_API_KEY"])
-	require.Equal(t, env["ORC_SERVICE_ANTHROPIC"], env["ANTHROPIC_BASE_URL"])
+	require.NotContains(t, env, "ORC_SERVICE_ANTHROPIC")
 	require.Equal(t, grant.URLs["anthropic"], env["ANTHROPIC_BASE_URL"])
-	require.Equal(t, env["ORC_SERVICE_OPENAI"]+"/v1", env["OPENAI_BASE_URL"])
-	require.Equal(t, grant.URLs["orc"], env["ORC_SERVICE_ORC"])
+	require.Equal(t, grant.URLs["openai"]+"/v1", env["OPENAI_BASE_URL"])
+	for k := range env {
+		require.NotContains(t, k, "ORC_SERVICE_")
+		require.NotContains(t, k, "ORC_")
+	}
 	require.Equal(t, "https://github.com/", env["GIT_CONFIG_VALUE_0"])
-	gitBase := strings.TrimPrefix(env["ORC_SERVICE_GIT"], "http://")
+	gitBase := strings.TrimPrefix(grant.URLs["git"], "http://")
 	require.Equal(t, "url.http://orc:"+token+"@"+gitBase+"/.insteadOf", env["GIT_CONFIG_KEY_0"])
 
 	do := func(base, path string, hdr map[string]string) (*http.Response, string) {
@@ -170,7 +174,7 @@ func TestSandboxGateway(t *testing.T) {
 	<-tun.access
 
 	// basic auth (git)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env["ORC_SERVICE_GIT"]+"/acme/app.git/info/refs?service=git-upload-pack", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, grant.URLs["git"]+"/acme/app.git/info/refs?service=git-upload-pack", nil)
 	require.NoError(t, err)
 	req.SetBasicAuth("orc", token)
 	gresp, err := http.DefaultClient.Do(req)
@@ -201,4 +205,50 @@ func TestSandboxGateway(t *testing.T) {
 	require.True(t, drv.destroyed)
 	_, err = http.Get(env["ANTHROPIC_BASE_URL"]) //nolint:noctx // test
 	require.Error(t, err, "the gateway is down after Destroy")
+}
+
+const (
+	anthropicEnv = `return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token }`
+	openaiEnv    = `return { OPENAI_BASE_URL: url + "/v1", OPENAI_API_KEY: token }`
+	gitEnv       = `return { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url.http://orc:" + token + "@" + url.replace("http://", "") + "/.insteadOf", GIT_CONFIG_VALUE_0: "https://github.com/" }`
+)
+
+func proxy(t *testing.T, name, env string) edge.Proxy {
+	t.Helper()
+	sc, err := script.Compile(name, edge.EnvParams, env)
+	require.NoError(t, err)
+	return edge.Proxy{Name: name, Env: sc}
+}
+
+func TestGrantEnvFailures(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		proxies []edge.Proxy
+		want    string
+	}{
+		{"conflict", []edge.Proxy{proxy(t, "a", `return { X: "1", Y: "1" }`), proxy(t, "b", `return { Y: "2" }`)}, "proxy b: env variable Y is also set by proxy a"},
+		{"throw", []edge.Proxy{proxy(t, "a", `throw new Error("boom")`)}, "proxy a: env: "},
+		{"timeout", []edge.Proxy{proxy(t, "slow", `while (true) {}`)}, "proxy slow: env: "},
+		{"not an object", []edge.Proxy{proxy(t, "a", `return "x"`)}, "proxy a: env returned string"},
+		{"not a string", []edge.Proxy{proxy(t, "a", `return { X: 1 }`)}, "proxy a: env variable X is"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sb, err := edge.ServiceDriver{Driver: &loopSandbox{}, Proxies: tc.proxies}.Create(ctx, core.SandboxSpec{ID: "sb"})
+			require.NoError(t, err)
+			defer func() { _ = sb.Destroy(ctx) }()
+			_, err = sb.Grant(core.SandboxAccess{})
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestGrantEnvMerges(t *testing.T) {
+	ctx := context.Background()
+	sb, err := edge.ServiceDriver{Driver: &loopSandbox{}, Proxies: []edge.Proxy{proxy(t, "a", `return { A: url }`), proxy(t, "b", `return { B: token }`), proxy(t, "c", ``)}}.Create(ctx, core.SandboxSpec{ID: "sb"})
+	require.NoError(t, err)
+	defer func() { _ = sb.Destroy(ctx) }()
+	g, err := sb.Grant(core.SandboxAccess{})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"A": g.URLs["a"], "B": g.Token}, g.Env)
 }

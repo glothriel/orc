@@ -98,7 +98,7 @@ func TestDevGitThroughEgress(t *testing.T) {
 				"plugins: { github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
 				"egress: { git: { kind: git, url: \""+gh.String()+"\", push_branches: "+tc.pushBranches+" } }\n"), 0o600))
 			// no git_url: https://github.com/{repo}.git, through the sandbox's git service
-			require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\nsandbox: { services: [git] }\n"), 0o600))
+			require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\nsandbox: { proxies: [{ name: git, env: \""+gitProxyEnv+"\" }] }\n"), 0o600))
 			code, out, errOut := f.run(t, "--start", "build", "--input", "issue=ABC-1", "--exit")
 			require.Contains(t, out, tc.want, "code %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 			if tc.want == " success " {

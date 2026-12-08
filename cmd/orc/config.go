@@ -183,6 +183,9 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 	default:
 		return c, fmt.Errorf("config %s: sandbox.sleep_mode: %q is not stop or hibernate", path, c.Sandbox.SleepMode)
 	}
+	if _, err := c.Sandbox.compileProxies(); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
 	if _, err := parseMinFreeDisk(c.Sandbox.MinFreeDisk); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
