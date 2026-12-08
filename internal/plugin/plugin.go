@@ -86,6 +86,9 @@ type Contribution struct {
 	// "<name>."; also set by Offline.
 	EventTypes []string
 	Linkers    []core.SubjectLinker
+	// Describers say in words what the filters of the plugin's event types
+	// wait for; their links carry the plugin name as system.
+	Describers []core.EventDescriber
 	// ScriptFunctions are the functions proxy scripts call, keyed by
 	// "<name>.<function>" (github.token).
 	ScriptFunctions map[string]cp.ScriptFunc

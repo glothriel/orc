@@ -432,26 +432,6 @@ button.danger {
   border-color: var(--failed);
 }
 
-.budgets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
-}
-
-.budget {
-  font-size: 12px;
-  padding: 1px 8px;
-  border-radius: 4px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-}
-
-.budget.full {
-  border-color: var(--failed);
-  color: var(--failed);
-}
-
 .banner {
   border-radius: 8px;
   padding: 12px 16px;
@@ -499,10 +479,6 @@ button.danger {
   flex: none;
   width: 110px;
   color: var(--muted);
-}
-
-.workflow-run-chats summary {
-  cursor: pointer;
 }
 
 .tabs {
@@ -785,17 +761,96 @@ marker .ar0 {
 
 /* node panel */
 .panel-head {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.panel-title {
   display: flex;
   gap: 8px;
-  align-items: baseline;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.panel-title .grow {
+  flex: 1;
+}
+
+.panel-crumb {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.chat-btn {
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+
+.budget-badge {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.budget-badge.full {
+  border-color: var(--failed);
+  color: var(--failed);
+  background: var(--failed-bg);
+  font-weight: 700;
+}
+
+.effect {
+  font-size: 12px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--none-bg);
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.effect-ico {
+  color: var(--muted);
+}
+
+.cluster {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 2px 12px 8px;
+  margin: 10px 0;
+}
+
+.cluster h3 {
+  margin-top: 8px;
+}
+
+.cluster-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.cluster-row .ext {
+  margin-left: 0;
+}
+
+.cluster-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  margin-top: 4px;
 }
 
 .panel-head .kind {
   margin-left: 0;
-}
-
-.panel-head button {
-  margin-left: auto;
 }
 
 .node-runs {
@@ -944,3 +999,36 @@ marker .ar0 {
   font-size: 13px;
   cursor: pointer;
 }
+
+.wait-on { display: flex; gap: 10px; align-items: center; font-size: 15px; margin: 6px 0; flex-wrap: wrap; }
+.wait-link { padding: 3px 10px; border: 1px solid var(--waiting); border-radius: 6px; background: var(--bg); font-weight: 600; white-space: nowrap; }
+.banner.blocked .wait-link { border-color: var(--blocked); }
+.banner details.raw { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.banner details.raw summary { cursor: pointer; }
+.budget-warning { margin: 8px 0 2px; padding: 6px 10px; border-radius: 6px; background: var(--failed-bg); color: var(--failed); border: 1px solid var(--failed); }
+
+/* ---- workflow runs list (issue 335) ---- */
+.counts { color: var(--muted); font-size: 11px; margin-left: 8px; opacity: 0.8; }
+tr.needs-you td { background: var(--waiting-bg); }
+tr.needs-you td:first-child { box-shadow: inset 4px 0 0 var(--waiting); }
+tr.needs-you .subject { font-weight: 700; }
+.status-cell { display: flex; gap: 10px; align-items: baseline; }
+.attn-line { color: var(--fg); }
+.attn-line .ext { margin-left: 4px; }
+.error-box { border: 1px solid var(--failed); background: var(--failed-bg); padding: 10px 14px; border-radius: 8px; }
+.empty { border: 1px dashed var(--line); border-radius: 8px; padding: 28px; text-align: center; margin: 12px 0; }
+.skel-row { height: 34px; margin: 8px 0; border-radius: 6px; background: linear-gradient(90deg, var(--panel), var(--line), var(--panel)); opacity: 0.7; }
+
+/* run page: tabs on the left, the details panel always beside them */
+.runwrap { display: flex; gap: 16px; align-items: flex-start; }
+.runmain { flex: 1; min-width: 0; }
+.runwrap .side { flex: none; width: 440px; min-width: 0; margin-top: 14px; top: 8px; max-height: calc(100vh - 20px); }
+.runwrap .graph-canvas { max-width: 100%; }
+.budget-badge { font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); white-space: nowrap; }
+.budget-badge.full { border-color: var(--failed); color: var(--failed); background: var(--failed-bg); font-weight: 700; }
+
+.side-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.side-tabs button.on { background: var(--fg); color: var(--bg); }
+.run-chats h3:first-child { margin-top: 0; }
+.chat-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.chat-btn { white-space: nowrap; font-size: 12px; padding: 2px 8px; }

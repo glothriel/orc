@@ -154,7 +154,9 @@ type APIDeps struct {
 	// SubjectLinkers give the subject links; NodeTypes the output links of
 	// node runs; both optional.
 	SubjectLinkers []core.SubjectLinker
-	NodeTypes      NodeTypeGetter
+	// EventDescribers say in words what the filters of a wait wait for.
+	EventDescribers []core.EventDescriber
+	NodeTypes       NodeTypeGetter
 	// Eval renders the workflow run titles; nil: no titles.
 	Eval  core.Evaluator
 	Edges EdgeLister
@@ -201,6 +203,7 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	if d.Chats != nil {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.openChat)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chats", a.listChats)
+		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chat-targets", a.chatTargets)
 		a.mux.HandleFunc("GET /api/chats", a.listChats)
 		a.mux.HandleFunc("GET /api/chats/stream", a.streamChats)
 		a.mux.HandleFunc("GET /api/chats/{chat}", a.getChat)
@@ -548,6 +551,7 @@ func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
 		v := nodeRunView(run)
 		if defFound {
 			v.Links = a.outputLinks(def, run)
+			v.Effects = a.outputEffects(def, run)
 		}
 		if run.Status == core.NodeRunRunning && a.d.Jobs != nil {
 			v.Waiting = a.waitingReason(ctx, v.JobID)
@@ -779,6 +783,29 @@ func (a *API) outputLinks(def core.Workflow, run core.NodeRun) []core.Link {
 		}
 		link.URL = url
 		return []core.Link{link}
+	}
+	return nil
+}
+
+// outputEffects returns the effects of the run's output, when its node
+// type reports any.
+func (a *API) outputEffects(def core.Workflow, run core.NodeRun) []core.Effect {
+	if a.d.NodeTypes == nil || run.Output == nil {
+		return nil
+	}
+	for _, spec := range def.Nodes {
+		if spec.ID != run.NodeID {
+			continue
+		}
+		t, ok := a.d.NodeTypes.Get(spec.Type)
+		if !ok {
+			return nil
+		}
+		oe, ok := t.(core.OutputEffector)
+		if !ok {
+			return nil
+		}
+		return oe.OutputEffects(run.Output)
 	}
 	return nil
 }

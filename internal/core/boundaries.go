@@ -47,12 +47,48 @@ type OutputLinker interface {
 	OutputLink(spec NodeSpec) (key string, link Link, ok bool)
 }
 
+// Effect is a side effect of a node run: a commit or a branch pushed or
+// deleted.
+type Effect struct {
+	// Kind is one of the EffectKind constants.
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+}
+
+// Kinds of Effect.
+const (
+	EffectKindCommit = "commit"
+	EffectKindBranch = "branch"
+)
+
+// OutputEffector is optionally implemented by node types whose output
+// describes side effects.
+type OutputEffector interface {
+	// OutputEffects returns the effects the output of a node run holds.
+	OutputEffects(output map[string]any) []Effect
+}
+
 // SubjectLinker is implemented by the integration owning a kind of
 // subjects.
 type SubjectLinker interface {
 	// SubjectLink returns the link of a subject; ok is false for subjects
 	// the integration does not own.
 	SubjectLink(subject string) (Link, bool)
+}
+
+// EventDescription says in words what an event filter waits for: What (a
+// review), the Target it is about (glothriel/orc#334) and a Link to it.
+type EventDescription struct {
+	What   string
+	Target string
+	Link   *Link
+}
+
+// EventDescriber is implemented by the integration owning event types.
+type EventDescriber interface {
+	// DescribeEvent describes a filter; ok is false for event types the
+	// integration does not own.
+	DescribeEvent(f EventFilter) (EventDescription, bool)
 }
 
 // ValidationContext gives node types access to the workflow being

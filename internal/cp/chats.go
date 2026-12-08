@@ -308,6 +308,22 @@ func (s *ChatService) List(ctx context.Context, workflowRunID string) ([]core.Ch
 	return s.d.Chats.List(ctx, workflowRunID)
 }
 
+// Targets returns the node runs of a workflow run that left a session a chat
+// can start from (chat_session_id).
+func (s *ChatService) Targets(ctx context.Context, workflowRunID string) ([]core.NodeRun, error) {
+	runs, err := s.d.NodeRuns.List(ctx, workflowRunID)
+	if err != nil {
+		return nil, fmt.Errorf("node runs: %w", err)
+	}
+	var out []core.NodeRun
+	for _, nr := range runs {
+		if snap, _ := nr.Output["chat_session_id"].(string); snap != "" {
+			out = append(out, nr)
+		}
+	}
+	return out, nil
+}
+
 // EdgeConnected reports whether the chat's edge is connected.
 func (s *ChatService) EdgeConnected(c core.Chat) bool { return s.d.Registry.IsConnected(c.Edge) }
 

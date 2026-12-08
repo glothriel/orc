@@ -50,6 +50,7 @@ type chatFixture struct {
 	edges    *inproc.Hub
 	registry *cp.Registry
 	chats    *cp.ChatService
+	store    *memory.Chats
 	runs     *memory.NodeRuns
 	jobs     *memory.Jobs
 	insts    *memory.WorkflowRuns
@@ -66,7 +67,8 @@ func newChatFixture(t *testing.T) *chatFixture {
 	clock := sysmemory.NewClock(t0)
 	f := &chatFixture{ctx: context.Background(), hub: cp.NewHub(), edges: inproc.NewHub(), runs: memory.NewNodeRuns(), jobs: memory.NewJobs(), insts: memory.NewWorkflowRuns(), fb: &fakeFeedback{}}
 	f.registry = cp.NewRegistry(cp.RegistryDeps{Jobs: f.jobs, Events: memory.NewJobEvents(), Server: f.edges, Clock: clock})
-	f.chats = cp.NewChatService(cp.ChatDeps{Chats: memory.NewChats(), WorkflowRuns: f.insts, NodeRuns: f.runs, Jobs: f.jobs, Registry: f.registry,
+	f.store = memory.NewChats()
+	f.chats = cp.NewChatService(cp.ChatDeps{Chats: f.store, WorkflowRuns: f.insts, NodeRuns: f.runs, Jobs: f.jobs, Registry: f.registry,
 		Server: f.edges, Events: f.fb, Broadcaster: f.hub, Clock: clock, IDs: &seqIDs{}})
 	f.registry.SetChats(f.chats)
 	f.api = cp.NewAPI(cp.APIDeps{WorkflowRuns: f.insts, Broadcaster: f.hub, Chats: f.chats, Clock: clock},
@@ -353,4 +355,33 @@ func TestRegistryOrphanSandboxes(t *testing.T) {
 	require.NoError(t, e2.Connect(ctx, core.EdgeInfo{ID: "desk"}))
 	require.NoError(t, edges.SendTo(ctx, "desk", core.CPMessage{Cancel: "x"}))
 	require.Equal(t, "x", recvCP(t, e2).Cancel)
+}
+
+func TestChatTreeAndTargets(t *testing.T) {
+	f := newChatFixture(t)
+	require.NoError(t, f.insts.Create(f.ctx, core.WorkflowRun{ID: "k", WorkflowName: "d", ParentID: "i", Subject: "org/api#1", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+	require.NoError(t, f.insts.Create(f.ctx, core.WorkflowRun{ID: "done", WorkflowName: "d", ParentID: "k", Status: core.WorkflowRunSuccess, CreatedAt: t0}))
+	for _, id := range []string{"k", "done"} {
+		require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: id, NodeID: "dev", Number: 2, Status: core.NodeRunDone,
+			Output: map[string]any{"chat_session_id": "x"}}))
+	}
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "k", NodeID: "plain", Number: 1, Status: core.NodeRunDone}))
+	require.NoError(t, f.store.Put(f.ctx, core.Chat{ID: "ck", WorkflowRunID: "k", Node: "dev", Number: 2, CreatedAt: t0, UpdatedAt: t0}))
+	require.NoError(t, f.store.Put(f.ctx, core.Chat{ID: "ci", WorkflowRunID: "i", Node: "plan", Number: 1, CreatedAt: t0, UpdatedAt: t0.Add(time.Second)}))
+
+	var list []cp.ChatView
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", &list))
+	require.Len(t, list, 1)
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats?tree=1", "", &list))
+	require.Len(t, list, 2)
+	require.Equal(t, "ci", list[0].ID)
+	require.Equal(t, http.StatusNotFound, f.do(t, http.MethodGet, "/api/workflow-runs/nope/chat-targets", "", nil))
+
+	var targets []cp.ChatTargetView
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chat-targets", "", &targets))
+	require.Equal(t, []cp.ChatTargetView{
+		{WorkflowRunID: "i", Node: "lost", Number: 1},
+		{WorkflowRunID: "i", Node: "plan", Number: 1},
+		{WorkflowRunID: "k", Node: "dev", Number: 2, Subject: "org/api#1"},
+	}, targets)
 }

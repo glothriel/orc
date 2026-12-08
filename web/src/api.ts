@@ -35,6 +35,7 @@ export type Attention = {
   state: AttentionState
   reason?: string
   waiting_for?: string[]
+  waiting_on?: { text: string; link?: { label: string; url: string; system: string; kind: string } }
   since?: string
   node?: string
   // the node's failed node run, when the state comes from a failure
@@ -82,6 +83,7 @@ export type NodeRun = {
   started_at: string
   finished_at?: string
   links?: WorkflowRunLink[]
+  effects?: { kind: string; label: string }[]
 }
 
 export type MapItem = {
@@ -153,6 +155,14 @@ export type ChatTurn = {
   error?: string
   at: string
   finished_at?: string
+}
+
+// A node run a chat can be started on now (internal/cp/dto.go ChatTargetView).
+export type ChatTarget = {
+  workflow_run_id: string
+  node: string
+  number: number
+  subject?: string
 }
 
 export type ChatDetail = ChatView & {

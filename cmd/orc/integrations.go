@@ -32,6 +32,8 @@ type integrations struct {
 	polls       map[string]time.Duration
 	// linkers give the subject links of the configured integrations.
 	linkers []core.SubjectLinker
+	// describers say in words what event filters wait for.
+	describers []core.EventDescriber
 	// secrets resolves secret refs through the stores the plugins contribute.
 	secrets *secret.Resolver
 }
@@ -51,6 +53,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock, central core.CentralManifes
 			continue
 		}
 		ints.linkers = append(ints.linkers, c.Linkers...)
+		ints.describers = append(ints.describers, c.Describers...)
 		if c.Source != nil {
 			if err := ints.add(name, c.Source, c.Differ, c.PollInterval); err != nil {
 				return nil, err
@@ -157,7 +160,7 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 	}
 	mux := http.NewServeMux()
 	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Archiver: cp.NewArchiveService(s.db.WorkflowRuns(), s.db.WorkflowRuns()), WorkflowRuns: s.db.WorkflowRuns(), Workflows: s.db.Workflows(),
-		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Subscriptions: s.db.Subscriptions(), SubjectLinkers: s.linkers, NodeTypes: s.types, UI: s.ui, Eval: s.eval, Edges: s.registry,
+		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Subscriptions: s.db.Subscriptions(), SubjectLinkers: s.linkers, EventDescribers: s.describers, NodeTypes: s.types, UI: s.ui, Eval: s.eval, Edges: s.registry,
 		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
 		apiCfg)
 	// the API serves /api/ and the front (every other path), both behind HTTP Basic

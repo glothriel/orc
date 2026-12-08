@@ -97,3 +97,16 @@ export function Filters({ list }: { list?: string[] }) {
     </>
   )
 }
+
+// EffectList shows side effects (commit pushed, branch pushed or deleted) as chips.
+export function EffectList({ effects }: { effects?: { kind: string; label: string }[] }) {
+  return (
+    <>
+      {effects?.map((e, i) => (
+        <span key={i} className={'effect effect-' + e.kind} title={e.kind}>
+          <span className="effect-ico">{e.kind === 'commit' ? '◉' : '⎇'}</span> {e.label}
+        </span>
+      ))}
+    </>
+  )
+}

@@ -51,3 +51,13 @@ export function useNow(): number {
   }, [])
   return now
 }
+
+// duration is the time between start and end, or until now while running.
+export function duration(start: string | undefined, end: string | undefined, now: number): string {
+  if (!valid(start)) return ''
+  const to = valid(end) ? new Date(end).getTime() : now
+  const ms = to - new Date(start).getTime()
+  if (!(ms >= 0)) return ''
+  if (ms < 60000) return `${Math.round(ms / 1000)}s`
+  return span(ms)
+}

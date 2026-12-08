@@ -125,6 +125,44 @@ func (mr *MockOutputLinkerMockRecorder) OutputLink(spec any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OutputLink", reflect.TypeOf((*MockOutputLinker)(nil).OutputLink), spec)
 }
 
+// MockOutputEffector is a mock of OutputEffector interface.
+type MockOutputEffector struct {
+	ctrl     *gomock.Controller
+	recorder *MockOutputEffectorMockRecorder
+	isgomock struct{}
+}
+
+// MockOutputEffectorMockRecorder is the mock recorder for MockOutputEffector.
+type MockOutputEffectorMockRecorder struct {
+	mock *MockOutputEffector
+}
+
+// NewMockOutputEffector creates a new mock instance.
+func NewMockOutputEffector(ctrl *gomock.Controller) *MockOutputEffector {
+	mock := &MockOutputEffector{ctrl: ctrl}
+	mock.recorder = &MockOutputEffectorMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockOutputEffector) EXPECT() *MockOutputEffectorMockRecorder {
+	return m.recorder
+}
+
+// OutputEffects mocks base method.
+func (m *MockOutputEffector) OutputEffects(output map[string]any) []core.Effect {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OutputEffects", output)
+	ret0, _ := ret[0].([]core.Effect)
+	return ret0
+}
+
+// OutputEffects indicates an expected call of OutputEffects.
+func (mr *MockOutputEffectorMockRecorder) OutputEffects(output any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OutputEffects", reflect.TypeOf((*MockOutputEffector)(nil).OutputEffects), output)
+}
+
 // MockSubjectLinker is a mock of SubjectLinker interface.
 type MockSubjectLinker struct {
 	ctrl     *gomock.Controller
@@ -162,6 +200,45 @@ func (m *MockSubjectLinker) SubjectLink(subject string) (core.Link, bool) {
 func (mr *MockSubjectLinkerMockRecorder) SubjectLink(subject any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SubjectLink", reflect.TypeOf((*MockSubjectLinker)(nil).SubjectLink), subject)
+}
+
+// MockEventDescriber is a mock of EventDescriber interface.
+type MockEventDescriber struct {
+	ctrl     *gomock.Controller
+	recorder *MockEventDescriberMockRecorder
+	isgomock struct{}
+}
+
+// MockEventDescriberMockRecorder is the mock recorder for MockEventDescriber.
+type MockEventDescriberMockRecorder struct {
+	mock *MockEventDescriber
+}
+
+// NewMockEventDescriber creates a new mock instance.
+func NewMockEventDescriber(ctrl *gomock.Controller) *MockEventDescriber {
+	mock := &MockEventDescriber{ctrl: ctrl}
+	mock.recorder = &MockEventDescriberMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockEventDescriber) EXPECT() *MockEventDescriberMockRecorder {
+	return m.recorder
+}
+
+// DescribeEvent mocks base method.
+func (m *MockEventDescriber) DescribeEvent(f core.EventFilter) (core.EventDescription, bool) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DescribeEvent", f)
+	ret0, _ := ret[0].(core.EventDescription)
+	ret1, _ := ret[1].(bool)
+	return ret0, ret1
+}
+
+// DescribeEvent indicates an expected call of DescribeEvent.
+func (mr *MockEventDescriberMockRecorder) DescribeEvent(f any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DescribeEvent", reflect.TypeOf((*MockEventDescriber)(nil).DescribeEvent), f)
 }
 
 // MockValidationContext is a mock of ValidationContext interface.

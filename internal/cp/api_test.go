@@ -726,6 +726,7 @@ func TestAPIAttention(t *testing.T) {
 		State:      cp.AttentionBlocked,
 		Reason:     "build#3 exhausted budget fix (max 2): tests fail",
 		WaitingFor: []string{`github.issue_label_added {"label":"orc:resume"}`, "github.pr_closed"},
+		WaitingOn:  &cp.WaitingOnView{Text: "an event github.issue_label_added or an event github.pr_closed"},
 		Since:      t0.Add(time.Hour),
 		Node:       "human",
 		Path:       []cp.PathStep{{WorkflowRun: "r/1/fan/y", Node: "fan", Key: "y"}},
@@ -736,7 +737,7 @@ func TestAPIAttention(t *testing.T) {
 		byKey[it.Key] = it.Attention
 	}
 	require.Equal(t, cp.AttentionWorking, byKey["w"].State, "a failure outside a wait does not block")
-	require.Equal(t, &cp.AttentionView{State: cp.AttentionWaiting, WaitingFor: []string{"github.pr_merged"}, Since: t0.Add(time.Hour), Node: "human"}, byKey["x"])
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionWaiting, WaitingFor: []string{"github.pr_merged"}, WaitingOn: &cp.WaitingOnView{Text: "an event github.pr_merged"}, Since: t0.Add(time.Hour), Node: "human"}, byKey["x"])
 	require.Equal(t, cp.AttentionBlocked, byKey["y"].State)
 	require.Empty(t, byKey["y"].Path, "an item's own attention has no path")
 	require.Nil(t, byKey["z"], "a pending item has no child")

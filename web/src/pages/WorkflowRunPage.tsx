@@ -1,27 +1,32 @@
 import { useEffect, useState } from 'react'
 import { type WorkflowRun, type WorkflowRunDetail, enc, getJSON, postJSON } from '../api'
-import { Link, LinkIcons, Status, Time } from '../components'
+import { Link, Status, Time } from '../components'
+import { NodePanel } from '../NodePanel'
+import { type Selection, defaultSelection } from '../selection'
 import { GraphView } from '../graph/Graph'
 import { type WorkflowRunTab, workflowRunPath } from '../router'
-import { useChats } from '../useChats'
+import { useOpenChat } from '../useChats'
 import { useWorkflowRun } from '../useWorkflowRun'
-import { ChatTable } from './Chats'
+import { RunChats } from './RunChats'
 import { Banner } from './Banner'
-import { Timeline } from './Timeline'
+import { Steps } from './Steps'
 
 export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }) {
   const { detail, error, live } = useWorkflowRun(id)
+  const [picked, setPicked] = useState<Selection | null>(null)
+  const opening = useOpenChat()
+  const [side, setSide] = useState<'details' | 'chats'>('details')
 
   if (error && !detail) return <main className="page error">{error}</main>
   if (!detail) return <main className="page muted">Loading…</main>
 
   const inst = detail.workflow_run
+  const selection = picked ?? defaultSelection(detail)
   return (
     <main className="page">
       {inst.parent_id && <Crumbs inst={inst} />}
       <h1>
         {inst.subject || inst.id}
-        <LinkIcons links={inst.links} />
         {inst.title && <span className="title"> {inst.title}</span>}
         {inst.archived && <span className="tag archived">archived</span>}
       </h1>
@@ -48,20 +53,61 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           {live ? '● live' : '○ reconnecting'}
         </span>
       </div>
-      <Budgets detail={detail} />
       <Banner detail={detail} />
-      <WorkflowRunChats id={id} />
       <nav className="tabs">
-        <Link to={workflowRunPath(id)} className={'tab' + (tab === 'timeline' ? ' on' : '')}>
-          Timeline
+        <Link to={workflowRunPath(id)} className={'tab' + (tab === 'steps' ? ' on' : '')}>
+          Steps
         </Link>
         <Link to={workflowRunPath(id, 'graph')} className={'tab' + (tab === 'graph' ? ' on' : '')}>
           Graph
         </Link>
       </nav>
-      {tab === 'graph' ? <GraphView detail={detail} /> : <Timeline detail={detail} />}
+      {opening.error && <p className="error">{opening.error}</p>}
+      <div className="runwrap">
+        <div className="runmain">
+          {tab === 'graph' ? (
+            <GraphView detail={detail} selected={selection?.run === id ? selection.node : null} onSelect={(node) => setPicked({ run: id, node })} />
+          ) : (
+            <Steps detail={detail} selected={selection} onSelect={setPicked} depth={0} opening={opening} />
+          )}
+        </div>
+        <aside className="side">
+          <div className="side-tabs">
+            <button className={side === 'details' ? 'on' : ''} onClick={() => setSide('details')}>
+              Details
+            </button>
+            <button className={side === 'chats' ? 'on' : ''} onClick={() => setSide('chats')}>
+              Chats
+            </button>
+          </div>
+          {side === 'chats' ? (
+            <RunChats
+              id={id}
+              onSelect={(s) => {
+                setPicked(s)
+                setSide('details')
+              }}
+            />
+          ) : selection ? (
+            <PanelOf key={selection.run + '/' + selection.node} selection={selection} />
+          ) : (
+            <div className="empty">
+              <b>No step selected</b>
+              <p className="muted">Click a step, or a node in the graph, to see its node runs, output and transcript.</p>
+            </div>
+          )}
+        </aside>
+      </div>
     </main>
   )
+}
+
+// PanelOf loads the workflow run of the selection and shows its node.
+function PanelOf({ selection }: { selection: Selection }) {
+  const { detail, error } = useWorkflowRun(selection.run)
+  const node = detail?.workflow.nodes.find((n) => n.id === selection.node)
+  if (!detail || !node) return <p className="muted">{error || 'Loading…'}</p>
+  return <NodePanel detail={detail} node={node} />
 }
 
 // Crumbs lead from a map child to its item in the parent.
@@ -92,28 +138,6 @@ function useSubject(id: string): string {
     return () => ctl.abort()
   }, [id])
   return subject
-}
-
-// Budgets shows each budget as name used/max, red when full.
-function Budgets({ detail }: { detail: WorkflowRunDetail }) {
-  const used = detail.state?.budgets ?? {}
-  const items = detail.workflow.nodes
-    .filter((n) => n.budget && n.budget_max)
-    .map((n) => ({ name: n.budget as string, max: n.budget_max as number }))
-    .filter((b, i, all) => all.findIndex((x) => x.name === b.name) === i)
-  if (items.length === 0) return null
-  return (
-    <div className="budgets">
-      {items.map((b) => {
-        const u = used[b.name] ?? 0
-        return (
-          <span key={b.name} className={'budget' + (u >= b.max ? ' full' : '')}>
-            {b.name} {u}/{b.max}
-          </span>
-        )
-      })}
-    </div>
-  )
 }
 
 // The stop actions of a running workflow run (POST /api/workflow-runs/{id}/interrupt
@@ -191,17 +215,5 @@ function ArchiveAction({ inst }: { inst: WorkflowRun }) {
       </button>
       {error && <span className="error small">{error}</span>}
     </span>
-  )
-}
-
-// WorkflowRunChats is the workflow run's Chats tab: collapsed, with the count.
-function WorkflowRunChats({ id }: { id: string }) {
-  const { list } = useChats(id)
-  if (!list || list.length === 0) return null
-  return (
-    <details className="workflow-run-chats">
-      <summary>Chats ({list.length})</summary>
-      <ChatTable list={list} showWorkflowRun={false} />
-    </details>
   )
 }

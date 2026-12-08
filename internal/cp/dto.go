@@ -86,6 +86,8 @@ type NodeRunView struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	// Links come from the outputs the node type declares as links.
 	Links []core.Link `json:"links,omitempty"`
+	// Effects come from the outputs of node types that implement OutputEffector.
+	Effects []core.Effect `json:"effects,omitempty"`
 }
 
 // MapView is the expansion of a map node.
@@ -271,6 +273,15 @@ type ChatTurnView struct {
 	Error      string     `json:"error,omitempty"`
 	At         time.Time  `json:"at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// ChatTargetView is a node run a chat can be started on now
+// (GET /api/workflow-runs/{id}/chat-targets).
+type ChatTargetView struct {
+	WorkflowRunID string `json:"workflow_run_id"`
+	Node          string `json:"node"`
+	Number        int    `json:"number"`
+	Subject       string `json:"subject,omitempty"`
 }
 
 // ChatDetail is GET /api/chats/{id}.
