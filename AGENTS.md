@@ -10,6 +10,21 @@ docs and shipped prompts. New names must follow the [glossary](#glossary); a
 review checks changes against it. Renames are breaking: no aliases, deprecated
 keys, migration notes or "formerly X" text.
 
+## Plugins
+
+- While all plugins are in this repository, the plugin interface
+  (`plugin.Plugin`, `plugin.Contribution`) may be extended. A missing hook is
+  added to the interface.
+- Code outside a plugin never branches on a plugin's name or on a vendor
+  (no `if plugin == "github"`, no vendor-name `switch`). Such a check cannot
+  be found by a test, so it is not allowed.
+- Every vendor-specific behaviour goes through the interface.
+- Only `cmd/` imports `internal/integrations`; a test in `internal/plugin`
+  fails otherwise.
+- Everything a plugin contributes carries its name: node types `<name>.*`,
+  egress kinds `<name>:*`, subjects `<name>:*`, UI system `<name>`. Each
+  plugin runs `plugin.TestPlugin`.
+
 ## Glossary
 
 Each term has a definition and what it is not.
@@ -61,6 +76,10 @@ GitHub workflow run.
 - **egress service**: an outside service a sandbox may reach through the control
   plane's egress proxy (a model provider, GitHub, Jira). "service" means only
   this; the sandbox's own `orc` MCP service is the **tool server**.
+- **plugin**: a package that adds one integration (GitHub, Jira, Slack) to orc
+  through `plugin.Plugin`: it contributes sources, differs, node types, subject
+  linkers, egress kinds, a git host, edge capabilities and UI metadata, all
+  carrying its name. Not a node type, not an agent and not an edge.
 - **subject**: the thing a workflow run is about (an issue, a pull request, a
   Jira ticket). Not the repository.
 - **issue**: a GitHub issue or Jira ticket, the usual subject. Not a task.

@@ -17,6 +17,7 @@ import (
 	"orc/internal/expr"
 	"orc/internal/manifests"
 	"orc/internal/nodes"
+	"orc/internal/plugin"
 )
 
 // errValidation is returned when workflows have problems.
@@ -59,6 +60,7 @@ func validateAction(c *cli.Context) error {
 		return fmt.Errorf("validate: %w", err)
 	}
 	d := newDeps()
+	hint := unknownTypeHint(newPluginRegistry(), nil)
 	manifestsName := "manifests"
 	var files func() (nodes.RepoFiles, error)
 	if path := c.String("config"); path != "" {
@@ -69,24 +71,22 @@ func validateAction(c *cli.Context) error {
 		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel
 		}
-		if cfg.GitHub != nil {
-			files = func() (nodes.RepoFiles, error) { return githubRepoFiles(cfg.GitHub) }
+		names := make([]string, 0, len(cfg.Plugins))
+		for n := range cfg.Plugins {
+			names = append(names, n)
 		}
-		if cfg.GitHub == nil {
-			d.github = nil
+		d.plugins = offlineNodeTypes(newPluginRegistry(), names)
+		d.catalog = offlineCatalog(newPluginRegistry(), names)
+		if hasGitHost(newPluginRegistry(), names) {
+			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
 		}
-		if cfg.Jira == nil {
-			d.jira = nil
-		}
-		if cfg.Slack == nil {
-			d.slack = nil
-		}
+		hint = unknownTypeHint(newPluginRegistry(), cfg.Plugins)
 	}
 	types, err := newNodeTypes(d)
 	if err != nil {
 		return err
 	}
-	loader := dsl.NewLoader(types, expr.New(0))
+	loader := dsl.NewLoader(types, expr.New(0)).WithUnknownTypeHint(hint)
 	var defs []core.Workflow
 	var probs []core.Problem
 	if info.IsDir() {
@@ -179,4 +179,14 @@ func validateManifests(c *cli.Context, dir string, newFiles func() (nodes.RepoFi
 		}
 	}
 	return probs
+}
+
+// hasGitHost reports whether a named plugin has a git host.
+func hasGitHost(reg *plugin.Registry, names []string) bool {
+	for _, n := range names {
+		if p, ok := reg.Get(n); ok && p.Offline().HasGitHost {
+			return true
+		}
+	}
+	return false
 }

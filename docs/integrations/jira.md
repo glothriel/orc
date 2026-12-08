@@ -1,6 +1,6 @@
 # Jira integration
 
-The `jira` section of `orc.yaml` (control plane) gives orc the `jira.comment` node and an event source of Jira issues. It runs on the CP only. It is written for Jira Cloud (basic authentication with an e-mail and an API token).
+The `plugins.jira` section of `orc.yaml` (control plane) gives orc the `jira.comment` node and an event source of Jira issues. It runs on the CP only. It is written for Jira Cloud (basic authentication with an e-mail and an API token).
 
 ## 1. Account and API token
 
@@ -12,14 +12,18 @@ The `jira` section of `orc.yaml` (control plane) gives orc the `jira.comment` no
 ## 2. Configure orc.yaml
 
 ```yaml
-jira:
-  base_url: https://acme.atlassian.net
-  email_env: JIRA_EMAIL
-  token_env: JIRA_TOKEN
-  bot_account_id: 5b10a2844c20165700ede21g
-  webhook_token_env: JIRA_WEBHOOK_TOKEN
-  jql: project in (SHOP, API) AND labels = orc
-  poll_interval: 120s
+plugins:
+  jira:
+    base_url: https://acme.atlassian.net
+    email_env: JIRA_EMAIL
+    token_env: JIRA_TOKEN
+    bot_account_id: 5b10a2844c20165700ede21g
+    webhook_token_env: JIRA_WEBHOOK_TOKEN
+    jql: project in (SHOP, API) AND labels = orc
+    poll_interval: 120s
+    projects:
+      SHOP: [acme/shop, acme/shop-web]
+      API: [acme/api]
 ```
 
 - `base_url` (required), `email_env` and `token_env` (required): the site and the credentials.
@@ -36,16 +40,18 @@ Jira's webhooks (Settings, System, WebHooks) have no signature, so orc uses a to
 
 Select the issue created/updated and comment created/updated events, with the same JQL filter. The CP serves `/hooks/` on `listen.http` without HTTP Basic. Without webhooks the poller finds issues updated since the last pass (with a 2 minute overlap), so events arrive up to `poll_interval` late.
 
-## 4. projects.yaml
+## 4. Projects
 
-`repos.catalog` and the Jira workflows need to know which repositories a Jira project concerns. Put `projects.yaml` next to the workflows (it is not a workflow):
+`repos.catalog` and the Jira workflows need to know which repositories a Jira project concerns. `plugins.jira.projects` maps a Jira project key to a list of repositories:
 
 ```yaml
-# Jira project key -> repositories
-SHOP: [acme/shop, acme/shop-web]
-API: [acme/api]
+plugins:
+  jira:
+    projects:
+      SHOP: [acme/shop, acme/shop-web]
+      API: [acme/api]
 ```
 
-Each value is a list of `org/name` (or `org/*`) repositories. `orc validate` checks it.
+Each value is a list of `org/name` (or `org/*`) repositories; orc refuses to start on any other pattern. `repos.catalog` is available when a plugin with a git host (`plugins.github`) is configured too.
 
 See [events](../events.md) for the event types and [troubleshooting](../configuration.md#troubleshooting).

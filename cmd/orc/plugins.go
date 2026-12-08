@@ -1,0 +1,245 @@
+package main
+
+import (
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+
+	"github.com/goccy/go-yaml"
+
+	"orc/internal/core"
+	"orc/internal/integrations/github"
+	"orc/internal/integrations/jira"
+	"orc/internal/integrations/slack"
+	"orc/internal/nodes"
+	"orc/internal/plugin"
+	"orc/internal/sys"
+)
+
+// bundledPlugins is every plugin built into orc: one line each.
+func bundledPlugins() []plugin.Plugin {
+	return []plugin.Plugin{
+		github.Plugin(),
+		jira.Plugin(),
+		slack.Plugin(),
+	}
+}
+
+// newPluginRegistry returns a registry with the bundled plugins.
+func newPluginRegistry() *plugin.Registry {
+	reg := plugin.NewRegistry()
+	for _, p := range bundledPlugins() {
+		if err := reg.Add(p); err != nil {
+			panic(err) // a build defect: the bundled list is fixed
+		}
+	}
+	return reg
+}
+
+// checkPluginNames fails for a name under plugins: that is not a bundled
+// plugin, listing the bundled names.
+func checkPluginNames(reg *plugin.Registry, cfg map[string]any) error {
+	var unknown []string
+	for name := range cfg {
+		if _, ok := reg.Get(name); !ok {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	return fmt.Errorf("config: unknown plugin %q under plugins (bundled plugins: %s)", unknown[0], strings.Join(reg.Names(), ", "))
+}
+
+// checkPlugins checks the plugin names and the static config of each
+// configured plugin, with no environment and no clients.
+func checkPlugins(reg *plugin.Registry, cfg map[string]any) error {
+	if err := checkPluginNames(reg, cfg); err != nil {
+		return err
+	}
+	for _, name := range reg.Names() {
+		node, ok := cfg[name]
+		if !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		if err := p.Check(nodeDecoder(name, node)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// nodeDecoder is the strict decoder of a plugin's config node.
+func nodeDecoder(name string, node any) yamlDecoder {
+	if node == nil {
+		node = map[string]any{}
+	}
+	return yamlDecoder{label: "plugins." + name, node: node}
+}
+
+// yamlDecoder decodes a plugin's config node strictly.
+type yamlDecoder struct {
+	label string
+	node  any
+}
+
+func (d yamlDecoder) Decode(v any) error {
+	b, err := yaml.Marshal(d.node)
+	if err != nil {
+		return fmt.Errorf("config: %s: %w", d.label, err)
+	}
+	if err := yaml.UnmarshalWithOptions(b, v, yaml.DisallowUnknownField()); err != nil {
+		return fmt.Errorf("config: %s: %s", d.label, yaml.FormatError(err, false, true))
+	}
+	return nil
+}
+
+// buildPlugins builds the configured plugins in name order.
+func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDeps) (map[string]plugin.Contribution, error) {
+	if err := checkPluginNames(reg, cfg); err != nil {
+		return nil, err
+	}
+	out := map[string]plugin.Contribution{}
+	for _, name := range reg.Names() {
+		node, ok := cfg[name]
+		if !ok {
+			continue
+		}
+		c, err := reg.Build(name, deps, nodeDecoder(name, node))
+		if err != nil {
+			return nil, err
+		}
+		out[name] = c
+	}
+	return out, nil
+}
+
+// pluginUI returns the UI entries of contributions, sorted by plugin name.
+func pluginUI(cs map[string]plugin.Contribution) []core.UIEntry {
+	var out []core.UIEntry
+	for _, name := range sortedKeys(cs) {
+		out = append(out, cs[name].UI...)
+	}
+	return out
+}
+
+// pluginNodeTypes returns the node types of contributions, keyed by name.
+func pluginNodeTypes(cs map[string]plugin.Contribution) map[string]core.NodeType {
+	out := map[string]core.NodeType{}
+	for _, c := range cs {
+		for t, nt := range c.NodeTypes {
+			out[t] = nt
+		}
+	}
+	return out
+}
+
+// offlineNodeTypes returns the node types of the named plugins from
+// Offline(), or of every bundled plugin when names is nil.
+func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.NodeType {
+	if names == nil {
+		names = reg.Names()
+	}
+	out := map[string]core.NodeType{}
+	for _, n := range names {
+		if p, ok := reg.Get(n); ok {
+			for t, nt := range p.Offline().NodeTypes {
+				out[t] = nt
+			}
+		}
+	}
+	return out
+}
+
+// offlineCatalog reports whether the named plugins (every bundled plugin
+// when names is nil) contribute both a git host and a project catalog,
+// which registers repos.catalog.
+func offlineCatalog(reg *plugin.Registry, names []string) bool {
+	if names == nil {
+		names = reg.Names()
+	}
+	host, projects := false, false
+	for _, n := range names {
+		if p, ok := reg.Get(n); ok {
+			c := p.Offline()
+			host = host || c.HasGitHost
+			projects = projects || c.HasProjects
+		}
+	}
+	return host && projects
+}
+
+// projectCatalog merges the project catalogs of contributions, nil without
+// one.
+func projectCatalog(cs map[string]plugin.Contribution) *plugin.ProjectCatalog {
+	var catalogs []*plugin.ProjectCatalog
+	for _, name := range sortedKeys(cs) {
+		if p := cs[name].Projects; p != nil {
+			catalogs = append(catalogs, p)
+		}
+	}
+	if len(catalogs) == 0 {
+		return nil
+	}
+	return &plugin.ProjectCatalog{
+		Repos: func(project string) ([]string, bool) {
+			for _, c := range catalogs {
+				if repos, ok := c.Repos(project); ok {
+					return repos, true
+				}
+			}
+			return nil, false
+		},
+		Project: func(subject string) (string, bool) {
+			for _, c := range catalogs {
+				if project, ok := c.Project(subject); ok {
+					return project, true
+				}
+			}
+			return "", false
+		},
+	}
+}
+
+// unknownTypeHint explains an unknown node type "<plugin>.<name>" whose
+// plugin is bundled but not configured.
+func unknownTypeHint(reg *plugin.Registry, configured map[string]any) func(string) string {
+	return func(nodeType string) string {
+		name, _, ok := strings.Cut(nodeType, ".")
+		if !ok {
+			return ""
+		}
+		if _, bundled := reg.Get(name); !bundled {
+			return ""
+		}
+		if _, on := configured[name]; on {
+			return ""
+		}
+		return fmt.Sprintf("plugin %q is not configured (add plugins.%s to orc.yaml)", name, name)
+	}
+}
+
+// gitHostFiles returns the repository file reader of the only configured
+// plugin that has a git host, built from its file reader hook alone
+// (validate compares central manifests with repository files).
+func gitHostFiles(cfg cpConfig) (nodes.RepoFiles, error) {
+	reg := newPluginRegistry()
+	var hosts []string
+	for name := range cfg.Plugins {
+		if p, ok := reg.Get(name); ok && p.Offline().HasGitHost {
+			hosts = append(hosts, name)
+		}
+	}
+	if len(hosts) != 1 {
+		return nil, fmt.Errorf("config: no single plugin with a git host to read repository files from")
+	}
+	p, _ := reg.Get(hosts[0])
+	gp, ok := p.(plugin.GitHostPlugin)
+	if !ok {
+		return nil, fmt.Errorf("config: plugin %q has no file reader", hosts[0])
+	}
+	return gp.GitFiles(plugin.PluginDeps{Clock: sys.NewClock(), Logger: slog.Default()}, nodeDecoder(hosts[0], cfg.Plugins[hosts[0]]))
+}

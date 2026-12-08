@@ -138,7 +138,7 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 	require.NoError(t, lis.Close())
 	f.base = "http://" + addr
 
-	defs := map[string]string{"flow.yaml": flowWorkflow, "hello.yaml": helloWorkflow, "final.yaml": finalWorkflow, "projects.yaml": "ABC: [org/api]\n",
+	defs := map[string]string{"flow.yaml": flowWorkflow, "hello.yaml": helloWorkflow, "final.yaml": finalWorkflow,
 		"parked.yaml": parkedWorkflow, "fanout.yaml": fanoutWorkflow, "slow.yaml": slowWorkflow,
 		"interruptible.yaml": interruptibleWorkflow, "stages.yaml": stagesWorkflow}
 	for k, v := range extra {
@@ -153,9 +153,10 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 workflows_dir: defs
 listen: { http: %q }
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
-github: { api_url: %q, token_env: GH_TOKEN, %swebhook_secret_env: GH_SECRET, repos: [org/api] }
-jira: { base_url: %q, email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, %swebhook_token_env: JIRA_HOOK, jql: "project = ABC" }
-`, addr, f.gh.Server().URL, ghBot, f.jira.Server().URL, jiraBot)
+plugins:
+  jira: { base_url: %q, email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, %swebhook_token_env: JIRA_HOOK, jql: "project = ABC", projects: { ABC: [org/api] } }
+  github: { api_url: %q, token_env: GH_TOKEN, %swebhook_secret_env: GH_SECRET, repos: [org/api] }
+`, addr, f.jira.Server().URL, jiraBot, f.gh.Server().URL, ghBot)
 	require.NoError(t, os.WriteFile(dev.orcYAML, []byte(cfg), 0o600))
 	cpCfg, err := loadCPConfig(dev.orcYAML)
 	require.NoError(t, err)

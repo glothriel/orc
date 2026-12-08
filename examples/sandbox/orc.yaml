@@ -6,10 +6,11 @@ workflows_dir: workflows
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
 edges:
   - { id: local, token_env: ORC_EDGE_TOKEN }
-github:
-  token_env: GITHUB_TOKEN
-  repos: [PiwikPRO/orc]
-  poll_interval: 10m
+plugins:
+  github:
+    token_env: GITHUB_TOKEN
+    repos: [PiwikPRO/orc]
+    poll_interval: 10m
 egress:
   anthropic:
     url: https://api.anthropic.com

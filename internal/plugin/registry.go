@@ -1,0 +1,172 @@
+package plugin
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+
+	"orc/internal/core"
+)
+
+// reserved reports the names core owns; a plugin may not take one.
+func reserved(name string) bool {
+	return name == "chat" || name == "git" || name == "repos"
+}
+
+// Registry holds the registered plugins by name.
+type Registry struct {
+	mu      sync.RWMutex
+	plugins map[string]Plugin
+}
+
+// NewRegistry returns an empty registry.
+func NewRegistry() *Registry {
+	return &Registry{plugins: map[string]Plugin{}}
+}
+
+// Add registers p. The name must be non-empty, not a core name and unique.
+func (r *Registry) Add(p Plugin) error {
+	name := p.Name()
+	if name == "" {
+		return fmt.Errorf("plugin: empty name: %w", core.ErrInvalidWorkflow)
+	}
+	if reserved(name) {
+		return fmt.Errorf("plugin %q: name is reserved by core", name)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.plugins[name]; ok {
+		return fmt.Errorf("plugin %q: %w", name, core.ErrAlreadyExists)
+	}
+	r.plugins[name] = p
+	return nil
+}
+
+// Get returns the plugin of a name.
+func (r *Registry) Get(name string) (Plugin, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.plugins[name]
+	return p, ok
+}
+
+// Names returns the registered names, sorted.
+func (r *Registry) Names() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	names := make([]string, 0, len(r.plugins))
+	for n := range r.plugins {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Check reports the first thing c contributes outside the plugin's name,
+// and an invalid UI entry. It returns a Contribution whose source and
+// differ are wrapped to enforce the name at run time.
+func Check(name string, c Contribution) (Contribution, error) {
+	if (c.Source == nil) != (c.Differ == nil) {
+		return c, fmt.Errorf("plugin %q: source and differ are contributed together", name)
+	}
+	for t := range c.NodeTypes {
+		if !strings.HasPrefix(t, name+".") {
+			return c, fmt.Errorf("plugin %q: node type %q must start with %q", name, t, name+".")
+		}
+	}
+	for k := range c.EgressKinds {
+		if !strings.HasPrefix(k, name+":") {
+			return c, fmt.Errorf("plugin %q: egress kind %q must start with %q", name, k, name+":")
+		}
+	}
+	for _, e := range c.UI {
+		if e.System != name {
+			return c, fmt.Errorf("plugin %q: ui system %q must equal the plugin name", name, e.System)
+		}
+		if err := core.ValidateUIEntry(e); err != nil {
+			return c, fmt.Errorf("plugin %q: %w", name, err)
+		}
+	}
+	if c.Source != nil {
+		c.Source = &namedSource{name: name, inner: c.Source}
+		c.Differ = &namedDiffer{name: name, inner: c.Differ}
+	}
+	return c, nil
+}
+
+// Build builds the named plugin and checks its contribution (see Check);
+// the plugin is built with deps and cfg.
+func (r *Registry) Build(name string, deps PluginDeps, cfg Decoder) (Contribution, error) {
+	p, ok := r.Get(name)
+	if !ok {
+		return Contribution{}, fmt.Errorf("plugin %q: %w", name, core.ErrNotFound)
+	}
+	c, err := p.Build(deps, cfg)
+	if err != nil {
+		return Contribution{}, err
+	}
+	return Check(name, c)
+}
+
+// namedSource errors on an EntityRef of another source.
+type namedSource struct {
+	name  string
+	inner core.Source
+}
+
+func (s *namedSource) check(refs []core.EntityRef) error {
+	for _, ref := range refs {
+		if ref.Source != s.name {
+			return fmt.Errorf("plugin %q: source returned an entity of source %q", s.name, ref.Source)
+		}
+	}
+	return nil
+}
+
+func (s *namedSource) Changed(ctx context.Context, since core.PollCursor) ([]core.EntityRef, core.PollCursor, error) {
+	refs, cur, err := s.inner.Changed(ctx, since)
+	if err != nil {
+		return nil, cur, err
+	}
+	return refs, cur, s.check(refs)
+}
+
+func (s *namedSource) Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
+	refs, err := s.inner.Webhook(ctx, headers, body)
+	if err != nil {
+		return nil, err
+	}
+	return refs, s.check(refs)
+}
+
+func (s *namedSource) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnapshot, error) {
+	snap, err := s.inner.Fetch(ctx, ref)
+	if err != nil {
+		return snap, err
+	}
+	if err := s.check([]core.EntityRef{snap.Ref}); err != nil {
+		return core.EntitySnapshot{}, err
+	}
+	return snap, nil
+}
+
+// namedDiffer errors on an event whose subject lacks the plugin's prefix.
+type namedDiffer struct {
+	name  string
+	inner core.Differ
+}
+
+func (d *namedDiffer) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
+	evs, err := d.inner.Diff(prev, cur)
+	if err != nil {
+		return nil, err
+	}
+	for _, ev := range evs {
+		if !strings.HasPrefix(ev.Subject, d.name+":") {
+			return nil, fmt.Errorf("plugin %q: differ emitted event %q with subject %q outside %q", d.name, ev.Type, ev.Subject, d.name+":")
+		}
+	}
+	return evs, nil
+}

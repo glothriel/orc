@@ -17,12 +17,12 @@ import (
 	"orc/internal/dsl"
 	durabledbos "orc/internal/durable/dbos"
 	"orc/internal/edge"
-	"orc/internal/edge/capabilities"
 	"orc/internal/edge/handlers"
 	"orc/internal/edge/workspace"
 	"orc/internal/engine"
 	"orc/internal/events"
 	"orc/internal/expr"
+	"orc/internal/plugin"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
 	"orc/internal/transport/inproc"
@@ -39,6 +39,7 @@ type system struct {
 	chats    *cp.ChatService
 	types    *core.Registry[core.NodeType]
 	linkers  []core.SubjectLinker
+	ui       []core.UIEntry
 	eval     core.Evaluator
 	clock    core.Clock
 	events   *eventsRuntime
@@ -117,7 +118,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
 	s.hub, s.registry, s.clock, s.eval = hub, registry, clock, eval
 
-	ints, err := newIntegrations(cpCfg, clock)
+	ints, err := newIntegrations(cpCfg, clock, central)
 	if err != nil {
 		return nil, err
 	}
@@ -127,17 +128,22 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
-	types, err := newNodeTypes(deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira, slack: ints.slack})
+	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, plugins: ints.pluginTypes, files: ints.gitFiles()}
+	if pc := projectCatalog(ints.built); pc != nil && nd.files != nil {
+		nd.catalog, nd.repos, nd.project = true, pc.Repos, pc.Project
+	}
+	types, err := newNodeTypes(nd)
 	if err != nil {
 		return nil, err
 	}
-	s.types, s.linkers = types, ints.linkers
-	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, eval, db.Workflows())
+	s.types, s.linkers, s.ui = types, ints.linkers, pluginUI(ints.built)
+	hint := unknownTypeHint(newPluginRegistry(), cpCfg.Plugins)
+	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, eval, db.Workflows())
 	if err != nil {
 		return nil, err
 	}
-	ensureLabels(ctx, ints, defs, logger)
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
+	ints.onWorkflows(ctx, defs)
+	eng := engine.New(engine.Deps{Types: types, UnknownTypeHint: hint, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
 		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results, pub.NodeRuns(db.NodeRuns())), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
@@ -240,8 +246,8 @@ func (s *system) close() {
 
 // loadWorkflows validates the workflows directory and stores every
 // workflow.
-func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
-	defs, probs, err := dsl.NewLoader(types, eval).LoadDir(dir)
+func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], hint func(string) string, eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
+	defs, probs, err := dsl.NewLoader(types, eval).WithUnknownTypeHint(hint).LoadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("workflows: %w", err)
 	}
@@ -260,44 +266,18 @@ func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeT
 	return defs, nil
 }
 
-// labelEnsurer installs labels in repositories.
-type labelEnsurer interface {
-	Ensure(ctx context.Context, names []string) error
-}
-
-// ensureLabels installs the union of the labels of defs in the GitHub
-// repositories; a failure is a warning, startup continues.
-func ensureLabels(ctx context.Context, ints *integrations, defs []core.Workflow, logger *slog.Logger) {
-	if ints.github == nil || ints.github.labels == nil {
-		return
-	}
-	ensureLabelsWith(ctx, ints.github.labels, defs, logger)
-}
-
-func ensureLabelsWith(ctx context.Context, l labelEnsurer, defs []core.Workflow, logger *slog.Logger) {
-	seen := map[string]bool{}
-	var names []string
-	for _, d := range defs {
-		for _, n := range d.Labels {
-			if !seen[n] {
-				seen[n] = true
-				names = append(names, n)
-			}
-		}
-	}
-	if len(names) == 0 {
-		return
-	}
-	if err := l.Ensure(ctx, names); err != nil {
-		logger.Warn("installing labels failed", "err", err)
-	}
-}
-
-// capabilityRegistry are the capabilities an agent node can grant, by name.
+// capabilityRegistry are the capabilities an agent node can grant, by name:
+// those of the bundled plugins.
 func capabilityRegistry(egress core.EgressTunnel) map[string]core.Capability {
 	reg := map[string]core.Capability{}
-	for _, c := range []core.Capability{capabilities.CILogs{Tunnel: egress}} {
-		reg[c.Name()] = c
+	for _, p := range bundledPlugins() {
+		ep, ok := p.(plugin.EdgePlugin)
+		if !ok {
+			continue
+		}
+		for _, c := range ep.Capabilities(egress) {
+			reg[c.Name()] = c
+		}
 	}
 	return reg
 }

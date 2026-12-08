@@ -155,7 +155,7 @@ func TestValidate(t *testing.T) {
 
 func TestWorkspaceOnlyOnEdgeTypes(t *testing.T) {
 	ws := map[string]any{"repo": "org/api"}
-	for _, typ := range []core.NodeType{nodes.NewEnd(), nodes.NewWait(), nodes.NewJiraComment(nil), nodes.NewReposCatalog(nil, nil, nil), nodes.NewGitHubComment(nil), nodes.NewGitHubMerge(nil, nil, nil, nil)} {
+	for _, typ := range []core.NodeType{nodes.NewEnd(), nodes.NewWait(), nodes.NewJiraComment(nil), nodes.NewReposCatalog(nil, nil, nil, nil, nil), nodes.NewGitHubComment(nil), nodes.NewGitHubMerge(nil, nil, nil, nil)} {
 		s := spec("x", map[string]any{"event": []any{map[string]any{"type": "e"}}, "body": "b", "target": "t", "pr": "1"})
 		s.Workspace = ws
 		require.Contains(t, messages(typ.Validate(s, vc(t))), `node "n": type x does not accept workspace`)
@@ -195,7 +195,7 @@ func TestPorts(t *testing.T) {
 		{"github.comment", nodes.NewGitHubComment(nil), spec("x", nil), []string{"done", "failed"}},
 		{"github.merge", nodes.NewGitHubMerge(nil, nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
 		{"jira.comment", nodes.NewJiraComment(nil), spec("x", nil), []string{"done", "failed"}},
-		{"repos.catalog", nodes.NewReposCatalog(nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
+		{"repos.catalog", nodes.NewReposCatalog(nil, nil, nil, nil, nil), spec("x", nil), []string{"done", "failed"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

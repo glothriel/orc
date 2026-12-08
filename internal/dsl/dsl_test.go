@@ -26,7 +26,7 @@ func registry(t *testing.T) *core.Registry[core.NodeType] {
 		"check": nodes.NewCheck(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(),
 		"github.pr": nodes.NewGitHubPR(nil, nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil), "github.labels": nodes.NewGitHubLabels(nil),
 		"github.merge": nodes.NewGitHubMerge(nil, nil, nil, nil), "github.close": nodes.NewGitHubClose(nil), "github.branch.delete": nodes.NewGitHubBranchDelete(nil), "jira.comment": nodes.NewJiraComment(nil),
-		"repos.catalog": nodes.NewReposCatalog(nil, nil, nil),
+		"repos.catalog": nodes.NewReposCatalog(nil, nil, nil, nil, nil),
 	} {
 		require.NoError(t, reg.Register(name, typ))
 	}
@@ -55,7 +55,6 @@ func TestValidTestdata(t *testing.T) {
 		names[i] = d.Name
 		require.Len(t, d.Hash, 64)
 		require.NotEmpty(t, d.Files["lib/plan.js"])
-		require.Equal(t, []string{"org/api", "org/web"}, d.Projects["ABC"])
 		if d.Name == "parent" {
 			require.Equal(t, "{{input.subject}}", d.Title)
 		}

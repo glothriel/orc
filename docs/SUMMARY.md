@@ -16,6 +16,7 @@
 - [GitHub](integrations/github.md)
 - [Jira](integrations/jira.md)
 - [Slack](integrations/slack.md)
+- [Plugins](plugins.md)
 - [Model providers](integrations/models.md)
 
 # Writing workflows

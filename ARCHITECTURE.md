@@ -82,7 +82,7 @@ use fakes from `*/memory` or the `fake` packages.
 ## 2. Workflows
 
 A workflow is one YAML file in the workflows directory, next to
-`prompts/`, `schemas/`, `lib/` and `projects.yaml`. Its hash covers the YAML
+`prompts/`, `schemas/` and `lib/`. Its hash covers the YAML
 and all of these files; a running workflow run stays pinned to the hash it
 started with.
 
@@ -110,7 +110,7 @@ What matters for the design:
 - A workflow may list the GitHub labels it uses in a top-level `labels:`
   key (a list of non-empty strings). When the control plane loads the
   workflows it creates the union of these labels, with a colour derived
-  from the name, in the `github.repos` repositories (`org/*` expands to the
+  from the name, in the `plugins.github.repos` repositories (`org/*` expands to the
   organization's repositories). Existing labels are left as they are; a
   failure is logged as a warning and startup continues.
 - A repository's manifest is optional: a repository without it has the empty
@@ -368,7 +368,7 @@ Events raised inside orc for one workflow run are **directed**: `Event.WorkflowR
 names the workflow run, only its waits can receive the event, and it starts no
 workflow run through a trigger. `chat.feedback` (section 7) is one.
 
-`github.repos` in `orc.yaml` takes repositories or `org/*`: the poller
+`plugins.github.repos` in `orc.yaml` takes repositories or `org/*`: the poller
 searches each organization once (`org:X`), webhooks (one organization
 webhook is enough) are accepted from every matching repository, and a
 GitHub App finds its installation through the first entry (the
@@ -419,6 +419,7 @@ schema), terminates and interrupts them. Server-sent events push changes: `workf
 | `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |
 | `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
 | `GET /api/edges` | edges, connected or not |
+| `GET /api/plugins/ui` | plugin UI metadata: `version` and `links` (system, kind, label, icon path data) |
 | `POST /api/workflow-runs/{id}/chats` `{node, number}` | open a side chat on an `agent` node run |
 | `GET /api/workflow-runs/{id}/chats`, `GET /api/chats` | chats of a workflow run, all chats (newest change first) |
 | `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback` |
@@ -555,8 +556,11 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   the tunnel; the edge vouches for it, sandbox tokens never reach the CP.
 - **Upstreams** (`cp.Upstream`): `http` sets one credential header
   (API key or bearer token); `git` allows only smart HTTP of the allowed
-  repositories (`github.repos` by default) with the github section's
-  token (PAT or App installation token) as basic auth. Fetching needs
+  repositories (the repos of the git host, `plugins.github.repos`, by default)
+  with the git host's token (PAT or App installation token) as basic auth; a
+  `git` entry names its plugin in `git_host` (default: the only git host), and
+  the CP's branch delete guard derives from the resolved `git` entries.
+  Plugins add kinds named `<plugin>:<kind>` (`github:actions`). Fetching needs
   nothing more. A push (`git-receive-pack`, and its `info/refs`) needs an
   access that may push to the repository; the CP reads the ref update
   commands at the start of the body and refuses the whole push unless

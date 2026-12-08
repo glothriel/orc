@@ -1,72 +1,76 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"orc/internal/sys"
 )
 
-func TestSlackConfigWiring(t *testing.T) {
+func TestSlackPluginWiring(t *testing.T) {
 	clock := sys.NewClock()
-	t.Run("without the section nothing is registered", func(t *testing.T) {
-		ints, err := newIntegrations(cpConfig{}, clock)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ints.slack != nil || len(ints.sources.Names()) != 0 || len(ints.linkers) != 0 {
-			t.Fatalf("slack registered without a section: %+v", ints)
-		}
-		d := newDeps()
-		d.slack = ints.slack
+	slackNodeTypes := func(t *testing.T, d deps) bool {
 		types, err := newNodeTypes(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := types.Get("slack.reply"); ok {
-			t.Fatal("slack.reply registered without a section")
-		}
+		require.NoError(t, err)
+		_, ok := types.Get("slack.reply")
+		_, ok2 := types.Get("slack.create_thread")
+		require.Equal(t, ok, ok2)
+		return ok
+	}
+	t.Run("without the section nothing is registered", func(t *testing.T) {
+		ints, err := newIntegrations(cpConfig{}, clock, nil)
+		require.NoError(t, err)
+		require.Empty(t, ints.sources.Names())
+		require.Empty(t, ints.linkers)
+		require.False(t, slackNodeTypes(t, deps{plugins: ints.pluginTypes}))
 	})
 	t.Run("missing env", func(t *testing.T) {
 		t.Setenv("SLACK_TOK", "")
 		t.Setenv("SLACK_SECRET", "s")
-		cfg := cpConfig{Slack: &slackConfig{BotTokenEnv: "SLACK_TOK", SigningSecretEnv: "SLACK_SECRET"}}
-		if _, err := newIntegrations(cfg, clock); err == nil {
-			t.Fatal("want an error for an unset bot token variable")
-		}
-		cfg.Slack.BotTokenEnv = ""
-		if _, err := newIntegrations(cfg, clock); err == nil {
-			t.Fatal("want an error for a missing bot_token_env")
-		}
+		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token_env": "SLACK_TOK", "signing_secret_env": "SLACK_SECRET"}}}
+		_, err := newIntegrations(cfg, clock, nil)
+		require.ErrorContains(t, err, "plugins.slack.bot_token_env")
+		cfg.Plugins["slack"] = map[string]any{"signing_secret_env": "SLACK_SECRET"}
+		_, err = newIntegrations(cfg, clock, nil)
+		require.ErrorContains(t, err, "plugins.slack.bot_token_env is required")
+	})
+	t.Run("unknown key", func(t *testing.T) {
+		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"nope": 1}}}
+		_, err := newIntegrations(cfg, clock, nil)
+		require.ErrorContains(t, err, "plugins.slack")
 	})
 	t.Run("with the section", func(t *testing.T) {
 		t.Setenv("SLACK_TOK", "xoxb-1")
 		t.Setenv("SLACK_SECRET", "s")
-		cfg := cpConfig{Slack: &slackConfig{BotTokenEnv: "SLACK_TOK", SigningSecretEnv: "SLACK_SECRET"}}
-		ints, err := newIntegrations(cfg, clock)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := ints.sources.Get("slack"); !ok {
-			t.Fatal("source not registered")
-		}
-		if _, ok := ints.differs.Get("slack"); !ok {
-			t.Fatal("differ not registered")
-		}
-		if len(ints.linkers) != 1 || ints.slack == nil {
-			t.Fatal("linker or deps missing")
-		}
-		d := newDeps()
-		d.slack = ints.slack
-		types, err := newNodeTypes(d)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := types.Get("slack.reply"); !ok {
-			t.Fatal("slack.reply not registered")
-		}
+		cfg := cpConfig{Plugins: map[string]any{"slack": map[string]any{"bot_token_env": "SLACK_TOK", "signing_secret_env": "SLACK_SECRET"}}}
+		ints, err := newIntegrations(cfg, clock, nil)
+		require.NoError(t, err)
+		_, ok := ints.sources.Get("slack")
+		require.True(t, ok)
+		_, ok = ints.differs.Get("slack")
+		require.True(t, ok)
+		require.Len(t, ints.linkers, 1)
+		require.True(t, slackNodeTypes(t, deps{plugins: ints.pluginTypes}))
 		rt := newEventsRuntime(nil, nil, nil, ints, nil, nil, clock, nil)
-		if len(rt.pollers) != 0 {
-			t.Fatalf("pollers = %d, want none for Slack", len(rt.pollers))
-		}
+		require.Empty(t, rt.pollers, "Slack has no poller")
 	})
+}
+
+func TestPluginConfigFile(t *testing.T) {
+	dir := t.TempDir()
+	write := func(body string) string {
+		p := filepath.Join(dir, "orc.yaml")
+		require.NoError(t, os.WriteFile(p, []byte("workflows_dir: d\n"+body), 0o600))
+		return p
+	}
+	_, err := loadCPConfig(write("slack: { bot_token_env: X }\n"))
+	require.ErrorContains(t, err, "slack", "top-level slack is a config error")
+	_, err = loadCPConfig(write("plugins:\n  nope: {}\n"))
+	require.ErrorContains(t, err, `unknown plugin "nope"`)
+	require.ErrorContains(t, err, "slack", "lists the bundled names")
+	_, err = loadCPConfig(write("plugins:\n  slack: { bot_token_env: X }\n"))
+	require.NoError(t, err)
 }
