@@ -136,7 +136,7 @@ func (r *run) workflowRun() core.WorkflowRun {
 	now := r.e.d.Clock.Now()
 	return core.WorkflowRun{
 		ID: r.in.WorkflowRunID, WorkflowName: r.def.Name, WorkflowHash: r.in.WorkflowHash,
-		ParentID: r.in.ParentID, ParentNode: r.in.ParentNode, Key: r.in.Key,
+		ParentID: r.in.ParentID, ParentNode: r.in.ParentNode, Key: r.in.Key, SandboxRunID: r.in.SandboxRunID,
 		Subject: r.in.Subject, Input: r.in.Input, Status: core.WorkflowRunRunning,
 		CreatedAt: now, UpdatedAt: now,
 	}

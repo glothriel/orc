@@ -15,6 +15,18 @@ type RunInput struct {
 	// workflow run (a trigger), consumed from its start: none of its waits
 	// takes it.
 	TriggerKey string `json:",omitempty"`
+	// SandboxRunID is the sandbox owner: the workflow run whose ID names the
+	// sandbox this workflow run's jobs run in. Empty means the run itself.
+	SandboxRunID string `json:",omitempty"`
+}
+
+// SandboxOwner returns the ID of the workflow run that owns the sandbox of
+// this workflow run: SandboxRunID, else the run itself.
+func (in RunInput) SandboxOwner() string {
+	if in.SandboxRunID != "" {
+		return in.SandboxRunID
+	}
+	return in.WorkflowRunID
 }
 
 // WorkflowRunStatus is the closed set of workflow run statuses.
@@ -49,9 +61,20 @@ type WorkflowRun struct {
 	Error        string
 	// Archived hides a finished root (and its descendants) from the default
 	// list; it is set by the archive service.
-	Archived  bool `json:",omitempty"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Archived bool `json:",omitempty"`
+	// SandboxRunID is the sandbox owner; empty means the run itself.
+	SandboxRunID string `json:",omitempty"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// SandboxOwner returns the ID of the workflow run that owns the sandbox of
+// this workflow run: SandboxRunID, else the run itself.
+func (r WorkflowRun) SandboxOwner() string {
+	if r.SandboxRunID != "" {
+		return r.SandboxRunID
+	}
+	return r.ID
 }
 
 // WorkflowRunEnd describes how a workflow run finished.
