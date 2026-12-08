@@ -1,6 +1,6 @@
-// Package bw is the bw plugin: a secret store over the local server of the
-// Bitwarden CLI (`bw serve`), with refs bw:<item>/<field>.
-package bw
+// Package bwserve is the bwserve plugin: a secret store over the local server of the
+// Bitwarden CLI (`bw serve`), with refs bwserve:<item>/<field>.
+package bwserve
 
 import (
 	"context"
@@ -14,18 +14,19 @@ import (
 	"syscall"
 	"time"
 
+	"orc/internal/bwitem"
 	"orc/internal/core"
 	"orc/internal/plugin"
 	"orc/internal/secret"
 )
 
 // Name is the plugin's name.
-const Name = "bw"
+const Name = "bwserve"
 
 // DefaultURL is where `bw serve` listens by default.
 const DefaultURL = "http://127.0.0.1:8087"
 
-// PluginConfig is the plugins.bw section of orc.yaml. There is no token:
+// PluginConfig is the plugins.bwserve section of orc.yaml. There is no token:
 // `bw serve` has no authentication of its own.
 type PluginConfig struct {
 	// URL of `bw serve` (default DefaultURL).
@@ -35,15 +36,15 @@ type PluginConfig struct {
 	CacheTTL string `yaml:"cache_ttl"`
 }
 
-type bwPlugin struct{}
+type bwservePlugin struct{}
 
-// Plugin returns the bw plugin.
-func Plugin() plugin.Plugin { return bwPlugin{} }
+// Plugin returns the bwserve plugin.
+func Plugin() plugin.Plugin { return bwservePlugin{} }
 
-func (bwPlugin) Name() string { return Name }
+func (bwservePlugin) Name() string { return Name }
 
 // Offline contributes nothing but the store flag, without clients.
-func (bwPlugin) Offline() plugin.Contribution {
+func (bwservePlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{HasSecretStore: true}
 }
 
@@ -57,19 +58,19 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 	}
 	u, err := url.Parse(c.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return c, 0, fmt.Errorf("config: plugins.bw.url: %q is not an http(s) URL", c.URL)
+		return c, 0, fmt.Errorf("config: plugins.bwserve.url: %q is not an http(s) URL", c.URL)
 	}
 	var ttl time.Duration
 	if c.CacheTTL != "" {
 		if ttl, err = time.ParseDuration(c.CacheTTL); err != nil || ttl <= 0 {
-			return c, 0, fmt.Errorf("config: plugins.bw.cache_ttl: %q is not a positive duration", c.CacheTTL)
+			return c, 0, fmt.Errorf("config: plugins.bwserve.cache_ttl: %q is not a positive duration", c.CacheTTL)
 		}
 	}
 	return c, ttl, nil
 }
 
 // Check decodes the config strictly.
-func (bwPlugin) Check(dec plugin.Decoder, _ *secret.Checker) error {
+func (bwservePlugin) Check(dec plugin.Decoder, _ *secret.Checker) error {
 	_, _, err := checkConfig(dec)
 	return err
 }
@@ -195,26 +196,12 @@ func (s *Store) sync(ctx context.Context) error {
 	}
 }
 
-type item struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Notes string `json:"notes"`
-	Login struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	} `json:"login"`
-	Fields []struct {
-		Name  string `json:"name"`
-		Value string `json:"value"`
-	} `json:"fields"`
-}
-
 // findItem looks key up as an item id, then as an exact item name.
-func (s *Store) findItem(ctx context.Context, key string) (*item, error) {
+func (s *Store) findItem(ctx context.Context, key string) (*bwitem.Item, error) {
 	if data, ok, err := s.call(ctx, http.MethodGet, "/object/item/"+url.PathEscape(key)); err != nil {
 		return nil, err
 	} else if ok {
-		var it item
+		var it bwitem.Item
 		if json.Unmarshal(data, &it) == nil && it.ID != "" {
 			return &it, nil
 		}
@@ -224,35 +211,22 @@ func (s *Store) findItem(ctx context.Context, key string) (*item, error) {
 		return nil, err
 	}
 	var list struct {
-		Data []item `json:"data"`
+		Data []bwitem.Item `json:"data"`
 	}
 	if !ok || json.Unmarshal(data, &list) != nil {
 		return nil, fmt.Errorf("bw serve at %s: unreadable item list", s.base)
 	}
-	var match []item
-	for _, it := range list.Data {
-		if it.Name == key {
-			match = append(match, it)
-		}
-	}
-	switch len(match) {
-	case 0:
-		return nil, errors.New("no item with that id or name")
-	case 1:
-		return &match[0], nil
-	}
-	return nil, fmt.Errorf("%d items have that name", len(match))
+	return bwitem.PickByName(list.Data, key)
 }
 
 // Get reads <item>/<field>. The item name may contain "/": the split is at
 // the last one.
 func (s *Store) Get(ctx context.Context, key string) (string, error) {
-	ref := "bw:" + key
-	i := strings.LastIndex(key, "/")
-	if i <= 0 || i == len(key)-1 {
-		return "", fmt.Errorf("%s: want bw:<item>/<field>", ref)
+	ref := Name + ":" + key
+	name, field, err := bwitem.ParseKey(ref, key)
+	if err != nil {
+		return "", err
 	}
-	name, field := key[:i], key[i+1:]
 	if err := s.checkUnlocked(ctx); err != nil {
 		return "", fmt.Errorf("%s: %w", ref, err)
 	}
@@ -263,47 +237,17 @@ func (s *Store) Get(ctx context.Context, key string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", ref, err)
 	}
-	var v string
-	switch field {
-	case "username":
-		v = it.Login.Username
-	case "password":
-		v = it.Login.Password
-	case "notes":
-		v = it.Notes
-	case "totp":
+	return it.Value(ref, field, func() (string, bool, error) {
 		data, ok, err := s.call(ctx, http.MethodGet, "/object/totp/"+url.PathEscape(it.ID))
-		var code string
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", ref, err)
+		if err != nil || !ok {
+			return "", false, err
 		}
-		if ok {
-			code = stringData(data)
-		}
-		if !ok || code == "" {
-			return "", fmt.Errorf("%s: the item has no totp", ref)
-		}
-		return code, nil
-	default:
-		found := false
-		for _, f := range it.Fields {
-			if f.Name == field {
-				v, found = f.Value, true
-				break
-			}
-		}
-		if !found {
-			return "", fmt.Errorf("%s: the item has no field %q", ref, field)
-		}
-	}
-	if v == "" {
-		return "", fmt.Errorf("%s: the field is empty", ref)
-	}
-	return v, nil
+		return stringData(data), true, nil
+	})
 }
 
-// Build contributes the bw store.
-func (bwPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Contribution, error) {
+// Build contributes the bwserve store.
+func (bwservePlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Contribution, error) {
 	c, ttl, err := checkConfig(dec)
 	if err != nil {
 		return plugin.Contribution{}, err

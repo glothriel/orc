@@ -157,7 +157,7 @@ func TestCheck(t *testing.T) {
 	require.NoError(t, Plugin().Check(yamlDecoder("{token: 'env:X'}"), refs))
 	require.NoError(t, Plugin().Check(yamlDecoder("{token: 'env:X', url: 'http://c:8080', cache_ttl: 0s}"), refs))
 	require.Error(t, Plugin().Check(yamlDecoder("{token: 'env:X', extra: 1}"), refs))
-	require.Error(t, Plugin().Check(yamlDecoder("{token: 'bw:abc'}"), refs))
+	require.Error(t, Plugin().Check(yamlDecoder("{token: 'bwserve:abc'}"), refs))
 	require.Error(t, Plugin().Check(yamlDecoder("{token: X}"), refs))
 	require.Error(t, Plugin().Check(yamlDecoder("{}"), refs))
 	require.Error(t, Plugin().Check(yamlDecoder("{token: 'env:X', cache_ttl: soon}"), refs))

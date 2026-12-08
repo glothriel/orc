@@ -60,7 +60,7 @@ func TestParseEnv(t *testing.T) {
 	if n, err := secret.ParseEnv("env:X"); err != nil || n != "X" {
 		t.Fatal(n, err)
 	}
-	for _, in := range []string{"X", "bw:x", "env:"} {
+	for _, in := range []string{"X", "bwserve:x", "env:"} {
 		if _, err := secret.ParseEnv(in); err == nil {
 			t.Errorf("ParseEnv(%q) accepted", in)
 		}
@@ -201,18 +201,18 @@ func TestResolveContextCancel(t *testing.T) {
 }
 
 func TestChecker(t *testing.T) {
-	c := secret.NewChecker([]string{"op", "bw"}, []string{"op"})
+	c := secret.NewChecker([]string{"op", "bwserve"}, []string{"op"})
 	for _, ok := range []string{"env:A", "op:v/i/f"} {
 		if err := c.Check(ok); err != nil {
 			t.Errorf("Check(%q): %v", ok, err)
 		}
 	}
 	for ref, want := range map[string]string{
-		"NAME":  "bare name",
-		"x:k":   "env, bw, op",
-		"bw:id": "plugins.bw",
-		"env:":  "empty key",
-		"":      "bare name",
+		"NAME":       "bare name",
+		"x:k":        "env, bwserve, op",
+		"bwserve:id": "plugins.bwserve",
+		"env:":       "empty key",
+		"":           "bare name",
 	} {
 		err := c.Check(ref)
 		if err == nil || !strings.Contains(err.Error(), want) {
