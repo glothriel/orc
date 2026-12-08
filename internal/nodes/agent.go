@@ -51,6 +51,7 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 		{name: "session", kind: kindString},
 		{name: "agent", kind: kindString},
 		{name: "commit", kind: kindString},
+		{name: "model", kind: kindString},
 		{name: "capabilities", kind: kindMap},
 	})
 	if caps, ok := spec.Attrs["capabilities"].(map[string]any); ok {
@@ -186,6 +187,9 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 		params["commit_message"] = c
 	} else {
 		raw["commit_message"] = fmt.Sprintf("%s#%d", x.Node, x.Number)
+	}
+	if m, ok := spec.Attrs["model"]; ok {
+		params["model"] = m
 	}
 	if s, ok := spec.Attrs["session"].(string); ok {
 		sessionID, edge, err := continuation(x, s)

@@ -45,6 +45,8 @@ type agentParams struct {
 	Verdicts      []string        `json:"verdicts"`
 	ResultSchema  json.RawMessage `json:"result_schema"`
 	CommitMessage string          `json:"commit_message"`
+	// Model is the model to set on the agent; empty keeps its default
+	Model string `json:"model"`
 	// OnLimit routes an agent limit to the port limit
 	OnLimit bool `json:"on_limit"`
 	// Capabilities maps a granted capability's name to its parameters
@@ -108,7 +110,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{}, fmt.Errorf("expect result: %w", err)
 	}
 	defer a.results.Forget(job.ID)
-	session, err := a.agent.Open(ctx, core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, MCP: []core.MCPServer{orcMCP(grant)}})
+	session, err := a.agent.Open(ctx, core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, Model: p.Model, MCP: []core.MCPServer{orcMCP(grant)}})
 	if err != nil {
 		return failed(err)
 	}

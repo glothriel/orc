@@ -68,6 +68,25 @@ func TestAgentHandler(t *testing.T) {
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
 	})
+	t.Run("model", func(t *testing.T) {
+		m := newAgentMocks(t)
+		sbs := newFakeSandboxes()
+		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+		m.results.EXPECT().Forget(gomock.Any())
+		withModel := job
+		withModel.Params = json.RawMessage(strings.Replace(agentJobParams, `"commit_message"`, `"model":"opus","commit_message"`, 1))
+		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, spec core.AgentSpec) (core.AgentSession, error) {
+			require.Equal(t, "opus", spec.Model)
+			return m.session, nil
+		})
+		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), m.sink).Return(nil)
+		m.results.EXPECT().Take(gomock.Any()).Return(core.AgentResult{Verdict: "approve"}, true)
+		m.session.EXPECT().ID().Return("s-1")
+		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
+		m.session.EXPECT().Close().Return(nil)
+		_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND").Handle(ctx, withModel, ws, m.sink)
+		require.NoError(t, err)
+	})
 	t.Run("no result", func(t *testing.T) {
 		m := newAgentMocks(t)
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
