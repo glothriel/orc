@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,12 +18,13 @@ import (
 // gitScript is the git push policy as a prepare script.
 const gitScript = `
 const repos = ["acme/app", "acme/lib"];
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const pushBranches = ["bot/", "release"];
 const m = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(req.path);
 if (!m) refuse(req.path + " is not a git smart HTTP path");
 const repo = m[1] + "/" + m[2];
-if (!repos.includes(repo.toLowerCase())) refuse("repository " + repo + " is not allowed");
-const canPush = access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
+if (!repos.some(r => same(r, repo))) refuse("repository " + repo + " is not allowed");
+const canPush = access.push.some(p => same(p.repo, repo));
 if (m[3] === "info/refs") {
   const svc = req.query.service;
   if (req.method !== "GET" || (svc !== "git-upload-pack" && svc !== "git-receive-pack")) refuse(req.method + " " + req.path);
@@ -36,7 +38,7 @@ if (m[3] === "info/refs") {
       const b = ref.slice("refs/heads/".length);
       if (!pushBranches.some(p => p === b || (p.endsWith("/") && b.startsWith(p) && b.length > p.length)))
         refuse("push to " + repo + ": branch " + b + " is not among the push branches");
-      if (!access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase() && p.branch === b))
+      if (!access.push.some(p => same(p.repo, repo) && p.branch === b))
         refuse("push to " + repo + ": branch " + b + " is not this access's");
     }
   }
@@ -100,6 +102,32 @@ func TestScriptGitPush(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, code)
 	require.Contains(t, body, "Content-Encoding")
 	require.Empty(t, got)
+}
+
+func TestScriptGitReposCase(t *testing.T) {
+	t.Setenv("TEST_GH_TOKEN", "gh-token")
+	for _, c := range []struct {
+		name, list, repo string
+		want             int
+	}{
+		{"mixed-case list, lower-case request", "Acme/API", "acme/api", http.StatusOK},
+		{"lower-case list, mixed-case request", "acme/api", "Acme/API", http.StatusOK},
+		{"unlisted repository", "Acme/API", "acme/other", http.StatusForbidden},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base, got := upstream(t)
+			body := strings.Replace(gitScript, `["acme/app", "acme/lib"]`, `["`+c.list+`"]`, 1)
+			e := cp.NewEgress(map[string]cp.Upstream{"git": scriptProxyAt(t, "git", body, nil, base)}, nil, nil)
+			code, out := call(t, e, "git", http.MethodGet, "/"+c.repo+"/info/refs?service=git-upload-pack", "", nil)
+			require.Equal(t, c.want, code, out)
+			if c.want == http.StatusOK {
+				<-got
+			} else {
+				require.Contains(t, out, "not allowed")
+				require.Empty(t, got)
+			}
+		})
+	}
 }
 
 func TestScriptFailures(t *testing.T) {
