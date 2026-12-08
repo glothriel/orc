@@ -126,7 +126,7 @@ func TestSplitConfigErrors(t *testing.T) {
 		{"cp token_env", []string{"cp", "--config", write("b.yaml", "workflows_dir: d\nedges: [{id: e1, token_env: X}]\n")}, "token_env"},
 		{"cp token bare name", []string{"cp", "--config", write("b2.yaml", "workflows_dir: d\nedges: [{id: e1, token: ORC_TEST_SET}]\n")}, "edges e1: token"},
 		{"cp token unconfigured store", []string{"cp", "--config", write("b3.yaml", "workflows_dir: d\nedges: [{id: e1, token: \"op:x\"}]\n")}, "edges e1: token"},
-		{"edge bw token", []string{"edge", "--config", write("b4.yaml", "id: e1\ncp: {addr: \"localhost:1\", token: \"bw:x\"}\n")}, "the edge has no stores"},
+		{"edge bwserve token", []string{"edge", "--config", write("b4.yaml", "id: e1\ncp: {addr: \"localhost:1\", token: \"bwserve:x\"}\n")}, "the edge has no stores"},
 		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "workflows_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token: \"env:ORC_TEST_SET\"}]\n")}, "grpc listen"},
 		{"edge without cp", []string{"edge", "--config", write("d.yaml", "id: e1\n")}, "cp.addr and cp.token are required"},
 		{"edge bad repo pattern", []string{"edge", "--config", write("f.yaml", "id: e1\nrepos: [\"org/a*\"]\n")}, `repos: repository "org/a*": expected org/name or org/*`},
@@ -385,7 +385,7 @@ func TestConfigChecksRefs(t *testing.T) {
 	require.ErrorContains(t, load("auth: { password: PW }\n"), "auth.password")
 	require.ErrorContains(t, load("auth: { password: \"vault:x\" }\n"), "unknown store")
 	require.ErrorContains(t, load("auth: { password: \"op:v/i/f\" }\n"), "plugins.op")
-	require.NoError(t, load("auth: { password: \"bw:id\" }\nplugins: { bw: { url: \"http://127.0.0.1:8087\" } }\n"))
+	require.NoError(t, load("auth: { password: \"bwserve:id\" }\nplugins: { bwserve: { url: \"http://127.0.0.1:8087\" } }\n"))
 	require.NoError(t, load("auth: { password: \"op:v/i/f\" }\nplugins: { op: {token: \"env:OPT\"} }\n"))
 	require.Error(t, load("auth: { password_env: PW }\n"))
 }
