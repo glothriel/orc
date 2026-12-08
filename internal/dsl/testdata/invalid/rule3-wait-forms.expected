@@ -1,4 +1,4 @@
-rule3-wait-forms.yaml:6: node "single": event must be a non-empty list: event: [{type: <event type>, match: {...}}, ...]
+rule3-wait-forms.yaml:6: node "single": event must be a list: event: [{type: <event type>, match: {...}}, ...]
 rule3-wait-forms.yaml:7: node "single": on.pr.merged: type wait has no port "pr.merged"
 rule3-wait-forms.yaml:11: node "shared": wait has no match: give each event its own, event: [{type: <event type>, match: {...}}, ...]
 rule3-wait-forms.yaml:12: node "shared": on.pr.merged: type wait has no port "pr.merged"

@@ -66,9 +66,14 @@ func TestValidate(t *testing.T) {
 		{"wait ok", nodes.NewWait(), spec("wait", map[string]any{"timeout": "30m", "event": []any{
 			map[string]any{"type": "a", "match": map[string]any{"pr": "x"}}, map[string]any{"type": "b"}}}), nil},
 		{"wait empty list", nodes.NewWait(), spec("wait", map[string]any{"event": []any{}}), []string{
-			`node "n": event must be a non-empty list: event: [{type: <event type>, match: {...}}, ...]`}},
+			`node "n": wait needs a non-empty event list or a timeout: event: [{type: <event type>, match: {...}}, ...]`}},
 		{"wait single string", nodes.NewWait(), spec("wait", map[string]any{"event": "a"}), []string{
-			`node "n": event must be a non-empty list: event: [{type: <event type>, match: {...}}, ...]`}},
+			`node "n": event must be a list: event: [{type: <event type>, match: {...}}, ...]`}},
+		{"wait timer only", nodes.NewWait(), spec("wait", map[string]any{"timeout": "1h"}), nil},
+		{"wait timer empty list", nodes.NewWait(), spec("wait", map[string]any{"timeout": "{{nodes.w.d}}", "event": []any{}}), nil},
+		{"wait neither", nodes.NewWait(), spec("wait", map[string]any{}), []string{
+			`node "n": wait needs a non-empty event list or a timeout: event: [{type: <event type>, match: {...}}, ...]`}},
+		{"wait templated timeout", nodes.NewWait(), spec("wait", map[string]any{"timeout": "{{x}}s"}), nil},
 		{"wait top-level match", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a"}}, "match": map[string]any{}}), []string{
 			`node "n": wait has no match: give each event its own, event: [{type: <event type>, match: {...}}, ...]`}},
 		{"wait bad entries", nodes.NewWait(), spec("wait", map[string]any{"event": []any{
@@ -228,6 +233,7 @@ func TestWaitExecute(t *testing.T) {
 		map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "org/a#1"}},
 		map[string]any{"type": "pr.closed"},
 	}, nil)
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), "2d").Return("2d", nil)
 	waiter := mocks.NewMockEventWaiter(ctrl)
 	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	since := started.Add(-time.Minute)
@@ -255,6 +261,45 @@ func TestWaitExecute(t *testing.T) {
 	ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("bad template"))
 	_, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": []any{map[string]any{"type": "e", "match": map[string]any{"x": "{{"}}}}))
 	require.ErrorContains(t, err, "bad template")
+}
+
+func TestWaitTimerExecute(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	d := mocks.NewMockDurable(ctrl)
+	passThrough(d)
+	ev := mocks.NewMockEvaluator(ctrl)
+	waiter := mocks.NewMockEventWaiter(ctrl)
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Number: 1, Prefix: "w#1", Durable: d, Eval: ev, Events: waiter}
+	timer := spec("wait", map[string]any{"timeout": "{{t}}"})
+
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), "{{t}}").Return("90m", nil)
+	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).DoAndReturn(func(_ context.Context, _ core.Durable, req core.WaitRequest) (core.WaitResult, error) {
+		require.Empty(t, req.Events)
+		require.Equal(t, 90*time.Minute, req.Timeout)
+		return core.WaitResult{TimedOut: true}, nil
+	})
+	out, err := nodes.NewWait().Execute(context.Background(), x, timer)
+	require.NoError(t, err)
+	require.Equal(t, nodes.PortTimeout, out.Port)
+
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), "{{t}}").Return("-5s", nil)
+	out, err = nodes.NewWait().Execute(context.Background(), x, timer)
+	require.NoError(t, err)
+	require.Equal(t, nodes.PortTimeout, out.Port, "a past timeout leaves at once, without waiting")
+
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), "{{t}}").Return("", nil)
+	_, err = nodes.NewWait().Execute(context.Background(), x, timer)
+	require.ErrorContains(t, err, "timeout is empty")
+
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), "{{t}}").Return("soon", nil)
+	_, err = nodes.NewWait().Execute(context.Background(), x, timer)
+	require.ErrorContains(t, err, `invalid duration "soon"`)
+
+	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).Return(core.WaitResult{Interrupted: true}, nil)
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), "{{t}}").Return("1h", nil)
+	out, err = nodes.NewWait().Execute(context.Background(), x, timer)
+	require.NoError(t, err)
+	require.Equal(t, core.PortInterrupted, out.Port)
 }
 
 func TestScriptExecute(t *testing.T) {
@@ -343,85 +388,8 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	require.ErrorContains(t, err, "host down")
 }
 
-func TestSleepValidate(t *testing.T) {
-	tests := []struct {
-		name  string
-		attrs map[string]any
-		want  []string
-	}{
-		{"until", map[string]any{"until": "{{ x }}"}, nil},
-		{"duration", map[string]any{"duration": "2h"}, nil},
-		{"neither", map[string]any{}, []string{`node "n": sleep needs exactly one of until and duration`}},
-		{"both", map[string]any{"until": "x", "duration": "1h"}, []string{`node "n": sleep needs exactly one of until and duration`}},
-		{"bad duration", map[string]any{"duration": "xd"}, []string{`node "n": attribute "duration" must be a duration (e.g. 30m, 14d)`}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, messages(nodes.NewSleep().Validate(spec("sleep", tt.attrs), vc(t))))
-		})
-	}
-	require.Equal(t, []string{"done"}, nodes.NewSleep().Ports(spec("sleep", nil)))
+func TestAgentLimitPorts(t *testing.T) {
 	limited := spec("agent", map[string]any{"prompt": "x"})
 	limited.On = map[string]string{"limit": "rest"}
 	require.Equal(t, []string{"done", "failed", "limit"}, nodes.NewAgent(nil).Ports(limited))
-}
-
-func TestSleepExecute(t *testing.T) {
-	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	run := func(t *testing.T, attrs map[string]any, rendered any, wantTimeout time.Duration, recvErr error, cancelled bool) (core.Outcome, error) {
-		ctrl := gomock.NewController(t)
-		d := mocks.NewMockDurable(ctrl)
-		passThrough(d)
-		ev := mocks.NewMockEvaluator(ctrl)
-		if rendered != nil {
-			ev.EXPECT().Render(gomock.Any(), gomock.Any(), attrs["until"]).Return(rendered, nil)
-		}
-		if wantTimeout > 0 {
-			d.EXPECT().Recv(gomock.Any(), "event:i/s/1", wantTimeout, gomock.Any()).
-				DoAndReturn(func(_ context.Context, _ string, _ time.Duration, out any) (bool, error) {
-					if cancelled {
-						return true, json.Unmarshal([]byte(`{"cancelled":true}`), out)
-					}
-					return false, recvErr
-				})
-		}
-		x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "s", Number: 1, Prefix: "s#1", StartedAt: started, Durable: d, Eval: ev}
-		return nodes.NewSleep().Execute(context.Background(), x, spec("sleep", attrs))
-	}
-	t.Run("future until", func(t *testing.T) {
-		out, err := run(t, map[string]any{"until": "{{u}}"}, "2026-01-01T01:00:00Z", time.Hour+30*time.Second, nil, false)
-		require.NoError(t, err)
-		require.Equal(t, "done", out.Port)
-		require.Equal(t, "2026-01-01T01:00:30Z", out.Output["until"])
-	})
-	t.Run("past until", func(t *testing.T) {
-		out, err := run(t, map[string]any{"until": "{{u}}"}, "2025-12-31T00:00:00Z", 0, nil, false)
-		require.NoError(t, err)
-		require.Equal(t, "done", out.Port)
-	})
-	t.Run("empty until", func(t *testing.T) {
-		_, err := run(t, map[string]any{"until": "{{u}}"}, "", 0, nil, false)
-		require.ErrorContains(t, err, "until is empty")
-	})
-	t.Run("bad until", func(t *testing.T) {
-		_, err := run(t, map[string]any{"until": "{{u}}"}, "soon", 0, nil, false)
-		require.ErrorContains(t, err, "RFC 3339")
-	})
-	t.Run("duration", func(t *testing.T) {
-		out, err := run(t, map[string]any{"duration": "90m"}, nil, 90*time.Minute, nil, false)
-		require.NoError(t, err)
-		require.Equal(t, "done", out.Port)
-		require.Equal(t, "2026-01-01T01:30:00Z", out.Output["until"])
-	})
-	t.Run("interrupt", func(t *testing.T) {
-		out, err := run(t, map[string]any{"duration": "1h"}, nil, time.Hour, core.ErrInterrupted, false)
-		require.NoError(t, err)
-		require.Equal(t, core.PortInterrupted, out.Port)
-	})
-	t.Run("cancelled while waiting", func(t *testing.T) {
-		// EventWaiter.Cancel (Engine.Interrupt) delivers on the node run's topic
-		out, err := run(t, map[string]any{"duration": "1h"}, nil, time.Hour, nil, true)
-		require.NoError(t, err)
-		require.Equal(t, core.PortInterrupted, out.Port)
-	})
 }
