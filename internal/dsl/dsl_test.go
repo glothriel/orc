@@ -21,7 +21,7 @@ func registry(t *testing.T) *core.Registry[core.NodeType] {
 	t.Helper()
 	reg := core.NewRegistry[core.NodeType]()
 	for name, typ := range map[string]core.NodeType{
-		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "sleep": nodes.NewSleep(),
+		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
 		"map": nodes.NewMap(memory.NewMaps(), memory.NewWorkflows()), "agent": nodes.NewAgent(nil),
 		"check": nodes.NewCheck(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(),
 		"github.pr": nodes.NewGitHubPR(nil, nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil), "github.labels": nodes.NewGitHubLabels(nil),
@@ -131,29 +131,6 @@ nodes:
     type: wait
     timeout: "{{ '1h' }}"
     on: { timeout: a }
-  done: { type: end }
-`), 0o600))
-	_, probs, err := loader(t).LoadFile(path)
-	require.NoError(t, err)
-	require.Empty(t, strs(probs))
-}
-
-// TestCycleThroughSleep: a cycle through a sleep needs no budget.
-func TestCycleThroughSleep(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "loop.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(`version: 1
-name: loop
-defaults:
-  on: { failed: done }
-nodes:
-  a:
-    type: script
-    code: "return { port: 'next' }"
-    on: { next: nap }
-  nap:
-    type: sleep
-    duration: 1h
-    on: { done: a }
   done: { type: end }
 `), 0o600))
 	_, probs, err := loader(t).LoadFile(path)
