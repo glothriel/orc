@@ -37,8 +37,64 @@ import (
 // Scenario is the scenario file.
 type Scenario struct {
 	// LoadSession advertises the loadSession capability.
-	LoadSession bool   `json:"load_session"`
-	Rules       []Rule `json:"rules"`
+	LoadSession bool `json:"load_session"`
+	// ModelOptions, when set, makes every session advertise a config
+	// option of category model with these choices; the value set through
+	// session/set_config_option is kept in the state.
+	ModelOptions []ModelChoice `json:"model_options,omitempty"`
+	Rules        []Rule        `json:"rules"`
+}
+
+// ModelChoice is a choice of the model option; with Group it is listed
+// in a group of that name.
+type ModelChoice struct {
+	Value string `json:"value"`
+	Group string `json:"group,omitempty"`
+}
+
+// ModelSet is a recorded session/set_config_option of the model.
+type ModelSet struct {
+	Session string `json:"session"`
+	Value   string `json:"value"`
+}
+
+// configOptions returns the session config options the scenario offers.
+func (sc Scenario) configOptions() []acp.SessionConfigOption {
+	if len(sc.ModelOptions) == 0 {
+		return nil
+	}
+	var ungrouped acp.SessionConfigSelectOptionsUngrouped
+	var grouped acp.SessionConfigSelectOptionsGrouped
+	idx := map[string]int{}
+	for _, c := range sc.ModelOptions {
+		opt := acp.SessionConfigSelectOption{Name: c.Value, Value: acp.SessionConfigValueId(c.Value)}
+		if c.Group == "" {
+			ungrouped = append(ungrouped, opt)
+			continue
+		}
+		i, ok := idx[c.Group]
+		if !ok {
+			i = len(grouped)
+			idx[c.Group] = i
+			grouped = append(grouped, acp.SessionConfigSelectGroup{Group: acp.SessionConfigGroupId(c.Group), Name: c.Group})
+		}
+		grouped[i].Options = append(grouped[i].Options, opt)
+	}
+	opts := acp.SessionConfigSelectOptions{}
+	if len(grouped) > 0 {
+		opts.Grouped = &grouped
+		if len(ungrouped) > 0 {
+			// the protocol has either form: ungrouped choices get a group
+			grouped = append(grouped, acp.SessionConfigSelectGroup{Group: "other", Name: "other", Options: ungrouped})
+		}
+	} else {
+		opts.Ungrouped = &ungrouped
+	}
+	cat := acp.SessionConfigOptionCategoryModel
+	return []acp.SessionConfigOption{{Select: &acp.SessionConfigOptionSelect{
+		Id: "model", Name: "Model", Type: "select", Category: &cat,
+		CurrentValue: acp.SessionConfigValueId(sc.ModelOptions[0].Value), Options: opts,
+	}}}
 }
 
 // Rule matches prompts and lists actions.
@@ -84,6 +140,7 @@ type State struct {
 	Sessions []string        `json:"sessions"`
 	Prompts  []Prompt        `json:"prompts"`
 	Forks    map[string]Fork `json:"forks,omitempty"`
+	Models   []ModelSet      `json:"models,omitempty"`
 }
 
 // Fork records where a forked session comes from: its source and how many
@@ -245,7 +302,7 @@ func (a *agent) UnstableForkSession(_ context.Context, p acp.UnstableForkSession
 	a.mu.Lock()
 	a.sessions[id] = &session{cwd: p.Cwd, servers: p.McpServers}
 	a.mu.Unlock()
-	return acp.UnstableForkSessionResponse{SessionId: acp.SessionId(id)}, nil
+	return acp.UnstableForkSessionResponse{SessionId: acp.SessionId(id), ConfigOptions: a.sc.configOptions()}, nil
 }
 
 func (a *agent) NewSession(_ context.Context, p acp.NewSessionRequest) (acp.NewSessionResponse, error) {
@@ -259,7 +316,7 @@ func (a *agent) NewSession(_ context.Context, p acp.NewSessionRequest) (acp.NewS
 	a.mu.Lock()
 	a.sessions[id] = &session{cwd: p.Cwd, servers: p.McpServers}
 	a.mu.Unlock()
-	return acp.NewSessionResponse{SessionId: acp.SessionId(id)}, nil
+	return acp.NewSessionResponse{SessionId: acp.SessionId(id), ConfigOptions: a.sc.configOptions()}, nil
 }
 
 func (a *agent) LoadSession(_ context.Context, p acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
@@ -280,7 +337,7 @@ func (a *agent) LoadSession(_ context.Context, p acp.LoadSessionRequest) (acp.Lo
 	a.mu.Lock()
 	a.sessions[string(p.SessionId)] = &session{cwd: p.Cwd, servers: p.McpServers}
 	a.mu.Unlock()
-	return acp.LoadSessionResponse{}, nil
+	return acp.LoadSessionResponse{ConfigOptions: a.sc.configOptions()}, nil
 }
 
 func (a *agent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResponse, error) {
@@ -519,8 +576,16 @@ func (a *agent) ResumeSession(context.Context, acp.ResumeSessionRequest) (acp.Re
 	return acp.ResumeSessionResponse{}, acp.NewMethodNotFound(acp.AgentMethodSessionResume)
 }
 
-func (a *agent) SetSessionConfigOption(context.Context, acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
-	return acp.SetSessionConfigOptionResponse{}, nil
+func (a *agent) SetSessionConfigOption(_ context.Context, p acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
+	if p.ValueId == nil {
+		return acp.SetSessionConfigOptionResponse{}, acp.NewInvalidParams(map[string]any{"error": "not a value id"})
+	}
+	if err := a.withState(func(st *State) {
+		st.Models = append(st.Models, ModelSet{Session: string(p.ValueId.SessionId), Value: string(p.ValueId.Value)})
+	}); err != nil {
+		return acp.SetSessionConfigOptionResponse{}, err
+	}
+	return acp.SetSessionConfigOptionResponse{ConfigOptions: a.sc.configOptions()}, nil
 }
 
 func (a *agent) SetSessionMode(context.Context, acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {

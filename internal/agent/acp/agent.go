@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -147,23 +148,68 @@ func (s *session) open(ctx context.Context, cwd string, spec core.AgentSpec) err
 			return fmt.Errorf("acp session/fork %s: %w: %w", spec.ForkFrom, core.ErrAffinityLost, err)
 		}
 		s.id = string(resp.SessionId)
-		return nil
+		return s.setModel(ctx, spec, resp.ConfigOptions)
 	}
 	if spec.SessionID != "" {
 		if !init.AgentCapabilities.LoadSession {
 			return fmt.Errorf("agent cannot load session %s: %w", spec.SessionID, core.ErrAffinityLost)
 		}
-		if _, err := s.conn.LoadSession(ctx, acpsdk.LoadSessionRequest{SessionId: acpsdk.SessionId(spec.SessionID), Cwd: cwd, McpServers: servers}); err != nil {
+		resp, err := s.conn.LoadSession(ctx, acpsdk.LoadSessionRequest{SessionId: acpsdk.SessionId(spec.SessionID), Cwd: cwd, McpServers: servers})
+		if err != nil {
 			return fmt.Errorf("acp session/load %s: %w: %w", spec.SessionID, core.ErrAffinityLost, err)
 		}
 		s.id = spec.SessionID
-		return nil
+		return s.setModel(ctx, spec, resp.ConfigOptions)
 	}
 	resp, err := s.conn.NewSession(ctx, acpsdk.NewSessionRequest{Cwd: cwd, McpServers: servers})
 	if err != nil {
 		return fmt.Errorf("acp session/new: %w", err)
 	}
 	s.id = string(resp.SessionId)
+	return s.setModel(ctx, spec, resp.ConfigOptions)
+}
+
+// setModel sets spec.Model through the session config option of category
+// model, which must offer it. It does nothing without a model.
+func (s *session) setModel(ctx context.Context, spec core.AgentSpec, options []acpsdk.SessionConfigOption) error {
+	if spec.Model == "" {
+		return nil
+	}
+	var choices []string
+	var optionID acpsdk.SessionConfigId
+	found := false
+	for _, o := range options {
+		sel := o.Select
+		if sel == nil || sel.Category == nil || *sel.Category != acpsdk.SessionConfigOptionCategoryModel {
+			continue
+		}
+		optionID, found = sel.Id, true
+		var all []acpsdk.SessionConfigSelectOption
+		if sel.Options.Ungrouped != nil {
+			all = append(all, *sel.Options.Ungrouped...)
+		}
+		if sel.Options.Grouped != nil {
+			for _, g := range *sel.Options.Grouped {
+				all = append(all, g.Options...)
+			}
+		}
+		for _, c := range all {
+			choices = append(choices, string(c.Value))
+		}
+		break
+	}
+	if !found {
+		return fmt.Errorf("agent %q: cannot set model %q: the agent offers no config option of category model", spec.Agent, spec.Model)
+	}
+	if !slices.Contains(choices, spec.Model) {
+		return fmt.Errorf("agent %q: model %q is not one of its choices: %s", spec.Agent, spec.Model, strings.Join(choices, ", "))
+	}
+	_, err := s.conn.SetSessionConfigOption(ctx, acpsdk.SetSessionConfigOptionRequest{ValueId: &acpsdk.SetSessionConfigOptionValueId{
+		SessionId: acpsdk.SessionId(s.id), ConfigId: optionID, Value: acpsdk.SessionConfigValueId(spec.Model),
+	}})
+	if err != nil {
+		return fmt.Errorf("agent %q: acp session/set_config_option model %q: %w", spec.Agent, spec.Model, err)
+	}
 	return nil
 }
 
