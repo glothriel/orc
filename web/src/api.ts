@@ -155,6 +155,14 @@ export type ChatTurn = {
   finished_at?: string
 }
 
+// A node run a chat can be started on now (internal/cp/dto.go ChatTargetView).
+export type ChatTarget = {
+  workflow_run_id: string
+  node: string
+  number: number
+  subject?: string
+}
+
 export type ChatDetail = ChatView & {
   repos: string[]
   items: ChatTurn[]

@@ -273,6 +273,15 @@ type ChatTurnView struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
+// ChatTargetView is a node run a chat can be started on now
+// (GET /api/workflow-runs/{id}/chat-targets).
+type ChatTargetView struct {
+	WorkflowRunID string `json:"workflow_run_id"`
+	Node          string `json:"node"`
+	Number        int    `json:"number"`
+	Subject       string `json:"subject,omitempty"`
+}
+
 // ChatDetail is GET /api/chats/{id}.
 type ChatDetail struct {
 	ChatView
