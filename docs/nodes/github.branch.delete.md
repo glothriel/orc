@@ -19,7 +19,7 @@ Runs in the control plane: deletes a branch of a repository, with the CP's GitHu
 
 ## The `push_branches` rule
 
-The node deletes a branch only if the CP would let a push update it: an `egress` entry of kind `git` allows the repository (its `repos`, else `github.repos`) and lists the branch in its `push_branches` (a name, or `prefix/*`). Any such entry is enough. Nothing else is special: no branch name is protected except by being absent from `push_branches`, so a default branch stays safe only while no entry lists it.
+The node deletes a branch only if the CP would let a push update it: an `egress` entry of kind `git` allows the repository (its `repos`, else the repos of the git host, `plugins.github.repos`) and lists the branch in its `push_branches` (a name, or `prefix/*`). Any such entry is enough. Nothing else is special: no branch name is protected except by being absent from `push_branches`, so a default branch stays safe only while no entry lists it.
 
 Otherwise the node leaves through `failed` and sends nothing to GitHub. This holds for a branch that does not exist too.
 

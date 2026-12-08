@@ -22,7 +22,7 @@ the services; the edge's `sandbox.services` lists the ones its sandboxes may use
 # orc.yaml (CP)
 egress:
   anthropic: { url: https://api.anthropic.com, header: x-api-key, value_env: ANTHROPIC_API_KEY }
-  git: { kind: git, push_branches: ["orc/*"] }   # needs the github section
+  git: { kind: git, push_branches: ["orc/*"] }   # needs a plugin with a git host (plugins.github)
 ```
 
 ```yaml
@@ -33,7 +33,7 @@ sandbox:
   services: [anthropic, git]
 ```
 
-- `kind: git` uses the `github` section's token and allows only `github.repos`
+- `kind: git` uses the token of the git host (`plugins.github`) and allows only its `repos`
   (or its own `repos`). It is read only unless the branch matches
   `push_branches` (names or `prefix/*`, never a bare `*`; keep default
   branches out). Agents and chats never get push rights; `git.push` does.

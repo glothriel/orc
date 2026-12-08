@@ -31,10 +31,10 @@ nodes:
 
 ## Egress
 
-The tool reads through the edge's egress tunnel, so it works with the `host` and `firecracker` sandbox drivers and the agent never holds a token. The control plane needs an egress service named `github-actions` of kind `github-actions` (see [configuration](../configuration.md)), with the repository in its `repos` and a GitHub token that has `actions: read`:
+The tool reads through the edge's egress tunnel, so it works with the `host` and `firecracker` sandbox drivers and the agent never holds a token. The control plane needs an egress service named `github:actions` of kind `github:actions` (see [configuration](../configuration.md)), with the repository in its `repos` and a GitHub token that has `actions: read`:
 
 ```yaml
 egress:
-  github-actions:
-    kind: github-actions
+  github:actions:
+    kind: github:actions
 ```

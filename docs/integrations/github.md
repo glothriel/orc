@@ -34,9 +34,10 @@ export GITHUB_APP_PRIVATE_KEY="$(cat private-key.pem)"   # or from your secret m
 ```
 
 ```yaml
-github:
-  app_id_env: GITHUB_APP_ID
-  private_key_env: GITHUB_APP_PRIVATE_KEY
+plugins:
+  github:
+    app_id_env: GITHUB_APP_ID
+    private_key_env: GITHUB_APP_PRIVATE_KEY
 ```
 
 A missing or empty variable, a non-numeric ID or an unparsable key stops orc at startup. Keep the key out of git.
@@ -60,16 +61,19 @@ git_identity:
 ## 2. Configure orc.yaml
 
 ```yaml
-github:
-  token_env: GITHUB_TOKEN          # or: app_id_env + private_key_env (App)
-  bot_login: orc-bot
-  webhook_secret_env: GITHUB_WEBHOOK_SECRET
-  repos: [acme/api, acme/web, acme/infra-*]  # see below
-  poll_interval: 60s
-  trusted:
-    logins: [release-manager]       # always trusted
-    permission: write               # default
+plugins:
+  github:
+    token_env: GITHUB_TOKEN          # or: app_id_env + private_key_env (App)
+    bot_login: orc-bot
+    webhook_secret_env: GITHUB_WEBHOOK_SECRET
+    repos: [acme/api, acme/web, acme/infra-*]  # see below
+    poll_interval: 60s
+    trusted:
+      logins: [release-manager]       # always trusted
+      permission: write               # default
 ```
+
+The github plugin is the git host of the `git` egress kind (see [configuration](../configuration.md#egress)) and owns the egress kind `github:actions` and the capability `github.ci-logs`.
 
 Keys:
 

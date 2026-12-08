@@ -11,7 +11,6 @@ import (
 
 	"orc/internal/core"
 	durabledbos "orc/internal/durable/dbos"
-	"orc/internal/integrations/github"
 	"orc/internal/sandbox/firecracker"
 )
 
@@ -36,7 +35,6 @@ type cpConfig struct {
 		ID       string `yaml:"id"`
 		TokenEnv string `yaml:"token_env"`
 	} `yaml:"edges"`
-	GitHub *githubConfig `yaml:"github"`
 	// Egress are the outside services edges reach through the CP, by
 	// service name.
 	Egress map[string]egressConfig `yaml:"egress"`
@@ -48,32 +46,6 @@ type cpConfig struct {
 		// how often DBOS checks for messages written by another process.
 		PollInterval string `yaml:"poll_interval"`
 	} `yaml:"dbos"`
-}
-
-// githubConfig is the optional github section of orc.yaml.
-type githubConfig struct {
-	APIURL   string `yaml:"api_url"`
-	TokenEnv string `yaml:"token_env"`
-	// AppIDEnv and PrivateKeyEnv name the variables of the GitHub App
-	// credential (numeric ID, PEM private key), instead of token_env.
-	AppIDEnv      string `yaml:"app_id_env"`
-	PrivateKeyEnv string `yaml:"private_key_env"`
-	// AppDir is the removed app_dir key, kept only to reject old configs.
-	AppDir           string   `yaml:"app_dir"`
-	BotLogin         string   `yaml:"bot_login"`
-	WebhookSecretEnv string   `yaml:"webhook_secret_env"`
-	Repos            []string `yaml:"repos"`
-	// PollInterval is a Go duration (default events.GitHubPollInterval).
-	PollInterval string `yaml:"poll_interval"`
-	// Trusted decides whose comments and reviews reach workflows.
-	Trusted githubTrusted `yaml:"trusted"`
-}
-
-// githubTrusted is github.trusted: listed logins, and anyone with at
-// least the given repository permission (default write).
-type githubTrusted struct {
-	Logins     []string `yaml:"logins"`
-	Permission string   `yaml:"permission"`
 }
 
 // jiraConfig is the optional jira section of orc.yaml.
@@ -181,19 +153,6 @@ func loadCPConfig(path string) (cpConfig, error) {
 	}
 	c.DataDir = resolvePath(path, c.DataDir)
 	c.WorkflowsDir = resolvePath(path, c.WorkflowsDir)
-	if c.GitHub != nil {
-		if c.GitHub.AppDir != "" {
-			return c, fmt.Errorf("config %s: github.app_dir is removed: use github.app_id_env and github.private_key_env (variables holding the App ID and the PEM private key)", path)
-		}
-		if err := checkRepoPatterns(c.GitHub.Repos); err != nil {
-			return c, fmt.Errorf("config %s: github.repos: %w", path, err)
-		}
-		if p := c.GitHub.Trusted.Permission; p != "" {
-			if _, ok := github.PermissionRank(p); !ok {
-				return c, fmt.Errorf("config %s: github.trusted.permission: %q is not one of read, triage, write, maintain, admin", path, p)
-			}
-		}
-	}
 	if err := checkPluginNames(newPluginRegistry(), c.Plugins); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}

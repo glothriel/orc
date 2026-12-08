@@ -2,19 +2,24 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 
 	"github.com/goccy/go-yaml"
 
 	"orc/internal/core"
+	"orc/internal/integrations/github"
 	"orc/internal/integrations/slack"
+	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/sys"
 )
 
 // bundledPlugins is every plugin built into orc: one line each.
 func bundledPlugins() []plugin.Plugin {
 	return []plugin.Plugin{
+		github.Plugin(),
 		slack.Plugin(),
 	}
 }
@@ -48,17 +53,17 @@ func checkPluginNames(reg *plugin.Registry, cfg map[string]any) error {
 
 // yamlDecoder decodes a plugin's config node strictly.
 type yamlDecoder struct {
-	name string
-	node any
+	label string
+	node  any
 }
 
 func (d yamlDecoder) Decode(v any) error {
 	b, err := yaml.Marshal(d.node)
 	if err != nil {
-		return fmt.Errorf("config: plugins.%s: %w", d.name, err)
+		return fmt.Errorf("config: %s: %w", d.label, err)
 	}
 	if err := yaml.UnmarshalWithOptions(b, v, yaml.DisallowUnknownField()); err != nil {
-		return fmt.Errorf("config: plugins.%s: %s", d.name, yaml.FormatError(err, false, true))
+		return fmt.Errorf("config: %s: %s", d.label, yaml.FormatError(err, false, true))
 	}
 	return nil
 }
@@ -77,7 +82,7 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 		if node == nil {
 			node = map[string]any{}
 		}
-		c, err := reg.Build(name, deps, yamlDecoder{name: name, node: node})
+		c, err := reg.Build(name, deps, yamlDecoder{label: "plugins." + name, node: node})
 		if err != nil {
 			return nil, err
 		}
@@ -114,6 +119,20 @@ func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.Node
 	return out
 }
 
+// offlineGitHost reports whether any of the named plugins (every bundled
+// plugin when names is nil) contributes a git host.
+func offlineGitHost(reg *plugin.Registry, names []string) bool {
+	if names == nil {
+		names = reg.Names()
+	}
+	for _, n := range names {
+		if p, ok := reg.Get(n); ok && p.Offline().HasGitHost {
+			return true
+		}
+	}
+	return false
+}
+
 // unknownTypeHint explains an unknown node type "<plugin>.<name>" whose
 // plugin is bundled but not configured.
 func unknownTypeHint(reg *plugin.Registry, configured map[string]any) func(string) string {
@@ -130,4 +149,26 @@ func unknownTypeHint(reg *plugin.Registry, configured map[string]any) func(strin
 		}
 		return fmt.Sprintf("plugin %q is not configured (add plugins.%s to orc.yaml)", name, name)
 	}
+}
+
+// gitHostFiles builds the configured plugins that have a git host and
+// returns the repository file reader of the only one (validate compares
+// central manifests with repository files).
+func gitHostFiles(cfg cpConfig) (nodes.RepoFiles, error) {
+	reg := newPluginRegistry()
+	only := map[string]any{}
+	for name, node := range cfg.Plugins {
+		if p, ok := reg.Get(name); ok && p.Offline().HasGitHost {
+			only[name] = node
+		}
+	}
+	built, err := buildPlugins(reg, only, plugin.PluginDeps{Clock: sys.NewClock(), Logger: slog.Default()})
+	if err != nil {
+		return nil, err
+	}
+	ints := &integrations{built: built}
+	if f := ints.gitFiles(); f != nil {
+		return f, nil
+	}
+	return nil, fmt.Errorf("config: no single plugin with a git host to read repository files from")
 }

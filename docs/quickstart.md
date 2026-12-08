@@ -41,9 +41,10 @@ listen: { http: "127.0.0.1:8080" }
 data_dir: ./data
 workflows_dir: ./workflows
 auth: { username: admin, password_env: ORC_UI_PASSWORD }
-github:
-  token_env: GITHUB_TOKEN
-  repos: [YOUR-ORG/YOUR-REPO]
+plugins:
+  github:
+    token_env: GITHUB_TOKEN
+    repos: [YOUR-ORG/YOUR-REPO]
 ```
 
 `edge.yaml`:

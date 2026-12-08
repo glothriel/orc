@@ -20,7 +20,7 @@ import (
 )
 
 // ActionsService is the egress service CILogs reads GitHub through.
-const ActionsService = "github-actions"
+const ActionsService = "github:actions"
 
 // MaxCILogsBytes is the largest answer of the ci_failed_logs tool.
 const MaxCILogsBytes = 1 << 20
@@ -276,7 +276,7 @@ func (t *ciLogsTool) roundTrip(ctx context.Context, path string) (*http.Response
 	}
 	resp, err := t.c.Tunnel.RoundTrip(ctx, ActionsService, core.SandboxAccess{}, req)
 	if err != nil {
-		return nil, fmt.Errorf("github-actions egress service: %w", err)
+		return nil, fmt.Errorf("github:actions egress service: %w", err)
 	}
 	return resp, nil
 }
