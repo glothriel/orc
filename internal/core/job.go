@@ -189,6 +189,9 @@ type AgentSpec struct {
 	SessionID string
 	ForkFrom  string
 	MCP       []MCPServer
+	// Model is the model to set through the session's config options;
+	// empty keeps the agent's default.
+	Model string
 }
 
 // RepoManifest is .orc/repo.yaml of a repository. The file is optional:
