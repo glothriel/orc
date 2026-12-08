@@ -98,6 +98,9 @@ When the mirror in `hosts.toml` fails, containerd falls back to `server`, the re
 
 - Look at the CP: a `502` naming the proxy means the `prepare` script threw (an unset `secret`, a failing store, a realm that refused the credentials).
 - A `refuse` of the script is a `403` on the mirror, which also ends in the fallback.
-- Check that the proxy is in the edge's `sandbox.proxies`, that its `port` matches the `hosts.toml`, and that the proxy has `token: none`, that the directory under `certs.d` is the exact registry host as it appears in the image name.
+- Check three things:
+  - the proxy is in the edge's `sandbox.proxies`, its `port` matches the `hosts.toml`, and it has `token: none`;
+  - the directory under `certs.d` is the exact registry host as it appears in the image name;
+  - the mirror entry in `hosts.toml` is the proxy's address, not the registry's.
 
 No registry credential is ever in the sandbox, so the fallback can never succeed: any `401` from the registry means the mirror path failed first.

@@ -255,15 +255,16 @@ req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
 	}
 
 	// a static hosts.toml, as documented in docs/integrations/oci.md: no
-	// header and no token, the proxy has `token: none`
+	// header and no token, the proxy has `token: none`. server is the
+	// registry's own address, unreachable from the sandbox, so only the mirror
+	// entry can succeed; the mirror is plain http, so no skip_verify.
 	setup := fmt.Sprintf(`set -e
 d=/etc/docker/certs.d/%[1]s
 sudo mkdir -p "$d"
 sudo tee "$d/hosts.toml" >/dev/null <<TOML
-server = "http://127.0.0.1:%[2]d"
+server = "https://%[1]s"
 [host."http://127.0.0.1:%[2]d"]
   capabilities = ["pull", "resolve"]
-  skip_verify = true
 TOML
 test "$REG_URL" = "http://127.0.0.1:%[2]d"
 `, regHost, port)
