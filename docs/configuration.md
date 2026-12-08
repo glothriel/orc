@@ -6,7 +6,7 @@ Rules for both files:
 
 - Unknown keys are errors (the message shows the line).
 - Relative paths are relative to the config file; `~/` is the home directory.
-- Secrets are never written in the file: a ref key holds a [ref](#secret-refs) (`env:NAME`, `op:...`, `bw:...`) that names where the value is. Refs are resolved when used, never at start; the table [below](#ref-keys) lists every ref key.
+- Secrets are never written in the file: a ref key holds a [ref](#secret-refs) (`env:NAME`, `op:...`, `opconnect:...`, `bw:...`) that names where the value is. Refs are resolved when used, never at start; the table [below](#ref-keys) lists every ref key.
 - Durations are Go durations (`30s`, `5m`) and must be positive.
 - Repository lists take `org/name` or `org/*`.
 
@@ -17,13 +17,14 @@ A ref is `<store>:<key>`, split at the first colon. A bare name, an empty store 
 | Store | Key | Where the value is |
 |---|---|---|
 | `env` | `NAME` | The environment variable `NAME` of the process that reads the ref. Built in; an unset or empty variable is an error naming it. Not cached. |
-| `op` | `<vault>/<item>/<field>` | 1Password, with `plugins.op`. See [secrets](integrations/secrets.md). |
+| `opconnect` | `<vault>/<item>/<field>` or `<vault>/<item>/<section>/<field>` | 1Password, through a 1Password Connect server, with `plugins.opconnect`. See [secrets](integrations/secrets.md). |
+| `op` | `<vault>/<item>/<field>` | 1Password through the SDK, with `plugins.op`. Only in an orc built with `-tags op`. See [secrets](integrations/secrets.md). |
 | `bw` | `<item>/<field>` | Bitwarden, through `bw serve`, with `plugins.bw`. See [secrets](integrations/secrets.md). |
 
 - **Lazy.** A ref is resolved at the use that needs it (a `prepare` run, a webhook check, a login, a client request), never when the control plane starts. An unreachable or failing store does not stop `orc cp`; it fails the uses that need it.
 - **Cache.** A store's values are cached in memory per key for `cache_ttl` (default `1m`, set on the store's plugin). After that the store is read again; if that fails, the use fails (a `prepare` run answers 502). A stale value is never used, so a rotated secret is picked up within one `cache_ttl`. Concurrent reads of one key make one call to the store. Values are never logged.
 - **Validation.** `orc validate --config` rejects a bare name, an unknown store and a store whose plugin is not configured, for every ref key of the control plane and of the edge. It reads no value.
-- **Bootstrap.** The credential of a store plugin (`plugins.op.token`) must be an `env:` ref. `plugins.bw` has no credential.
+- **Bootstrap.** The credential of a store plugin (`plugins.opconnect.token`) must be an `env:` ref. `plugins.bw` has no credential.
 - **Edge and CLI.** An edge builds no plugins, so `cp.token` of `edge.yaml` and the `--password` flag of CLI commands take `env:` refs only.
 
 ## orc.yaml
@@ -57,7 +58,7 @@ dbos: { poll_interval: 1s }
 | `edges[].id`, `edges[].token` | none | One entry per edge that may connect (`orc cp`): its id and a ref to its bearer token, resolved when the edge connects or sends a request. Both required. |
 | `plugins.jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email`, `token`, `bot_account_id`, `webhook_token`, `jql`, `poll_interval`, `projects`. |
 | `plugins.slack.*` | section absent | See [Slack](integrations/slack.md) and [plugins](plugins.md): `api_url`, `bot_token`, `signing_secret`, `channels`, `users`. |
-| `plugins.op.*`, `plugins.bw.*` | section absent | Secret stores, see [secrets](integrations/secrets.md): `token` (an `env:` ref) for `op`, `url` for `bw`, and `cache_ttl` for both. |
+| `plugins.opconnect.*`, `plugins.op.*`, `plugins.bw.*` | section absent | Secret stores, see [secrets](integrations/secrets.md): `token` (an `env:` ref) for `opconnect` and `op`, `url` for `opconnect` (default `http://127.0.0.1:8080`) and `bw`, and `cache_ttl` for all. `plugins.op` exists only in an orc built with `-tags op`. |
 | `plugins.oci.*` | section absent | No keys; contributes `oci.token`, see [OCI registries](integrations/oci.md). |
 | `proxies.<name>.*` | none | Outside services edges reach through the CP: `url` and `prepare`; below. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
@@ -192,7 +193,9 @@ Every key that takes a [ref](#secret-refs). "Side" is the process that resolves 
 | `plugins.jira.webhook_token` | CP | Token in the Jira webhook URL. |
 | `plugins.slack.bot_token` | CP | Slack bot token. |
 | `plugins.slack.signing_secret` | CP | Signing secret of Slack webhooks. |
-| `plugins.op.token` | CP | 1Password service account token; `env:` only. |
+| `plugins.opconnect.token` | CP | 1Password Connect token; `env:` only. |
+| `plugins.op.token` | CP | 1Password service account token; `env:` only; only with `-tags op`. |
+| `plugins.opconnect.url` | CP | URL of the 1Password Connect server, default `http://127.0.0.1:8080`. |
 | `plugins.bw.url` | CP | URL of `bw serve`, default `http://127.0.0.1:8087`. |
 | `secret(ref)` in `proxies.<name>.prepare` | CP | Credential of an outside service (provider API keys, registry passwords). |
 
@@ -202,7 +205,7 @@ Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds on
 
 **`environment variable X is not set`**: an `env:` ref names a variable the process resolving it does not have. Export it in the shell or unit that starts `orc cp`/`orc edge`; the CP and the edge need different ones (table above). The error appears at the use that needs the value, not at start.
 
-**A request answers 502 or a login fails naming a ref**: the store behind an `op:` or `bw:` ref is unreachable or the key does not exist. The cache keeps no stale value, so the failure shows once `cache_ttl` has passed; fix the store or the ref.
+**A request answers 502 or a login fails naming a ref**: the store behind an `opconnect:`, `op:` or `bw:` ref is unreachable or the key does not exist. The cache keeps no stale value, so the failure shows once `cache_ttl` has passed; fix the store or the ref.
 
 **`unknown field` or a YAML error at start**: a typo in a key; the message names the file and line. Keys are case sensitive.
 
