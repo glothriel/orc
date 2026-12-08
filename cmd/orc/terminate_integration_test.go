@@ -33,8 +33,8 @@ nodes:
   human:
     type: wait
     event:
-      - { type: pr.merged, match: { pr: "org/api#{{input.n}}" } }
-    on: { pr.merged: done }
+      - { type: github.pr_merged, match: { pr: "org/api#{{input.n}}" } }
+    on: { github.pr_merged: done }
   done: { type: end }
   bad: { type: end, status: failed }
 `
@@ -160,7 +160,7 @@ func TestTerminateWaiting(t *testing.T) {
 	// the event the wait was waiting for wakes nothing
 	f.gh.MergePR("org/api", n, ghfake.User{Login: "carol"})
 	f.githubHook("pull_request", prHook)
-	require.Len(t, sqliteQuery(t, f.orcDB, `SELECT dedupe_key FROM inbox WHERE dedupe_key LIKE '%pr.merged%'`), 1)
+	require.Len(t, sqliteQuery(t, f.orcDB, `SELECT dedupe_key FROM inbox WHERE dedupe_key LIKE '%github.pr_merged%'`), 1)
 	st, err := f.sys.db.WorkflowRuns().State(ctx, id)
 	require.NoError(t, err)
 	require.Empty(t, st.Consumed)

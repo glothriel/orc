@@ -12,15 +12,15 @@ input:
     issue: { type: string, description: "org/name#12" }
 interrupt:
   event:
-    - { type: issue.closed, match: { author: humans } }
+    - { type: github.issue_closed, match: { author: humans } }
 defaults: { on: { failed: bad, interrupted: closed } }
 
 nodes:
   wait:
     type: wait
     event:
-      - { type: issue.comment_added, match: { issue: "{{input.issue}}", author: humans } }
-    on: { issue.comment_added: done }
+      - { type: github.issue_comment_added, match: { issue: "{{input.issue}}", author: humans } }
+    on: { github.issue_comment_added: done }
   closed:
     type: github.comment
     target: "{{input.issue}}"

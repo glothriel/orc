@@ -709,9 +709,9 @@ func (f *apiFixture) seedAttention(t *testing.T) {
 	state("r/1/fan/w", "build", &core.Failure{Node: "build", Number: 1, Port: "failed", Error: "ignored: not at a wait"})
 	state("r/1/fan/x", "human", nil)
 	state("r/1/fan/y", "human", &core.Failure{Node: "build", Number: 3, Port: "exhausted", Budget: &core.FailureBudget{Name: "fix", Max: 2}, Error: "tests fail"})
-	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r/1/fan/x/human/1", WorkflowRunID: "r/1/fan/x", Events: []core.EventFilter{{Type: "pr.merged"}}}))
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r/1/fan/x/human/1", WorkflowRunID: "r/1/fan/x", Events: []core.EventFilter{{Type: "github.pr_merged"}}}))
 	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r/1/fan/y/human/1", WorkflowRunID: "r/1/fan/y",
-		Events: []core.EventFilter{{Type: "issue.label_added", Match: map[string]any{"label": "orc:resume"}}, {Type: "pr.closed"}}}))
+		Events: []core.EventFilter{{Type: "github.issue_label_added", Match: map[string]any{"label": "orc:resume"}}, {Type: "github.pr_closed"}}}))
 	items := []core.MapItem{{Key: "w", ChildID: "r/1/fan/w", Status: core.MapItemRunning}, {Key: "x", ChildID: "r/1/fan/x", Status: core.MapItemRunning},
 		{Key: "y", ChildID: "r/1/fan/y", Status: core.MapItemRunning}, {Key: "z", Status: core.MapItemPending}}
 	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{WorkflowRunID: "r/1", NodeID: "fan", Run: "kid", Items: items}))
@@ -725,7 +725,7 @@ func TestAPIAttention(t *testing.T) {
 	require.Equal(t, &cp.AttentionView{
 		State:      cp.AttentionBlocked,
 		Reason:     "build#3 exhausted budget fix (max 2): tests fail",
-		WaitingFor: []string{`issue.label_added {"label":"orc:resume"}`, "pr.closed"},
+		WaitingFor: []string{`github.issue_label_added {"label":"orc:resume"}`, "github.pr_closed"},
 		Since:      t0.Add(time.Hour),
 		Node:       "human",
 		Path:       []cp.PathStep{{WorkflowRun: "r/1/fan/y", Node: "fan", Key: "y"}},
@@ -736,7 +736,7 @@ func TestAPIAttention(t *testing.T) {
 		byKey[it.Key] = it.Attention
 	}
 	require.Equal(t, cp.AttentionWorking, byKey["w"].State, "a failure outside a wait does not block")
-	require.Equal(t, &cp.AttentionView{State: cp.AttentionWaiting, WaitingFor: []string{"pr.merged"}, Since: t0.Add(time.Hour), Node: "human"}, byKey["x"])
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionWaiting, WaitingFor: []string{"github.pr_merged"}, Since: t0.Add(time.Hour), Node: "human"}, byKey["x"])
 	require.Equal(t, cp.AttentionBlocked, byKey["y"].State)
 	require.Empty(t, byKey["y"].Path, "an item's own attention has no path")
 	require.Nil(t, byKey["z"], "a pending item has no child")
@@ -750,7 +750,7 @@ func TestAPIAttention(t *testing.T) {
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs", &list))
 	require.Len(t, list, 1, "roots only")
 	require.Equal(t, cp.AttentionWaiting, list[0].Attention.State)
-	require.Equal(t, []string{"pr.merged"}, list[0].Attention.WaitingFor)
+	require.Equal(t, []string{"github.pr_merged"}, list[0].Attention.WaitingFor)
 	require.Equal(t, "r/1/fan/x", list[0].Attention.Path[0].WorkflowRun)
 }
 
@@ -905,11 +905,11 @@ func TestAPIAttentionBeforeSubscribe(t *testing.T) {
 	require.Empty(t, d.WorkflowRun.Attention.Reason)
 	require.Empty(t, d.WorkflowRun.Attention.WaitingFor)
 
-	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i/1/human/1", WorkflowRunID: "i/1", Events: []core.EventFilter{{Type: "pr.merged"}}}))
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i/1/human/1", WorkflowRunID: "i/1", Events: []core.EventFilter{{Type: "github.pr_merged"}}}))
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/i%2F1", &d))
 	require.Equal(t, cp.AttentionBlocked, d.WorkflowRun.Attention.State)
 	require.Equal(t, "build#1: boom", d.WorkflowRun.Attention.Reason)
-	require.Equal(t, []string{"pr.merged"}, d.WorkflowRun.Attention.WaitingFor)
+	require.Equal(t, []string{"github.pr_merged"}, d.WorkflowRun.Attention.WaitingFor)
 }
 
 // TestAPIAttentionAfterSubscription: a wait that subscribed and whose

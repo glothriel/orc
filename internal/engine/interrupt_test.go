@@ -137,7 +137,7 @@ func TestInterruptMapParent(t *testing.T) {
 	h.start("p", "parent", nil)
 	h.idle()
 
-	cause := &core.InterruptCause{Type: "issue.closed", Subject: "o/r#1", DedupeKey: "k", Actor: "alice"}
+	cause := &core.InterruptCause{Type: "github.issue_closed", Subject: "o/r#1", DedupeKey: "k", Actor: "alice"}
 	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "p", cause))
 	h.idle()
 	require.Equal(t, cause, h.state("p/fan/a").InterruptedBy, "children get the cause")
@@ -192,7 +192,7 @@ func TestInterruptTwice(t *testing.T) {
 	h.put(handlerDef())
 	h.start("i", "handler", nil)
 	h.idle()
-	first := &core.InterruptCause{Type: "issue.closed", Subject: "o/r#1"}
+	first := &core.InterruptCause{Type: "github.issue_closed", Subject: "o/r#1"}
 	require.NoError(t, h.eng.Interrupt(h.ctx, h.host, "i", first))
 	h.idle()
 	require.Equal(t, first, h.state("i").InterruptedBy)

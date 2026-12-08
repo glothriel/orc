@@ -63,8 +63,8 @@ nodes:
   merged:
     type: wait
     event:
-      - { type: pr.merged, match: { pr: "org/api#{{nodes.pr.pr}}" } }
-    on: { pr.merged: done }
+      - { type: github.pr_merged, match: { pr: "org/api#{{nodes.pr.pr}}" } }
+    on: { github.pr_merged: done }
   done: { type: end }
   bad: { type: end, status: failed }
 `
@@ -89,9 +89,9 @@ nodes:
   human:
     type: wait
     event:
-      - { type: pr.review_submitted, match: { pr: "org/api#1", author: humans } }
-      - { type: pr.merged, match: { pr: "org/api#1", author: humans } }
-    on: { pr.review_submitted: triage, pr.merged: done }
+      - { type: github.pr_review_submitted, match: { pr: "org/api#1", author: humans } }
+      - { type: github.pr_merged, match: { pr: "org/api#1", author: humans } }
+    on: { github.pr_review_submitted: triage, github.pr_merged: done }
   triage:
     type: script
     code: "return { port: 'ignore' }"
@@ -342,7 +342,7 @@ func TestApproveAndMergeTogether(t *testing.T) {
 	st, err := f.sys.db.WorkflowRuns().State(ctx, id)
 	require.NoError(t, err)
 	require.Len(t, st.Consumed, 2)
-	require.Contains(t, st.Consumed[1], "pr.merged")
+	require.Contains(t, st.Consumed[1], "github.pr_merged")
 	require.Equal(t, 2, st.NodeRuns["human"])
 	require.Empty(t, st.Pending)
 }
@@ -357,8 +357,8 @@ nodes:
   human:
     type: wait
     event:
-      - { type: pr.comment_added, match: { pr: "org/api#1", author: humans } }
-    on: { pr.comment_added: done }
+      - { type: github.pr_comment_added, match: { pr: "org/api#1", author: humans } }
+    on: { github.pr_comment_added: done }
   done: { type: end }
 `
 	f := newEventsFixtureWith(t, true, map[string]string{"commentwait.yaml": def})

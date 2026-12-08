@@ -3,18 +3,18 @@ name: rule3-wait-forms
 nodes:
   single:
     type: wait
-    event: pr.merged
-    on: { pr.merged: shared }
+    event: github.pr_merged
+    on: { github.pr_merged: shared }
   shared:
     type: wait
-    event: [pr.merged, pr.closed]
+    event: [github.pr_merged, github.pr_closed]
     match: { pr: "org/api#1" }
-    on: { pr.merged: entries }
+    on: { github.pr_merged: entries }
   entries:
     type: wait
     event:
-      - pr.merged
-      - { type: pr.closed, match: "x", colour: blue }
-      - { type: pr.closed }
-    on: { pr.closed: done }
+      - github.pr_merged
+      - { type: github.pr_closed, match: "x", colour: blue }
+      - { type: github.pr_closed }
+    on: { github.pr_closed: done }
   done: { type: end }

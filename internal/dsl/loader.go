@@ -24,6 +24,7 @@ type Loader struct {
 	types       core.Lookup[core.NodeType]
 	analyzer    core.ExprAnalyzer
 	unknownHint func(nodeType string) string
+	eventTypes  map[string]bool
 }
 
 // NewLoader returns a loader validating node types against types and
@@ -38,6 +39,25 @@ func NewLoader(types core.Lookup[core.NodeType], analyzer core.ExprAnalyzer) *Lo
 func (l *Loader) WithUnknownTypeHint(hint func(nodeType string) string) *Loader {
 	l.unknownHint = hint
 	return l
+}
+
+// WithEventTypes returns the loader rejecting an event type outside types
+// (and the core chat feedback event) in trigger.on, interrupt and wait
+// events. Without it the check is skipped.
+func (l *Loader) WithEventTypes(types []string) *Loader {
+	l.eventTypes = map[string]bool{core.ChatFeedbackEvent: true}
+	for _, t := range types {
+		l.eventTypes[t] = true
+	}
+	return l
+}
+
+// checkEventType reports an event type no plugin declares.
+func (v *validator) checkEventType(line int, where, typ string) {
+	if v.l.eventTypes == nil || typ == "" || v.l.eventTypes[typ] {
+		return
+	}
+	v.add(line, "%s: unknown event type %q", where, typ)
 }
 
 // dirContext is the shared content of a workflows directory.

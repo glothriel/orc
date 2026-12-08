@@ -1,8 +1,15 @@
 package plugin
 
 import (
+	"slices"
 	"testing"
 )
+
+func sortedCopy(s []string) []string {
+	c := slices.Clone(s)
+	slices.Sort(c)
+	return c
+}
 
 // TestPlugin is the contract test every plugin runs: the name is allowed
 // and everything the plugin contributes carries it (R2). The offline
@@ -30,6 +37,12 @@ func TestPlugin(t *testing.T, p Plugin, built ...Contribution) {
 		}
 		if c.SecretStore != nil && !p.Offline().HasSecretStore {
 			t.Errorf("plugin %q: Build contributes a secret store but Offline does not set HasSecretStore", name)
+		}
+		if !slices.Equal(sortedCopy(c.EventTypes), sortedCopy(p.Offline().EventTypes)) {
+			t.Errorf("plugin %q: Offline and Build declare different event types", name)
+		}
+		if c.Differ != nil && len(c.EventTypes) == 0 {
+			t.Errorf("plugin %q: Build contributes a differ but declares no event types", name)
 		}
 		if _, err := Check(name, c); err != nil {
 			t.Errorf("built contribution %d: %v", i, err)

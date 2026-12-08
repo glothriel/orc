@@ -11,8 +11,8 @@ nodes:
   second:
     type: wait
     event:
-      - { type: pr.merged, match: { pr: "{{ vars.pr + }}" } }
-    on: { pr.merged: third }
+      - { type: github.pr_merged, match: { pr: "{{ vars.pr + }}" } }
+    on: { github.pr_merged: third }
   third:
     type: jira.comment
     body: "Hello {{ unclosed"
