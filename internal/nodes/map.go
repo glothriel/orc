@@ -14,6 +14,12 @@ import (
 // childRecvTimeout is the Recv timeout of the map scheduler loop.
 const childRecvTimeout = 24 * time.Hour
 
+// Values of the sandbox key of map.
+const (
+	SandboxOwn    = "own"
+	SandboxParent = "parent"
+)
+
 // WorkflowLookup finds the latest workflow by name.
 type WorkflowLookup interface {
 	Latest(ctx context.Context, name string) (core.Workflow, error)
@@ -46,7 +52,11 @@ func (*Map) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Probl
 		{name: "concurrency", kind: kindMap},
 		{name: "run", kind: kindString, required: true},
 		{name: "with", kind: kindMap},
+		{name: "sandbox", kind: kindString},
 	})
+	if v, ok := spec.Attrs["sandbox"].(string); ok && v != SandboxOwn && v != SandboxParent {
+		probs = append(probs, problem(spec, "sandbox", "sandbox must be %q or %q (not templated), got %q", SandboxOwn, SandboxParent, v))
+	}
 	if run, ok := spec.Attrs["run"].(string); ok && !vc.WorkflowExists(run) {
 		probs = append(probs, problem(spec, "run", "run: workflow %q does not exist", run))
 	}

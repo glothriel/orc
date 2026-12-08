@@ -15,9 +15,12 @@ const ReleaseKind = "workspace.release"
 // ReleaseDeps are the dependencies of ReleasingWorkflowRuns.
 type ReleaseDeps struct {
 	Affinity core.AffinityStore
-	Server   core.EdgeServer
-	Clock    core.Clock
-	Logger   *slog.Logger
+	// Reader loads the finishing workflow run for its sandbox owner; nil
+	// leaves SandboxRunID empty.
+	Reader core.WorkflowRunReader
+	Server core.EdgeServer
+	Clock  core.Clock
+	Logger *slog.Logger
 }
 
 // ReleasingWorkflowRuns decorates an WorkflowRunWriter: when a workflow run ends,
@@ -66,13 +69,21 @@ func (r *ReleasingWorkflowRuns) Finish(ctx context.Context, id string, end core.
 }
 
 func (r *ReleasingWorkflowRuns) release(ctx context.Context, id string) error {
+	var owner string
+	if r.d.Reader != nil {
+		run, err := r.d.Reader.Get(ctx, id)
+		if err != nil {
+			return fmt.Errorf("load workflow run: %w", err)
+		}
+		owner = run.SandboxRunID
+	}
 	edges, err := r.d.Affinity.Edges(ctx, id)
 	if err != nil {
 		return fmt.Errorf("affinity edges: %w", err)
 	}
 	var errs []error
 	for _, edge := range edges {
-		job := core.Job{ID: id + "/" + ReleaseKind, WorkflowRunID: id, Kind: ReleaseKind, Edge: edge, CreatedAt: r.d.Clock.Now()}
+		job := core.Job{ID: id + "/" + ReleaseKind, WorkflowRunID: id, SandboxRunID: owner, Kind: ReleaseKind, Edge: edge, CreatedAt: r.d.Clock.Now()}
 		err := r.d.Server.SendTo(ctx, edge, core.CPMessage{Job: &job})
 		switch {
 		case errors.Is(err, core.ErrNotConnected):

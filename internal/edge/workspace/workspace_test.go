@@ -8,8 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
@@ -95,7 +97,7 @@ func TestShippedManifest(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "base: develop\nsetup: touch ran"}}}
-	ws, release, err := g.Acquire(ctx, "i1", ref)
+	ws, release, err := g.Acquire(ctx, "i1", "i1", ref)
 	require.NoError(t, err)
 	defer release()
 	m := ws.Repos[0].Manifest
@@ -105,7 +107,7 @@ func TestShippedManifest(t *testing.T) {
 	// A branch without a remote branch starts at the shipped base and
 	// runs the shipped setup.
 	ref = core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Manifest: "base: develop\nsetup: touch ran"}}}
-	ws, release2, err := g.Acquire(ctx, "i2", ref)
+	ws, release2, err := g.Acquire(ctx, "i2", "i2", ref)
 	require.NoError(t, err)
 	defer release2()
 	require.Equal(t, []string{"touch ran"}, ws.Repos[0].Manifest.Setup)
@@ -116,7 +118,7 @@ func TestShippedManifest(t *testing.T) {
 func TestNoShippedManifest(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
-	ws, release, err := g.Acquire(ctx, "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
 	require.NoError(t, err)
 	defer release()
 	require.Equal(t, "main", ws.Repos[0].Manifest.Base)
@@ -126,9 +128,9 @@ func TestShippedManifestInvalid(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "bad: x"}}}
-	_, _, err := g.Acquire(ctx, "i1", ref)
+	_, _, err := g.Acquire(ctx, "i1", "i1", ref)
 	require.ErrorContains(t, err, "manifest of org/repo")
-	_, err = g.ChatSnapshot(ctx, "i1", "c1", ref)
+	_, err = g.ChatSnapshot(ctx, "i1", "i1", "c1", ref)
 	require.ErrorContains(t, err, "manifest of org/repo")
 }
 
@@ -136,7 +138,7 @@ func TestChatSnapshotShippedManifest(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "base: develop"}}}
-	ws, err := g.ChatSnapshot(ctx, "i1", "c1", ref)
+	ws, err := g.ChatSnapshot(ctx, "i1", "i1", "c1", ref)
 	require.NoError(t, err)
 	require.Equal(t, "develop", ws.Repos[0].Manifest.Base)
 }
@@ -158,7 +160,7 @@ func TestRootSingleRepository(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGit(t)
-			ws, release, err := g.Acquire(ctx, "i1", core.WorkspaceRef{Repos: []core.RepoRef{r}})
+			ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{r}})
 			require.NoError(t, err)
 			defer release()
 			require.NotEmpty(t, ws.Root)
@@ -175,7 +177,7 @@ func TestRootSingleRepository(t *testing.T) {
 func TestRootSeveralRepositories(t *testing.T) {
 	ctx := context.Background()
 	g := newGit2(t)
-	ws, release, err := g.Acquire(ctx, "i1", core.WorkspaceRef{Repos: []core.RepoRef{
+	ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{
 		{Repo: "org/repo", Branch: "feat"}, {Repo: "org/other"},
 	}})
 	require.NoError(t, err)
@@ -194,12 +196,12 @@ func TestRootSeveralRepositories(t *testing.T) {
 func TestChatSnapshotRoot(t *testing.T) {
 	ctx := context.Background()
 	g := newGit2(t)
-	ws, err := g.ChatSnapshot(ctx, "i1", "c1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	ws, err := g.ChatSnapshot(ctx, "i1", "i1", "c1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
 	require.NoError(t, err)
 	require.Equal(t, filepath.Dir(ws.Path), ws.Root)
 	require.DirExists(t, filepath.Join(ws.Root, "org__repo"))
 
-	ws, err = g.ChatSnapshot(ctx, "i1", "c2", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}, {Repo: "org/other"}}})
+	ws, err = g.ChatSnapshot(ctx, "i1", "i1", "c2", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}, {Repo: "org/other"}}})
 	require.NoError(t, err)
 	require.Equal(t, ws.Path, ws.Root)
 	require.DirExists(t, filepath.Join(ws.Root, "org__other"))
@@ -214,7 +216,7 @@ func TestGitIdentity(t *testing.T) {
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat"}}}
 	for _, id := range []workspace.Identity{{Name: "a", Email: "a@x"}, {Name: "b", Email: "b@x"}} {
 		g := workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", id, parse)
-		ws, release, err := g.Acquire(ctx, "i1", ref)
+		ws, release, err := g.Acquire(ctx, "i1", "i1", ref)
 		require.NoError(t, err)
 		for k, want := range map[string]string{"user.name": id.Name, "user.email": id.Email} {
 			out, err := exec.Command("git", "-C", ws.Path, "config", k).Output()
@@ -223,4 +225,110 @@ func TestGitIdentity(t *testing.T) {
 		}
 		release()
 	}
+}
+
+func TestPerRunDirectory(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}
+	a, relA, err := g.Acquire(ctx, "org/repo#1@a", "org/repo#1@a", ref)
+	require.NoError(t, err)
+	defer relA()
+	b, relB, err := g.Acquire(ctx, "org/repo#1@a", "org/repo#1@b", ref)
+	require.NoError(t, err)
+	defer relB()
+	require.NotEqual(t, a.Path, b.Path)
+	require.Contains(t, a.Path, string(filepath.Separator)+filepath.Join("work", workspace.RunDir("org/repo#1@a"))+string(filepath.Separator))
+	require.Contains(t, b.Path, filepath.Join("work", workspace.RunDir("org/repo#1@b")))
+	require.Len(t, workspace.RunDir("x"), 12)
+	// One bare clone, shared.
+	root := strings.TrimSuffix(a.Path, a.Path[strings.Index(a.Path, "/work/"):])
+	require.DirExists(t, filepath.Join(root, "repos", "org", "repo.git"))
+}
+
+// TestSharedOwnerConcurrent: runs with one sandbox owner acquiring one
+// repository at once clone it once and add their worktrees one at a time.
+func TestSharedOwnerConcurrent(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}
+	var wg sync.WaitGroup
+	paths := make([]string, 6)
+	for i := range paths {
+		wg.Go(func() {
+			ws, release, err := g.Acquire(ctx, "owner", fmt.Sprintf("run-%d", i), ref)
+			if !assert.NoError(t, err) {
+				return
+			}
+			defer release()
+			paths[i] = ws.Path
+		})
+	}
+	wg.Wait()
+	seen := map[string]bool{}
+	for _, p := range paths {
+		require.NotEmpty(t, p)
+		require.False(t, seen[p])
+		seen[p] = true
+	}
+}
+
+// goneSandboxes has no sandbox: Exec fails like WithoutCreate does.
+type goneSandboxes struct{ core.WorkflowRunSandboxes }
+
+func (goneSandboxes) Exec(ctx context.Context, _ string, _ core.SandboxAccess) (core.Exec, func(), error) {
+	if !core.CreateForbidden(ctx) {
+		return nil, nil, errors.New("created a sandbox")
+	}
+	return nil, nil, core.ErrSandboxGone
+}
+
+func TestReleaseNonOwner(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "a"}}}
+	a, relA, err := g.Acquire(ctx, "owner", "run-a", ref)
+	require.NoError(t, err)
+	relA()
+	ref.Repos[0].Branch = "b"
+	b, relB, err := g.Acquire(ctx, "owner", "run-b", ref)
+	require.NoError(t, err)
+	relB()
+
+	require.NoError(t, g.Release(ctx, "owner", "run-a"))
+	require.NoDirExists(t, a.Path)
+	require.DirExists(t, b.Path)
+	root := strings.TrimSuffix(b.Path, b.Path[strings.Index(b.Path, "/work/"):])
+	out, err := exec.Command("git", "-C", filepath.Join(root, "repos", "org", "repo.git"), "worktree", "list").CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.NotContains(t, string(out), a.Path, "the worktree metadata is pruned")
+	require.Contains(t, string(out), b.Path)
+
+	// the owner's release leaves files to the sandbox
+	require.NoError(t, g.Release(ctx, "owner", "owner"))
+	require.DirExists(t, b.Path)
+}
+
+func TestReleaseSandboxGone(t *testing.T) {
+	g := workspace.New(goneSandboxes{}, "file:///nowhere/{repo}", workspace.Identity{}, parse)
+	require.NoError(t, g.Release(context.Background(), "owner", "child"))
+	require.NoError(t, g.Release(context.Background(), "owner", "owner"))
+}
+
+// TestCancelledAcquireKeepsSibling: a child's job cancelled in Acquire (a
+// cancel or terminate) leaves the sibling's worktree and the shared clone.
+func TestCancelledAcquireKeepsSibling(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	b, relB, err := g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}})
+	require.NoError(t, err)
+	relB()
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, err = g.Acquire(cancelled, "owner", "run-a", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "a"}}})
+	require.Error(t, err)
+	require.DirExists(t, b.Path)
+	_, relB, err = g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}})
+	require.NoError(t, err)
+	relB()
 }

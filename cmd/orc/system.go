@@ -117,7 +117,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), WorkflowRuns: db.WorkflowRuns(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
 	central := manifests.NewDir(cpCfg.ManifestsDir)
 	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
-	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
+	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Reader: db.WorkflowRuns(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
 	s.hub, s.registry, s.clock, s.eval = hub, registry, clock, eval
 
 	ints, err := newIntegrations(cpCfg, clock, central)

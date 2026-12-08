@@ -138,8 +138,8 @@ type jobLeaseKey struct{}
 
 // BeginJob returns a context with a lease taken on first use and end, which
 // gives it up.
-func (s *WorkflowRunSandboxes) BeginJob(ctx context.Context, workflowRunID string) (context.Context, func()) {
-	l := &jobLease{runID: workflowRunID}
+func (s *WorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID string) (context.Context, func()) {
+	l := &jobLease{runID: sandboxRunID}
 	var once sync.Once
 	return context.WithValue(ctx, jobLeaseKey{}, l), func() { once.Do(func() { s.endLease(l) }) }
 }
@@ -288,13 +288,13 @@ func (s *WorkflowRunSandboxes) freeLocked() {
 }
 
 // slotFor returns the slot of a workflow run, made if there is none.
-func (s *WorkflowRunSandboxes) slotFor(workflowRunID string) *workflowRunSlot {
+func (s *WorkflowRunSandboxes) slotFor(sandboxRunID string) *workflowRunSlot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	slot, ok := s.slots[workflowRunID]
+	slot, ok := s.slots[sandboxRunID]
 	if !ok {
-		slot = newSlot(core.WorkflowRunSandboxID(workflowRunID))
-		s.slots[workflowRunID] = slot
+		slot = newSlot(core.WorkflowRunSandboxID(sandboxRunID))
+		s.slots[sandboxRunID] = slot
 	}
 	return slot
 }
@@ -303,23 +303,23 @@ func (s *WorkflowRunSandboxes) slotFor(workflowRunID string) *workflowRunSlot {
 // attached again after a restart and woken) on first use, waiting for a
 // slot when too many are awake. With a lease in ctx (BeginJob) the sandbox
 // stays awake until the lease ends, else for the grace period.
-func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, workflowRunID string) (core.ServiceSandbox, error) {
-	slot := s.slotFor(workflowRunID)
+func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string) (core.ServiceSandbox, error) {
+	slot := s.slotFor(sandboxRunID)
 	if err := slot.acquire(ctx); err != nil {
 		return nil, err
 	}
 	defer slot.unlock()
 	if slot.released {
-		return nil, fmt.Errorf("workflow run %s: %w", workflowRunID, core.ErrReleased)
+		return nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, core.ErrReleased)
 	}
 	s.stopTimer(slot)
 	if err := s.ensureAwake(ctx, slot); err != nil {
 		if slot.counted && slot.leases == 0 {
 			s.idle(slot)
 		}
-		return nil, fmt.Errorf("workflow run %s sandbox: %w", workflowRunID, err)
+		return nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
 	}
-	if !takeLease(ctx, workflowRunID, slot) && slot.leases == 0 {
+	if !takeLease(ctx, sandboxRunID, slot) && slot.leases == 0 {
 		s.idle(slot)
 	}
 	return slot.sb, nil
@@ -337,6 +337,9 @@ func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRu
 			slot.sleeper, _ = sb.(core.Sleeper)
 			slot.asleep = slot.sleeper != nil
 		case errors.Is(err, core.ErrSandboxGone):
+			if core.CreateForbidden(ctx) {
+				return err
+			}
 			return s.create(ctx, slot, spec)
 		default:
 			return fmt.Errorf("attach: %w", err)
@@ -423,8 +426,8 @@ func (s *WorkflowRunSandboxes) declined(ctx context.Context, slot *workflowRunSl
 
 // Release destroys the workflow run's sandbox, also one that no job of this
 // process has used yet (by its ID, through the driver).
-func (s *WorkflowRunSandboxes) Release(ctx context.Context, workflowRunID string) error {
-	slot := s.slotFor(workflowRunID)
+func (s *WorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string) error {
+	slot := s.slotFor(sandboxRunID)
 	s.mu.Lock()
 	select {
 	case <-slot.done:
@@ -449,7 +452,7 @@ func (s *WorkflowRunSandboxes) Release(ctx context.Context, workflowRunID string
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("workflow run %s sandbox: %w", workflowRunID, err)
+			return fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
 		}
 	}
 	if slot.counted {
@@ -457,7 +460,7 @@ func (s *WorkflowRunSandboxes) Release(ctx context.Context, workflowRunID string
 		s.free()
 	}
 	if err := sb.Destroy(ctx); err != nil {
-		return fmt.Errorf("workflow run %s sandbox: %w", workflowRunID, err)
+		return fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
 	}
 	return nil
 }
@@ -499,14 +502,14 @@ func (s *WorkflowRunSandboxes) DestroyKept(ctx context.Context, ids []string) er
 }
 
 // Exec returns an Exec of the workflow run's sandbox with a grant of access.
-func (s *WorkflowRunSandboxes) Exec(ctx context.Context, workflowRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
-	sb, err := s.Sandbox(ctx, workflowRunID)
+func (s *WorkflowRunSandboxes) Exec(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+	sb, err := s.Sandbox(ctx, sandboxRunID)
 	if err != nil {
 		return nil, nil, err
 	}
 	grant, err := sb.Grant(access)
 	if err != nil {
-		return nil, nil, fmt.Errorf("workflow run %s sandbox: %w", workflowRunID, err)
+		return nil, nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
 	}
 	var once sync.Once
 	return SandboxExec{Sandbox: sb, Env: grant.Env}, func() { once.Do(func() { sb.Revoke(grant.Token) }) }, nil

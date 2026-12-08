@@ -59,23 +59,27 @@ type JobRequest struct {
 	// ID is "<workflow run>/<node>/<number>".
 	ID            string
 	WorkflowRunID string
-	Node          string
-	Number        int
-	Kind          string
-	Workspace     WorkspaceRef
-	Params        json.RawMessage
+	// SandboxRunID is the sandbox owner; empty means WorkflowRunID.
+	SandboxRunID string
+	Node         string
+	Number       int
+	Kind         string
+	Workspace    WorkspaceRef
+	Params       json.RawMessage
 }
 
 // Job is a unit of work on an edge (CP record).
 type Job struct {
 	ID            string
 	WorkflowRunID string
-	Kind          string
-	Edge          string
-	Workspace     WorkspaceRef
-	Params        json.RawMessage
-	Result        *JobResult
-	CreatedAt     time.Time
+	// SandboxRunID is the sandbox owner; empty means WorkflowRunID.
+	SandboxRunID string
+	Kind         string
+	Edge         string
+	Workspace    WorkspaceRef
+	Params       json.RawMessage
+	Result       *JobResult
+	CreatedAt    time.Time
 }
 
 // JobResult is the outcome of a job.
@@ -263,4 +267,22 @@ type ExecResult struct {
 	ExitCode int
 	Stdout   string
 	Stderr   string
+}
+
+// SandboxOwner returns the ID of the workflow run that owns the sandbox the
+// job runs in: SandboxRunID, else WorkflowRunID.
+func (j Job) SandboxOwner() string {
+	if j.SandboxRunID != "" {
+		return j.SandboxRunID
+	}
+	return j.WorkflowRunID
+}
+
+// SandboxOwner returns the ID of the workflow run that owns the sandbox the
+// job will run in: SandboxRunID, else WorkflowRunID.
+func (r JobRequest) SandboxOwner() string {
+	if r.SandboxRunID != "" {
+		return r.SandboxRunID
+	}
+	return r.WorkflowRunID
 }

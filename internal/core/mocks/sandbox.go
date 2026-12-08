@@ -369,24 +369,24 @@ func (m *MockWorkflowRunSandboxes) EXPECT() *MockWorkflowRunSandboxesMockRecorde
 }
 
 // BeginJob mocks base method.
-func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, workflowRunID string) (context.Context, func()) {
+func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID string) (context.Context, func()) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BeginJob", ctx, workflowRunID)
+	ret := m.ctrl.Call(m, "BeginJob", ctx, sandboxRunID)
 	ret0, _ := ret[0].(context.Context)
 	ret1, _ := ret[1].(func())
 	return ret0, ret1
 }
 
 // BeginJob indicates an expected call of BeginJob.
-func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, workflowRunID any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, workflowRunID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, sandboxRunID)
 }
 
 // Exec mocks base method.
-func (m *MockWorkflowRunSandboxes) Exec(ctx context.Context, workflowRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (m *MockWorkflowRunSandboxes) Exec(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Exec", ctx, workflowRunID, access)
+	ret := m.ctrl.Call(m, "Exec", ctx, sandboxRunID, access)
 	ret0, _ := ret[0].(core.Exec)
 	ret1, _ := ret[1].(func())
 	ret2, _ := ret[2].(error)
@@ -394,38 +394,38 @@ func (m *MockWorkflowRunSandboxes) Exec(ctx context.Context, workflowRunID strin
 }
 
 // Exec indicates an expected call of Exec.
-func (mr *MockWorkflowRunSandboxesMockRecorder) Exec(ctx, workflowRunID, access any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) Exec(ctx, sandboxRunID, access any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exec", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Exec), ctx, workflowRunID, access)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exec", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Exec), ctx, sandboxRunID, access)
 }
 
 // Release mocks base method.
-func (m *MockWorkflowRunSandboxes) Release(ctx context.Context, workflowRunID string) error {
+func (m *MockWorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Release", ctx, workflowRunID)
+	ret := m.ctrl.Call(m, "Release", ctx, sandboxRunID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Release indicates an expected call of Release.
-func (mr *MockWorkflowRunSandboxesMockRecorder) Release(ctx, workflowRunID any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) Release(ctx, sandboxRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Release), ctx, workflowRunID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Release), ctx, sandboxRunID)
 }
 
 // Sandbox mocks base method.
-func (m *MockWorkflowRunSandboxes) Sandbox(ctx context.Context, workflowRunID string) (core.ServiceSandbox, error) {
+func (m *MockWorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string) (core.ServiceSandbox, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Sandbox", ctx, workflowRunID)
+	ret := m.ctrl.Call(m, "Sandbox", ctx, sandboxRunID)
 	ret0, _ := ret[0].(core.ServiceSandbox)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Sandbox indicates an expected call of Sandbox.
-func (mr *MockWorkflowRunSandboxesMockRecorder) Sandbox(ctx, workflowRunID any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) Sandbox(ctx, sandboxRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sandbox", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Sandbox), ctx, workflowRunID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Sandbox", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Sandbox), ctx, sandboxRunID)
 }
 
 // MockSandboxService is a mock of SandboxService interface.

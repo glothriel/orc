@@ -262,7 +262,7 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 	snk := &sink{e: e, jobID: job.ID}
 	if e.d.Sandboxes != nil {
 		var end func()
-		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.WorkflowRunID)
+		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner())
 		defer end()
 		ctx = core.WithSandboxState(ctx, func(state, reason string) {
 			ev := map[string]any{"state": state}
@@ -274,7 +274,7 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 	}
 	var ws core.WorkspaceDir
 	if len(job.Workspace.Repos) > 0 {
-		dir, release, err := e.d.Workspaces.Acquire(ctx, job.WorkflowRunID, job.Workspace)
+		dir, release, err := e.d.Workspaces.Acquire(ctx, job.SandboxOwner(), job.WorkflowRunID, job.Workspace)
 		if err != nil {
 			return errorResult(fmt.Errorf("workspace: %w", err))
 		}

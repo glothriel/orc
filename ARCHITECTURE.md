@@ -304,15 +304,18 @@ sequenceDiagram
   sandbox's work directory: per repository one bare clone in `repos/`
   (made on first use from `git_url`, by default
   `https://github.com/{repo}.git` through the sandbox's git proxy;
-  recording the remote's default branch as `origin/HEAD`); in `work/`, a
+  recording the remote's default branch as `origin/HEAD`); in `work/<run>/` (`<run>` the first 12 hex digits of the SHA-256 of
+  the workflow run ID, so runs in one sandbox never collide), a
   worktree per repository on a branch (`<org__repo>`) and a detached
   checkout per read-only base (`base/...`); a multi-repository job runs
   in `views/<key>/` with a link to each. A job locks every worktree it
   uses, so two jobs never write one worktree at once; changes to a
   clone's administration (fetch, worktree add) are serialised per
   repository. When a workflow run ends, the CP sends `workspace.release` to
-  every edge it used, which destroys the sandbox and with it the
-  workspace. The edge itself holds no git credentials.
+  every edge it used; the edge removes the workflow run's workspace and,
+  if the run is its own sandbox owner, destroys the sandbox. A child that
+  shares its owner's sandbox (`sandbox: parent` on `map`) removes only its
+  `work/<run>/` and prunes the clones' worktree metadata. The edge itself holds no git credentials.
 - **Which repositories.** `edge.yaml` `repos` lists what an edge serves:
   repositories or `org/*` for a whole organization.
 - **Agents.** The edge starts the agent (for example `claude-agent-acp`)
@@ -516,10 +519,13 @@ CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, gi
   tool server (`orc`: the MCP server of the result collector, not a proxy), one gateway server per
   proxy; they are `core.Sandbox` like any other, and nothing reaches
   into a sandbox but through that interface.
-- **Sandbox per workflow run.** `edge.WorkflowRunSandboxes` creates an
-  workflow run's sandbox on its first agent or chat job; its jobs share it,
-  each with a grant of its own, and `workspace.release` (the workflow run's
-  end) destroys it. At start the edge calls the driver's `Recover`: `host`
+- **Sandbox per sandbox owner.** The sandbox owner is the workflow run whose
+  ID names the sandbox: the run itself, or for a child of a `map` with
+  `sandbox: parent` the owner of its parent (`SandboxRunID`, carried on the
+  job). `edge.WorkflowRunSandboxes` creates the owner's sandbox on the first
+  agent or chat job of any run on it; their jobs share it, each with a grant
+  of its own, the dispatcher sends them to the edge that holds it, and the
+  owner's `workspace.release` (its end, after its children) destroys it. At start the edge calls the driver's `Recover`: `host`
   destroys everything; `firecracker` stops leftover VMs and keeps the
   sandboxes (disks), which `Attach` re-opens on first use.
 - **The pool.** `WorkflowRunSandboxes` also bounds the awake sandboxes. A job
@@ -531,7 +537,7 @@ CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, gi
   `waking`); a chat job takes the same path, so chat wakes a sleeping sandbox.
   The disk guard (`sandbox.min_free_disk`, `core.ErrNoDiskSpace`) declines a
   create or wake, which stays queued and retries; a hibernate becomes a stop.
-  A sandbox's ID is a hash of its workflow run ID. When an edge connects its
+  A sandbox's ID is a hash of its owner's workflow run ID, and it is kept while any running workflow run has that owner. When an edge connects its
   registration lists the kept sandbox IDs; the control plane answers with those
   whose workflow run is not running, and the edge destroys them (orphan
   cleanup). A release the edge missed is cleaned up the same way.

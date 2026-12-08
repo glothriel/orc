@@ -142,6 +142,9 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 		WorkflowRunID: it.ChildID, WorkflowHash: s.exp.RunHash, Input: with,
 		ParentID: s.x.WorkflowRun.WorkflowRunID, ParentNode: s.spec.ID, Key: it.Key, Subject: s.x.WorkflowRun.Subject,
 	}
+	if v, _ := s.spec.Attrs["sandbox"].(string); v == SandboxParent {
+		child.SandboxRunID = s.x.WorkflowRun.SandboxOwner()
+	}
 	if err := s.x.Durable.StartChild(ctx, child); err != nil {
 		return fmt.Errorf("start child %s: %w", it.ChildID, err)
 	}

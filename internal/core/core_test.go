@@ -73,3 +73,12 @@ func TestChatJobIDs(t *testing.T) {
 	require.True(t, core.Chat{Turns: []core.ChatTurn{{}}}.Running())
 	require.False(t, core.Chat{Turns: []core.ChatTurn{{Status: core.JobOK}}}.Running())
 }
+
+func TestSandboxOwner(t *testing.T) {
+	require.Equal(t, "a", core.WorkflowRun{ID: "a"}.SandboxOwner())
+	require.Equal(t, "p", core.WorkflowRun{ID: "a", SandboxRunID: "p"}.SandboxOwner())
+	require.Equal(t, "a", core.RunInput{WorkflowRunID: "a"}.SandboxOwner())
+	require.Equal(t, "p", core.RunInput{WorkflowRunID: "a", SandboxRunID: "p"}.SandboxOwner())
+	require.Equal(t, "a", core.Job{WorkflowRunID: "a"}.SandboxOwner())
+	require.Equal(t, "p", core.Job{WorkflowRunID: "a", SandboxRunID: "p"}.SandboxOwner())
+}

@@ -98,6 +98,9 @@ GitHub workflow run.
   durably, watches GitHub and Jira, and serves the API and UI. Not an edge.
 - **sandbox**: an isolated environment (a Firecracker microVM or similar) in
   which the commands and agents of a job run. Not a workspace.
+- **sandbox owner**: the workflow run whose ID names a sandbox
+  (`SandboxRunID`, `SandboxOwner()`): the run itself, or for a child with
+  `sandbox: parent` the owner of its parent. Not the parent in general.
 - **workspace**: the root directory for manifest commands and agents
   (`ORC_WORKSPACE`). Not a worktree and not a sandbox.
 - **worktree**: a git worktree of a repository on an edge, where one workflow

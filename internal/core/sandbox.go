@@ -98,25 +98,26 @@ type ServiceSandbox interface {
 	Revoke(token string)
 }
 
-// WorkflowRunSandboxes keeps one sandbox per workflow run on an edge: the
-// workflow run's jobs share it until the workflow run's workspaces are released.
+// WorkflowRunSandboxes keeps one sandbox per sandbox owner on an edge: the
+// jobs of the workflow runs with that owner (WorkflowRun.SandboxOwner) share
+// it until it is released.
 type WorkflowRunSandboxes interface {
-	// Sandbox returns the workflow run's sandbox, created on first use.
-	Sandbox(ctx context.Context, workflowRunID string) (ServiceSandbox, error)
-	// Exec runs the edge's own commands (git, checks) in the workflow run's
+	// Sandbox returns the owner's sandbox, created on first use.
+	Sandbox(ctx context.Context, sandboxRunID string) (ServiceSandbox, error)
+	// Exec runs the edge's own commands (git, checks) in the owner's
 	// sandbox with a grant of access, in the sandbox's default directory
 	// unless ExecSpec.Dir says otherwise. Call done when the commands are
 	// over: it revokes the grant.
-	Exec(ctx context.Context, workflowRunID string, access SandboxAccess) (exec Exec, done func(), err error)
-	// Release destroys the workflow run's sandbox (nothing when it has none);
-	// later calls for the workflow run fail with ErrReleased.
-	Release(ctx context.Context, workflowRunID string) error
-	// BeginJob marks the use of the workflow run's sandbox by a job: the
+	Exec(ctx context.Context, sandboxRunID string, access SandboxAccess) (exec Exec, done func(), err error)
+	// Release destroys the owner's sandbox (nothing when it has none);
+	// later calls for the owner fail with ErrReleased.
+	Release(ctx context.Context, sandboxRunID string) error
+	// BeginJob marks the use of the owner's sandbox by a job: the
 	// returned context carries a lease that the first Sandbox or Exec call
 	// with it takes (waking the sandbox, waiting for a slot when the edge
 	// runs too many), and the sandbox stays awake until end is called.
 	// A sandbox sleeps only some time after its last lease ended.
-	BeginJob(ctx context.Context, workflowRunID string) (jobCtx context.Context, end func())
+	BeginJob(ctx context.Context, sandboxRunID string) (jobCtx context.Context, end func())
 }
 
 // SandboxStateWaiting and SandboxStateWaking are the states a job's sandbox
@@ -182,4 +183,19 @@ type SandboxGrant struct {
 // each request comes with the access of the token it carried.
 type SandboxService interface {
 	ServeSandbox(w http.ResponseWriter, r *http.Request, access SandboxAccess)
+}
+
+type withoutCreateKey struct{}
+
+// WithoutCreate returns a context for which WorkflowRunSandboxes.Sandbox and
+// Exec never create a sandbox: when the owner has none they fail with
+// ErrSandboxGone (cleanup must not bring a sandbox back to life).
+func WithoutCreate(ctx context.Context) context.Context {
+	return context.WithValue(ctx, withoutCreateKey{}, true)
+}
+
+// CreateForbidden reports whether ctx came from WithoutCreate.
+func CreateForbidden(ctx context.Context) bool {
+	v, _ := ctx.Value(withoutCreateKey{}).(bool)
+	return v
 }

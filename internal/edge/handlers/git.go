@@ -128,7 +128,7 @@ func jobExec(ctx context.Context, sandboxes core.WorkflowRunSandboxes, job core.
 			}
 		}
 	}
-	exec, done, err := sandboxes.Exec(ctx, job.WorkflowRunID, access)
+	exec, done, err := sandboxes.Exec(ctx, job.SandboxOwner(), access)
 	if err != nil {
 		return nil, nil, fmt.Errorf("workflow run sandbox: %w", err)
 	}

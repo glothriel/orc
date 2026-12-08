@@ -77,8 +77,13 @@ type JobHandler interface {
 // Workspaces allocates worktrees on an edge.
 type Workspaces interface {
 	// Acquire prepares the workspace and locks it until release is called.
-	Acquire(ctx context.Context, workflowRunID string, ref WorkspaceRef) (ws WorkspaceDir, release func(), err error)
-	Release(ctx context.Context, workflowRunID string) error
+	Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref WorkspaceRef) (ws WorkspaceDir, release func(), err error)
+	// Release cleans up after a workflow run: for one that is not the
+	// sandbox owner it removes its files in the owner's sandbox (which it
+	// never creates; a sandbox that is gone is fine) and forgets its locks;
+	// for the owner it forgets all state of the sandbox, the files go with
+	// the sandbox.
+	Release(ctx context.Context, sandboxRunID, workflowRunID string) error
 }
 
 // AgentSession is an open agent session.

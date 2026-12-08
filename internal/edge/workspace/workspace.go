@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -57,23 +58,25 @@ func New(sandboxes core.WorkflowRunSandboxes, gitURL string, identity Identity, 
 // inst is the workspace of one workflow run during a call: commands in its
 // sandbox, with git read only.
 type inst struct {
-	g    *Git
-	id   string
-	exec core.Exec
+	g     *Git
+	owner string // the sandbox owner: keys the locks of the bare clones
+	id    string
+	exec  core.Exec
 	// root is the sandbox's work directory: repos/ holds the bare
-	// clones, work/ the worktrees.
+	// clones (shared by the runs of the sandbox), work/<run>/ the files of one
+	// workflow run.
 	root string
 }
 
 // open returns the workflow run's workspace; call done at the end of the
 // call.
-func (g *Git) open(ctx context.Context, workflowRunID string) (*inst, func(), error) {
-	exec, done, err := g.sandboxes.Exec(ctx, workflowRunID, core.SandboxAccess{})
+func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string) (*inst, func(), error) {
+	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("workspace: %w", err)
 	}
 	g.mu.Lock()
-	root, ok := g.roots[workflowRunID]
+	root, ok := g.roots[sandboxRunID]
 	g.mu.Unlock()
 	if !ok {
 		if root, err = core.WorkDir(ctx, exec); err != nil {
@@ -81,10 +84,10 @@ func (g *Git) open(ctx context.Context, workflowRunID string) (*inst, func(), er
 			return nil, nil, fmt.Errorf("workspace: %w", err)
 		}
 		g.mu.Lock()
-		g.roots[workflowRunID] = root
+		g.roots[sandboxRunID] = root
 		g.mu.Unlock()
 	}
-	return &inst{g: g, id: workflowRunID, exec: exec, root: root}, done, nil
+	return &inst{g: g, owner: sandboxRunID, id: workflowRunID, exec: exec, root: root}, done, nil
 }
 
 // Acquire prepares the workspace of a workflow run and locks it. Every
@@ -96,11 +99,11 @@ func (g *Git) open(ctx context.Context, workflowRunID string) (*inst, func(), er
 // repository is the job's working directory itself; several are linked
 // into <workflow run>/views/<key>/<org__repo>. Root is that view for
 // every size (a single repository's view holds one link).
-func (g *Git) Acquire(ctx context.Context, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
+func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, nil, fmt.Errorf("workspace without repositories")
 	}
-	w, done, err := g.open(ctx, workflowRunID)
+	w, done, err := g.open(ctx, sandboxRunID, workflowRunID)
 	if err != nil {
 		return core.WorkspaceDir{}, nil, err
 	}
@@ -177,11 +180,11 @@ func (w *inst) linkView(ctx context.Context, dir string, repos []core.RepoDir) (
 // are on this edge. It takes no lock of the workflow run's worktrees, and is
 // made once and kept for every turn of the chat (a snapshot, not
 // refreshed). One repository is the working directory itself.
-func (g *Git) ChatSnapshot(ctx context.Context, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
+func (g *Git) ChatSnapshot(ctx context.Context, sandboxRunID, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, fmt.Errorf("chat without repositories")
 	}
-	w, done, err := g.open(ctx, workflowRunID)
+	w, done, err := g.open(ctx, sandboxRunID, workflowRunID)
 	if err != nil {
 		return core.WorkspaceDir{}, err
 	}
@@ -224,23 +227,73 @@ func (g *Git) ChatSnapshot(ctx context.Context, workflowRunID, chatID string, re
 	return ws, nil
 }
 
-// Release forgets a workflow run: its files go with its sandbox
-// (core.WorkflowRunSandboxes.Release).
-func (g *Git) Release(_ context.Context, workflowRunID string) error {
+// Release cleans up after a workflow run. For the owner of the sandbox
+// (sandboxRunID == workflowRunID) it forgets the state of the sandbox; its
+// files go with the sandbox. For any other run it removes work/<run> in the
+// owner's sandbox and prunes the worktree metadata of the bare clones (under
+// the owner's repo lock), then drops the run's own locks. It never creates a
+// sandbox: a sandbox that is gone or released is nothing to clean.
+func (g *Git) Release(ctx context.Context, sandboxRunID, workflowRunID string) error {
+	var err error
+	if sandboxRunID != workflowRunID {
+		err = g.clean(ctx, sandboxRunID, workflowRunID)
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.roots, workflowRunID)
+	prefix := workflowRunID + "\x00"
 	for k := range g.locks {
-		if strings.HasPrefix(k, workflowRunID+"\x00") {
+		if strings.HasPrefix(k, prefix) {
 			delete(g.locks, k)
 		}
 	}
-	for k := range g.repoMu {
-		if strings.HasPrefix(k, workflowRunID+"\x00") {
-			delete(g.repoMu, k)
+	if sandboxRunID == workflowRunID {
+		delete(g.roots, sandboxRunID)
+		for k := range g.repoMu {
+			if strings.HasPrefix(k, prefix) {
+				delete(g.repoMu, k)
+			}
 		}
 	}
-	return nil
+	return err
+}
+
+// clean removes the files of a non-owner run from the owner's sandbox.
+func (g *Git) clean(ctx context.Context, sandboxRunID, workflowRunID string) error {
+	w, done, err := g.open(core.WithoutCreate(ctx), sandboxRunID, workflowRunID)
+	if errors.Is(err, core.ErrSandboxGone) || errors.Is(err, core.ErrReleased) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer done()
+	if res, err := w.exec.Run(ctx, core.ExecSpec{Command: "rm", Args: []string{"-rf", w.dir()}}); err != nil {
+		return fmt.Errorf("workspace release: %w", err)
+	} else if res.ExitCode != 0 {
+		return fmt.Errorf("workspace release: rm exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	res, err := w.exec.Run(ctx, core.ExecSpec{Command: "find", Args: []string{path.Join(w.root, "repos"), "-mindepth", "2", "-maxdepth", "2", "-name", "*.git", "-type", "d"}})
+	if err != nil {
+		return fmt.Errorf("workspace release: %w", err)
+	}
+	if res.ExitCode != 0 {
+		return nil // no repos directory: nothing to prune
+	}
+	reposDir := path.Join(w.root, "repos") + "/"
+	var errs []error
+	for _, bare := range strings.Fields(res.Stdout) {
+		repo := strings.TrimSuffix(strings.TrimPrefix(bare, reposDir), ".git")
+		errs = append(errs, w.prune(ctx, repo, bare))
+	}
+	return errors.Join(errs...)
+}
+
+// prune drops the worktree metadata of removed worktrees from a bare clone,
+// under the repository's lock of the sandbox.
+func (w *inst) prune(ctx context.Context, repo, bare string) error {
+	defer w.g.lockRepo(w.owner, repo)()
+	_, err := w.git(ctx, bare, "worktree", "prune")
+	return err
 }
 
 // onBranch prepares the workflow run's worktree of a repository on its
@@ -298,7 +351,7 @@ func (w *inst) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.Re
 // one repository are added one at a time (git picks the administrative
 // name of a worktree without a lock). It reports whether wt was created.
 func (w *inst) syncAndAdd(ctx context.Context, repo, wt string, addArgs func(bare string) ([]string, error)) (bool, error) {
-	defer w.g.lockRepo(w.id, repo)()
+	defer w.g.lockRepo(w.owner, repo)()
 	bare, err := w.sync(ctx, repo)
 	if err != nil {
 		return false, err
@@ -319,10 +372,10 @@ func (w *inst) syncAndAdd(ctx context.Context, repo, wt string, addArgs func(bar
 	return true, nil
 }
 
-// lockRepo takes the lock of a repository's bare clone and returns its
+// lockRepo takes the lock of a repository's bare clone in a sandbox and returns its
 // unlock.
-func (g *Git) lockRepo(workflowRunID, repo string) func() {
-	key := workflowRunID + "\x00" + repo
+func (g *Git) lockRepo(sandboxRunID, repo string) func() {
+	key := sandboxRunID + "\x00" + repo
 	g.mu.Lock()
 	m, ok := g.repoMu[key]
 	if !ok {
@@ -519,8 +572,17 @@ func (g *Git) lock(ctx context.Context, workflowRunID, dir string) (func(), erro
 	return func() { once.Do(func() { <-ch }) }, nil
 }
 
-// dir holds the workflow run's worktrees.
-func (w *inst) dir() string { return path.Join(w.root, "work") }
+// RunDir is the name of a workflow run's directory under work/: the first
+// 12 hex digits of the SHA-256 of the workflow run ID (the ID has `/` and
+// `@`). Runs sharing a sandbox never share it.
+func RunDir(workflowRunID string) string {
+	sum := sha256.Sum256([]byte(workflowRunID))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// dir holds the workflow run's worktrees, base checkouts, views and chat
+// snapshots: work/<RunDir>.
+func (w *inst) dir() string { return path.Join(w.root, "work", RunDir(w.id)) }
 
 func (w *inst) barePath(repo string) string {
 	return path.Join(w.root, "repos", repo+".git")
