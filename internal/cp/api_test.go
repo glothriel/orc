@@ -447,6 +447,8 @@ func openSSE(t *testing.T, srv *httptest.Server, path string, header http.Header
 			}
 		}
 	}()
+	// every stream starts with an open comment, before any event
+	require.Equal(t, "comment", s.next(t).event)
 	return s
 }
 

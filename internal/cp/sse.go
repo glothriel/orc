@@ -30,6 +30,11 @@ func newSSE(w http.ResponseWriter) (*sseWriter, bool) {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	// Some browsers (Firefox) hold the stream back until the first body
+	// bytes arrive, so write a comment before any event or keep-alive.
+	if _, err := w.Write([]byte(": open\n\n")); err != nil {
+		return nil, false
+	}
 	f.Flush()
 	return &sseWriter{w: w, f: f}, true
 }

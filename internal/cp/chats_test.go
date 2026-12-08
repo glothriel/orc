@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -300,9 +302,14 @@ func TestChatStreams(t *testing.T) {
 			f.hub.Publish(cp.ChatTopic("c1"), cp.Message{Event: cp.EventChat, Data: map[string]any{"id": "c1"}})
 		}()
 		buf := make([]byte, 256)
-		n, err := resp.Body.Read(buf)
+		n, err := io.ReadAtLeast(resp.Body, buf, len(": open\n\n"))
 		require.NoError(t, err)
-		require.Contains(t, string(buf[:n]), "event: chat")
+		require.True(t, strings.HasPrefix(string(buf[:n]), ": open\n\n"), "the open comment comes first")
+		for !strings.Contains(string(buf[:n]), "event: chat") {
+			m, err := resp.Body.Read(buf[n:])
+			require.NoError(t, err)
+			n += m
+		}
 		cancel()
 		_ = resp.Body.Close()
 	}
