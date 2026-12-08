@@ -765,17 +765,96 @@ marker .ar0 {
 
 /* node panel */
 .panel-head {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.panel-title {
   display: flex;
   gap: 8px;
-  align-items: baseline;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.panel-title .grow {
+  flex: 1;
+}
+
+.panel-crumb {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.chat-btn {
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+
+.budget-badge {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.budget-badge.full {
+  border-color: var(--failed);
+  color: var(--failed);
+  background: var(--failed-bg);
+  font-weight: 700;
+}
+
+.effect {
+  font-size: 12px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--none-bg);
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.effect-ico {
+  color: var(--muted);
+}
+
+.cluster {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 2px 12px 8px;
+  margin: 10px 0;
+}
+
+.cluster h3 {
+  margin-top: 8px;
+}
+
+.cluster-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.cluster-row .ext {
+  margin-left: 0;
+}
+
+.cluster-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  margin-top: 4px;
 }
 
 .panel-head .kind {
   margin-left: 0;
-}
-
-.panel-head button {
-  margin-left: auto;
 }
 
 .node-runs {
