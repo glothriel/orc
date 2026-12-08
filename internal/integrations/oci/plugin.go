@@ -2,6 +2,7 @@
 package oci
 
 import (
+	"orc/internal/cp"
 	"orc/internal/plugin"
 	"orc/internal/secret"
 )
@@ -30,11 +31,13 @@ func (ociPlugin) Check(cfg plugin.Decoder, _ *secret.Checker) error {
 	return cfg.Decode(&c)
 }
 
-// Build contributes nothing yet.
-func (ociPlugin) Build(_ plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
+// Build contributes oci.token.
+func (ociPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
 	var c PluginConfig
 	if err := cfg.Decode(&c); err != nil {
 		return plugin.Contribution{}, err
 	}
-	return plugin.Contribution{}, nil
+	return plugin.Contribution{
+		ScriptFunctions: map[string]cp.ScriptFunc{"oci.token": cp.ScriptFunc(newTokens(deps.Clock, nil).Func())},
+	}, nil
 }
