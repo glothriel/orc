@@ -24,6 +24,8 @@ A plugin implements `plugin.Plugin` (`internal/plugin`):
 - `Name()`: the plugin's name. Everything it contributes carries it: node types `<name>.*`, egress kinds `<name>:*`, subjects `<name>:*`, UI system `<name>`. The names `chat`, `git` and `repos` belong to core.
 - `Build(deps, cfg)`: builds the plugin from its config node and returns a `plugin.Contribution`: source and differ (together), poll interval, node types, subject linkers, egress kinds, a git host, UI metadata.
 - `Offline()`: node types and UI metadata only, with no clients, for `orc validate` without a config.
+- `Check(cfg)`: decodes and statically checks the plugin's config with no environment and no clients; `orc validate --config` runs it for every configured plugin.
+- `GitFiles(deps, cfg)` (optional, `GitHostPlugin`): builds only the file reader of the git host, so validation does not need unrelated environment variables.
 
 Code outside a plugin never branches on a plugin's name. A missing hook is added to the interface.
 

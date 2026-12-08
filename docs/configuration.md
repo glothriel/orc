@@ -64,7 +64,7 @@ egress:
     git_host: github               # default: the only plugin with a git host
     repos: [acme/api, acme/web]    # default: plugins.github.repos
     push_branches: ["orc/*"]
-  github:actions:
+  github-actions:
     kind: github:actions
     url: https://api.github.com    # default
     repos: [acme/api, acme/web]    # default: plugins.github.repos
@@ -161,7 +161,7 @@ Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds on
 
 **A push is refused (`refused: ...` from the git egress)**: the branch is not in the `egress.git.push_branches` list, the list is empty (read only), or the job's own access does not allow pushing that repository or branch (the workflow's `git.push` and `workspace` decide that). Add `prefix/*` for the branches workflows push, never the default branch.
 
-**A GitHub workflow run's jobs or logs are refused (`refused: ...` from the github:actions egress)**: the repository is not in `egress.github:actions.repos` (or `plugins.github.repos`), or the request is not a GET of a run's jobs or a job's logs.
+**A GitHub workflow run's jobs or logs are refused (`refused: ...` from the github:actions egress)**: the repository is not in `egress.github-actions.repos` (or `plugins.github.repos`), or the request is not a GET of a run's jobs or a job's logs.
 
 **`git` fails with the repository not allowed**: the repository is not in `egress.git.repos` (or `plugins.github.repos`).
 

@@ -52,6 +52,6 @@ plugins:
       API: [acme/api]
 ```
 
-Each value is a list of `org/name` (or `org/*`) repositories; orc refuses to start on any other pattern. `repos.catalog` is available when a plugin with a git host (`plugins.github`) is configured too. See the [plugin migration guide](../migration-plugins.md#jira) if you used `projects.yaml`.
+Each value is a list of `org/name` (or `org/*`) repositories; orc refuses to start on any other pattern. `repos.catalog` is available when a plugin with a git host (`plugins.github`) is configured too.
 
 See [events](../events.md) for the event types and [troubleshooting](../configuration.md#troubleshooting).

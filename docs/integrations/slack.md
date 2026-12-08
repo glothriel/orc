@@ -33,7 +33,7 @@ plugins:
     users: [alice@acme.com]
 ```
 
-Slack is a [plugin](../plugins.md). The `slack.reply` and `slack.create_thread` nodes exist only when `plugins.slack` is configured; without it validation reports `unknown type "slack.reply"` and that the plugin is not configured. The former top-level `slack:` key is a config error, see [the migration](../migration-plugins.md).
+Slack is a [plugin](../plugins.md). The `slack.reply` and `slack.create_thread` nodes exist only when `plugins.slack` is configured; without it validation reports `unknown type "slack.reply"` and that the plugin is not configured.
 
 - `bot_token_env`, `signing_secret_env` (required): variables with the bot token and the signing secret; both must be set.
 - `api_url`: default `https://slack.com/api`; point it at a fake Slack in development.

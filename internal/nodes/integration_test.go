@@ -224,7 +224,7 @@ func TestReposCatalogExecute(t *testing.T) {
 	require.Equal(t, "Docs", docs["description"], "the manifest's description wins")
 
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "NOPE"}))
-	require.ErrorContains(t, err, `project "NOPE" is not in plugins.jira.projects`)
+	require.ErrorContains(t, err, `project "NOPE" is not in the project catalog`)
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "BAD"}))
 	require.Error(t, err)
 	files := nodemocks.NewMockRepoFiles(gomock.NewController(t))

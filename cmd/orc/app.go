@@ -17,6 +17,7 @@ import (
 	"orc/internal/expr"
 	"orc/internal/manifests"
 	"orc/internal/nodes"
+	"orc/internal/plugin"
 )
 
 // errValidation is returned when workflows have problems.
@@ -76,7 +77,7 @@ func validateAction(c *cli.Context) error {
 		}
 		d.plugins = offlineNodeTypes(newPluginRegistry(), names)
 		d.catalog = offlineCatalog(newPluginRegistry(), names)
-		if d.catalog {
+		if hasGitHost(newPluginRegistry(), names) {
 			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
 		}
 		hint = unknownTypeHint(newPluginRegistry(), cfg.Plugins)
@@ -178,4 +179,14 @@ func validateManifests(c *cli.Context, dir string, newFiles func() (nodes.RepoFi
 		}
 	}
 	return probs
+}
+
+// hasGitHost reports whether a named plugin has a git host.
+func hasGitHost(reg *plugin.Registry, names []string) bool {
+	for _, n := range names {
+		if p, ok := reg.Get(n); ok && p.Offline().HasGitHost {
+			return true
+		}
+	}
+	return false
 }

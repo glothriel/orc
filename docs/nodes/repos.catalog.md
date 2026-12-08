@@ -20,7 +20,7 @@ It exists when a plugin with a git host (`plugins.github`) and a plugin with pro
 
 ## Pitfalls
 
-- A project that is not in `plugins.jira.projects` makes the node error (`project "X" is not in plugins.jira.projects`), as does a workflow run without a `project` and without a Jira subject.
+- A project that is not in `plugins.jira.projects` makes the node error (`project "X" is not in the project catalog`), as does a workflow run without a `project` and without a Jira subject.
 - `base` and `description` fall back to the repository's default branch and GitHub description when the manifest has none; a repository without a manifest gives an otherwise empty one.
 - Typical use is `set: { catalog: "{{nodes.repos.repos}}" }`, then `workspace.repos: "{{vars.catalog.map(r => r.repo)}}"` with `mode: read-only` for a planning agent.
 - It does not accept `workspace`.

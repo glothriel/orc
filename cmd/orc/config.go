@@ -140,7 +140,7 @@ func loadCPConfig(path string) (cpConfig, error) {
 	}
 	c.DataDir = resolvePath(path, c.DataDir)
 	c.WorkflowsDir = resolvePath(path, c.WorkflowsDir)
-	if err := checkPluginNames(newPluginRegistry(), c.Plugins); err != nil {
+	if err := checkPlugins(newPluginRegistry(), c.Plugins); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
 	if c.WorkflowsDir == "" {

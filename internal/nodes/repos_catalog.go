@@ -58,7 +58,7 @@ func (n *ReposCatalog) Execute(ctx context.Context, x core.ExecContext, spec cor
 		repos, ok = n.repos(project)
 	}
 	if !ok {
-		return core.Outcome{}, fmt.Errorf("node %s: project %q is not in plugins.jira.projects", spec.ID, project)
+		return core.Outcome{}, fmt.Errorf("node %s: project %q is not in the project catalog", spec.ID, project)
 	}
 	out, err := effect(ctx, x, spec, "catalog", func(ctx context.Context) (any, error) {
 		list := make([]any, 0, len(repos))

@@ -53,6 +53,33 @@ func checkPluginNames(reg *plugin.Registry, cfg map[string]any) error {
 	return fmt.Errorf("config: unknown plugin %q under plugins (bundled plugins: %s)", unknown[0], strings.Join(reg.Names(), ", "))
 }
 
+// checkPlugins checks the plugin names and the static config of each
+// configured plugin, with no environment and no clients.
+func checkPlugins(reg *plugin.Registry, cfg map[string]any) error {
+	if err := checkPluginNames(reg, cfg); err != nil {
+		return err
+	}
+	for _, name := range reg.Names() {
+		node, ok := cfg[name]
+		if !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		if err := p.Check(nodeDecoder(name, node)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// nodeDecoder is the strict decoder of a plugin's config node.
+func nodeDecoder(name string, node any) yamlDecoder {
+	if node == nil {
+		node = map[string]any{}
+	}
+	return yamlDecoder{label: "plugins." + name, node: node}
+}
+
 // yamlDecoder decodes a plugin's config node strictly.
 type yamlDecoder struct {
 	label string
@@ -81,10 +108,7 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 		if !ok {
 			continue
 		}
-		if node == nil {
-			node = map[string]any{}
-		}
-		c, err := reg.Build(name, deps, yamlDecoder{label: "plugins." + name, node: node})
+		c, err := reg.Build(name, deps, nodeDecoder(name, node))
 		if err != nil {
 			return nil, err
 		}
@@ -198,24 +222,24 @@ func unknownTypeHint(reg *plugin.Registry, configured map[string]any) func(strin
 	}
 }
 
-// gitHostFiles builds the configured plugins that have a git host and
-// returns the repository file reader of the only one (validate compares
-// central manifests with repository files).
+// gitHostFiles returns the repository file reader of the only configured
+// plugin that has a git host, built from its file reader hook alone
+// (validate compares central manifests with repository files).
 func gitHostFiles(cfg cpConfig) (nodes.RepoFiles, error) {
 	reg := newPluginRegistry()
-	only := map[string]any{}
-	for name, node := range cfg.Plugins {
+	var hosts []string
+	for name := range cfg.Plugins {
 		if p, ok := reg.Get(name); ok && p.Offline().HasGitHost {
-			only[name] = node
+			hosts = append(hosts, name)
 		}
 	}
-	built, err := buildPlugins(reg, only, plugin.PluginDeps{Clock: sys.NewClock(), Logger: slog.Default()})
-	if err != nil {
-		return nil, err
+	if len(hosts) != 1 {
+		return nil, fmt.Errorf("config: no single plugin with a git host to read repository files from")
 	}
-	ints := &integrations{built: built}
-	if f := ints.gitFiles(); f != nil {
-		return f, nil
+	p, _ := reg.Get(hosts[0])
+	gp, ok := p.(plugin.GitHostPlugin)
+	if !ok {
+		return nil, fmt.Errorf("config: plugin %q has no file reader", hosts[0])
 	}
-	return nil, fmt.Errorf("config: no single plugin with a git host to read repository files from")
+	return gp.GitFiles(plugin.PluginDeps{Clock: sys.NewClock(), Logger: slog.Default()}, nodeDecoder(hosts[0], cfg.Plugins[hosts[0]]))
 }

@@ -34,6 +34,17 @@ func (slackPlugin) Offline() plugin.Contribution {
 	}, UI: uiEntries()}
 }
 
+// Check decodes the config strictly.
+func (slackPlugin) Check(cfg plugin.Decoder) error {
+	var s PluginConfig
+	return cfg.Decode(&s)
+}
+
+// GitFiles is nil: slack has no git host.
+func (slackPlugin) GitFiles(plugin.PluginDeps, plugin.Decoder) (nodes.RepoFiles, error) {
+	return nil, nil
+}
+
 func (slackPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
 	var s PluginConfig
 	if err := cfg.Decode(&s); err != nil {

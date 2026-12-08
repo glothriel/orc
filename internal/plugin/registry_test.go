@@ -17,6 +17,7 @@ type fakePlugin struct {
 
 func (f fakePlugin) Name() string                                    { return f.name }
 func (f fakePlugin) Build(PluginDeps, Decoder) (Contribution, error) { return f.c, nil }
+func (f fakePlugin) Check(Decoder) error                             { return nil }
 func (f fakePlugin) Offline() Contribution {
 	return Contribution{NodeTypes: f.c.NodeTypes, UI: f.c.UI}
 }

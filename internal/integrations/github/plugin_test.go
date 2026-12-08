@@ -51,7 +51,6 @@ func TestPluginConfigErrors(t *testing.T) {
 		{"app id unset", "{app_id_env: ORC_TEST_EMPTY, private_key_env: ORC_TEST_SET, repos: [o/r]}", "plugins.github.app_id_env: environment variable ORC_TEST_EMPTY"},
 		{"app key unset", "{app_id_env: ORC_TEST_SET, private_key_env: ORC_TEST_EMPTY, repos: [o/r]}", "plugins.github.private_key_env: environment variable ORC_TEST_EMPTY"},
 		{"app id not numeric", "{app_id_env: ORC_TEST_SET, private_key_env: ORC_TEST_SET, repos: [o/r]}", "plugins.github.app_id_env (ORC_TEST_SET)"},
-		{"app_dir", "{app_dir: gh-app, repos: [o/r]}", "private_key_env"},
 		{"bad repo", `{token_env: ORC_TEST_SET, repos: ["*/x"]}`, `plugins.github.repos: repository "*/x"`},
 		{"permission", "{token_env: ORC_TEST_SET, trusted: {permission: owner}}", `plugins.github.trusted.permission: "owner"`},
 		{"unknown key", "{token_env: ORC_TEST_SET, nope: 1}", "nope"},

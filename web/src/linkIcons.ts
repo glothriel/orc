@@ -15,7 +15,8 @@ function load() {
       listeners.forEach((l) => l())
     })
     .catch(() => {
-      // without metadata every link shows the fallback icon
+      // without metadata links show the fallback icon; the next subscribe retries
+      started = false
     })
 }
 
