@@ -200,7 +200,7 @@ listen: { http: %q }
 auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
   jira: { base_url: %q, email: "env:DEMO_JIRA_EMAIL", token: "env:DEMO_JIRA_TOKEN", bot_account_id: orc-bot, webhook_token: "env:DEMO_JIRA_HOOK", jql: %q, poll_interval: %s, projects: { DEMO: [%s] } }
-  github: { api_url: %q, token: "env:DEMO_GH_TOKEN", bot_login: orc-bot, webhook_secret_env: DEMO_GH_SECRET, repos: [%s], poll_interval: %s }
+  github: { api_url: %q, token: "env:DEMO_GH_TOKEN", bot_login: orc-bot, webhook_secret: "env:DEMO_GH_SECRET", repos: [%s], poll_interval: %s }
   slack: { api_url: %q, bot_token: "env:DEMO_SLACK_TOKEN", signing_secret: "env:DEMO_SLACK_SECRET" }
 `, defs, addr, f.jira.Server().URL, jql, poll, repos, f.gh.Server().URL, repos, poll, f.slack.Server().URL)), 0o600))
 	edgeYAML := filepath.Join(f.dir, "edge.yaml")

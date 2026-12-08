@@ -196,7 +196,7 @@ func TestFirecrackerCommitIdentity(t *testing.T) {
 	f := newDevFixture(t, map[string]string{"build.yaml": vmCommitWorkflow}, "")
 	gh := fakeGitHub(t, f.remotes, "gh-token")
 	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
-		"plugins: { github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
+		"plugins: { github: { api_url: \""+gh.String()+"\", token: env:DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
 		"proxies: { git: { url: \""+gh.String()+"\", prepare: "+gitPrepareYAML(t, []string{"org/api"}, []string{"bot/"})+" } }\n"), 0o600))
 	require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\n"+
 		"git_identity: { name: Bot Name, email: bot@example.com }\n"+

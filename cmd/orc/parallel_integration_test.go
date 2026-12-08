@@ -127,7 +127,7 @@ workflows_dir: %s
 listen: { http: %q }
 auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
-  github: { api_url: %q, app_id_env: PAR_GH_APP_ID, private_key_env: PAR_GH_APP_KEY, webhook_secret_env: PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
+  github: { api_url: %q, app_id: env:PAR_GH_APP_ID, private_key: env:PAR_GH_APP_KEY, webhook_secret: env:PAR_GH_SECRET, repos: ["org/*"], poll_interval: 1h }
 `, defs, addr, f.gh.Server().URL)), 0o600))
 	edgeYAML := filepath.Join(f.dir, "edge.yaml")
 	require.NoError(t, os.WriteFile(edgeYAML, []byte(fmt.Sprintf(`id: laptop

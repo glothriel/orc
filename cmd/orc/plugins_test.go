@@ -8,12 +8,12 @@ import (
 
 func TestCheckPluginsStatic(t *testing.T) {
 	reg := newPluginRegistry()
-	bad := map[string]any{"github": map[string]any{"token_env": "X", "repos": []any{"*/x"}}}
+	bad := map[string]any{"github": map[string]any{"token": "env:X", "repos": []any{"*/x"}}}
 	require.Error(t, checkPlugins(reg, bad))
-	bad = map[string]any{"github": map[string]any{"token_env": "X", "trusted": map[string]any{"permission": "owner"}}}
+	bad = map[string]any{"github": map[string]any{"token": "env:X", "trusted": map[string]any{"permission": "owner"}}}
 	require.Error(t, checkPlugins(reg, bad))
-	bad = map[string]any{"github": map[string]any{"token_env": "X", "repo": []any{}}}
+	bad = map[string]any{"github": map[string]any{"token": "env:X", "repo": []any{}}}
 	require.Error(t, checkPlugins(reg, bad))
-	ok := map[string]any{"github": map[string]any{"token_env": "UNSET_X", "repos": []any{"o/r"}}}
+	ok := map[string]any{"github": map[string]any{"token": "env:UNSET_X", "repos": []any{"o/r"}}}
 	require.NoError(t, checkPlugins(reg, ok))
 }

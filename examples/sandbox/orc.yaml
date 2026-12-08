@@ -8,7 +8,7 @@ edges:
   - { id: local, token: "env:ORC_EDGE_TOKEN" }
 plugins:
   github:
-    token_env: GITHUB_TOKEN
+    token: "env:GITHUB_TOKEN"
     repos: [PiwikPRO/orc]
     poll_interval: 10m
 proxies:

@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -32,13 +33,38 @@ const (
 // snapshot stored before it was recorded).
 type Differ struct {
 	botLogin string
+	lookup   func(ctx context.Context) (string, error)
 }
 
 // NewDiffer returns the differ; botLogin marks the actor as a bot.
 func NewDiffer(botLogin string) *Differ { return &Differ{botLogin: botLogin} }
 
+// NewLookupDiffer returns the differ whose bot login comes from lookup, read
+// at each Diff; a failed lookup fails the Diff.
+func NewLookupDiffer(lookup func(ctx context.Context) (string, error)) *Differ {
+	return &Differ{lookup: lookup}
+}
+
+// withLogin returns the differ with the bot login looked up.
+func (d *Differ) withLogin() (*Differ, error) {
+	if d.lookup == nil {
+		return d, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), appLookupTimeout)
+	defer cancel()
+	login, err := d.lookup(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("github bot login: %w", err)
+	}
+	return &Differ{botLogin: login}, nil
+}
+
 // Diff returns the events between prev (nil on the first read) and cur.
 func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
+	d, err := d.withLogin()
+	if err != nil {
+		return nil, err
+	}
 	if cur.Ref.Kind == KindIssue {
 		return d.diffIssue(prev, cur)
 	}

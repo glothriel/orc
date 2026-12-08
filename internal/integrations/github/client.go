@@ -23,7 +23,12 @@ type Config struct {
 	APIURL        string
 	BotLogin      string
 	WebhookSecret string
-	Repos         []string
+	// BotLookup, when set, gives the bot login per use (instead of
+	// BotLogin); WebhookSecretFunc gives the webhook secret per webhook
+	// request (instead of WebhookSecret).
+	BotLookup         func(ctx context.Context) (string, error)
+	WebhookSecretFunc func(ctx context.Context) (string, error)
+	Repos             []string
 	// Trusted decides which human actors are trusted (see Trusted).
 	Trusted Trusted
 }

@@ -96,7 +96,7 @@ func TestDevGitThroughEgress(t *testing.T) {
 			f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyWorkflow}, "")
 			gh := fakeGitHub(t, f.remotes, "gh-token")
 			require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
-				"plugins: { github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
+				"plugins: { github: { api_url: \""+gh.String()+"\", token: env:DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
 				"proxies: { git: { url: \""+gh.String()+"\", prepare: "+gitPrepareYAML(t, []string{"org/api"}, []string{tc.pushBranch})+" } }\n"), 0o600))
 			// no git_url: https://github.com/{repo}.git, through the sandbox's git service
 			require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\nsandbox: { proxies: [{ name: git, env: \""+gitProxyEnv+"\" }] }\n"), 0o600))
