@@ -22,25 +22,32 @@ const SourceName = "jira"
 // secrets resolved).
 type Config struct {
 	BaseURL      string
-	Email        string
-	Token        string
 	BotAccountID string
-	WebhookToken string
-	JQL          string
+	// WebhookToken is a fixed token; WebhookTokenFunc, when set, takes
+	// precedence and is called per webhook.
+	WebhookToken     string
+	WebhookTokenFunc func(ctx context.Context) (string, error)
+	JQL              string
 }
 
 // Client is a minimal Jira Cloud REST client (basic auth email:token).
 type Client struct {
-	base, email, token string
-	http               *http.Client
+	base  string
+	creds func(ctx context.Context) (email, token string, err error)
+	http  *http.Client
 }
 
 // NewClient returns a client of the site at baseURL.
 func NewClient(baseURL, email, token string, hc *http.Client) *Client {
+	return NewClientFunc(baseURL, func(context.Context) (string, string, error) { return email, token, nil }, hc)
+}
+
+// NewClientFunc returns a client that reads the credentials for each request.
+func NewClientFunc(baseURL string, creds func(ctx context.Context) (email, token string, err error), hc *http.Client) *Client {
 	if hc == nil {
 		hc = http.DefaultClient
 	}
-	return &Client{base: strings.TrimRight(baseURL, "/"), email: email, token: token, http: hc}
+	return &Client{base: strings.TrimRight(baseURL, "/"), creds: creds, http: hc}
 }
 
 // StatusError is a non-2xx answer of the API.
@@ -71,7 +78,11 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.SetBasicAuth(c.email, c.token)
+	email, token, err := c.creds(ctx)
+	if err != nil {
+		return fmt.Errorf("jira %s %s: %w", method, path, err)
+	}
+	req.SetBasicAuth(email, token)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("jira %s %s: %w", method, path, err)

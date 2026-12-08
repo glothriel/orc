@@ -10,23 +10,23 @@ auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
   jira:
     base_url: http://127.0.0.1:8092
-    email_env: DEMO_JIRA_EMAIL
-    token_env: DEMO_JIRA_TOKEN
+    email: "env:DEMO_JIRA_EMAIL"
+    token: "env:DEMO_JIRA_TOKEN"
     bot_account_id: orc-bot
-    webhook_token_env: DEMO_JIRA_HOOK
+    webhook_token: "env:DEMO_JIRA_HOOK"
     jql: project = DEMO
     poll_interval: 30s
     projects:
       DEMO: [demo/api, demo/web, demo/worker]
   github:
     api_url: http://127.0.0.1:8091
-    token_env: DEMO_GITHUB_TOKEN
+    token: "env:DEMO_GITHUB_TOKEN"
     bot_login: orc-bot
     webhook_secret_env: DEMO_GITHUB_SECRET
     repos: [demo/api, demo/web, demo/worker]
     poll_interval: 30s
   slack:
     api_url: http://127.0.0.1:8093
-    bot_token_env: DEMO_SLACK_TOKEN
+    bot_token: "env:DEMO_SLACK_TOKEN"
     signing_secret_env: DEMO_SLACK_SECRET
     channels: [C0DEMO]

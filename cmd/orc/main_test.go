@@ -66,7 +66,7 @@ func TestValidateWithConfig(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "jira.comment"`, "integrations absent from the config are not registered")
 	full := filepath.Join(dir, "full.yaml")
-	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token_env: X}\n  jira: {base_url: x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token_env: X}\n  jira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", full, "../../internal/dsl/testdata/valid"}, &out, &errOut), errOut.String())
@@ -102,7 +102,7 @@ func TestIntegrationConfigErrors(t *testing.T) {
 
 func TestTopLevelJiraIsAnError(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "orc.yaml")
-	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\njira: {base_url: x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\njira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
 	_, err := loadCPConfig(cfg)
 	require.ErrorContains(t, err, "jira")
 }
@@ -281,7 +281,7 @@ func TestValidateManifests(t *testing.T) {
 	t.Run("custom directory name", func(t *testing.T) {
 		dir := copyValid(t)
 		cfg := filepath.Join(t.TempDir(), "orc.yaml")
-		require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: "+dir+"\nmanifests_dir: repos\nplugins:\n  jira: {base_url: x}\n"), 0o600))
+		require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: "+dir+"\nmanifests_dir: repos\nplugins:\n  jira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
 		p := filepath.Join(dir, "repos", "org")
 		require.NoError(t, os.MkdirAll(p, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(p, "api.yaml"), []byte("bogus: 1\n"), 0o600))
