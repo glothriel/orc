@@ -16,6 +16,7 @@
 - [GitHub](integrations/github.md)
 - [Jira](integrations/jira.md)
 - [Slack](integrations/slack.md)
+- [Bitwarden protocol](integrations/bitwarden-protocol.md)
 - [Plugins](plugins.md)
 - [Model providers](integrations/models.md)
 
