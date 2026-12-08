@@ -385,6 +385,6 @@ func TestConfigChecksRefs(t *testing.T) {
 	require.ErrorContains(t, load("auth: { password: \"vault:x\" }\n"), "unknown store")
 	require.ErrorContains(t, load("auth: { password: \"op:v/i/f\" }\n"), "plugins.op")
 	require.NoError(t, load("auth: { password: \"op:v/i/f\" }\nplugins: { op: {} }\n"))
-	require.NoError(t, load("auth: { password: \"bw:id\" }\nplugins: { bw: {} }\n"))
+	require.NoError(t, load("auth: { password: \"bw:id\" }\nplugins: { bw: { access_token: \"env:BW_TOKEN\" } }\n"))
 	require.Error(t, load("auth: { password_env: PW }\n"))
 }
