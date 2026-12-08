@@ -80,15 +80,16 @@ func TestDevGitOnlyWorkflow(t *testing.T) {
 }
 
 // TestDevGitThroughEgress: the workspace lives in the workflow run's sandbox
-// and reaches the repository only through the sandbox's git service: the
-// clone, fetches and the push go through the CP's egress (with the
-// github token) to GitHub; the push only to the CP's push branches.
+// and reaches the repository only through the sandbox's git proxy: the
+// clone, fetches and the push go through the CP's proxy (its prepare script
+// sets the github token) to GitHub; the push only to the branches the script
+// allows.
 func TestDevGitThroughEgress(t *testing.T) {
 	for _, tc := range []struct {
-		name, pushBranches, want string
+		name, pushBranch, want string
 	}{
-		{"push branch", "[bot/*]", " success "},
-		{"not a push branch", "[release/*]", " failed "},
+		{"push branch", "bot/", " success "},
+		{"not a push branch", "release/", " failed "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("DEV_GH_TOKEN", "gh-token")
@@ -96,7 +97,7 @@ func TestDevGitThroughEgress(t *testing.T) {
 			gh := fakeGitHub(t, f.remotes, "gh-token")
 			require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
 				"plugins: { github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
-				"egress: { git: { kind: git, url: \""+gh.String()+"\", push_branches: "+tc.pushBranches+" } }\n"), 0o600))
+				"proxies: { git: { url: \""+gh.String()+"\", prepare: "+gitPrepareYAML(t, []string{"org/api"}, []string{tc.pushBranch})+" } }\n"), 0o600))
 			// no git_url: https://github.com/{repo}.git, through the sandbox's git service
 			require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\nsandbox: { proxies: [{ name: git, env: \""+gitProxyEnv+"\" }] }\n"), 0o600))
 			code, out, errOut := f.run(t, "--start", "build", "--input", "issue=ABC-1", "--exit")

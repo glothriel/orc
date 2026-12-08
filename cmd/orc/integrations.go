@@ -228,3 +228,14 @@ func pollInterval(section, value string, def time.Duration) (time.Duration, erro
 	}
 	return d, nil
 }
+
+// pluginsWithGitHost returns the names of the plugins with a git host.
+func pluginsWithGitHost(built map[string]plugin.Contribution) []string {
+	var names []string
+	for _, n := range sortedKeys(built) {
+		if built[n].GitHost != nil {
+			names = append(names, n)
+		}
+	}
+	return names
+}

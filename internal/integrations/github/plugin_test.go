@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
-	"orc/internal/cp"
 	"orc/internal/integrations/github"
 	"orc/internal/plugin"
 )
@@ -30,7 +29,6 @@ func TestPluginContract(t *testing.T) {
 	plugin.TestPlugin(t, github.Plugin(), built)
 	require.NotNil(t, built.GitHost)
 	require.Equal(t, []string{"org/api"}, built.GitHost.Repos)
-	require.Contains(t, built.EgressKinds, "github:actions")
 	require.Contains(t, built.NodeTypes, "github.pr")
 	require.Contains(t, built.ScriptFunctions, "github.token")
 	require.Empty(t, github.Plugin().Offline().ScriptFunctions)
@@ -101,38 +99,6 @@ func TestPluginEnsuresLabels(t *testing.T) {
 		e.gh.DenyLabels("org/api")
 		c.OnWorkflows(ctx, []core.Workflow{{Name: "a"}})
 	})
-}
-
-func TestActionsKind(t *testing.T) {
-	t.Setenv("GH_TOK", "tok")
-	c, err := github.Plugin().Build(plugin.PluginDeps{}, yamlDecoder("{token_env: GH_TOK, repos: [org/api]}"))
-	require.NoError(t, err)
-	build := c.EgressKinds["github:actions"]
-
-	up, err := build(yamlDecoder("{}"))
-	require.NoError(t, err)
-	a, ok := up.(cp.ActionsUpstream)
-	require.True(t, ok)
-	require.Equal(t, "https://api.github.com", a.Base.String())
-	require.Equal(t, []string{"org/api"}, a.Repos)
-
-	up, err = build(yamlDecoder("{url: 'https://ghe.example/api', repos: ['org/*']}"))
-	require.NoError(t, err)
-	a, _ = up.(cp.ActionsUpstream)
-	require.Equal(t, "https://ghe.example/api", a.Base.String())
-	require.Equal(t, []string{"org/*"}, a.Repos)
-
-	_, err = build(yamlDecoder("{repos: [bad]}"))
-	require.ErrorContains(t, err, "repos")
-	_, err = build(yamlDecoder("{url: nope}"))
-	require.ErrorContains(t, err, "url")
-	_, err = build(yamlDecoder("{push_branches: [a]}"))
-	require.ErrorContains(t, err, "push_branches")
-
-	noRepos, err := github.Plugin().Build(plugin.PluginDeps{}, yamlDecoder("{token_env: GH_TOK}"))
-	require.NoError(t, err)
-	_, err = noRepos.EgressKinds["github:actions"](yamlDecoder("{}"))
-	require.ErrorContains(t, err, "no repositories")
 }
 
 func TestEdgeCapabilities(t *testing.T) {

@@ -56,6 +56,36 @@ type Registry struct {
 	d     RegistryDeps
 	mu    sync.Mutex
 	edges map[string]*edgeState
+	// proxies are the CP's proxy names; nil until SetProxies: no check.
+	proxies map[string]bool
+}
+
+// SetProxies sets the names of the CP's proxies: an edge naming another
+// one in EdgeInfo.Proxies is rejected when it connects.
+func (r *Registry) SetProxies(names []string) {
+	m := make(map[string]bool, len(names))
+	for _, n := range names {
+		m[n] = true
+	}
+	r.mu.Lock()
+	r.proxies = m
+	r.mu.Unlock()
+}
+
+// checkProxies returns an error naming the first proxy of the edge the CP
+// has not.
+func (r *Registry) checkProxies(info core.EdgeInfo) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.proxies == nil {
+		return nil
+	}
+	for _, n := range info.Proxies {
+		if !r.proxies[n] {
+			return fmt.Errorf("edge %s: proxy %q is not configured on the control plane", info.ID, n)
+		}
+	}
+	return nil
 }
 
 var _ core.EdgeHandler = (*Registry)(nil)
@@ -71,6 +101,9 @@ func NewRegistry(d RegistryDeps) *Registry {
 // Connected records the edge and sends it every unfinished job: its own
 // and unassigned jobs for its repositories.
 func (r *Registry) Connected(ctx context.Context, info core.EdgeInfo) error {
+	if err := r.checkProxies(info); err != nil {
+		return err
+	}
 	now := r.d.Clock.Now()
 	info.Connected, info.LastSeen = true, now
 	r.mu.Lock()

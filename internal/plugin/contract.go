@@ -17,7 +17,7 @@ func TestPlugin(t *testing.T, p Plugin, built ...Contribution) {
 	}
 	t.Run("offline", func(t *testing.T) {
 		c := p.Offline()
-		if c.Source != nil || c.Differ != nil || len(c.EgressKinds) > 0 || len(c.ScriptFunctions) > 0 || c.GitHost != nil {
+		if c.Source != nil || c.Differ != nil || len(c.ScriptFunctions) > 0 || c.GitHost != nil {
 			t.Errorf("plugin %q: Offline must contribute node types and UI only", name)
 		}
 		if _, err := Check(name, c); err != nil {

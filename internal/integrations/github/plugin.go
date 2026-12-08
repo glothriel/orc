@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"time"
 
@@ -17,12 +16,6 @@ import (
 const (
 	// DefaultPollInterval is how often the source polls when poll_interval is empty.
 	DefaultPollInterval = 60 * time.Second
-	// DefaultCloneURL is the base of clone URLs of the git host.
-	DefaultCloneURL = "https://github.com"
-	// DefaultActionsURL is the API of the egress kind github:actions without url.
-	DefaultActionsURL = "https://api.github.com"
-	// ActionsKind is the egress kind of job lists and job logs.
-	ActionsKind = SourceName + ":actions"
 
 	// appLookupTimeout bounds the GitHub App bot login lookup at start.
 	appLookupTimeout = 30 * time.Second
@@ -54,12 +47,6 @@ type PluginConfig struct {
 type TrustedConfig struct {
 	Logins     []string `yaml:"logins"`
 	Permission string   `yaml:"permission"`
-}
-
-// actionsOptions are the own keys of an egress entry of kind github:actions.
-type actionsOptions struct {
-	URL   string   `yaml:"url"`
-	Repos []string `yaml:"repos"`
 }
 
 type githubPlugin struct{}
@@ -187,9 +174,8 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 		PollInterval:    poll,
 		NodeTypes:       nodeTypes(b, deps),
 		Linkers:         []core.SubjectLinker{SubjectLinks{}},
-		EgressKinds:     map[string]plugin.EgressKind{ActionsKind: actionsKind(tokens.Token, g.Repos)},
 		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
-		GitHost:         &plugin.GitHost{CloneURL: DefaultCloneURL, Token: tokens.Token, Repos: g.Repos, Files: files},
+		GitHost:         &plugin.GitHost{Repos: g.Repos, Files: files},
 		UI:              uiEntries(),
 		OnWorkflows:     func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
 	}, nil
@@ -200,38 +186,6 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 func tokenFunc(tokens TokenSource) cp.ScriptFunc {
 	return func(ctx context.Context, _ []any) (any, error) {
 		return tokens.Token(ctx)
-	}
-}
-
-// actionsKind builds the upstream of the egress kind github:actions: the
-// jobs and job logs of GitHub workflow runs, with the plugin's token.
-func actionsKind(token cp.Credential, pluginRepos []string) plugin.EgressKind {
-	return func(opts plugin.Decoder) (cp.Upstream, error) {
-		var o actionsOptions
-		if err := opts.Decode(&o); err != nil {
-			return nil, err
-		}
-		raw := o.URL
-		if raw == "" {
-			raw = DefaultActionsURL
-		}
-		base, err := url.Parse(raw)
-		if err != nil || base.Scheme == "" || base.Host == "" {
-			return nil, fmt.Errorf("url: %q is not an absolute URL", raw)
-		}
-		repos := o.Repos
-		if len(repos) == 0 {
-			repos = pluginRepos
-		}
-		if len(repos) == 0 {
-			return nil, fmt.Errorf("no repositories (repos, or plugins.github.repos)")
-		}
-		for _, r := range repos {
-			if err := core.CheckRepoPattern(r); err != nil {
-				return nil, fmt.Errorf("repos: %w", err)
-			}
-		}
-		return cp.ActionsUpstream{Base: base, Token: token, Repos: repos}, nil
 	}
 }
 

@@ -67,7 +67,6 @@ func TestAddRejectsDuplicateAndCoreNames(t *testing.T) {
 func TestCheckRejectsForeignContributions(t *testing.T) {
 	cases := map[string]Contribution{
 		"node type":                  {NodeTypes: map[string]core.NodeType{"other.do": nodeStub{}}},
-		"egress kind":                {EgressKinds: map[string]EgressKind{"other:x": func(Decoder) (cp.Upstream, error) { return nil, nil }}},
 		"script func":                {ScriptFunctions: map[string]cp.ScriptFunc{"other.x": func(context.Context, []any) (any, error) { return nil, nil }}},
 		"script func without prefix": {ScriptFunctions: map[string]cp.ScriptFunc{"acme": func(context.Context, []any) (any, error) { return nil, nil }}},
 		"ui system":                  {UI: []core.UIEntry{{System: "other", Label: "O", Icon: []string{"M0 0"}}}},
@@ -81,7 +80,6 @@ func TestCheckRejectsForeignContributions(t *testing.T) {
 	}
 	ok := Contribution{
 		NodeTypes:       map[string]core.NodeType{"acme.do": nodeStub{}},
-		EgressKinds:     map[string]EgressKind{"acme:x": func(Decoder) (cp.Upstream, error) { return nil, nil }},
 		ScriptFunctions: map[string]cp.ScriptFunc{"acme.token": func(context.Context, []any) (any, error) { return nil, nil }},
 		UI:              []core.UIEntry{goodUI()},
 	}

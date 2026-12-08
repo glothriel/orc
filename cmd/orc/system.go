@@ -122,10 +122,11 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	if err != nil {
 		return nil, err
 	}
-	upstreams, err := egressUpstreams(cpCfg, ints)
+	upstreams, err := proxyUpstreams(cpCfg, ints)
 	if err != nil {
 		return nil, err
 	}
+	registry.SetProxies(sortedKeys(upstreams))
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
 	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, plugins: ints.pluginTypes, files: ints.gitFiles()}
