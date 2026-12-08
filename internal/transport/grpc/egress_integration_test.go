@@ -57,7 +57,7 @@ func connectedClient(t *testing.T, token string) (*grpctransport.EgressClient, e
 	t.Helper()
 	clock := sysmem.NewClock(time.Unix(0, 0))
 	eg := echoEgress{edges: make(chan string, 10)}
-	srv := grpctransport.NewServer("127.0.0.1:0", tokens(), clock, nil)
+	srv := newServer("127.0.0.1:0", tokens(), clock, nil)
 	srv.HandleEgress(eg)
 	addr, err := srv.Listen(context.Background())
 	require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestEgressNotConnected(t *testing.T) {
 
 func TestEgressWrongToken(t *testing.T) {
 	clock := sysmem.NewClock(time.Unix(0, 0))
-	srv := grpctransport.NewServer("127.0.0.1:0", tokens(), clock, nil)
+	srv := newServer("127.0.0.1:0", tokens(), clock, nil)
 	srv.HandleEgress(echoEgress{edges: make(chan string, 10)})
 	addr, err := srv.Listen(context.Background())
 	require.NoError(t, err)

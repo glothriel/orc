@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/urfave/cli/v2"
+
+	"orc/internal/secret"
 )
 
 // apiFlags are the flags of the commands that go through the control
@@ -19,7 +21,7 @@ func apiFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{Name: "url", Value: "http://localhost:8080", Usage: "control plane HTTP address"},
 		&cli.StringFlag{Name: "username", Value: "admin"},
-		&cli.StringFlag{Name: "password-env", Value: "ORC_UI_PASSWORD", Usage: "environment variable holding the password"},
+		&cli.StringFlag{Name: "password", Value: "env:ORC_UI_PASSWORD", Usage: "env: ref of the password"},
 	}
 }
 
@@ -35,12 +37,16 @@ func apiPost(c *cli.Context, path string, body any, want int, out any) error {
 		}
 		r = bytes.NewReader(b)
 	}
+	pw, err := cliPassword(c.String("password"))
+	if err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(c.Context, http.MethodPost, strings.TrimRight(c.String("url"), "/")+path, r)
 	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.SetBasicAuth(c.String("username"), os.Getenv(c.String("password-env")))
+	req.SetBasicAuth(c.String("username"), pw)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w", err) // a *url.Error names the method and URL
@@ -115,4 +121,17 @@ func stopCommand(name, usage string) *cli.Command {
 			return nil
 		},
 	}
+}
+
+// cliPassword reads the variable the env: ref names; the CLI has no stores.
+func cliPassword(ref string) (string, error) {
+	name, err := secret.ParseEnv(ref)
+	if err != nil {
+		return "", fmt.Errorf("--password: %w", err)
+	}
+	v := os.Getenv(name)
+	if v == "" {
+		return "", fmt.Errorf("--password %s: environment variable %s is not set", ref, name)
+	}
+	return v, nil
 }

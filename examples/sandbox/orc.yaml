@@ -5,7 +5,7 @@ data_dir: ../.work/sandbox/data
 workflows_dir: workflows
 auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 edges:
-  - { id: local, token_env: ORC_EDGE_TOKEN }
+  - { id: local, token: "env:ORC_EDGE_TOKEN" }
 plugins:
   github:
     token_env: GITHUB_TOKEN

@@ -121,14 +121,17 @@ func TestSplitConfigErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"cp edge without token_env", []string{"cp", "--config", write("a.yaml", "workflows_dir: d\nedges: [{id: e1}]\n")}, "every edge needs id and token_env"},
-		{"cp token not set", []string{"cp", "--config", write("b.yaml", "workflows_dir: d\nedges: [{id: e1, token_env: ORC_TEST_EMPTY}]\n")}, "edge e1: environment variable ORC_TEST_EMPTY is not set"},
-		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "workflows_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token_env: ORC_TEST_SET}]\n")}, "grpc listen"},
-		{"edge without cp", []string{"edge", "--config", write("d.yaml", "id: e1\n")}, "cp.addr and cp.token_env are required"},
+		{"cp edge without token", []string{"cp", "--config", write("a.yaml", "workflows_dir: d\nedges: [{id: e1}]\n")}, "every edge needs id and token"},
+		{"cp token_env", []string{"cp", "--config", write("b.yaml", "workflows_dir: d\nedges: [{id: e1, token_env: X}]\n")}, "token_env"},
+		{"cp token bare name", []string{"cp", "--config", write("b2.yaml", "workflows_dir: d\nedges: [{id: e1, token: ORC_TEST_SET}]\n")}, "edges e1: token"},
+		{"cp token unconfigured store", []string{"cp", "--config", write("b3.yaml", "workflows_dir: d\nedges: [{id: e1, token: \"op:x\"}]\n")}, "edges e1: token"},
+		{"edge bw token", []string{"edge", "--config", write("b4.yaml", "id: e1\ncp: {addr: \"localhost:1\", token: \"bw:x\"}\n")}, "the edge has no stores"},
+		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "workflows_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token: \"env:ORC_TEST_SET\"}]\n")}, "grpc listen"},
+		{"edge without cp", []string{"edge", "--config", write("d.yaml", "id: e1\n")}, "cp.addr and cp.token are required"},
 		{"edge bad repo pattern", []string{"edge", "--config", write("f.yaml", "id: e1\nrepos: [\"org/a*\"]\n")}, `repos: repository "org/a*": expected org/name or org/*`},
 		{"cp bad repo pattern", []string{"cp", "--config", write("g.yaml", "workflows_dir: d\nplugins:\n  github: {token_env: ORC_TEST_SET, repos: [\"*/x\"]}\n")}, `plugins.github.repos: repository "*/x"`},
 		{"cp top-level github", []string{"cp", "--config", write("h.yaml", "workflows_dir: d\ngithub: {token_env: ORC_TEST_SET}\n")}, "github"},
-		{"edge token not set", []string{"edge", "--config", write("e.yaml", "id: e1\ncp: {addr: \"localhost:1\", token_env: ORC_TEST_EMPTY}\n")}, "environment variable ORC_TEST_EMPTY is not set"},
+		{"edge token not set", []string{"edge", "--config", write("e.yaml", "id: e1\ncp: {addr: \"localhost:1\", token: \"env:ORC_TEST_EMPTY\"}\n")}, "environment variable ORC_TEST_EMPTY is not set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

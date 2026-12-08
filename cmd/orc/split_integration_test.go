@@ -38,9 +38,9 @@ func TestSeparateProcesses(t *testing.T) {
 	require.NoError(t, lis.Close())
 
 	f := newDevFixture(t, map[string]string{"build.yaml": gitOnlyWorkflow},
-		"cp: { addr: \""+addr+"\", token_env: ORC_TEST_EDGE_TOKEN }\n")
+		"cp: { addr: \""+addr+"\", token: env:ORC_TEST_EDGE_TOKEN }\n")
 	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
-		"listen: { grpc: \""+addr+"\" }\nedges: [{ id: laptop, token_env: ORC_TEST_EDGE_TOKEN }]\n"), 0o600))
+		"listen: { grpc: \""+addr+"\" }\nedges: [{ id: laptop, token: env:ORC_TEST_EDGE_TOKEN }]\n"), 0o600))
 	t.Setenv("ORC_TEST_EDGE_TOKEN", "s3cret")
 
 	ctx, cancel := context.WithCancel(context.Background())

@@ -33,8 +33,9 @@ type cpConfig struct {
 		Proxy *authProxyConfig `yaml:"proxy"`
 	} `yaml:"auth"`
 	Edges []struct {
-		ID       string `yaml:"id"`
-		TokenEnv string `yaml:"token_env"`
+		ID string `yaml:"id"`
+		// Token is a secret ref resolved when the edge connects.
+		Token string `yaml:"token"`
 	} `yaml:"edges"`
 	// Proxies are the outside services sandboxes reach through the CP, by
 	// proxy name.
@@ -59,8 +60,9 @@ type agentConfig struct {
 type edgeConfig struct {
 	ID string `yaml:"id"`
 	CP struct {
-		Addr     string `yaml:"addr"`
-		TokenEnv string `yaml:"token_env"`
+		Addr string `yaml:"addr"`
+		// Token is an env: ref; the edge has no stores.
+		Token string `yaml:"token"`
 	} `yaml:"cp"`
 	Root    string `yaml:"root"`
 	MaxJobs int    `yaml:"max_jobs"`
@@ -149,6 +151,14 @@ func loadCPConfig(path string) (cpConfig, error) {
 	if c.Auth.Password != "" {
 		if err := newSecretChecker(newPluginRegistry(), c.Plugins).Check(c.Auth.Password); err != nil {
 			return c, fmt.Errorf("config %s: auth.password: %w", path, err)
+		}
+	}
+	for _, e := range c.Edges {
+		if e.Token == "" {
+			continue
+		}
+		if err := newSecretChecker(newPluginRegistry(), c.Plugins).Check(e.Token); err != nil {
+			return c, fmt.Errorf("config %s: edges %s: token: %w", path, e.ID, err)
 		}
 	}
 	if c.WorkflowsDir == "" {

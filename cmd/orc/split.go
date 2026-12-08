@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/urfave/cli/v2"
 
+	"orc/internal/secret"
 	"orc/internal/sys"
 	grpctransport "orc/internal/transport/grpc"
 )
@@ -40,21 +43,48 @@ func edgeCommand() *cli.Command {
 	}
 }
 
-// edgeTokens reads the bearer token of every configured edge from its
-// token_env variable.
-func edgeTokens(cfg cpConfig) (map[string]string, error) {
-	tokens := map[string]string{}
+// edgeTokens checks the edges of the config (ID and ref syntax only; no
+// value is read) and returns their IDs and the lookup of their tokens. The
+// lookup resolves the ref of the edge through the resolver that get returns
+// at the time of the call, so an unreachable store or a resolver that is not
+// there yet refuses the edge instead of stopping the control plane.
+func edgeTokens(cfg cpConfig, get func() *secret.Resolver) ([]string, grpctransport.TokenLookup, error) {
+	refs := map[string]string{}
+	var ids []string
 	for _, e := range cfg.Edges {
-		if e.ID == "" || e.TokenEnv == "" {
-			return nil, fmt.Errorf("config: every edge needs id and token_env")
+		if e.ID == "" || e.Token == "" {
+			return nil, nil, fmt.Errorf("config: every edge needs id and token")
 		}
-		t := os.Getenv(e.TokenEnv)
-		if t == "" {
-			return nil, fmt.Errorf("config: edge %s: environment variable %s is not set", e.ID, e.TokenEnv)
+		if _, err := secret.Parse(e.Token); err != nil {
+			return nil, nil, fmt.Errorf("config: edge %s: token: %w", e.ID, err)
 		}
-		tokens[e.ID] = t
+		refs[e.ID] = e.Token
+		ids = append(ids, e.ID)
 	}
-	return tokens, nil
+	return ids, func(ctx context.Context, id string) (string, error) {
+		r := get()
+		if r == nil {
+			return "", fmt.Errorf("token ref %q: the control plane is starting", refs[id])
+		}
+		return r.Resolve(ctx, refs[id])
+	}, nil
+}
+
+// envToken returns the value of the variable an env: ref of the edge
+// config names; the edge has no stores.
+func envToken(key, ref string) (string, error) {
+	name, err := secret.ParseEnv(ref)
+	if err != nil {
+		if _, perr := secret.Parse(ref); perr == nil {
+			return "", fmt.Errorf("config: %s: %w (the edge has no stores)", key, err)
+		}
+		return "", fmt.Errorf("config: %s: %w", key, err)
+	}
+	v := os.Getenv(name)
+	if v == "" {
+		return "", fmt.Errorf("config: %s: environment variable %s is not set", key, name)
+	}
+	return v, nil
 }
 
 func cpAction(c *cli.Context) error {
@@ -62,7 +92,8 @@ func cpAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := edgeTokens(cfg)
+	var resolver atomic.Pointer[secret.Resolver]
+	ids, lookup, err := edgeTokens(cfg, resolver.Load)
 	if err != nil {
 		return err
 	}
@@ -73,7 +104,7 @@ func cpAction(c *cli.Context) error {
 	ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	logger := newLogger(c)
-	server := grpctransport.NewServer(addr, tokens, sys.NewClock(), logger)
+	server := grpctransport.NewServer(addr, ids, lookup, sys.NewClock(), logger)
 	bound, err := server.Listen(ctx)
 	if err != nil {
 		return err
@@ -83,6 +114,7 @@ func cpAction(c *cli.Context) error {
 		return err
 	}
 	defer s.close()
+	resolver.Store(s.secrets)
 	logger.Info("control plane listening", "grpc", bound)
 	return s.serveCP(ctx, c)
 }
@@ -92,12 +124,12 @@ func edgeAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	if cfg.CP.Addr == "" || cfg.CP.TokenEnv == "" {
-		return fmt.Errorf("config: cp.addr and cp.token_env are required")
+	if cfg.CP.Addr == "" || cfg.CP.Token == "" {
+		return fmt.Errorf("config: cp.addr and cp.token are required")
 	}
-	token := os.Getenv(cfg.CP.TokenEnv)
-	if token == "" {
-		return fmt.Errorf("config: environment variable %s is not set", cfg.CP.TokenEnv)
+	token, err := envToken("cp.token", cfg.CP.Token)
+	if err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
 	defer stop()

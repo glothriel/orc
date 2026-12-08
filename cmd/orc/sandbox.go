@@ -261,12 +261,12 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	if cfg.CP.Addr == "" || cfg.CP.TokenEnv == "" {
-		return fmt.Errorf("config: cp.addr and cp.token_env are required")
+	if cfg.CP.Addr == "" || cfg.CP.Token == "" {
+		return fmt.Errorf("config: cp.addr and cp.token are required")
 	}
-	token := os.Getenv(cfg.CP.TokenEnv)
-	if token == "" {
-		return fmt.Errorf("config: environment variable %s is not set", cfg.CP.TokenEnv)
+	token, err := envToken("cp.token", cfg.CP.Token)
+	if err != nil {
+		return err
 	}
 	driver, err := sandboxDriver(c.Context, cfg, newLogger(c))
 	if err != nil {
