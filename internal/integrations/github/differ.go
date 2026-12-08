@@ -10,21 +10,21 @@ import (
 
 // Event types of pull requests.
 const (
-	EventReviewSubmitted = "pr.review_submitted"
-	EventCommentAdded    = "pr.comment_added"
-	EventMerged          = "pr.merged"
-	EventClosed          = "pr.closed"
-	EventLabelAdded      = "pr.label_added"
-	EventCIFailed        = "pr.ci_failed"
-	EventCIPassed        = "pr.ci_passed"
-	EventConflicted      = "pr.conflicted"
+	EventReviewSubmitted = "github.pr_review_submitted"
+	EventCommentAdded    = "github.pr_comment_added"
+	EventMerged          = "github.pr_merged"
+	EventClosed          = "github.pr_closed"
+	EventLabelAdded      = "github.pr_label_added"
+	EventCIFailed        = "github.pr_ci_failed"
+	EventCIPassed        = "github.pr_ci_passed"
+	EventConflicted      = "github.pr_conflicted"
 )
 
 // Event types of issues.
 const (
-	EventIssueLabelAdded   = "issue.label_added"
-	EventIssueCommentAdded = "issue.comment_added"
-	EventIssueClosed       = "issue.closed"
+	EventIssueLabelAdded   = "github.issue_label_added"
+	EventIssueCommentAdded = "github.issue_comment_added"
+	EventIssueClosed       = "github.issue_closed"
 )
 
 // Differ computes pull request and issue events from two snapshots. On
@@ -141,7 +141,7 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	return out, nil
 }
 
-// ciEvent returns pr.ci_failed or pr.ci_passed with its data when cur
+// ciEvent returns github.pr_ci_failed or github.pr_ci_passed with its data when cur
 // reached failure or success on a new commit or from another state; prev
 // without a state (not recorded) is a baseline. CI is not a person, so
 // its events come from a bot.
@@ -189,7 +189,7 @@ func newLabels(prev, cur []string) []string {
 	return out
 }
 
-// diffIssue computes issue.label_added, issue.comment_added and issue.closed; every
+// diffIssue computes github.issue_label_added, github.issue_comment_added and github.issue_closed; every
 // event's data carries the issue title and its body as description.
 func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
 	c, err := fromMap[issueState](cur.Data)
@@ -238,4 +238,13 @@ func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 		out = append(out, newEvent(EventIssueClosed, "closed@"+taken, closer, nil))
 	}
 	return out, nil
+}
+
+// eventTypes are the event types the differ emits.
+func eventTypes() []string {
+	return []string{
+		EventReviewSubmitted, EventCommentAdded, EventMerged, EventClosed,
+		EventLabelAdded, EventCIFailed, EventCIPassed, EventConflicted,
+		EventIssueLabelAdded, EventIssueCommentAdded, EventIssueClosed,
+	}
 }

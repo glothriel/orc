@@ -27,6 +27,12 @@ place that names old forms.
   script functions `<name>.*`, subjects `<name>:*`, UI system `<name>`. Each
   plugin runs `plugin.TestPlugin`.
 
+## Existing patterns
+
+Follow the existing patterns, naming and structure of the repository by
+default, unless the user asks otherwise. This does not weaken the Vocabulary
+and Plugins rules.
+
 ## Glossary
 
 Each term has a definition and what it is not.

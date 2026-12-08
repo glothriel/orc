@@ -5,7 +5,7 @@ Gives the agent the tool `ci_failed_logs`: the logs of the failed jobs of the fa
 | Parameter | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `repo` | string | yes | `owner/name` of the repository the GitHub workflow runs belong to |
-| `runs` | list | no | the granted GitHub workflow runs: URLs, or objects with a `url` (the `failed` list of a [`pr.ci_failed`](../events.md) event) |
+| `runs` | list | no | the granted GitHub workflow runs: URLs, or objects with a `url` (the `failed` list of a [`github.pr_ci_failed`](../events.md) event) |
 
 ```yaml
 nodes:
@@ -18,7 +18,7 @@ nodes:
         runs: "{{nodes.ci.data.failed}}"
 ```
 
-`{{nodes.ci.data.failed}}` is the `failed` list of a `pr.ci_failed` event kept by a node named `ci`; a value that is exactly one template keeps its type.
+`{{nodes.ci.data.failed}}` is the `failed` list of a `github.pr_ci_failed` event kept by a node named `ci`; a value that is exactly one template keeps its type.
 
 ## The tool
 

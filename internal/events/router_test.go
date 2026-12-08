@@ -185,8 +185,8 @@ func TestRouteUntrustedCommentWakesNoWaiter(t *testing.T) {
 	ctx := context.Background()
 	f := newRouterFixture(t)
 	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "i1/w/1", WorkflowRunID: "i1", Since: t0,
-		Events: []core.EventFilter{{Type: "pr.comment_added", Match: map[string]any{"author": "humans"}}}}))
-	e := core.Event{Type: "pr.comment_added", Actor: core.Actor{Login: "mallory", Untrusted: true}, At: t0}
+		Events: []core.EventFilter{{Type: "github.pr_comment_added", Match: map[string]any{"author": "humans"}}}}))
+	e := core.Event{Type: "github.pr_comment_added", Actor: core.Actor{Login: "mallory", Untrusted: true}, At: t0}
 	require.NoError(t, f.router.Route(ctx, e)) // no Send expected
 	ok, err := f.router.Accepting(ctx, e)
 	require.NoError(t, err)
@@ -215,7 +215,7 @@ func addRunning(t *testing.T, f *routerFixture, id, subject string) {
 }
 
 func closedEvent() core.Event {
-	return ev("issue.closed", "github:org/api#1", "github:org/api#1:issue.closed:t", map[string]any{"number": 1})
+	return ev("github.issue_closed", "github:org/api#1", "github:org/api#1:github.issue_closed:t", map[string]any{"number": 1})
 }
 
 func TestInterruptSkipsSubscriptionsOfInterruptedRuns(t *testing.T) {
@@ -225,17 +225,17 @@ func TestInterruptSkipsSubscriptionsOfInterruptedRuns(t *testing.T) {
 	f := interruptFixture(t, func(_ context.Context, id string, c core.InterruptCause) error {
 		got, cause = append(got, id), c
 		return nil
-	}, core.EventFilter{Type: "issue.closed", Match: map[string]any{"author": "humans"}})
+	}, core.EventFilter{Type: "github.issue_closed", Match: map[string]any{"author": "humans"}})
 	addRunning(t, f, "r1", "github:org/api#1")
 	addRunning(t, f, "r2", "github:org/api#2")
 	for _, id := range []string{"r1", "r3"} {
-		require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: id + "/w/1", WorkflowRunID: id, Events: []core.EventFilter{{Type: "issue.closed"}}, Since: t0}))
+		require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: id + "/w/1", WorkflowRunID: id, Events: []core.EventFilter{{Type: "github.issue_closed"}}, Since: t0}))
 	}
 	e := closedEvent()
 	f.host.EXPECT().Send(ctx, "r3", "event:r3/w/1", e).Return(nil) // r1 is interrupted: no Send
 	require.NoError(t, f.router.Route(ctx, e))
 	require.Equal(t, []string{"r1"}, got, "only the workflow run of the subject")
-	require.Equal(t, core.InterruptCause{Type: "issue.closed", Subject: "github:org/api#1", DedupeKey: e.DedupeKey, Actor: "alice"}, cause)
+	require.Equal(t, core.InterruptCause{Type: "github.issue_closed", Subject: "github:org/api#1", DedupeKey: e.DedupeKey, Actor: "alice"}, cause)
 }
 
 func TestInterruptNoMatch(t *testing.T) {
@@ -243,13 +243,13 @@ func TestInterruptNoMatch(t *testing.T) {
 	f := interruptFixture(t, func(context.Context, string, core.InterruptCause) error {
 		t.Fatal("no interrupt expected")
 		return nil
-	}, core.EventFilter{Type: "issue.closed", Match: map[string]any{"author": "humans"}})
+	}, core.EventFilter{Type: "github.issue_closed", Match: map[string]any{"author": "humans"}})
 	addRunning(t, f, "r1", "github:org/api#1")
 	bot := closedEvent()
 	bot.Actor.Bot = true
 	require.NoError(t, f.router.Route(ctx, bot), "match fails")
 	other := closedEvent()
-	other.Type = "issue.label_added"
+	other.Type = "github.issue_label_added"
 	require.NoError(t, f.router.Route(ctx, other), "another type")
 	directed := closedEvent()
 	directed.WorkflowRun = "r1"
@@ -259,9 +259,9 @@ func TestInterruptNoMatch(t *testing.T) {
 func TestInterruptEndedAndErrors(t *testing.T) {
 	ctx := context.Background()
 	var err error
-	f := interruptFixture(t, func(context.Context, string, core.InterruptCause) error { return err }, core.EventFilter{Type: "issue.closed"})
+	f := interruptFixture(t, func(context.Context, string, core.InterruptCause) error { return err }, core.EventFilter{Type: "github.issue_closed"})
 	addRunning(t, f, "r1", "github:org/api#1")
-	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r1/w/1", WorkflowRunID: "r1", Events: []core.EventFilter{{Type: "issue.closed"}}, Since: t0}))
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "r1/w/1", WorkflowRunID: "r1", Events: []core.EventFilter{{Type: "github.issue_closed"}}, Since: t0}))
 	e := closedEvent()
 
 	err = fmt.Errorf("interrupt r1: %w", core.ErrWorkflowRunEnded)

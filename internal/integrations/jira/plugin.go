@@ -42,6 +42,7 @@ func (jiraPlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{
 		NodeTypes:   map[string]core.NodeType{"jira.comment": nodes.NewJiraComment(nil)},
 		HasProjects: true,
+		EventTypes:  eventTypes(),
 		UI:          uiEntries(),
 	}
 }
@@ -135,6 +136,7 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 		Source:       NewSource(c, jcfg, deps.Clock),
 		Differ:       NewDiffer(j.BotAccountID),
 		PollInterval: poll,
+		EventTypes:   eventTypes(),
 		UI:           uiEntries(),
 		NodeTypes:    map[string]core.NodeType{"jira.comment": nodes.NewJiraComment(NewComments(c))},
 		Linkers:      []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},

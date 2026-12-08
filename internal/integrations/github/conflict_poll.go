@@ -13,7 +13,7 @@ import (
 // the base branch does not update the pull request, so the search for
 // updated pull requests misses the conflict it causes; each open pull
 // request costs one GET /pulls/{n}. Dirty ones are returned on every pass
-// (the differ emits pr.conflicted once per head commit), unknown ones until
+// (the differ emits github.pr_conflicted once per head commit), unknown ones until
 // GitHub has computed the state; clean ones cause no snapshot read.
 func (s *Source) conflictChanged(ctx context.Context, open map[string]map[int]bool) ([]core.EntityRef, error) {
 	repos := make([]string, 0, len(open))

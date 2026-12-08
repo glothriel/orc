@@ -206,11 +206,11 @@ sequenceDiagram
   wait-plan-review:
     type: wait
     event:
-      - { type: pr.review_submitted, match: { pr: "{{vars.plan_pr}}", author: humans } }
-      - { type: pr.merged, match: { pr: "{{vars.plan_pr}}" } }
+      - { type: github.pr_review_submitted, match: { pr: "{{vars.plan_pr}}", author: humans } }
+      - { type: github.pr_merged, match: { pr: "{{vars.plan_pr}}" } }
       - { type: chat.feedback }
     timeout: 14d
-    on: { pr.review_submitted: verdict, pr.merged: build, chat.feedback: replan, timeout: remind }
+    on: { github.pr_review_submitted: verdict, github.pr_merged: build, chat.feedback: replan, timeout: remind }
   ```
 
   A wait takes one event. Others its subscription accepted meanwhile
@@ -379,11 +379,11 @@ CI is the GitHub workflow runs of a pull request's head commit,
 the latest run of each workflow. Its state is `none` (no runs), `pending`
 (a run not completed), `failure` (a run failed, timed out or failed to
 start) or `success`; cancelled, skipped and neutral runs are not failures,
-and a failure is reported only once every run has finished. `pr.ci_failed`
-and `pr.ci_passed` are raised when the state turns to failure or success,
+and a failure is reported only once every run has finished. `github.pr_ci_failed`
+and `github.pr_ci_passed` are raised when the state turns to failure or success,
 or is failure or success for a new head commit; the first read is a
 baseline. Their actor is a bot; data: `repo`, `number`, `pr`, `sha`, and
-for `pr.ci_failed` `failed: [{workflow, conclusion, url}]`. A run does not
+for `github.pr_ci_failed` `failed: [{workflow, conclusion, url}]`. A run does not
 update its pull request, so the poller also lists the GitHub workflow runs of every
 configured repository with an open pull request (found by one `is:pr
 is:open` search over all scopes), created since the cursor minus 6 hours and

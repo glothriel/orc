@@ -20,7 +20,7 @@ func (f fakePlugin) Name() string                                    { return f.
 func (f fakePlugin) Build(PluginDeps, Decoder) (Contribution, error) { return f.c, nil }
 func (f fakePlugin) Check(Decoder, *secret.Checker) error            { return nil }
 func (f fakePlugin) Offline() Contribution {
-	return Contribution{NodeTypes: f.c.NodeTypes, UI: f.c.UI, HasSecretStore: f.c.SecretStore != nil}
+	return Contribution{NodeTypes: f.c.NodeTypes, EventTypes: f.c.EventTypes, UI: f.c.UI, HasSecretStore: f.c.SecretStore != nil}
 }
 
 type fakeSource struct{ ref core.EntityRef }
@@ -38,7 +38,7 @@ func (s fakeSource) Fetch(context.Context, core.EntityRef) (core.EntitySnapshot,
 type fakeDiffer struct{ subject string }
 
 func (d fakeDiffer) Diff(*core.EntitySnapshot, core.EntitySnapshot) ([]core.Event, error) {
-	return []core.Event{{Type: "x.changed", Subject: d.subject}}, nil
+	return []core.Event{{Type: "acme.changed", Subject: d.subject}}, nil
 }
 
 type nodeStub struct{ core.NodeType }
@@ -73,6 +73,8 @@ func TestCheckRejectsForeignContributions(t *testing.T) {
 		"ui system":                  {UI: []core.UIEntry{{System: "other", Label: "O", Icon: []string{"M0 0"}}}},
 		"ui icon":                    {UI: []core.UIEntry{{System: "acme", Label: "O", Icon: []string{"<svg>"}}}},
 		"source only":                {Source: fakeSource{}},
+		"event type":                 {EventTypes: []string{"other.changed"}},
+		"event type without prefix":  {EventTypes: []string{"changed"}},
 	}
 	for name, c := range cases {
 		if _, err := Check("acme", c); err == nil {
@@ -111,12 +113,16 @@ func TestSourceWrapper(t *testing.T) {
 }
 
 func TestDifferWrapper(t *testing.T) {
-	c, _ := Check("acme", Contribution{Source: fakeSource{}, Differ: fakeDiffer{subject: "github:1"}})
+	c, _ := Check("acme", Contribution{Source: fakeSource{}, Differ: fakeDiffer{subject: "github:1"}, EventTypes: []string{"acme.changed"}})
 	_, err := c.Differ.Diff(nil, core.EntitySnapshot{})
 	if err == nil || !strings.Contains(err.Error(), "github:1") {
 		t.Errorf("foreign subject: %v", err)
 	}
 	c, _ = Check("acme", Contribution{Source: fakeSource{}, Differ: fakeDiffer{subject: "acme:1"}})
+	if _, err := c.Differ.Diff(nil, core.EntitySnapshot{}); err == nil || !strings.Contains(err.Error(), "acme.changed") {
+		t.Errorf("undeclared event type: %v", err)
+	}
+	c, _ = Check("acme", Contribution{Source: fakeSource{}, Differ: fakeDiffer{subject: "acme:1"}, EventTypes: []string{"acme.changed"}})
 	if _, err := c.Differ.Diff(nil, core.EntitySnapshot{}); err != nil {
 		t.Error(err)
 	}
@@ -124,7 +130,7 @@ func TestDifferWrapper(t *testing.T) {
 
 func TestTestPluginOnFake(t *testing.T) {
 	p := fakePlugin{name: "acme", c: Contribution{
-		Source: fakeSource{ref: core.EntityRef{Source: "acme"}}, Differ: fakeDiffer{subject: "acme:1"},
+		Source: fakeSource{ref: core.EntityRef{Source: "acme"}}, Differ: fakeDiffer{subject: "acme:1"}, EventTypes: []string{"acme.changed"},
 		NodeTypes: map[string]core.NodeType{"acme.do": nodeStub{}}, UI: []core.UIEntry{goodUI()},
 	}}
 	TestPlugin(t, p, p.c)

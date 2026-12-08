@@ -91,7 +91,7 @@ func RunWorkflowRunStore(t *testing.T, newStore func(t *testing.T) WorkflowRunSt
 		st := core.WorkflowRunState{WorkflowRunID: "i1", Node: "a", Steps: 2, Vars: map[string]any{"x": 1.0}}
 		require.NoError(t, s.SaveState(ctx, st))
 		st.Steps = 3
-		st.Pending = []core.Event{{Type: "pr.merged", DedupeKey: "k", At: at, WorkflowRun: "i1", Data: map[string]any{"pr": "org/api#1"}}}
+		st.Pending = []core.Event{{Type: "github.pr_merged", DedupeKey: "k", At: at, WorkflowRun: "i1", Data: map[string]any{"pr": "org/api#1"}}}
 		require.NoError(t, s.SaveState(ctx, st))
 		got, err := s.State(ctx, "i1")
 		require.NoError(t, err)

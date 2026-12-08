@@ -107,3 +107,8 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	}
 	return out, nil
 }
+
+// eventTypes are the event types the differ emits.
+func eventTypes() []string {
+	return []string{EventThreadStarted, EventThreadMessageAdded}
+}

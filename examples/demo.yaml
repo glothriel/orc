@@ -63,8 +63,8 @@ nodes:
   merged:
     type: wait
     event:
-      - { type: pr.merged, match: { repo: "{{vars.catalog.map(r => r.repo)}}", author: humans } }
-    on: { pr.merged: done }
+      - { type: github.pr_merged, match: { repo: "{{vars.catalog.map(r => r.repo)}}", author: humans } }
+    on: { github.pr_merged: done }
   report:
     type: jira.comment
     as: orchestrator

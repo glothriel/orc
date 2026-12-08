@@ -4,7 +4,7 @@
 version: 1
 name: build
 trigger:
-  on: issue.label_added
+  on: github.issue_label_added
   match: { label: go, author: humans }
 input:
   type: object

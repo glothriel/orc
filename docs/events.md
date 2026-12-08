@@ -38,7 +38,7 @@ Consequences of diffing:
   minute is looked up again up to 3 times, a second apart) has an empty
   actor: not a bot, so `author: humans` accepts it, but no login list does.
   Jira labels carry no actor. Only added labels produce events (GitHub:
-  `pr.label_added`, `issue.label_added`; Jira has `jira.label_removed` too).
+  `github.pr_label_added`, `github.issue_label_added`; Jira has `jira.label_removed` too).
 
 ## The event
 
@@ -61,6 +61,8 @@ when orc posts with a person's token.
 
 ## Event types
 
+Every event type starts with the name of the plugin that emits it, `<plugin>.<event>`, flat like `jira.label_added`; `chat.feedback` is the only one of the control plane itself. A workflow that names another type is rejected when it is loaded.
+
 ### GitHub pull requests
 
 `subject` is `github:<repo>#<number>`. Every one has `data.repo` (`org/name`),
@@ -68,14 +70,14 @@ when orc posts with a person's token.
 
 | Type | When | Extra `data` | Actor |
 | --- | --- | --- | --- |
-| `pr.label_added` | a label appears | `label` | who added it (see above) |
-| `pr.review_submitted` | a non-pending review is submitted | `review_id`, `state` (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, ...), `body`, `comments`: `[{path, line, body}]` | the reviewer |
-| `pr.comment_added` | a new comment | `comment_id`, `body` | the author (bot if orc wrote it) |
-| `pr.merged` | merged | none | who merged it |
-| `pr.closed` | closed without merging | none | none |
-| `pr.ci_failed` | CI turned to failure, or is failure for a new head commit | `sha`, `failed`: `[{workflow, conclusion, url}]` | bot |
-| `pr.ci_passed` | CI turned to success, or is success for a new head commit | `sha` | bot |
-| `pr.conflicted` | an open PR got a merge conflict with its base (`mergeable_state` `dirty`), once per head commit | `sha` | bot |
+| `github.pr_label_added` | a label appears | `label` | who added it (see above) |
+| `github.pr_review_submitted` | a non-pending review is submitted | `review_id`, `state` (`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, ...), `body`, `comments`: `[{path, line, body}]` | the reviewer |
+| `github.pr_comment_added` | a new comment | `comment_id`, `body` | the author (bot if orc wrote it) |
+| `github.pr_merged` | merged | none | who merged it |
+| `github.pr_closed` | closed without merging | none | none |
+| `github.pr_ci_failed` | CI turned to failure, or is failure for a new head commit | `sha`, `failed`: `[{workflow, conclusion, url}]` | bot |
+| `github.pr_ci_passed` | CI turned to success, or is success for a new head commit | `sha` | bot |
+| `github.pr_conflicted` | an open PR got a merge conflict with its base (`mergeable_state` `dirty`), once per head commit | `sha` | bot |
 
 CI means the latest GitHub workflow run of each GitHub workflow on the head commit.
 The state is `pending` while a run has not completed; a failure (failed, timed
@@ -96,11 +98,11 @@ counts against the rate limit) and re-reads those whose mergeable state is
 
 | Type | Extra `data` | Actor |
 | --- | --- | --- |
-| `issue.label_added` | `label` | who added it (as `pr.label_added`) |
-| `issue.comment_added` | `comment_id`, `body` | the author |
-| `issue.closed` | none | who closed it (`closed_by` of the issue) |
+| `github.issue_label_added` | `label` | who added it (as `github.pr_label_added`) |
+| `github.issue_comment_added` | `comment_id`, `body` | the author |
+| `github.issue_closed` | none | who closed it (`closed_by` of the issue) |
 
-`issue.closed` fires when an issue turns from open to closed between two
+`github.issue_closed` fires when an issue turns from open to closed between two
 reads; the first read and a reopen emit nothing. The actor is a bot when it is
 `bot_login`, a bot account, or when GitHub names no closer, so
 `author: humans` never matches an orc-made close. A close by a person's
@@ -198,7 +200,7 @@ closes by orc's bot token. A close that orc causes through a person's token
 ```yaml
 interrupt:
   event:
-    - { type: issue.closed, match: { author: humans } }
+    - { type: github.issue_closed, match: { author: humans } }
 ```
 
 See [`examples/interrupt.yaml`](../examples/interrupt.yaml).
@@ -214,11 +216,11 @@ or `interrupted`). The event is the output of the wait, read in later expression
 wait-review:
   type: wait
   event:
-    - { type: pr.review_submitted, match: { pr: "{{vars.pr}}", author: humans } }
-    - { type: pr.merged, match: { pr: "{{vars.pr}}" } }
+    - { type: github.pr_review_submitted, match: { pr: "{{vars.pr}}", author: humans } }
+    - { type: github.pr_merged, match: { pr: "{{vars.pr}}" } }
     - { type: chat.feedback }
   timeout: 14d
-  on: { pr.review_submitted: verdict, pr.merged: done, chat.feedback: replan, timeout: remind }
+  on: { github.pr_review_submitted: verdict, github.pr_merged: done, chat.feedback: replan, timeout: remind }
 ```
 
 Which events a `wait` sees:

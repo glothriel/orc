@@ -7,7 +7,7 @@ import (
 	"orc/internal/core"
 )
 
-// EventDescriptions describes the pr.* and issue.* event filters.
+// EventDescriptions describes the github.pr_* and github.issue_* event filters.
 type EventDescriptions struct{}
 
 // eventWhat is the words for an event type of the plugin; ok is false for
@@ -43,7 +43,7 @@ func (EventDescriptions) DescribeEvent(f core.EventFilter) (core.EventDescriptio
 	}
 	d := core.EventDescription{What: what}
 	key, kind, path := "pr", core.LinkKindPullRequest, "pull"
-	if strings.HasPrefix(f.Type, "issue.") {
+	if strings.HasPrefix(f.Type, "github.issue_") {
 		key, kind, path = "issue", core.LinkKindIssue, "issues"
 	}
 	ref, _ := f.Match[key].(string)
