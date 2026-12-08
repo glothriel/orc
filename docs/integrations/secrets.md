@@ -1,6 +1,6 @@
 # Secret stores: 1Password and Bitwarden
 
-A [ref](../configuration.md#secret-refs) `op:...` or `bw:...` reads a value from a secret store instead of an environment variable. A store is a plugin: configure `plugins.op` or `plugins.bw` and every ref key of the control plane, and `secret(ref)` in a `prepare` script, can use it. Resolution is lazy and cached, see [configuration](../configuration.md#secret-refs): an unreachable store never stops `orc cp`, the cache lasts `cache_ttl` (default `1m`), and there is no stale value.
+A [ref](../configuration.md#secret-refs) `op:...` or `bwserve:...` reads a value from a secret store instead of an environment variable. A store is a plugin: configure `plugins.op` or `plugins.bwserve` and every ref key of the control plane, and `secret(ref)` in a `prepare` script, can use it. Resolution is lazy and cached, see [configuration](../configuration.md#secret-refs): an unreachable store never stops `orc cp`, the cache lasts `cache_ttl` (default `1m`), and there is no stale value.
 
 The store's own credential is an `env:` ref: a store cannot be its own bootstrap.
 
@@ -31,13 +31,13 @@ proxies:
 
 The SDK client is created on first use (about 3 seconds) and shared afterwards; concurrent first uses share one creation. A failed creation fails that use, and the next use tries again. An error names the ref (`op:ci/github/token`), never a value.
 
-## Bitwarden (`bw`)
+## Bitwarden (`bwserve`)
 
-The `bw` plugin reads from `bw serve`, the local server of the Bitwarden CLI (the Vault Management API over HTTP). It works with any Bitwarden account, including the free and Families plans, and with Vaultwarden. The operator runs `bw serve` beside the control plane, logged in and unlocked; orc does not start, log in to or unlock it.
+The `bwserve` plugin reads from `bw serve`, the local server of the Bitwarden CLI (the Vault Management API over HTTP). It works with any Bitwarden account, including the free and Families plans, and with Vaultwarden. The operator runs `bw serve` beside the control plane, logged in and unlocked; orc does not start, log in to or unlock it.
 
 ```yaml
 plugins:
-  bw:
+  bwserve:
     url: http://127.0.0.1:8087   # optional, the default
     cache_ttl: 1m                # optional
 ```
@@ -47,7 +47,7 @@ plugins:
 
 There is no token. **`bw serve` has no authentication of its own: anything that can reach its port can read the whole vault.** It must listen on localhost only, on a host with no other users.
 
-Ref form: `bw:<item>/<field>`.
+Ref form: `bwserve:<item>/<field>`.
 
 - `<item>` is an item id or an exact item name. A name must match exactly one item; no match or several matches is an error naming the ref. Names may contain `/`: the ref is split at the last `/`.
 - `<field>` is `username`, `password`, `notes`, `totp` or the name of a custom field. A missing field is an error naming the ref.
@@ -55,7 +55,7 @@ Ref form: `bw:<item>/<field>`.
 ```yaml
 plugins:
   slack:
-    bot_token: "bw:slack/bot-token"
+    bot_token: "bwserve:slack/bot-token"
     signing_secret: "env:SLACK_SIGNING_SECRET"
 ```
 
@@ -88,4 +88,4 @@ Keep `/etc/bw-serve.env` readable by `bw` only. To read the master password from
 
 ## Checking
 
-`orc validate --config orc.yaml` rejects an `op:` ref when `plugins.op` is not configured and a `bw:` ref when `plugins.bw` is not, and a bare name or an unknown store anywhere. It reads no value and calls no store.
+`orc validate --config orc.yaml` rejects an `op:` ref when `plugins.op` is not configured and a `bwserve:` ref when `plugins.bwserve` is not, and a bare name or an unknown store anywhere. It reads no value and calls no store.

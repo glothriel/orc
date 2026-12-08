@@ -9,7 +9,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"orc/internal/core"
-	"orc/internal/integrations/bw"
+	"orc/internal/integrations/bwserve"
 	"orc/internal/integrations/github"
 	"orc/internal/integrations/jira"
 	"orc/internal/integrations/oci"
@@ -28,7 +28,7 @@ func bundledPlugins() []plugin.Plugin {
 		jira.Plugin(),
 		slack.Plugin(),
 		op.Plugin(),
-		bw.Plugin(),
+		bwserve.Plugin(),
 		oci.Plugin(),
 	}
 }

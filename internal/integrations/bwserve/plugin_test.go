@@ -1,4 +1,4 @@
-package bw
+package bwserve
 
 import (
 	"context"
@@ -132,10 +132,10 @@ func TestLookup(t *testing.T) {
 		require.Equal(t, want, v, key)
 	}
 	for key, msg := range map[string]string{
-		"nothing/password": "bw:nothing/password",
-		"dup/password":     "bw:dup/password",
-		"github/missing":   "bw:github/missing",
-		"noslash":          "bw:noslash",
+		"nothing/password": "bwserve:nothing/password",
+		"dup/password":     "bwserve:dup/password",
+		"github/missing":   "bwserve:github/missing",
+		"noslash":          "bwserve:noslash",
 	} {
 		_, err := s.Get(ctx, key)
 		require.ErrorContains(t, err, msg)
@@ -162,7 +162,7 @@ func TestFailedSync(t *testing.T) {
 	f.syncOK = false
 	_, err := s.Get(context.Background(), "github/password")
 	require.ErrorContains(t, err, "sync")
-	require.ErrorContains(t, err, "bw:github/password")
+	require.ErrorContains(t, err, "bwserve:github/password")
 	f.syncOK = true
 	_, err = s.Get(context.Background(), "github/password")
 	require.NoError(t, err)
