@@ -255,6 +255,7 @@ linters:
             - orc/internal/integrations/jira/fake
             - orc/internal/expr
             - orc/internal/script
+            - orc/internal/secret
             - orc/internal/dsl
             - orc/internal/durable/memory
             - orc/internal/store/memory
@@ -280,6 +281,7 @@ linters:
             - orc/internal/core
             - orc/internal/integrations
             - orc/internal/plugin
+            - orc/internal/secret
             - orc/internal/cp
             - github.com/goccy/go-yaml
             - orc/internal/durable

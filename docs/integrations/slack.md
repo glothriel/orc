@@ -27,15 +27,15 @@ and subscribe the bot to `app_mention`, `message.channels` and `message.groups`.
 ```yaml
 plugins:
   slack:
-    bot_token_env: SLACK_BOT_TOKEN
-    signing_secret_env: SLACK_SIGNING_SECRET
+    bot_token: "env:SLACK_BOT_TOKEN"
+    signing_secret: "env:SLACK_SIGNING_SECRET"
     channels: [C0123456789]
     users: [alice@acme.com]
 ```
 
 Slack is a [plugin](../plugins.md). The `slack.reply` and `slack.create_thread` nodes exist only when `plugins.slack` is configured; without it validation reports `unknown type "slack.reply"` and that the plugin is not configured.
 
-- `bot_token_env`, `signing_secret_env` (required): variables with the bot token and the signing secret; both must be set.
+- `bot_token`, `signing_secret` (required): [refs](../configuration.md#secret-refs) to the bot token and the signing secret. They are resolved when used: the bot token on each request, the signing secret on each webhook.
 - `api_url`: default `https://slack.com/api`; point it at a fake Slack in development.
 - `channels`: allowlist of channel ids.
 - `users`: allowlist of e-mails. A set list denies a user whose e-mail cannot be resolved.

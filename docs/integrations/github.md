@@ -4,13 +4,13 @@ The `github` section of `orc.yaml` (control plane) gives orc a GitHub client for
 
 ## 1. Choose the credential
 
-`token_env` and the App pair `app_id_env` + `private_key_env` are mutually exclusive; set exactly one credential. `app_id_env` and `private_key_env` are set together.
+`token` and the App pair `app_id` + `private_key` are mutually exclusive; set exactly one credential. `app_id` and `private_key` are set together. Each is a [ref](../configuration.md#secret-refs) (`env:NAME`, `op:...`, `bw:...`) resolved when used, so a rotated value is picked up after the cache TTL.
 
 | | Personal access token | GitHub App |
 |---|---|---|
-| Key | `token_env`: name of the environment variable holding the token | `app_id_env` and `private_key_env`: names of the environment variables holding the App ID and the PEM private key |
+| Key | `token`: a ref to the token | `app_id` and `private_key`: refs to the App ID and the PEM private key |
 | Acts as | the token's user | the App installation (short-lived tokens, refreshed by orc) |
-| `bot_login` | set it to the token user's login | optional; defaults to `<app slug>[bot]` (looked up at start) |
+| `bot_login` | set it to the token user's login | optional; defaults to `<app slug>[bot]` (looked up on first use) |
 | `repos` | optional but recommended | required: the installation is found through the first entry |
 
 Permissions (token scopes or App repository permissions):
@@ -36,11 +36,11 @@ export GITHUB_APP_PRIVATE_KEY="$(cat private-key.pem)"   # or from your secret m
 ```yaml
 plugins:
   github:
-    app_id_env: GITHUB_APP_ID
-    private_key_env: GITHUB_APP_PRIVATE_KEY
+    app_id: "env:GITHUB_APP_ID"
+    private_key: "env:GITHUB_APP_PRIVATE_KEY"
 ```
 
-A missing or empty variable, a non-numeric ID or an unparsable key stops orc at startup. Keep the key out of git.
+orc reads these when it signs a token, not at start: a missing or empty value, a non-numeric ID or an unparsable key fails that use. Keep the key out of git.
 
 ### Commit identity
 
@@ -63,9 +63,9 @@ git_identity:
 ```yaml
 plugins:
   github:
-    token_env: GITHUB_TOKEN          # or: app_id_env + private_key_env (App)
+    token: "env:GITHUB_TOKEN"        # or: app_id + private_key (App)
     bot_login: orc-bot
-    webhook_secret_env: GITHUB_WEBHOOK_SECRET
+    webhook_secret: "env:GITHUB_WEBHOOK_SECRET"
     repos: [acme/api, acme/web, acme/infra-*]  # see below
     poll_interval: 60s
     trusted:
@@ -78,15 +78,15 @@ The github plugin contributes the script function `github.token()` (see [configu
 Keys:
 
 - `api_url`: API base URL; empty means `https://api.github.com`. Set it for GitHub Enterprise Server (`https://ghe.example.com/api/v3`).
-- `token_env`, or `app_id_env` with `private_key_env`: the credential (step 1); the token excludes the App pair.
+- `token`, or `app_id` with `private_key`: the credential (step 1); the token excludes the App pair.
 - `bot_login`: the account orc writes as. Events from it are marked as a bot's, so a workflow's `wait` does not wake on orc's own comments and reviews. A wrong value makes orc react to itself.
-- `webhook_secret_env`: environment variable with the webhook secret. Without it every webhook delivery is rejected with 401 (polling still works).
+- `webhook_secret`: a ref to the webhook secret, resolved on each webhook. Without it every webhook delivery is rejected with 401 (polling still works).
 - `repos`: the repositories the event source covers, each `org/name` or `org/*`. Webhook deliveries for other repositories are ignored. A repository must be in it for `delete_branches` to apply.
 - `delete_branches`: the branches the [`github.branch.delete`](../nodes/github.branch.delete.md) node may delete, names or `prefix/*` (never a bare `*`). Empty means the node always fails. Keep default branches out of it.
 - `poll_interval`: Go duration, default `60s`.
 - `trusted`: whose comments and reviews reach workflows, see below.
 
-Export the variables before starting orc, for example `export GITHUB_TOKEN=...` (the CP fails to start with `environment variable X is not set` otherwise).
+Export the variables before starting orc, for example `export GITHUB_TOKEN=...` (an unset variable fails the use that needs it with `environment variable X is not set`; the CP still starts).
 
 ### Trusted authors
 
@@ -110,10 +110,10 @@ In the repository or organization settings, Webhooks, add:
 
 - Payload URL: `https://<your-orc-host>/hooks/github`. The CP serves it on `listen.http`; GitHub must reach that address (a reverse proxy with TLS in front of it, or a tunnel for tests). The `/hooks/` path is not behind HTTP Basic; the signature protects it.
 - Content type: `application/json`.
-- Secret: the value of the `webhook_secret_env` variable.
+- Secret: the value `webhook_secret` refers to.
 - Events: Pull requests, Pull request reviews, Pull request review comments, Issue comments, Issues, Workflow runs.
 
-A delivery is answered `202` and queued; `401` means a bad or missing signature, or no `webhook_secret_env`.
+A delivery is answered `202` and queued; `401` means a bad or missing signature, or no `webhook_secret`.
 
 ## 4. What the poller covers without webhooks
 

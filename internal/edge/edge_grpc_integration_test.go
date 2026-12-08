@@ -26,8 +26,10 @@ func grpcTransport(t *testing.T) transport {
 	require.NoError(t, lis.Close())
 	tokens := map[string]string{"e1": "secret"}
 	return transport{
-		name:      "grpc",
-		newServer: func(*testing.T) core.EdgeServer { return grpctransport.NewServer(addr, tokens, sys.NewClock(), nil) },
+		name: "grpc",
+		newServer: func(*testing.T) core.EdgeServer {
+			return grpctransport.NewServer(addr, []string{"e1"}, func(context.Context, string) (string, error) { return tokens["e1"], nil }, sys.NewClock(), nil)
+		},
 		newClient: func() core.CPClient { return grpctransport.NewClient(addr, "secret") },
 	}
 }

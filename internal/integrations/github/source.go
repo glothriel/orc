@@ -89,7 +89,7 @@ func toActor(u *user) actor {
 // actorOf is toActor with the trust of a human resolved in repo.
 func (s *Source) actorOf(ctx context.Context, repo string, u *user) actor {
 	a := toActor(u)
-	if u != nil && !a.Bot && a.Login != "" && !isBot(a.Login, s.cfg.BotLogin) {
+	if u != nil && !a.Bot && a.Login != "" && !isBot(a.Login, s.botLogin(ctx)) {
 		a.Untrusted = !s.trust.trusted(ctx, repo, a.Login)
 	}
 	return a
@@ -98,16 +98,40 @@ func (s *Source) actorOf(ctx context.Context, repo string, u *user) actor {
 // Source is the GitHub core.Source of pull requests and issues in the
 // configured repositories.
 type Source struct {
-	c      *Client
-	cfg    Config
-	clock  core.Clock
-	secret []byte
-	trust  *trust
+	c     *Client
+	cfg   Config
+	clock core.Clock
+	trust *trust
+}
+
+// botLogin is the bot's login, from the lookup when configured; a failed
+// lookup gives an empty login (the actor is then checked for trust).
+func (s *Source) botLogin(ctx context.Context) string {
+	if s.cfg.BotLookup == nil {
+		return s.cfg.BotLogin
+	}
+	login, err := s.cfg.BotLookup(ctx)
+	if err != nil {
+		return ""
+	}
+	return login
+}
+
+// webhookSecret reads the secret for one webhook request.
+func (s *Source) webhookSecret(ctx context.Context) ([]byte, error) {
+	if s.cfg.WebhookSecretFunc == nil {
+		return []byte(s.cfg.WebhookSecret), nil
+	}
+	v, err := s.cfg.WebhookSecretFunc(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("github webhook secret: %w", err)
+	}
+	return []byte(v), nil
 }
 
 // NewSource returns the source.
 func NewSource(c *Client, cfg Config, clock core.Clock) *Source {
-	return &Source{c: c, cfg: cfg, clock: clock, secret: []byte(cfg.WebhookSecret), trust: newTrust(c, clock, cfg.Trusted)}
+	return &Source{c: c, cfg: cfg, clock: clock, trust: newTrust(c, clock, cfg.Trusted)}
 }
 
 // Changed searches pull requests and issues updated since the cursor in
@@ -249,10 +273,14 @@ func (s *Source) Webhook(ctx context.Context, headers map[string][]string, body 
 	h := http.Header(headers)
 	sig, ok := strings.CutPrefix(h.Get("X-Hub-Signature-256"), "sha256=")
 	got, err := hex.DecodeString(sig)
-	if len(s.secret) == 0 || !ok || err != nil {
+	secret, serr := s.webhookSecret(ctx)
+	if serr != nil {
+		return nil, serr
+	}
+	if len(secret) == 0 || !ok || err != nil {
 		return nil, fmt.Errorf("github webhook signature: %w", core.ErrUnauthorized)
 	}
-	mac := hmac.New(sha256.New, s.secret)
+	mac := hmac.New(sha256.New, secret)
 	mac.Write(body)
 	if !hmac.Equal(got, mac.Sum(nil)) {
 		return nil, fmt.Errorf("github webhook signature: %w", core.ErrUnauthorized)

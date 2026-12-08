@@ -5,6 +5,7 @@ package grpctransport_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -50,10 +51,19 @@ func (r *recorder) Disconnected(_ context.Context, edgeID string) { r.disconnect
 
 func tokens() map[string]string { return map[string]string{"e1": "secret-1", "e2": "secret-2"} }
 
+// newServer is NewServer over a fixed token map.
+func newServer(addr string, m map[string]string, clock core.Clock, logger *slog.Logger) *grpctransport.Server {
+	var ids []string
+	for id := range m {
+		ids = append(ids, id)
+	}
+	return grpctransport.NewServer(addr, ids, func(_ context.Context, id string) (string, error) { return m[id], nil }, clock, logger)
+}
+
 // serve starts a server on a free loopback port and returns its address.
 func serve(t *testing.T, clock core.Clock, h core.EdgeHandler) (*grpctransport.Server, string) {
 	t.Helper()
-	srv := grpctransport.NewServer("127.0.0.1:0", tokens(), clock, nil)
+	srv := newServer("127.0.0.1:0", tokens(), clock, nil)
 	addr, err := srv.Listen(context.Background())
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -227,7 +237,7 @@ func TestReplacedConnection(t *testing.T) {
 }
 
 func TestServeErrors(t *testing.T) {
-	srv := grpctransport.NewServer("256.0.0.1:1", tokens(), sysmem.NewClock(time.Unix(0, 0)), nil)
+	srv := newServer("256.0.0.1:1", tokens(), sysmem.NewClock(time.Unix(0, 0)), nil)
 	require.Error(t, srv.Serve(context.Background(), newRecorder()))
 
 }

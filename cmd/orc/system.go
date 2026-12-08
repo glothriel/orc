@@ -22,6 +22,7 @@ import (
 	"orc/internal/engine"
 	"orc/internal/events"
 	"orc/internal/expr"
+	"orc/internal/secret"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
 	"orc/internal/transport/inproc"
@@ -42,6 +43,7 @@ type system struct {
 	eval     core.Evaluator
 	clock    core.Clock
 	events   *eventsRuntime
+	secrets  *secret.Resolver
 	cpCfg    cpConfig
 	logger   *slog.Logger
 	runCtx   context.Context //nolint:containedctx // lifetime of the background goroutines
@@ -121,6 +123,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	if err != nil {
 		return nil, err
 	}
+	s.secrets = ints.secrets
 	upstreams, err := proxyUpstreams(cpCfg, ints)
 	if err != nil {
 		return nil, err

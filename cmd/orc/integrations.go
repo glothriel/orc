@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"time"
 
 	"orc/internal/core"
@@ -16,6 +15,7 @@ import (
 	"orc/internal/events"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/secret"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
 )
@@ -32,33 +32,15 @@ type integrations struct {
 	polls       map[string]time.Duration
 	// linkers give the subject links of the configured integrations.
 	linkers []core.SubjectLinker
-}
-
-// env reads a required environment variable named by a config key.
-func env(section, key, name string) (string, error) {
-	if name == "" {
-		return "", fmt.Errorf("config: %s.%s is required", section, key)
-	}
-	v := os.Getenv(name)
-	if v == "" {
-		return "", fmt.Errorf("config: %s.%s: environment variable %s is not set", section, key, name)
-	}
-	return v, nil
-}
-
-// optionalEnv reads an environment variable named by an optional key.
-func optionalEnv(section, key, name string) (string, error) {
-	if name == "" {
-		return "", nil
-	}
-	return env(section, key, name)
+	// secrets resolves secret refs through the stores the plugins contribute.
+	secrets *secret.Resolver
 }
 
 func newIntegrations(cfg cpConfig, clock core.Clock, central core.CentralManifests) (*integrations, error) {
-	ints := &integrations{sources: core.NewRegistry[core.Source](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}}
+	ints := &integrations{sources: core.NewRegistry[core.Source](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}, secrets: secret.NewResolver(clock)}
 	reg := newPluginRegistry()
 	built, err := buildPlugins(reg, cfg.Plugins, plugin.PluginDeps{Clock: clock, Logger: slog.Default(), Manifests: central,
-		ParseManifest: dsl.ParseManifest})
+		ParseManifest: dsl.ParseManifest, Secrets: ints.secrets})
 	if err != nil {
 		return nil, err
 	}
@@ -151,20 +133,16 @@ func (s *system) startEvents(ctx context.Context, logger *slog.Logger) {
 	}
 }
 
-// apiConfig builds the API auth config: HTTP Basic needs password_env unless
-// auth.proxy is set, then Basic is off without it.
-func apiConfig(cfg cpConfig) (cp.APIConfig, error) {
-	var password string
-	var err error
-	if cfg.Auth.Proxy != nil {
-		password, err = optionalEnv("auth", "password_env", cfg.Auth.PasswordEnv)
-	} else {
-		password, err = env("auth", "password_env", cfg.Auth.PasswordEnv)
+// apiConfig builds the API auth config: HTTP Basic needs auth.password unless
+// auth.proxy is set, then Basic is off without it. The password ref is
+// resolved when a request authenticates, never here.
+func apiConfig(cfg cpConfig, secrets *secret.Resolver) (cp.APIConfig, error) {
+	ac := cp.APIConfig{Username: cfg.Auth.Username}
+	if ref := cfg.Auth.Password; ref != "" {
+		ac.PasswordFunc = func(ctx context.Context) (string, error) { return secrets.Resolve(ctx, ref) }
+	} else if cfg.Auth.Proxy == nil {
+		return cp.APIConfig{}, errors.New("config: auth.password is required")
 	}
-	if err != nil {
-		return cp.APIConfig{}, err
-	}
-	ac := cp.APIConfig{Username: cfg.Auth.Username, Password: password}
 	if p := cfg.Auth.Proxy; p != nil {
 		ac.Proxy = &cp.ProxyAuth{EmailHeader: p.EmailHeader, GroupsHeader: p.GroupsHeader, Emails: p.Emails, Groups: p.Groups}
 	}
@@ -173,7 +151,7 @@ func apiConfig(cfg cpConfig) (cp.APIConfig, error) {
 
 // httpHandler is the HTTP API and the front (HTTP Basic), the webhooks and /healthz.
 func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, error) {
-	apiCfg, err := apiConfig(cfg)
+	apiCfg, err := apiConfig(cfg, s.secrets)
 	if err != nil {
 		return nil, err
 	}

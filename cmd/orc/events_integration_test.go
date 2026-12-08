@@ -152,10 +152,10 @@ func newEventsFixtureWith(t *testing.T, botAccounts bool, extra map[string]strin
 	cfg := fmt.Sprintf(`data_dir: data
 workflows_dir: defs
 listen: { http: %q }
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
-  jira: { base_url: %q, email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, %swebhook_token_env: JIRA_HOOK, jql: "project = ABC", projects: { ABC: [org/api] } }
-  github: { api_url: %q, token_env: GH_TOKEN, %swebhook_secret_env: GH_SECRET, repos: [org/api] }
+  jira: { base_url: %q, email: "env:JIRA_EMAIL", token: "env:JIRA_TOKEN", %swebhook_token: "env:JIRA_HOOK", jql: "project = ABC", projects: { ABC: [org/api] } }
+  github: { api_url: %q, token: "env:GH_TOKEN", %swebhook_secret: "env:GH_SECRET", repos: [org/api] }
 `, addr, f.jira.Server().URL, jiraBot, f.gh.Server().URL, ghBot)
 	require.NoError(t, os.WriteFile(dev.orcYAML, []byte(cfg), 0o600))
 	cpCfg, err := loadCPConfig(dev.orcYAML)
@@ -304,9 +304,9 @@ func TestStartThroughAPI(t *testing.T) {
 	errOut.Reset()
 	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "nope"}, &out, &errOut))
 	require.Contains(t, errOut.String(), "404 Not Found")
-	t.Setenv("ORC_UI_PASSWORD", "wrong")
+	t.Setenv("ORC_TEST_CLIENT_PASSWORD", "wrong")
 	errOut.Reset()
-	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "hello"}, &out, &errOut))
+	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "--password", "env:ORC_TEST_CLIENT_PASSWORD", "hello"}, &out, &errOut))
 	require.Contains(t, errOut.String(), "401 Unauthorized")
 }
 

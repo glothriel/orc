@@ -8,6 +8,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/cp"
+	"orc/internal/secret"
 )
 
 type fakePlugin struct {
@@ -17,9 +18,9 @@ type fakePlugin struct {
 
 func (f fakePlugin) Name() string                                    { return f.name }
 func (f fakePlugin) Build(PluginDeps, Decoder) (Contribution, error) { return f.c, nil }
-func (f fakePlugin) Check(Decoder) error                             { return nil }
+func (f fakePlugin) Check(Decoder, *secret.Checker) error            { return nil }
 func (f fakePlugin) Offline() Contribution {
-	return Contribution{NodeTypes: f.c.NodeTypes, UI: f.c.UI}
+	return Contribution{NodeTypes: f.c.NodeTypes, UI: f.c.UI, HasSecretStore: f.c.SecretStore != nil}
 }
 
 type fakeSource struct{ ref core.EntityRef }
@@ -127,4 +128,25 @@ func TestTestPluginOnFake(t *testing.T) {
 		NodeTypes: map[string]core.NodeType{"acme.do": nodeStub{}}, UI: []core.UIEntry{goodUI()},
 	}}
 	TestPlugin(t, p, p.c)
+}
+
+type fakeStore struct{}
+
+func (fakeStore) Get(context.Context, string) (string, error) { return "v", nil }
+
+func TestSecretStoreContribution(t *testing.T) {
+	p := fakePlugin{name: "acme", c: Contribution{SecretStore: fakeStore{}}}
+	TestPlugin(t, p, p.c)
+	if !p.Offline().HasSecretStore {
+		t.Error("Offline must set HasSecretStore")
+	}
+	if _, err := Check("acme", p.c); err != nil {
+		t.Error(err)
+	}
+	if _, err := Check("env", Contribution{SecretStore: fakeStore{}}); err == nil {
+		t.Error("a store on a plugin named env must be rejected")
+	}
+	if err := NewRegistry().Add(fakePlugin{name: "env"}); err == nil {
+		t.Error("env must be a reserved plugin name")
+	}
 }

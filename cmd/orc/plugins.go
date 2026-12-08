@@ -9,11 +9,15 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"orc/internal/core"
+	"orc/internal/integrations/bw"
 	"orc/internal/integrations/github"
 	"orc/internal/integrations/jira"
+	"orc/internal/integrations/oci"
+	"orc/internal/integrations/op"
 	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/secret"
 	"orc/internal/sys"
 )
 
@@ -23,6 +27,9 @@ func bundledPlugins() []plugin.Plugin {
 		github.Plugin(),
 		jira.Plugin(),
 		slack.Plugin(),
+		op.Plugin(),
+		bw.Plugin(),
+		oci.Plugin(),
 	}
 }
 
@@ -53,19 +60,35 @@ func checkPluginNames(reg *plugin.Registry, cfg map[string]any) error {
 	return fmt.Errorf("config: unknown plugin %q under plugins (bundled plugins: %s)", unknown[0], strings.Join(reg.Names(), ", "))
 }
 
+// newSecretChecker returns the static checker of refs: the stores bundled
+// plugins offer, and the plugins configured under plugins:.
+func newSecretChecker(reg *plugin.Registry, cfg map[string]any) *secret.Checker {
+	var known, configured []string
+	for _, name := range reg.Names() {
+		if p, _ := reg.Get(name); p.Offline().HasSecretStore {
+			known = append(known, name)
+		}
+		if _, ok := cfg[name]; ok {
+			configured = append(configured, name)
+		}
+	}
+	return secret.NewChecker(known, configured)
+}
+
 // checkPlugins checks the plugin names and the static config of each
 // configured plugin, with no environment and no clients.
 func checkPlugins(reg *plugin.Registry, cfg map[string]any) error {
 	if err := checkPluginNames(reg, cfg); err != nil {
 		return err
 	}
+	refs := newSecretChecker(reg, cfg)
 	for _, name := range reg.Names() {
 		node, ok := cfg[name]
 		if !ok {
 			continue
 		}
 		p, _ := reg.Get(name)
-		if err := p.Check(nodeDecoder(name, node)); err != nil {
+		if err := p.Check(nodeDecoder(name, node), refs); err != nil {
 			return err
 		}
 	}
@@ -97,7 +120,9 @@ func (d yamlDecoder) Decode(v any) error {
 	return nil
 }
 
-// buildPlugins builds the configured plugins in name order.
+// buildPlugins builds the configured plugins in name order and registers
+// the secret stores they contribute in deps.Secrets. Nothing is resolved
+// here: a store that cannot be reached never stops the start.
 func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDeps) (map[string]plugin.Contribution, error) {
 	if err := checkPluginNames(reg, cfg); err != nil {
 		return nil, err
@@ -113,6 +138,13 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 			return nil, err
 		}
 		out[name] = c
+		if c.SecretStore != nil && deps.Secrets != nil {
+			ttl := c.SecretTTL
+			if ttl <= 0 {
+				ttl = secret.DefaultTTL
+			}
+			deps.Secrets.Register(name, c.SecretStore, ttl)
+		}
 	}
 	return out, nil
 }

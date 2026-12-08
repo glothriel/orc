@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -22,8 +23,8 @@ import (
 )
 
 const (
-	secret = "shh"
-	botID  = "UBOT"
+	signingKey = "shh"
+	botID      = "UBOT"
 )
 
 func t0() time.Time { return time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC) }
@@ -94,12 +95,12 @@ func newAPI(t *testing.T) (*api, *Client) {
 	a := &api{emails: map[string]string{"U1": "a@x.io", "U2": "b@x.io"}, pageSize: 100}
 	srv := httptest.NewServer(a.handler())
 	t.Cleanup(srv.Close)
-	return a, NewClient(srv.URL, "tok", nil)
+	return a, NewClient(srv.URL, "env:TOK", testResolve, nil)
 }
 
 func sign(body []byte, at time.Time) map[string][]string {
 	tsStr := strconv.FormatInt(at.Unix(), 10)
-	mac := hmac.New(sha256.New, []byte(secret))
+	mac := hmac.New(sha256.New, []byte(signingKey))
 	mac.Write([]byte("v0:" + tsStr + ":" + string(body)))
 	return map[string][]string{"X-Slack-Signature": {"v0=" + hex.EncodeToString(mac.Sum(nil))}, "X-Slack-Request-Timestamp": {tsStr}}
 }
@@ -113,7 +114,7 @@ func event(typ, channel, text, ts, threadTS, subtype string) []byte {
 func TestWebhook(t *testing.T) {
 	_, c := newAPI(t)
 	clock := sysmem.NewClock(t0())
-	s := NewSource(c, Config{SigningSecret: secret, Channels: []string{"C1"}}, clock)
+	s := NewSource(c, Config{SigningSecret: "env:SIGN", Resolve: testResolve, Channels: []string{"C1"}}, clock)
 	ctx := context.Background()
 	hook := func(body []byte) ([]core.EntityRef, error) { return s.Webhook(ctx, sign(body, t0()), body) }
 	ref := []core.EntityRef{{Source: "slack", Kind: "thread", ID: "C1:10.1"}}
@@ -148,7 +149,7 @@ func TestWebhook(t *testing.T) {
 
 func TestChallenge(t *testing.T) {
 	_, c := newAPI(t)
-	s := NewSource(c, Config{SigningSecret: secret}, sysmem.NewClock(t0()))
+	s := NewSource(c, Config{SigningSecret: "env:SIGN", Resolve: testResolve}, sysmem.NewClock(t0()))
 	body := []byte(`{"type":"url_verification","challenge":"abc"}`)
 	ans, ok, err := s.Challenge(sign(body, t0()), body)
 	require.NoError(t, err)
@@ -334,12 +335,40 @@ type yamlless struct{ cfg PluginConfig }
 
 func (d yamlless) Decode(v any) error { *(v.(*PluginConfig)) = d.cfg; return nil }
 
+func testResolve(_ context.Context, ref string) (string, error) {
+	switch ref {
+	case "env:TOK":
+		return "tok", nil
+	case "env:SIGN":
+		return signingKey, nil
+	}
+	return "", fmt.Errorf("unknown ref %s", ref)
+}
+
 func TestPluginContract(t *testing.T) {
-	t.Setenv("SLACK_TOK", "xoxb-1")
-	t.Setenv("SLACK_SIGN", "s")
-	built, err := Plugin().Build(plugin.PluginDeps{Clock: sysmem.NewClock(time.Now())}, yamlless{PluginConfig{BotTokenEnv: "SLACK_TOK", SigningSecretEnv: "SLACK_SIGN"}})
+	// Building resolves nothing: Secrets is nil and the build still succeeds.
+	built, err := Plugin().Build(plugin.PluginDeps{Clock: sysmem.NewClock(time.Now())}, yamlless{PluginConfig{BotToken: "env:SLACK_TOK", SigningSecret: "env:SLACK_SIGN"}})
 	require.NoError(t, err)
 	plugin.TestPlugin(t, Plugin(), built)
-	_, err = Plugin().Build(plugin.PluginDeps{}, yamlless{PluginConfig{SigningSecretEnv: "SLACK_SIGN"}})
-	require.ErrorContains(t, err, "plugins.slack.bot_token_env is required")
+	_, err = Plugin().Build(plugin.PluginDeps{}, yamlless{PluginConfig{SigningSecret: "env:SLACK_SIGN"}})
+	require.ErrorContains(t, err, "plugins.slack.bot_token is required")
+}
+
+func TestSigningSecretResolvedPerWebhook(t *testing.T) {
+	val, calls := "one", 0
+	resolve := func(context.Context, string) (string, error) { calls++; return val, nil }
+	s := NewSource(nil, Config{SigningSecret: "env:SIGN", Resolve: resolve}, sysmem.NewClock(t0()))
+	body := []byte(`{"type":"url_verification","challenge":"c"}`)
+	_, ok, err := s.Challenge(sign(body, t0()), body)
+	require.Error(t, err) // signed with "shh", resolved "one"
+	require.False(t, ok)
+	val = signingKey
+	_, ok, err = s.Challenge(sign(body, t0()), body)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, 2, calls)
+	resolve2 := func(context.Context, string) (string, error) { return "", errors.New("boom-secret-value") }
+	s = NewSource(nil, Config{SigningSecret: "env:SIGN", Resolve: resolve2}, sysmem.NewClock(t0()))
+	_, _, err = s.Challenge(sign(body, t0()), body)
+	require.ErrorContains(t, err, "plugins.slack.signing_secret")
 }

@@ -1,14 +1,17 @@
 package jira_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/require"
 
+	"orc/internal/core"
 	"orc/internal/integrations/jira"
 	"orc/internal/plugin"
+	"orc/internal/secret"
 )
 
 // yamlDecoder strictly decodes a YAML document, like cmd/orc.
@@ -18,12 +21,16 @@ func (d yamlDecoder) Decode(v any) error {
 	return yaml.UnmarshalWithOptions([]byte(d), v, yaml.DisallowUnknownField())
 }
 
+func newResolver(t *testing.T, e *env) *secret.Resolver {
+	return secret.NewResolver(e.clock)
+}
+
 func TestPluginContract(t *testing.T) {
 	t.Setenv("JIRA_EMAIL", "me@x")
 	t.Setenv("JIRA_TOKEN", "tok")
 	e := newEnv(t)
-	built, err := jira.Plugin().Build(plugin.PluginDeps{Clock: e.clock},
-		yamlDecoder("{base_url: "+e.fj.Server().URL+", email_env: JIRA_EMAIL, token_env: JIRA_TOKEN, projects: {ABC: [org/api, org/web]}}"))
+	built, err := jira.Plugin().Build(plugin.PluginDeps{Clock: e.clock, Secrets: newResolver(t, e)},
+		yamlDecoder("{base_url: "+e.fj.Server().URL+", email: 'env:JIRA_EMAIL', token: 'env:JIRA_TOKEN', projects: {ABC: [org/api, org/web]}}"))
 	require.NoError(t, err)
 	plugin.TestPlugin(t, jira.Plugin(), built)
 	require.Contains(t, built.NodeTypes, "jira.comment")
@@ -42,23 +49,58 @@ func TestPluginContract(t *testing.T) {
 	require.False(t, ok)
 }
 
+const refs = "email: 'env:ORC_TEST_SET', token: 'env:ORC_TEST_SET'"
+
 func TestPluginConfigErrors(t *testing.T) {
-	t.Setenv("ORC_TEST_SET", "x")
-	t.Setenv("ORC_TEST_EMPTY", "")
 	for _, tc := range []struct{ name, cfg, want string }{
 		{"url", "{}", "plugins.jira.base_url is required"},
-		{"email", "{base_url: x}", "plugins.jira.email_env is required"},
-		{"token", "{base_url: x, email_env: ORC_TEST_SET}", "plugins.jira.token_env is required"},
-		{"email unset", "{base_url: x, email_env: ORC_TEST_EMPTY, token_env: ORC_TEST_SET}", "environment variable ORC_TEST_EMPTY is not set"},
-		{"poll interval", "{base_url: x, email_env: ORC_TEST_SET, token_env: ORC_TEST_SET, poll_interval: -1s}", "plugins.jira.poll_interval"},
-		{"hook", "{base_url: x, email_env: ORC_TEST_SET, token_env: ORC_TEST_SET, webhook_token_env: ORC_TEST_EMPTY}", "plugins.jira.webhook_token_env"},
-		{"bad repo", `{base_url: x, email_env: ORC_TEST_SET, token_env: ORC_TEST_SET, projects: {ABC: ["*/x"]}}`, `plugins.jira.projects.ABC: repository "*/x"`},
-		{"projects shape", "{base_url: x, email_env: ORC_TEST_SET, token_env: ORC_TEST_SET, projects: {ABC: org/api}}", "projects"},
+		{"email", "{base_url: x}", "plugins.jira.email is required"},
+		{"token", "{base_url: x, email: 'env:ORC_TEST_SET'}", "plugins.jira.token is required"},
+		{"poll interval", "{base_url: x, " + refs + ", poll_interval: -1s}", "plugins.jira.poll_interval"},
+		{"bad repo", `{base_url: x, ` + refs + `, projects: {ABC: ["*/x"]}}`, `plugins.jira.projects.ABC: repository "*/x"`},
+		{"projects shape", "{base_url: x, " + refs + ", projects: {ABC: org/api}}", "projects"},
 		{"unknown key", "{base_url: x, nope: 1}", "nope"},
+		{"old key", "{base_url: x, email_env: A, token_env: B}", "email_env"},
+		{"bare name", "{base_url: x, email: JIRA_EMAIL, token: 'env:T'}", "plugins.jira.email"},
+		{"unconfigured store", "{base_url: x, email: 'env:E', token: 'op:v/i/f'}", "plugins.jira.token"},
+		{"bare hook", "{base_url: x, " + refs + ", webhook_token: HOOK}", "plugins.jira.webhook_token"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := jira.Plugin().Build(plugin.PluginDeps{}, yamlDecoder(tc.cfg))
+			err := jira.Plugin().Check(yamlDecoder(tc.cfg), secret.NewChecker([]string{"op"}, nil))
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+	require.NoError(t, jira.Plugin().Check(yamlDecoder("{base_url: x, "+refs+", webhook_token: 'env:H'}"), secret.NewChecker(nil, nil)))
+}
+
+func TestPluginResolvesAtUse(t *testing.T) {
+	e := newEnv(t)
+	// Building reads nothing: the variables are unset.
+	built, err := jira.Plugin().Build(plugin.PluginDeps{Clock: e.clock, Secrets: newResolver(t, e)},
+		yamlDecoder("{base_url: "+e.fj.Server().URL+", email: 'env:ORC_LAZY_EMAIL', token: 'env:ORC_LAZY_TOKEN', webhook_token: 'env:ORC_LAZY_HOOK'}"))
+	require.NoError(t, err)
+	src := built.Source.(*jira.Source)
+	ctx := context.Background()
+
+	_, _, err = src.Changed(ctx, core.PollCursor{})
+	require.ErrorContains(t, err, "jira email")
+	require.ErrorContains(t, err, "ORC_LAZY_EMAIL")
+
+	_, err = src.Webhook(ctx, map[string][]string{jira.HookTokenHeader: {"h1"}}, []byte(`{}`))
+	require.ErrorContains(t, err, "jira webhook_token")
+
+	t.Setenv("ORC_LAZY_EMAIL", "me@x")
+	t.Setenv("ORC_LAZY_TOKEN", "tok")
+	t.Setenv("ORC_LAZY_HOOK", "h1")
+	_, _, err = src.Changed(ctx, core.PollCursor{})
+	require.NoError(t, err)
+	_, err = src.Webhook(ctx, map[string][]string{jira.HookTokenHeader: {"h1"}}, []byte(`{}`))
+	require.NoError(t, err)
+
+	// A rotated value is read at the next use (env is not cached).
+	t.Setenv("ORC_LAZY_HOOK", "h2")
+	_, err = src.Webhook(ctx, map[string][]string{jira.HookTokenHeader: {"h1"}}, []byte(`{}`))
+	require.ErrorIs(t, err, core.ErrUnauthorized)
+	_, err = src.Webhook(ctx, map[string][]string{jira.HookTokenHeader: {"h2"}}, []byte(`{}`))
+	require.NoError(t, err)
 }

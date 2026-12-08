@@ -24,20 +24,26 @@ const SourceName = "slack"
 // DefaultAPIURL is the Slack Web API.
 const DefaultAPIURL = "https://slack.com/api"
 
-// Config configures the integration (orc.yaml slack section with the
-// secrets resolved). Empty Channels (ids) and Users (e-mails) allow all.
+// Resolve resolves a secret ref to its value.
+type Resolve func(ctx context.Context, ref string) (string, error)
+
+// Config configures the integration (orc.yaml slack section). BotToken and
+// SigningSecret are refs, resolved by Resolve when used. Empty Channels
+// (ids) and Users (e-mails) allow all.
 type Config struct {
 	APIURL        string
 	BotToken      string
 	SigningSecret string
+	Resolve       Resolve
 	Channels      []string
 	Users         []string
 }
 
 // Client is a minimal Slack Web API client (bearer bot token).
 type Client struct {
-	base, token string
-	http        *http.Client
+	base, tokenRef string
+	resolve        Resolve
+	http           *http.Client
 
 	mu     sync.Mutex
 	botID  string
@@ -45,14 +51,15 @@ type Client struct {
 }
 
 // NewClient returns a client of the API at apiURL (default DefaultAPIURL).
-func NewClient(apiURL, botToken string, hc *http.Client) *Client {
+// botTokenRef is resolved with resolve for every request.
+func NewClient(apiURL, botTokenRef string, resolve Resolve, hc *http.Client) *Client {
 	if hc == nil {
 		hc = http.DefaultClient
 	}
 	if apiURL == "" {
 		apiURL = DefaultAPIURL
 	}
-	return &Client{base: strings.TrimRight(apiURL, "/"), token: botToken, http: hc, emails: map[string]string{}}
+	return &Client{base: strings.TrimRight(apiURL, "/"), tokenRef: botTokenRef, resolve: resolve, http: hc, emails: map[string]string{}}
 }
 
 // APIError is an ok:false answer of the API (or a non-2xx status).
@@ -67,6 +74,10 @@ func (e *APIError) Error() string {
 }
 
 func (c *Client) do(ctx context.Context, httpMethod, method string, params url.Values, in, out any) error {
+	token, err := c.resolve(ctx, c.tokenRef)
+	if err != nil {
+		return fmt.Errorf("slack %s: plugins.slack.bot_token: %w", method, err)
+	}
 	path := "/" + method
 	if len(params) > 0 {
 		path += "?" + params.Encode()
@@ -84,7 +95,7 @@ func (c *Client) do(ctx context.Context, httpMethod, method string, params url.V
 		return fmt.Errorf("slack %s: %w", method, err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	}

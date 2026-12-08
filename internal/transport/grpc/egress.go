@@ -50,12 +50,7 @@ func (s *Server) edgeOf(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for id := range s.tokens {
-		if s.owns(id, token) {
-			return id, nil
-		}
-	}
-	return "", status.Error(codes.Unauthenticated, "unknown token")
+	return s.edgeFor(ctx, token)
 }
 
 // Forward serves one HTTP exchange of an edge.

@@ -57,12 +57,16 @@ type sandboxProxyConfig struct {
 	// Env is the body of a function of url and token that returns the
 	// variables the sandbox gets, as an object of strings.
 	Env string `yaml:"env"`
+	// Port is the fixed port of the gateway inside the sandbox
+	// (1024-65535, unique; firecracker driver only); 0: automatic.
+	Port int `yaml:"port"`
 }
 
 // compileProxies checks the names and compiles the env scripts.
 func (c sandboxConfig) compileProxies() ([]edge.Proxy, error) {
 	out := make([]edge.Proxy, 0, len(c.Proxies))
 	seen := map[string]bool{}
+	ports := map[int]string{}
 	for i, p := range c.Proxies {
 		if p.Name == "" {
 			return nil, fmt.Errorf("sandbox.proxies[%d]: name is required", i)
@@ -74,11 +78,23 @@ func (c sandboxConfig) compileProxies() ([]edge.Proxy, error) {
 		if p.Name == core.ToolServer {
 			return nil, fmt.Errorf("sandbox.proxies: %s is the tool server, not a proxy", p.Name)
 		}
+		if p.Port != 0 {
+			if c.Driver != "firecracker" {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port needs sandbox.driver firecracker", p.Name)
+			}
+			if p.Port < 1024 || p.Port > 65535 {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is not in 1024-65535", p.Name, p.Port)
+			}
+			if other, dup := ports[p.Port]; dup {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is also the port of %s", p.Name, p.Port, other)
+			}
+			ports[p.Port] = p.Name
+		}
 		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", edge.EnvParams, p.Env)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox.proxies: %w", err)
 		}
-		out = append(out, edge.Proxy{Name: p.Name, Env: sc})
+		out = append(out, edge.Proxy{Name: p.Name, Env: sc, Port: p.Port})
 	}
 	return out, nil
 }
@@ -245,12 +261,12 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	if cfg.CP.Addr == "" || cfg.CP.TokenEnv == "" {
-		return fmt.Errorf("config: cp.addr and cp.token_env are required")
+	if cfg.CP.Addr == "" || cfg.CP.Token == "" {
+		return fmt.Errorf("config: cp.addr and cp.token are required")
 	}
-	token := os.Getenv(cfg.CP.TokenEnv)
-	if token == "" {
-		return fmt.Errorf("config: environment variable %s is not set", cfg.CP.TokenEnv)
+	token, err := envToken("cp.token", cfg.CP.Token)
+	if err != nil {
+		return err
 	}
 	driver, err := sandboxDriver(c.Context, cfg, newLogger(c))
 	if err != nil {

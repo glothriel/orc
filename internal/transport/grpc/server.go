@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,7 +87,8 @@ func (q *queue) pop(ctx context.Context) (core.CPMessage, bool) {
 type Server struct {
 	pb.UnimplementedEdgeServiceServer
 	addr    string
-	tokens  map[string]string
+	edges   []string
+	lookup  TokenLookup
 	clock   core.Clock
 	logger  *slog.Logger
 	mu      sync.Mutex
@@ -98,13 +100,17 @@ type Server struct {
 
 var _ core.EdgeServer = (*Server)(nil)
 
-// NewServer returns a server listening on addr; tokens maps edge ID to its
-// bearer token.
-func NewServer(addr string, tokens map[string]string, clock core.Clock, logger *slog.Logger) *Server {
+// TokenLookup returns the bearer token of an edge. It is called for every
+// stream, so a token that cannot be resolved refuses the edge until it can.
+type TokenLookup func(ctx context.Context, edgeID string) (string, error)
+
+// NewServer returns a server listening on addr; edges are the configured
+// edge IDs and lookup returns the bearer token of one.
+func NewServer(addr string, edges []string, lookup TokenLookup, clock core.Clock, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Server{addr: addr, tokens: tokens, clock: clock, logger: logger, conns: map[string]*queue{}}
+	return &Server{addr: addr, edges: edges, lookup: lookup, clock: clock, logger: logger, conns: map[string]*queue{}}
 }
 
 // Listen binds the address (optional; Serve binds when needed). It returns
@@ -179,17 +185,33 @@ func (s *Server) bearer(ctx context.Context) (string, error) {
 	if !ok || token == "" {
 		return "", status.Error(codes.Unauthenticated, "missing bearer token")
 	}
-	for id := range s.tokens {
-		if s.owns(id, token) {
-			return token, nil
+	if _, err := s.edgeFor(ctx, token); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// edgeFor returns the edge whose token is token.
+func (s *Server) edgeFor(ctx context.Context, token string) (string, error) {
+	for _, id := range s.edges {
+		if s.owns(ctx, id, token) {
+			return id, nil
 		}
 	}
 	return "", status.Error(codes.Unauthenticated, "unknown token")
 }
 
 // owns reports whether token is the token of edge id.
-func (s *Server) owns(id, token string) bool {
-	t := s.tokens[id]
+// A token that does not resolve is owned by no one.
+func (s *Server) owns(ctx context.Context, id, token string) bool {
+	if !slices.Contains(s.edges, id) {
+		return false
+	}
+	t, err := s.lookup(ctx, id)
+	if err != nil {
+		s.logger.Warn("edge token not resolved", "edge", id, "error", err)
+		return false
+	}
 	return t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(token)) == 1
 }
 
@@ -208,7 +230,7 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[pb.ConnectRequest, pb.C
 		return status.Error(codes.InvalidArgument, "the first message must be Register")
 	}
 	edgeID := reg.GetEdgeId()
-	if !s.owns(edgeID, token) {
+	if !s.owns(stream.Context(), edgeID, token) {
 		return status.Errorf(codes.PermissionDenied, "the token is not the token of edge %q", edgeID)
 	}
 	s.mu.Lock()

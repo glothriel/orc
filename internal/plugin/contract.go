@@ -17,7 +17,7 @@ func TestPlugin(t *testing.T, p Plugin, built ...Contribution) {
 	}
 	t.Run("offline", func(t *testing.T) {
 		c := p.Offline()
-		if c.Source != nil || c.Differ != nil || len(c.ScriptFunctions) > 0 || c.GitHost != nil {
+		if c.Source != nil || c.Differ != nil || len(c.ScriptFunctions) > 0 || c.GitHost != nil || c.SecretStore != nil {
 			t.Errorf("plugin %q: Offline must contribute node types and UI only", name)
 		}
 		if _, err := Check(name, c); err != nil {
@@ -25,6 +25,9 @@ func TestPlugin(t *testing.T, p Plugin, built ...Contribution) {
 		}
 	})
 	for i, c := range built {
+		if c.SecretStore != nil && !p.Offline().HasSecretStore {
+			t.Errorf("plugin %q: Build contributes a secret store but Offline does not set HasSecretStore", name)
+		}
 		if _, err := Check(name, c); err != nil {
 			t.Errorf("built contribution %d: %v", i, err)
 		}

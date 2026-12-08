@@ -16,6 +16,8 @@
 - [GitHub](integrations/github.md)
 - [Jira](integrations/jira.md)
 - [Slack](integrations/slack.md)
+- [Secret stores](integrations/secrets.md)
+- [OCI registries](integrations/oci.md)
 - [Plugins](plugins.md)
 - [Model providers](integrations/models.md)
 
@@ -51,6 +53,7 @@
 
 - [v0.8.0: plugins](migrations/v0.8.0.md)
 - [v0.9.0: proxies](migrations/v0.9.0.md)
+- [v0.10.0: secret refs](migrations/v0.10.0.md)
 
 # Reference
 

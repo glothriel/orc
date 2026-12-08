@@ -252,3 +252,12 @@ func TestGrantEnvMerges(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"A": g.URLs["a"], "B": g.Token}, g.Env)
 }
+
+func TestServiceDriverPassesFixedPorts(t *testing.T) {
+	drv := &loopSandbox{}
+	a, b := proxy(t, "a", ``), proxy(t, "b", ``)
+	b.Port = 12000
+	_, err := edge.ServiceDriver{Driver: drv, Proxies: []edge.Proxy{a, b}}.Create(context.Background(), core.SandboxSpec{ID: "sb"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]int{"b": 12000}, drv.spec.Ports)
+}

@@ -4,34 +4,37 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
+	"sync"
 	"time"
 
 	"orc/internal/core"
 	"orc/internal/cp"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/secret"
 )
 
 const (
 	// DefaultPollInterval is how often the source polls when poll_interval is empty.
 	DefaultPollInterval = 60 * time.Second
 
-	// appLookupTimeout bounds the GitHub App bot login lookup at start.
+	// appLookupTimeout bounds the GitHub App bot login lookup.
 	appLookupTimeout = 30 * time.Second
 )
 
 // PluginConfig is the plugins.github section of orc.yaml.
 type PluginConfig struct {
-	APIURL   string `yaml:"api_url"`
-	TokenEnv string `yaml:"token_env"`
-	// AppIDEnv and PrivateKeyEnv name the variables of the GitHub App
-	// credential (numeric ID, PEM private key), instead of token_env.
-	AppIDEnv         string   `yaml:"app_id_env"`
-	PrivateKeyEnv    string   `yaml:"private_key_env"`
-	BotLogin         string   `yaml:"bot_login"`
-	WebhookSecretEnv string   `yaml:"webhook_secret_env"`
-	Repos            []string `yaml:"repos"`
+	APIURL string `yaml:"api_url"`
+	// Token is a ref of the personal access token.
+	Token string `yaml:"token"`
+	// AppID and PrivateKey are refs of the GitHub App credential (numeric
+	// ID, PEM private key), instead of token.
+	AppID      string `yaml:"app_id"`
+	PrivateKey string `yaml:"private_key"`
+	BotLogin   string `yaml:"bot_login"`
+	// WebhookSecret is a ref of the webhook signature secret.
+	WebhookSecret string   `yaml:"webhook_secret"`
+	Repos         []string `yaml:"repos"`
 	// DeleteBranches are the only branches github.branch.delete may delete
 	// (names or prefix/*), in the repositories of repos. Empty: the node
 	// always fails. Keep default branches out.
@@ -90,6 +93,21 @@ func nodeTypes(b *boundaries, deps plugin.PluginDeps) map[string]core.NodeType {
 
 // checkConfig decodes the config and checks the keys that need no
 // environment.
+func checkCredential(g *PluginConfig) error {
+	hasApp := g.AppID != "" || g.PrivateKey != ""
+	switch {
+	case hasApp && g.Token != "":
+		return fmt.Errorf("config: plugins.github.token and plugins.github.app_id/plugins.github.private_key are mutually exclusive")
+	case (g.AppID == "") != (g.PrivateKey == "") && g.Token == "":
+		return fmt.Errorf("config: plugins.github.app_id and plugins.github.private_key must be set together")
+	case !hasApp && g.Token == "":
+		return fmt.Errorf("config: plugins.github needs a credential: token, or app_id and private_key")
+	case hasApp && len(g.Repos) == 0:
+		return fmt.Errorf("config: plugins.github.app_id needs plugins.github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
+	}
+	return nil
+}
+
 func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 	var g PluginConfig
 	if err := dec.Decode(&g); err != nil {
@@ -115,24 +133,27 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 			return g, 0, fmt.Errorf("config: plugins.github.poll_interval: %q is not a positive duration", g.PollInterval)
 		}
 	}
-	hasApp := g.AppIDEnv != "" || g.PrivateKeyEnv != ""
-	switch {
-	case hasApp && g.TokenEnv != "":
-		return g, 0, fmt.Errorf("config: plugins.github.token_env and plugins.github.app_id_env/plugins.github.private_key_env are mutually exclusive")
-	case (g.AppIDEnv == "") != (g.PrivateKeyEnv == "") && g.TokenEnv == "":
-		return g, 0, fmt.Errorf("config: plugins.github.app_id_env and plugins.github.private_key_env must be set together")
-	case !hasApp && g.TokenEnv == "":
-		return g, 0, fmt.Errorf("config: plugins.github needs a credential: token_env, or app_id_env and private_key_env")
-	case hasApp && len(g.Repos) == 0:
-		return g, 0, fmt.Errorf("config: plugins.github.app_id_env needs plugins.github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
+	if err := checkCredential(&g); err != nil {
+		return g, 0, err
 	}
 	return g, poll, nil
 }
 
 // Check decodes and statically checks the config.
-func (githubPlugin) Check(dec plugin.Decoder) error {
-	_, _, err := checkConfig(dec)
-	return err
+func (githubPlugin) Check(dec plugin.Decoder, refs *secret.Checker) error {
+	g, _, err := checkConfig(dec)
+	if err != nil {
+		return err
+	}
+	for _, r := range []struct{ key, ref string }{{"token", g.Token}, {"app_id", g.AppID}, {"private_key", g.PrivateKey}, {"webhook_secret", g.WebhookSecret}} {
+		if r.ref == "" {
+			continue
+		}
+		if err := refs.Check(r.ref); err != nil {
+			return fmt.Errorf("config: plugins.github.%s: %w", r.key, err)
+		}
+	}
+	return nil
 }
 
 // GitFiles builds only the repository file reader: it needs the
@@ -142,7 +163,7 @@ func (githubPlugin) GitFiles(deps plugin.PluginDeps, dec plugin.Decoder) (nodes.
 	if err != nil {
 		return nil, err
 	}
-	c, _, _, err := newClient(&g, deps.Clock, false)
+	c, _, _, err := newClient(&g, resolverOf(deps), deps.Clock)
 	if err != nil {
 		return nil, err
 	}
@@ -154,15 +175,16 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 	if err != nil {
 		return plugin.Contribution{}, err
 	}
-	c, tokens, botLogin, err := newClient(&g, deps.Clock, true)
+	res := resolverOf(deps)
+	c, tokens, botLogin, err := newClient(&g, res, deps.Clock)
 	if err != nil {
 		return plugin.Contribution{}, err
 	}
-	secret, err := optionalEnv("webhook_secret_env", g.WebhookSecretEnv)
-	if err != nil {
-		return plugin.Contribution{}, err
+	var webhookSecret func(context.Context) (string, error)
+	if g.WebhookSecret != "" {
+		webhookSecret = func(ctx context.Context) (string, error) { return res.Resolve(ctx, g.WebhookSecret) }
 	}
-	gcfg := Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos,
+	gcfg := Config{APIURL: g.APIURL, BotLookup: botLogin, WebhookSecretFunc: webhookSecret, Repos: g.Repos,
 		Trusted: Trusted{Logins: g.Trusted.Logins, Permission: g.Trusted.Permission}}
 	files := NewRepoFiles(c)
 	b := &boundaries{prs: NewPullRequests(c), closers: NewClosers(c), branches: NewBranches(c, deleteRule(g.Repos, g.DeleteBranches)),
@@ -170,7 +192,7 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 	labels := NewLabels(c, g.Repos)
 	return plugin.Contribution{
 		Source:          NewSource(c, gcfg, deps.Clock),
-		Differ:          NewDiffer(botLogin),
+		Differ:          NewLookupDiffer(botLogin),
 		PollInterval:    poll,
 		NodeTypes:       nodeTypes(b, deps),
 		Linkers:         []core.SubjectLinker{SubjectLinks{}},
@@ -215,66 +237,72 @@ func ensureLabels(ctx context.Context, l labelEnsurer, defs []core.Workflow, log
 	}
 }
 
-func envValue(key, name string) (string, error) {
-	if name == "" {
-		return "", fmt.Errorf("config: plugins.github.%s is required", key)
+// resolverOf returns the shared resolver, or one with only env: for a
+// plugin built without the control plane.
+func resolverOf(deps plugin.PluginDeps) *secret.Resolver {
+	if deps.Secrets != nil {
+		return deps.Secrets
 	}
-	v := os.Getenv(name)
-	if v == "" {
-		return "", fmt.Errorf("config: plugins.github.%s: environment variable %s is not set", key, name)
-	}
-	return v, nil
+	return secret.NewResolver(deps.Clock)
 }
 
-func optionalEnv(key, name string) (string, error) {
-	if name == "" {
-		return "", nil
-	}
-	return envValue(key, name)
+// botLookup finds the bot login of a GitHub App on first use, memoized; a
+// failure is retried on the next use.
+type botLookup struct {
+	app *App
+
+	mu    sync.Mutex
+	login string
 }
 
-// newClient returns the REST client of the config (token_env: a personal
-// access token; app_id_env and private_key_env: a GitHub App installation),
-// its token source and the bot login (bot_login, or <app slug>[bot] for an
-// App without one).
-func newClient(g *PluginConfig, clock core.Clock, lookupBot bool) (*Client, TokenSource, string, error) {
-	hasApp := g.AppIDEnv != "" || g.PrivateKeyEnv != ""
-	switch {
-	case hasApp && g.TokenEnv != "":
-		return nil, nil, "", fmt.Errorf("config: plugins.github.token_env and plugins.github.app_id_env/plugins.github.private_key_env are mutually exclusive")
-	case (g.AppIDEnv == "") != (g.PrivateKeyEnv == "") && g.TokenEnv == "":
-		return nil, nil, "", fmt.Errorf("config: plugins.github.app_id_env and plugins.github.private_key_env must be set together")
-	case !hasApp && g.TokenEnv == "":
-		return nil, nil, "", fmt.Errorf("config: plugins.github needs a credential: token_env, or app_id_env and private_key_env")
-	case !hasApp:
-		token, err := envValue("token_env", g.TokenEnv)
+func (b *botLookup) get(ctx context.Context) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.login != "" {
+		return b.login, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, appLookupTimeout)
+	defer cancel()
+	login, err := b.app.BotLogin(ctx)
+	if err != nil {
+		return "", err
+	}
+	b.login = login
+	return login, nil
+}
+
+// newClient returns the REST client of the config (token: a personal access
+// token; app_id and private_key: a GitHub App installation), its token
+// source and the lookup of the bot login (bot_login, or <app slug>[bot] for
+// an App without one). It reads no secret: the refs resolve at each use.
+func newClient(g *PluginConfig, res *secret.Resolver, clock core.Clock) (*Client, TokenSource, func(context.Context) (string, error), error) {
+	if err := checkCredential(g); err != nil {
+		return nil, nil, nil, err
+	}
+	static := func(context.Context) (string, error) { return g.BotLogin, nil }
+	if g.Token != "" {
+		src := RefToken{Resolve: res.Resolve, Ref: g.Token}
+		return NewClientWithTokens(g.APIURL, src, nil), src, static, nil
+	}
+	creds := func(ctx context.Context) (AppCredentials, error) {
+		id, err := res.Resolve(ctx, g.AppID)
 		if err != nil {
-			return nil, nil, "", err
+			return AppCredentials{}, fmt.Errorf("plugins.github.app_id: %w", err)
 		}
-		return NewClient(g.APIURL, token, nil), StaticToken(token), g.BotLogin, nil
-	case len(g.Repos) == 0:
-		return nil, nil, "", fmt.Errorf("config: plugins.github.app_id_env needs plugins.github.repos (the installation is looked up through the first one: its repository, or its organization for org/*)")
-	}
-	id, err := envValue("app_id_env", g.AppIDEnv)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	pemText, err := envValue("private_key_env", g.PrivateKeyEnv)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	creds, err := ParseAppCredentials(id, []byte(pemText))
-	if err != nil {
-		return nil, nil, "", fmt.Errorf("config: plugins.github.app_id_env (%s), plugins.github.private_key_env (%s): %w", g.AppIDEnv, g.PrivateKeyEnv, err)
-	}
-	app := NewApp(g.APIURL, creds, g.Repos[0], clock, nil)
-	login := g.BotLogin
-	if login == "" && lookupBot {
-		ctx, cancel := context.WithTimeout(context.Background(), appLookupTimeout)
-		defer cancel()
-		if login, err = app.BotLogin(ctx); err != nil {
-			return nil, nil, "", fmt.Errorf("config: plugins.github.app_id_env: %w", err)
+		pemText, err := res.Resolve(ctx, g.PrivateKey)
+		if err != nil {
+			return AppCredentials{}, fmt.Errorf("plugins.github.private_key: %w", err)
 		}
+		c, err := ParseAppCredentials(id, []byte(pemText))
+		if err != nil {
+			return AppCredentials{}, fmt.Errorf("plugins.github.app_id, plugins.github.private_key: %w", err)
+		}
+		return c, nil
 	}
-	return NewClientWithTokens(g.APIURL, app, nil), app, login, nil
+	app := NewLazyApp(g.APIURL, creds, g.Repos[0], clock, nil)
+	lookup := static
+	if g.BotLogin == "" {
+		lookup = (&botLookup{app: app}).get
+	}
+	return NewClientWithTokens(g.APIURL, app, nil), app, lookup, nil
 }

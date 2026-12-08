@@ -14,6 +14,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/cp"
 	"orc/internal/nodes"
+	"orc/internal/secret"
 
 	"github.com/stretchr/testify/require"
 )
@@ -43,6 +44,7 @@ func TestRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("ORC_UI_PASSWORD", "pw")
 			var out, errOut bytes.Buffer
 			code := run(append([]string{"orc"}, tt.args...), &out, &errOut)
 			require.Equal(t, tt.wantCode, code, errOut.String())
@@ -65,7 +67,7 @@ func TestValidateWithConfig(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "jira.comment"`, "integrations absent from the config are not registered")
 	full := filepath.Join(dir, "full.yaml")
-	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token_env: X}\n  jira: {base_url: x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token: env:X}\n  jira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", full, "../../internal/dsl/testdata/valid"}, &out, &errOut), errOut.String())
@@ -87,7 +89,7 @@ func TestValidatePluginNodeTypes(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "slack.reply"`)
 	require.Contains(t, errOut.String(), `plugin "slack" is not configured`)
-	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\nplugins:\n  slack: { bot_token_env: X, signing_secret_env: Y }\n"), 0o600))
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\nplugins:\n  slack: { bot_token: \"env:X\", signing_secret: \"env:Y\" }\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", cfg, wf}, &out, &errOut), errOut.String())
@@ -101,7 +103,7 @@ func TestIntegrationConfigErrors(t *testing.T) {
 
 func TestTopLevelJiraIsAnError(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "orc.yaml")
-	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\njira: {base_url: x}\n"), 0o600))
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\njira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
 	_, err := loadCPConfig(cfg)
 	require.ErrorContains(t, err, "jira")
 }
@@ -120,14 +122,17 @@ func TestSplitConfigErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"cp edge without token_env", []string{"cp", "--config", write("a.yaml", "workflows_dir: d\nedges: [{id: e1}]\n")}, "every edge needs id and token_env"},
-		{"cp token not set", []string{"cp", "--config", write("b.yaml", "workflows_dir: d\nedges: [{id: e1, token_env: ORC_TEST_EMPTY}]\n")}, "edge e1: environment variable ORC_TEST_EMPTY is not set"},
-		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "workflows_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token_env: ORC_TEST_SET}]\n")}, "grpc listen"},
-		{"edge without cp", []string{"edge", "--config", write("d.yaml", "id: e1\n")}, "cp.addr and cp.token_env are required"},
+		{"cp edge without token", []string{"cp", "--config", write("a.yaml", "workflows_dir: d\nedges: [{id: e1}]\n")}, "every edge needs id and token"},
+		{"cp token_env", []string{"cp", "--config", write("b.yaml", "workflows_dir: d\nedges: [{id: e1, token_env: X}]\n")}, "token_env"},
+		{"cp token bare name", []string{"cp", "--config", write("b2.yaml", "workflows_dir: d\nedges: [{id: e1, token: ORC_TEST_SET}]\n")}, "edges e1: token"},
+		{"cp token unconfigured store", []string{"cp", "--config", write("b3.yaml", "workflows_dir: d\nedges: [{id: e1, token: \"op:x\"}]\n")}, "edges e1: token"},
+		{"edge bw token", []string{"edge", "--config", write("b4.yaml", "id: e1\ncp: {addr: \"localhost:1\", token: \"bw:x\"}\n")}, "the edge has no stores"},
+		{"cp bad listen", []string{"cp", "--config", write("c.yaml", "workflows_dir: d\nlisten: {grpc: \"256.0.0.1:1\"}\nedges: [{id: e1, token: \"env:ORC_TEST_SET\"}]\n")}, "grpc listen"},
+		{"edge without cp", []string{"edge", "--config", write("d.yaml", "id: e1\n")}, "cp.addr and cp.token are required"},
 		{"edge bad repo pattern", []string{"edge", "--config", write("f.yaml", "id: e1\nrepos: [\"org/a*\"]\n")}, `repos: repository "org/a*": expected org/name or org/*`},
-		{"cp bad repo pattern", []string{"cp", "--config", write("g.yaml", "workflows_dir: d\nplugins:\n  github: {token_env: ORC_TEST_SET, repos: [\"*/x\"]}\n")}, `plugins.github.repos: repository "*/x"`},
-		{"cp top-level github", []string{"cp", "--config", write("h.yaml", "workflows_dir: d\ngithub: {token_env: ORC_TEST_SET}\n")}, "github"},
-		{"edge token not set", []string{"edge", "--config", write("e.yaml", "id: e1\ncp: {addr: \"localhost:1\", token_env: ORC_TEST_EMPTY}\n")}, "environment variable ORC_TEST_EMPTY is not set"},
+		{"cp bad repo pattern", []string{"cp", "--config", write("g.yaml", "workflows_dir: d\nplugins:\n  github: {token: env:ORC_TEST_SET, repos: [\"*/x\"]}\n")}, `plugins.github.repos: repository "*/x"`},
+		{"cp top-level github", []string{"cp", "--config", write("h.yaml", "workflows_dir: d\ngithub: {token: env:ORC_TEST_SET}\n")}, "github"},
+		{"edge token not set", []string{"edge", "--config", write("e.yaml", "id: e1\ncp: {addr: \"localhost:1\", token: \"env:ORC_TEST_EMPTY\"}\n")}, "environment variable ORC_TEST_EMPTY is not set"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -280,7 +285,7 @@ func TestValidateManifests(t *testing.T) {
 	t.Run("custom directory name", func(t *testing.T) {
 		dir := copyValid(t)
 		cfg := filepath.Join(t.TempDir(), "orc.yaml")
-		require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: "+dir+"\nmanifests_dir: repos\nplugins:\n  jira: {base_url: x}\n"), 0o600))
+		require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: "+dir+"\nmanifests_dir: repos\nplugins:\n  jira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
 		p := filepath.Join(dir, "repos", "org")
 		require.NoError(t, os.MkdirAll(p, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(p, "api.yaml"), []byte("bogus: 1\n"), 0o600))
@@ -310,20 +315,27 @@ func TestValidateManifests(t *testing.T) {
 
 func TestAPIConfigProxy(t *testing.T) {
 	t.Setenv("ORC_TEST_PW", "secret")
-	_, err := apiConfig(cpConfig{})
-	require.ErrorContains(t, err, "auth.password_env is required")
+	res := secret.NewResolver(nil)
+	_, err := apiConfig(cpConfig{}, res)
+	require.ErrorContains(t, err, "auth.password is required")
 
 	var cfg cpConfig
 	cfg.Auth.Proxy = &authProxyConfig{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}
-	ac, err := apiConfig(cfg)
+	ac, err := apiConfig(cfg, res)
 	require.NoError(t, err)
-	require.Empty(t, ac.Password)
+	require.Nil(t, ac.PasswordFunc)
 	require.Equal(t, &cp.ProxyAuth{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}, ac.Proxy)
 
-	cfg.Auth.PasswordEnv = "ORC_TEST_PW"
-	ac, err = apiConfig(cfg)
+	cfg.Auth.Password = "env:ORC_TEST_PW"
+	ac, err = apiConfig(cfg, res)
 	require.NoError(t, err)
-	require.Equal(t, "secret", ac.Password)
+	got, err := ac.PasswordFunc(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "secret", got)
+	t.Setenv("ORC_TEST_PW", "rotated")
+	got, err = ac.PasswordFunc(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "rotated", got)
 
 	path := filepath.Join(t.TempDir(), "orc.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\nauth:\n  proxy: {email_header: X-E, groups_header: X-G, emails: [a@x.io], groups: [g]}\n"), 0o600))
@@ -359,4 +371,21 @@ func TestReposCatalogRegistration(t *testing.T) {
 	require.False(t, offlineCatalog(reg, []string{"jira"}), "no git host")
 	require.False(t, offlineCatalog(reg, []string{"slack"}))
 	require.Nil(t, projectCatalog(nil))
+}
+
+func TestConfigChecksRefs(t *testing.T) {
+	dir := t.TempDir()
+	load := func(body string) error {
+		path := filepath.Join(dir, "orc.yaml")
+		require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\n"+body), 0o600))
+		_, err := loadCPConfig(path)
+		return err
+	}
+	require.NoError(t, load("auth: { password: \"env:PW\" }\n"))
+	require.ErrorContains(t, load("auth: { password: PW }\n"), "auth.password")
+	require.ErrorContains(t, load("auth: { password: \"vault:x\" }\n"), "unknown store")
+	require.ErrorContains(t, load("auth: { password: \"op:v/i/f\" }\n"), "plugins.op")
+	require.NoError(t, load("auth: { password: \"bw:id\" }\nplugins: { bw: { url: \"http://127.0.0.1:8087\" } }\n"))
+	require.NoError(t, load("auth: { password: \"op:v/i/f\" }\nplugins: { op: {token: \"env:OPT\"} }\n"))
+	require.Error(t, load("auth: { password_env: PW }\n"))
 }

@@ -70,7 +70,7 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	makeRemote(t, remotes, "acme/secret", map[string]string{"README.md": "secret\n"})
 
 	gh := fakeGitHub(t, remotes, "gh-token")
-	srv := grpctransport.NewServer("127.0.0.1:0", map[string]string{"e1": "edge-token"}, sys.NewClock(), nil)
+	srv := grpctransport.NewServer("127.0.0.1:0", []string{"e1"}, func(context.Context, string) (string, error) { return "edge-token", nil }, sys.NewClock(), nil)
 	gitScript, err := script.Compile("git", cp.ScriptParams, gitPrepare([]string{"acme/app"}, []string{"orc/"}))
 	require.NoError(t, err)
 	srv.HandleEgress(cp.NewEgress(map[string]cp.Upstream{
@@ -196,7 +196,7 @@ func TestFirecrackerCommitIdentity(t *testing.T) {
 	f := newDevFixture(t, map[string]string{"build.yaml": vmCommitWorkflow}, "")
 	gh := fakeGitHub(t, f.remotes, "gh-token")
 	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
-		"plugins: { github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
+		"plugins: { github: { api_url: \""+gh.String()+"\", token: env:DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
 		"proxies: { git: { url: \""+gh.String()+"\", prepare: "+gitPrepareYAML(t, []string{"org/api"}, []string{"bot/"})+" } }\n"), 0o600))
 	require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\n"+
 		"git_identity: { name: Bot Name, email: bot@example.com }\n"+

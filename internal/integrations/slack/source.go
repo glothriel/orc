@@ -55,17 +55,24 @@ func threadRef(channel, threadTS string) core.EntityRef {
 	return core.EntityRef{Source: SourceName, Kind: "thread", ID: channel + ":" + threadTS}
 }
 
-func (s *Source) verify(headers map[string][]string, body []byte) error {
+func (s *Source) verify(ctx context.Context, headers map[string][]string, body []byte) error {
 	h := http.Header(headers)
 	sig, tsStr := h.Get("X-Slack-Signature"), h.Get("X-Slack-Request-Timestamp")
 	secs, err := strconv.ParseInt(tsStr, 10, 64)
-	if s.cfg.SigningSecret == "" || err != nil {
+	if err != nil {
+		return fmt.Errorf("slack signature: %w", core.ErrUnauthorized)
+	}
+	signing, err := s.cfg.Resolve(ctx, s.cfg.SigningSecret)
+	if err != nil {
+		return fmt.Errorf("slack webhook: plugins.slack.signing_secret: %w", err)
+	}
+	if signing == "" {
 		return fmt.Errorf("slack signature: %w", core.ErrUnauthorized)
 	}
 	if d := s.clock.Now().Sub(time.Unix(secs, 0)); d > maxSkew || d < -maxSkew {
 		return fmt.Errorf("slack timestamp out of range: %w", core.ErrUnauthorized)
 	}
-	mac := hmac.New(sha256.New, []byte(s.cfg.SigningSecret))
+	mac := hmac.New(sha256.New, []byte(signing))
 	mac.Write([]byte("v0:" + tsStr + ":"))
 	mac.Write(body)
 	want := "v0=" + hex.EncodeToString(mac.Sum(nil))
@@ -75,10 +82,15 @@ func (s *Source) verify(headers map[string][]string, body []byte) error {
 	return nil
 }
 
+// challengeTimeout bounds the secret resolve of Challenge, which has no context.
+const challengeTimeout = 10 * time.Second
+
 // Challenge answers the url_verification request of Slack with the
 // challenge as plain text.
 func (s *Source) Challenge(headers map[string][]string, body []byte) ([]byte, bool, error) {
-	if err := s.verify(headers, body); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), challengeTimeout)
+	defer cancel()
+	if err := s.verify(ctx, headers, body); err != nil {
 		return nil, false, err
 	}
 	var p struct {
@@ -97,7 +109,7 @@ func (s *Source) Challenge(headers map[string][]string, body []byte) ([]byte, bo
 // Webhook checks the signature and returns the thread of a message or
 // app_mention event in an allowed channel.
 func (s *Source) Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
-	if err := s.verify(headers, body); err != nil {
+	if err := s.verify(ctx, headers, body); err != nil {
 		return nil, err
 	}
 	var p struct {

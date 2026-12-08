@@ -24,7 +24,7 @@ proxies:
   anthropic:
     url: https://api.anthropic.com
     prepare: |
-      req.headers["x-api-key"] = secret("ANTHROPIC_API_KEY");
+      req.headers["x-api-key"] = secret("env:ANTHROPIC_API_KEY");
   git:
     url: https://github.com
     prepare: |
@@ -56,6 +56,7 @@ sandbox:
   `git.push` does.
 - `env` is the only source of a sandbox's variables; the `url` it gets is the
   gateway's address in the sandbox and the `token` is the job's grant token.
+- `port` on a `sandbox.proxies` entry (firecracker driver only, 1024 to 65535, unique) fixes the port the proxy listens on inside the sandbox; entries without one get automatic ports that skip the fixed ones. Use it when a file in the sandbox must name the address, as the `hosts.toml` of [OCI registries](../integrations/oci.md).
 - Grant tokens work only on the sandbox's own gateway; the CP's keys never
   reach the edge or the sandbox. Full keys: [`../configuration.md`](../configuration.md).
 - With `host`, proxies work too, but nothing stops a command from using the

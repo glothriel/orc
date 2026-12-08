@@ -52,8 +52,8 @@ func TestSlackPingStartsWorkflowRun(t *testing.T) {
 	cfg := fmt.Sprintf(`data_dir: data
 workflows_dir: defs
 listen: { http: %q }
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
-plugins: { slack: { api_url: %q, bot_token_env: SLACK_TOK, signing_secret_env: SLACK_SIGN, channels: [C1] } }
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
+plugins: { slack: { api_url: %q, bot_token: "env:SLACK_TOK", signing_secret: "env:SLACK_SIGN", channels: [C1] } }
 `, addr, sl.Server().URL)
 	require.NoError(t, os.WriteFile(dev.orcYAML, []byte(cfg), 0o600))
 	cpCfg, err := loadCPConfig(dev.orcYAML)

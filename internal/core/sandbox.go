@@ -44,6 +44,9 @@ type SandboxSpec struct {
 	// Services are the names of the services (proxies and the tool server) reachable inside the
 	// sandbox, each at its own address (see Sandbox.Listen).
 	Services []string
+	// Ports fixes the sandbox port of some services (by name, 1024-65535);
+	// the others get automatic ports. The host driver ignores it.
+	Ports map[string]int
 }
 
 // Sandbox is a created sandbox. Its methods may be called concurrently.
