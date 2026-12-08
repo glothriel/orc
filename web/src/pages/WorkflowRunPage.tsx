@@ -5,15 +5,16 @@ import { NodePanel } from '../NodePanel'
 import { type Selection, defaultSelection } from '../selection'
 import { GraphView } from '../graph/Graph'
 import { type WorkflowRunTab, workflowRunPath } from '../router'
-import { useChats } from '../useChats'
+import { useChats, useOpenChat } from '../useChats'
 import { useWorkflowRun } from '../useWorkflowRun'
 import { ChatTable } from './Chats'
 import { Banner } from './Banner'
-import { Timeline } from './Timeline'
+import { Steps } from './Steps'
 
 export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }) {
   const { detail, error, live } = useWorkflowRun(id)
   const [picked, setPicked] = useState<Selection | null>(null)
+  const opening = useOpenChat()
 
   if (error && !detail) return <main className="page error">{error}</main>
   if (!detail) return <main className="page muted">Loading…</main>
@@ -61,12 +62,13 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           Graph
         </Link>
       </nav>
+      {opening.error && <p className="error">{opening.error}</p>}
       <div className="runwrap">
         <div className="runmain">
           {tab === 'graph' ? (
             <GraphView detail={detail} selected={selection?.run === id ? selection.node : null} onSelect={(node) => setPicked({ run: id, node })} />
           ) : (
-            <Timeline detail={detail} selected={selection} onSelect={setPicked} />
+            <Steps detail={detail} selected={selection} onSelect={setPicked} depth={0} opening={opening} />
           )}
         </div>
         <aside className="side">
