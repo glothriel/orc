@@ -228,6 +228,30 @@ func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.Node
 	return out
 }
 
+// offlineEventTypes returns the event types the named plugins (every
+// bundled plugin when names is nil) declare.
+func offlineEventTypes(reg *plugin.Registry, names []string) []string {
+	if names == nil {
+		names = reg.Names()
+	}
+	var out []string
+	for _, n := range names {
+		if p, ok := reg.Get(n); ok {
+			out = append(out, p.Offline().EventTypes...)
+		}
+	}
+	return out
+}
+
+// builtEventTypes returns the event types the built contributions declare.
+func builtEventTypes(built map[string]plugin.Contribution) []string {
+	var out []string
+	for _, n := range sortedKeys(built) {
+		out = append(out, built[n].EventTypes...)
+	}
+	return out
+}
+
 // offlineCatalog reports whether the named plugins (every bundled plugin
 // when names is nil) contribute both a git host and a project catalog,
 // which registers repos.catalog.

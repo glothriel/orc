@@ -10,6 +10,6 @@ nodes:
     on: { ok: second }
   second:
     type: wait
-    event: [{ type: pr.merged }]
-    on: { pr.merged: nowhere, timeout: done }
+    event: [{ type: github.pr_merged }]
+    on: { github.pr_merged: nowhere, timeout: done }
   done: { type: end }

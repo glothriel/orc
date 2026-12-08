@@ -68,6 +68,7 @@ func validateAction(c *cli.Context) error {
 	}
 	d := newDeps()
 	hint := unknownTypeHint(newPluginRegistry(), nil)
+	eventTypes := offlineEventTypes(newPluginRegistry(), nil)
 	manifestsName := "manifests"
 	var files func() (nodes.RepoFiles, error)
 	if path := c.String("config"); path != "" {
@@ -97,12 +98,13 @@ func validateAction(c *cli.Context) error {
 			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
 		}
 		hint = unknownTypeHint(newPluginRegistry(), cfg.Plugins)
+		eventTypes = offlineEventTypes(newPluginRegistry(), names)
 	}
 	types, err := newNodeTypes(d)
 	if err != nil {
 		return err
 	}
-	loader := dsl.NewLoader(types, expr.New(0)).WithUnknownTypeHint(hint)
+	loader := dsl.NewLoader(types, expr.New(0)).WithUnknownTypeHint(hint).WithEventTypes(eventTypes)
 	var defs []core.Workflow
 	var probs []core.Problem
 	if info.IsDir() {

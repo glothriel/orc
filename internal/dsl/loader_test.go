@@ -247,3 +247,39 @@ func TestInterruptLoads(t *testing.T) {
 	require.Empty(t, probs)
 	require.Empty(t, b.Interrupt)
 }
+
+func TestEventTypesAreChecked(t *testing.T) {
+	src := `version: 1
+name: a
+trigger: { on: pr.merged }
+interrupt: { event: [{ type: github.issue_closed }, { type: issue.closed }] }
+nodes:
+  w:
+    type: wait
+    event: [{ type: github.pr_merged }, { type: pr.closed }]
+    on: { github.pr_merged: done, pr.closed: done }
+  done: { type: end }
+`
+	dir := writeDir(t, map[string]string{"a.yaml": src})
+	known := []string{"github.pr_merged", "github.issue_closed"}
+
+	_, probs, err := loader(t).WithEventTypes(known).LoadFile(filepath.Join(dir, "a.yaml"))
+	require.NoError(t, err)
+	var got []string
+	for _, p := range probs {
+		if strings.Contains(p.Message, "unknown event type") {
+			got = append(got, p.String())
+		}
+	}
+	require.Equal(t, []string{
+		`a.yaml:3: trigger.on: unknown event type "pr.merged"`,
+		`a.yaml:4: interrupt.event[1]: unknown event type "issue.closed"`,
+		`a.yaml:8: node "w": event: unknown event type "pr.closed"`,
+	}, got)
+
+	_, probs, err = loader(t).LoadFile(filepath.Join(dir, "a.yaml"))
+	require.NoError(t, err)
+	for _, p := range probs {
+		require.NotContains(t, p.Message, "unknown event type")
+	}
+}

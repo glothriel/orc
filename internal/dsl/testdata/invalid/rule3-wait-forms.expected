@@ -1,8 +1,8 @@
 rule3-wait-forms.yaml:6: node "single": event must be a list: event: [{type: <event type>, match: {...}}, ...]
-rule3-wait-forms.yaml:7: node "single": on.pr.merged: type wait has no port "pr.merged"
+rule3-wait-forms.yaml:7: node "single": on.github.pr_merged: type wait has no port "github.pr_merged"
 rule3-wait-forms.yaml:11: node "shared": wait has no match: give each event its own, event: [{type: <event type>, match: {...}}, ...]
-rule3-wait-forms.yaml:12: node "shared": on.pr.merged: type wait has no port "pr.merged"
+rule3-wait-forms.yaml:12: node "shared": on.github.pr_merged: type wait has no port "github.pr_merged"
 rule3-wait-forms.yaml:15: node "entries": event[0] must be a mapping {type, match}: event: [{type: <event type>, match: {...}}, ...]
 rule3-wait-forms.yaml:15: node "entries": event[1]: unknown key "colour" (type, match)
 rule3-wait-forms.yaml:15: node "entries": event[1]: match must be a mapping
-rule3-wait-forms.yaml:15: node "entries": event[2]: type pr.closed appears twice
+rule3-wait-forms.yaml:15: node "entries": event[2]: type github.pr_closed appears twice
