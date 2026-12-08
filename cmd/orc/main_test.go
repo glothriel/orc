@@ -384,8 +384,13 @@ func TestConfigChecksRefs(t *testing.T) {
 	require.NoError(t, load("auth: { password: \"env:PW\" }\n"))
 	require.ErrorContains(t, load("auth: { password: PW }\n"), "auth.password")
 	require.ErrorContains(t, load("auth: { password: \"vault:x\" }\n"), "unknown store")
-	require.ErrorContains(t, load("auth: { password: \"op:v/i/f\" }\n"), "plugins.op")
+	require.ErrorContains(t, load("auth: { password: \"op:v/i/f\" }\n"), opRefError)
 	require.NoError(t, load("auth: { password: \"bw:id\" }\nplugins: { bw: { url: \"http://127.0.0.1:8087\" } }\n"))
-	require.NoError(t, load("auth: { password: \"op:v/i/f\" }\nplugins: { op: {token: \"env:OPT\"} }\n"))
+	opConfigured := load("auth: { password: \"op:v/i/f\" }\nplugins: { op: {token: \"env:OPT\"} }\n")
+	if opBuilt {
+		require.NoError(t, opConfigured)
+	} else {
+		require.ErrorContains(t, opConfigured, "-tags op")
+	}
 	require.Error(t, load("auth: { password_env: PW }\n"))
 }

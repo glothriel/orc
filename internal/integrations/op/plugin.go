@@ -1,3 +1,5 @@
+//go:build op
+
 // Package op is the op plugin: the 1Password secret store (op:<vault>/<item>/<field>).
 package op
 

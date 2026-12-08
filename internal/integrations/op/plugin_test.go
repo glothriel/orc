@@ -1,3 +1,5 @@
+//go:build op
+
 package op
 
 import (
