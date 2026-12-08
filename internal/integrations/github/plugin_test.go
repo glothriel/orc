@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
-	"orc/internal/cp"
 	"orc/internal/integrations/github"
 	"orc/internal/plugin"
 )
@@ -30,8 +29,9 @@ func TestPluginContract(t *testing.T) {
 	plugin.TestPlugin(t, github.Plugin(), built)
 	require.NotNil(t, built.GitHost)
 	require.Equal(t, []string{"org/api"}, built.GitHost.Repos)
-	require.Contains(t, built.EgressKinds, "github:actions")
 	require.Contains(t, built.NodeTypes, "github.pr")
+	require.Contains(t, built.ScriptFunctions, "github.token")
+	require.Empty(t, github.Plugin().Offline().ScriptFunctions)
 	require.True(t, github.Plugin().Offline().HasGitHost)
 }
 
@@ -53,6 +53,9 @@ func TestPluginConfigErrors(t *testing.T) {
 		{"app id not numeric", "{app_id_env: ORC_TEST_SET, private_key_env: ORC_TEST_SET, repos: [o/r]}", "plugins.github.app_id_env (ORC_TEST_SET)"},
 		{"bad repo", `{token_env: ORC_TEST_SET, repos: ["*/x"]}`, `plugins.github.repos: repository "*/x"`},
 		{"permission", "{token_env: ORC_TEST_SET, trusted: {permission: owner}}", `plugins.github.trusted.permission: "owner"`},
+		{"delete branch bare star", "{token_env: ORC_TEST_SET, delete_branches: ['*']}", "plugins.github.delete_branches"},
+		{"delete branch no slash", "{token_env: ORC_TEST_SET, delete_branches: ['orc*']}", "plugins.github.delete_branches"},
+		{"delete branch empty", "{token_env: ORC_TEST_SET, delete_branches: ['']}", "plugins.github.delete_branches"},
 		{"unknown key", "{token_env: ORC_TEST_SET, nope: 1}", "nope"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -98,42 +101,28 @@ func TestPluginEnsuresLabels(t *testing.T) {
 	})
 }
 
-func TestActionsKind(t *testing.T) {
-	t.Setenv("GH_TOK", "tok")
-	c, err := github.Plugin().Build(plugin.PluginDeps{}, yamlDecoder("{token_env: GH_TOK, repos: [org/api]}"))
-	require.NoError(t, err)
-	build := c.EgressKinds["github:actions"]
-
-	up, err := build(yamlDecoder("{}"))
-	require.NoError(t, err)
-	a, ok := up.(cp.ActionsUpstream)
-	require.True(t, ok)
-	require.Equal(t, "https://api.github.com", a.Base.String())
-	require.Equal(t, []string{"org/api"}, a.Repos)
-
-	up, err = build(yamlDecoder("{url: 'https://ghe.example/api', repos: ['org/*']}"))
-	require.NoError(t, err)
-	a, _ = up.(cp.ActionsUpstream)
-	require.Equal(t, "https://ghe.example/api", a.Base.String())
-	require.Equal(t, []string{"org/*"}, a.Repos)
-
-	_, err = build(yamlDecoder("{repos: [bad]}"))
-	require.ErrorContains(t, err, "repos")
-	_, err = build(yamlDecoder("{url: nope}"))
-	require.ErrorContains(t, err, "url")
-	_, err = build(yamlDecoder("{push_branches: [a]}"))
-	require.ErrorContains(t, err, "push_branches")
-
-	noRepos, err := github.Plugin().Build(plugin.PluginDeps{}, yamlDecoder("{token_env: GH_TOK}"))
-	require.NoError(t, err)
-	_, err = noRepos.EgressKinds["github:actions"](yamlDecoder("{}"))
-	require.ErrorContains(t, err, "no repositories")
-}
-
 func TestEdgeCapabilities(t *testing.T) {
 	ep, ok := github.Plugin().(plugin.EdgePlugin)
 	require.True(t, ok)
-	caps := ep.Capabilities(nil)
-	require.Len(t, caps, 1)
-	require.Equal(t, "github.ci-logs", caps[0].Name())
+	got, err := ep.Capabilities(nil, yamlDecoder("{}"))
+	require.NoError(t, err)
+	require.Empty(t, got.Capabilities, "without ci_logs_proxy the capability is not offered")
+	require.Empty(t, got.Proxies)
+	got, err = ep.Capabilities(nil, yamlDecoder("{ci_logs_proxy: gh-logs}"))
+	require.NoError(t, err)
+	require.Len(t, got.Capabilities, 1)
+	require.Equal(t, "github.ci-logs", got.Capabilities[0].Name())
+	require.Equal(t, []string{"gh-logs"}, got.Proxies)
+	_, err = ep.Capabilities(nil, yamlDecoder("{bogus: 1}"))
+	require.Error(t, err)
+}
+
+func TestTokenFunction(t *testing.T) {
+	t.Setenv("GH_TOK", "secret-pat")
+	e := newEnv(t)
+	c, err := github.Plugin().Build(plugin.PluginDeps{Clock: e.clock}, yamlDecoder("{api_url: "+e.gh.Server().URL+", token_env: GH_TOK, repos: [org/api]}"))
+	require.NoError(t, err)
+	got, err := c.ScriptFunctions["github.token"](context.Background(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "secret-pat", got)
 }

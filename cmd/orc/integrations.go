@@ -27,12 +27,9 @@ type integrations struct {
 	built map[string]plugin.Contribution
 	// pluginTypes are the node types of the configured plugins.
 	pluginTypes map[string]core.NodeType
-	// gitEntries are the resolved egress entries of kind git, which the
-	// branch push guard derives from (set by egressUpstreams).
-	gitEntries []gitEntry
-	sources    *core.Registry[core.Source]
-	differs    *core.Registry[core.Differ]
-	polls      map[string]time.Duration
+	sources     *core.Registry[core.Source]
+	differs     *core.Registry[core.Differ]
+	polls       map[string]time.Duration
 	// linkers give the subject links of the configured integrations.
 	linkers []core.SubjectLinker
 }
@@ -61,7 +58,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock, central core.CentralManifes
 	ints := &integrations{sources: core.NewRegistry[core.Source](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}}
 	reg := newPluginRegistry()
 	built, err := buildPlugins(reg, cfg.Plugins, plugin.PluginDeps{Clock: clock, Logger: slog.Default(), Manifests: central,
-		ParseManifest: dsl.ParseManifest, PushGuard: ints.pushGuard})
+		ParseManifest: dsl.ParseManifest})
 	if err != nil {
 		return nil, err
 	}
@@ -230,4 +227,15 @@ func pollInterval(section, value string, def time.Duration) (time.Duration, erro
 		return 0, fmt.Errorf("config: %s.poll_interval: %q is not a positive duration", section, value)
 	}
 	return d, nil
+}
+
+// pluginsWithGitHost returns the names of the plugins with a git host.
+func pluginsWithGitHost(built map[string]plugin.Contribution) []string {
+	var names []string
+	for _, n := range sortedKeys(built) {
+		if built[n].GitHost != nil {
+			names = append(names, n)
+		}
+	}
+	return names
 }

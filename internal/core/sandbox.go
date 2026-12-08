@@ -41,7 +41,7 @@ type Sleeper interface {
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the edge; letters, digits, -).
 	ID string
-	// Services are the names of the services (egress services and the tool server) reachable inside the
+	// Services are the names of the services (proxies and the tool server) reachable inside the
 	// sandbox, each at its own address (see Sandbox.Listen).
 	Services []string
 }
@@ -170,9 +170,8 @@ type SandboxGrant struct {
 	Token string
 	// URLs is the base URL of each service as seen inside the sandbox.
 	URLs map[string]string
-	// Env holds, per service, ORC_SERVICE_<NAME>=<base URL> and the
-	// variables its usual clients read, with the token (anthropic,
-	// openai, git).
+	// Env holds the variables the env scripts of the proxies returned for this
+	// grant, merged.
 	Env map[string]string
 }
 

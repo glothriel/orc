@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"time"
 
@@ -17,12 +16,6 @@ import (
 const (
 	// DefaultPollInterval is how often the source polls when poll_interval is empty.
 	DefaultPollInterval = 60 * time.Second
-	// DefaultCloneURL is the base of clone URLs of the git host.
-	DefaultCloneURL = "https://github.com"
-	// DefaultActionsURL is the API of the egress kind github:actions without url.
-	DefaultActionsURL = "https://api.github.com"
-	// ActionsKind is the egress kind of job lists and job logs.
-	ActionsKind = SourceName + ":actions"
 
 	// appLookupTimeout bounds the GitHub App bot login lookup at start.
 	appLookupTimeout = 30 * time.Second
@@ -39,6 +32,10 @@ type PluginConfig struct {
 	BotLogin         string   `yaml:"bot_login"`
 	WebhookSecretEnv string   `yaml:"webhook_secret_env"`
 	Repos            []string `yaml:"repos"`
+	// DeleteBranches are the only branches github.branch.delete may delete
+	// (names or prefix/*), in the repositories of repos. Empty: the node
+	// always fails. Keep default branches out.
+	DeleteBranches []string `yaml:"delete_branches"`
 	// PollInterval is a Go duration (default DefaultPollInterval).
 	PollInterval string `yaml:"poll_interval"`
 	// Trusted decides whose comments and reviews reach workflows.
@@ -50,12 +47,6 @@ type PluginConfig struct {
 type TrustedConfig struct {
 	Logins     []string `yaml:"logins"`
 	Permission string   `yaml:"permission"`
-}
-
-// actionsOptions are the own keys of an egress entry of kind github:actions.
-type actionsOptions struct {
-	URL   string   `yaml:"url"`
-	Repos []string `yaml:"repos"`
 }
 
 type githubPlugin struct{}
@@ -114,6 +105,9 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 			return g, 0, fmt.Errorf("config: plugins.github.trusted.permission: %q is not one of read, triage, write, maintain, admin", p)
 		}
 	}
+	if err := checkDeleteBranches(g.DeleteBranches); err != nil {
+		return g, 0, fmt.Errorf("config: plugins.github.delete_branches: %w", err)
+	}
 	poll := DefaultPollInterval
 	if g.PollInterval != "" {
 		var err error
@@ -171,51 +165,27 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 	gcfg := Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos,
 		Trusted: Trusted{Logins: g.Trusted.Logins, Permission: g.Trusted.Permission}}
 	files := NewRepoFiles(c)
-	b := &boundaries{prs: NewPullRequests(c), closers: NewClosers(c), branches: NewBranches(c, deps.PushGuard),
+	b := &boundaries{prs: NewPullRequests(c), closers: NewClosers(c), branches: NewBranches(c, deleteRule(g.Repos, g.DeleteBranches)),
 		comments: NewComments(c), files: files, issueLabels: NewIssueLabels(c)}
 	labels := NewLabels(c, g.Repos)
 	return plugin.Contribution{
-		Source:       NewSource(c, gcfg, deps.Clock),
-		Differ:       NewDiffer(botLogin),
-		PollInterval: poll,
-		NodeTypes:    nodeTypes(b, deps),
-		Linkers:      []core.SubjectLinker{SubjectLinks{}},
-		EgressKinds:  map[string]plugin.EgressKind{ActionsKind: actionsKind(tokens.Token, g.Repos)},
-		GitHost:      &plugin.GitHost{CloneURL: DefaultCloneURL, Token: tokens.Token, Repos: g.Repos, Files: files},
-		UI:           uiEntries(),
-		OnWorkflows:  func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
+		Source:          NewSource(c, gcfg, deps.Clock),
+		Differ:          NewDiffer(botLogin),
+		PollInterval:    poll,
+		NodeTypes:       nodeTypes(b, deps),
+		Linkers:         []core.SubjectLinker{SubjectLinks{}},
+		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
+		GitHost:         &plugin.GitHost{Repos: g.Repos, Files: files},
+		UI:              uiEntries(),
+		OnWorkflows:     func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
 	}, nil
 }
 
-// actionsKind builds the upstream of the egress kind github:actions: the
-// jobs and job logs of GitHub workflow runs, with the plugin's token.
-func actionsKind(token cp.Credential, pluginRepos []string) plugin.EgressKind {
-	return func(opts plugin.Decoder) (cp.Upstream, error) {
-		var o actionsOptions
-		if err := opts.Decode(&o); err != nil {
-			return nil, err
-		}
-		raw := o.URL
-		if raw == "" {
-			raw = DefaultActionsURL
-		}
-		base, err := url.Parse(raw)
-		if err != nil || base.Scheme == "" || base.Host == "" {
-			return nil, fmt.Errorf("url: %q is not an absolute URL", raw)
-		}
-		repos := o.Repos
-		if len(repos) == 0 {
-			repos = pluginRepos
-		}
-		if len(repos) == 0 {
-			return nil, fmt.Errorf("no repositories (repos, or plugins.github.repos)")
-		}
-		for _, r := range repos {
-			if err := core.CheckRepoPattern(r); err != nil {
-				return nil, fmt.Errorf("repos: %w", err)
-			}
-		}
-		return cp.ActionsUpstream{Base: base, Token: token, Repos: repos}, nil
+// tokenFunc is the script function github.token(): the App installation
+// token or the personal access token, refreshed with the request's ctx.
+func tokenFunc(tokens TokenSource) cp.ScriptFunc {
+	return func(ctx context.Context, _ []any) (any, error) {
+		return tokens.Token(ctx)
 	}
 }
 

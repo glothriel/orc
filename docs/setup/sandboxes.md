@@ -11,18 +11,25 @@ created at its first agent or chat job and destroyed when the workflow run ends.
 | `firecracker` | a microVM per sandbox in a runner container | untrusted agents, servers |
 | bwrap / Landlock | planned (issue #1), not implemented | |
 
-## Egress through the CP
+## Proxies through the CP
 
 A sandbox does not hold credentials. Its git and model API traffic goes
 sandbox → edge gateway (a per-job token) → gRPC egress tunnel → CP (real
-credentials) → GitHub / Anthropic / OpenAI. The CP's `egress:` section defines
-the services; the edge's `sandbox.services` lists the ones its sandboxes may use:
+credentials) → GitHub / Anthropic / OpenAI. The CP's `proxies:` section defines
+the proxies and their `prepare` scripts; the edge's `sandbox.proxies` lists the ones its sandboxes may use, each with an `env` script that declares the variables the sandbox gets:
 
 ```yaml
 # orc.yaml (CP)
-egress:
-  anthropic: { url: https://api.anthropic.com, header: x-api-key, value_env: ANTHROPIC_API_KEY }
-  git: { kind: git, push_branches: ["orc/*"] }   # needs a plugin with a git host (plugins.github)
+proxies:
+  anthropic:
+    url: https://api.anthropic.com
+    prepare: |
+      req.headers["x-api-key"] = secret("ANTHROPIC_API_KEY");
+  git:
+    url: https://github.com
+    prepare: |
+      // repositories and push branches: examples/sandbox/orc.yaml
+      req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());
 ```
 
 ```yaml
@@ -30,23 +37,33 @@ egress:
 git_url: "https://github.com/{repo}.git"    # the default; the sandbox's git sends it to the gateway
 sandbox:
   driver: firecracker
-  services: [anthropic, git]
+  proxies:
+    - name: anthropic
+      env: |
+        return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token };
+    - name: git
+      env: |
+        return {
+          GIT_CONFIG_COUNT: "1",
+          GIT_CONFIG_KEY_0: "url.http://orc:" + token + "@" + url.replace("http://", "") + "/.insteadOf",
+          GIT_CONFIG_VALUE_0: "https://github.com/",
+        };
 ```
 
-- `kind: git` uses the token of the git host (`plugins.github`) and allows only its `repos`
-  (or its own `repos`). It is read only unless the branch matches
-  `push_branches` (names or `prefix/*`, never a bare `*`; keep default
-  branches out). Agents and chats never get push rights; `git.push` does.
-- `kind: http` (default) sets one credential header from `value_env`; extra
-  `headers` and a `prefix` such as `"Bearer "` are possible.
+- A `prepare` script decides what a proxy allows. The git proxy of the example allows
+  only some repositories, is read only unless the branch is one of its push
+  branches, and uses `github.token()`. Agents and chats never get push rights;
+  `git.push` does.
+- `env` is the only source of a sandbox's variables; the `url` it gets is the
+  gateway's address in the sandbox and the `token` is the job's grant token.
 - Grant tokens work only on the sandbox's own gateway; the CP's keys never
   reach the edge or the sandbox. Full keys: [`../configuration.md`](../configuration.md).
-- With `host`, egress works too, but nothing stops a command from using the
+- With `host`, proxies work too, but nothing stops a command from using the
   user's own git credentials or network.
 
 ## `host`
 
-Nothing to set up. Optional `sandbox: { driver: host, services: [...] }`. Sandbox
+Nothing to set up. Optional `sandbox: { driver: host, proxies: [...] }`. Sandbox
 directories live under `<root>/sandboxes`; an edge restart removes those left
 by an earlier process. Host sandboxes never sleep and do not count against
 `sandbox.max_running`.
@@ -59,7 +76,10 @@ Host requirements: as [`dev.md`](dev.md): `git`, the agent; no Docker,
 ```yaml
 sandbox:
   driver: firecracker
-  services: [anthropic, git]
+  proxies:
+    - name: anthropic
+      env: |
+        return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token };
   firecracker:
     rootfs: ghcr.io/glothriel/orc/sandbox-rootfs:v1.2.3   # default: the release's own
     boot: ghcr.io/glothriel/orc/sandbox-boot:v1.2.3       # default: the release's own
@@ -219,7 +239,7 @@ Host requirements:
   (`max_jobs` of the edge bounds the parallelism).
 
 Try it without workflows: `examples/sandbox/` runs `orc sandbox run --config
-edge.yaml -- <command>` (a command in a new sandbox with the egress services),
+edge.yaml -- <command>` (a command in a new sandbox with the proxies),
 see its README.
 
 ## bwrap (planned)

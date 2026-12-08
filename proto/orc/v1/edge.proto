@@ -43,6 +43,8 @@ message Register {
   int32 active_jobs = 5;
   // sandboxes the edge kept from an earlier process (see DestroySandboxes)
   repeated string sandboxes = 6;
+  // names of the proxies the edge uses (sandbox.proxies)
+  repeated string proxies = 7;
 }
 
 // DestroySandboxes lists kept sandboxes whose workflow run is not running.

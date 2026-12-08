@@ -1,4 +1,4 @@
-# Sandbox egress example
+# Sandbox proxies example
 
 A command runs in a sandbox (a Firecracker microVM, or a plain process
 with `driver: host`) and reaches git and the model APIs only through
@@ -24,13 +24,14 @@ the CP's placeholder key, which still shows the whole path works.
 A Claude subscription token (`claude setup-token`) instead of an API key:
 
 ```yaml
-egress:
+proxies:
   anthropic:
     url: https://api.anthropic.com
-    header: Authorization
-    prefix: "Bearer "
-    value_env: CLAUDE_CODE_OAUTH_TOKEN
-    headers: { anthropic-beta: oauth-2025-04-20 }
+    prepare: |
+      req.headers["Authorization"] = "Bearer " + secret("CLAUDE_CODE_OAUTH_TOKEN");
+      const beta = (req.headers["anthropic-beta"] || "").split(",").map(f => f.trim()).filter(Boolean);
+      if (!beta.includes("oauth-2025-04-20")) beta.push("oauth-2025-04-20");
+      req.headers["anthropic-beta"] = beta.join(",");
 ```
 
 The VM has NAT to the internet (for `docker pull`): public repositories

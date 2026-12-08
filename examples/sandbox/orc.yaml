@@ -1,4 +1,4 @@
-# A control plane that only serves egress to sandboxes (examples/sandbox,
+# A control plane that only serves proxies to sandboxes (examples/sandbox,
 # see README.md). Secrets come from the environment (run.sh).
 listen: { http: "127.0.0.1:8095", grpc: "127.0.0.1:9095" }
 data_dir: ../.work/sandbox/data
@@ -11,15 +11,42 @@ plugins:
     token_env: GITHUB_TOKEN
     repos: [PiwikPRO/orc]
     poll_interval: 10m
-egress:
+proxies:
   anthropic:
     url: https://api.anthropic.com
-    header: x-api-key
-    value_env: ANTHROPIC_API_KEY
+    prepare: |
+      req.headers["x-api-key"] = secret("ANTHROPIC_API_KEY");
   openai:
     url: https://api.openai.com
-    header: Authorization
-    prefix: "Bearer "
-    value_env: OPENAI_API_KEY
+    prepare: |
+      req.headers["Authorization"] = "Bearer " + secret("OPENAI_API_KEY");
   git:
-    kind: git
+    url: https://github.com
+    prepare: |
+      // git over smart HTTP of the repositories below; pushes only to these
+      // branches, and only where the job's access allows it
+      const repos = ["piwikpro/orc"];
+      const pushBranches = ["orc/"];
+      const m = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(req.path);
+      if (!m) refuse(req.path + " is not a git smart HTTP path");
+      const repo = m[1] + "/" + m[2];
+      if (!repos.includes(repo.toLowerCase())) refuse("repository " + repo + " is not allowed");
+      const mayPush = access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
+      if (m[3] === "info/refs") {
+        const svc = req.query.service;
+        if (req.method !== "GET" || (svc !== "git-upload-pack" && svc !== "git-receive-pack")) refuse(req.method + " " + req.path);
+        if (svc === "git-receive-pack" && !mayPush) refuse("push to " + repo + ": this access is read only");
+      } else {
+        if (req.method !== "POST") refuse(req.method + " " + req.path);
+        if (m[3] === "git-receive-pack") {
+          if (!mayPush) refuse("push to " + repo + ": this access is read only");
+          for (const ref of git.pushRefs(req)) {
+            if (!ref.startsWith("refs/heads/")) refuse("push to " + repo + ": " + ref + " is not a branch");
+            const b = ref.slice("refs/heads/".length);
+            if (!pushBranches.some(p => b.startsWith(p) && b.length > p.length)) refuse("push to " + repo + ": branch " + b + " is not a push branch");
+            if (!access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase() && p.branch === b)) refuse("push to " + repo + ": branch " + b + " is not this access's");
+          }
+        }
+      }
+      req.path = "/" + repo + ".git/" + m[3];
+      req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());

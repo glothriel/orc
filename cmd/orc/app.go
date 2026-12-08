@@ -39,8 +39,12 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 				Name:      "validate",
 				Usage:     "validate a workflow file or a workflows directory",
 				ArgsUsage: "<file|dir>",
-				Flags: []cli.Flag{&cli.StringFlag{Name: "config",
-					Usage: "orc.yaml: register only the integrations it configures (default: all)"}},
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "config",
+						Usage: "orc.yaml: register only the integrations it configures, compile its proxy scripts (default: all)"},
+					&cli.StringFlag{Name: "edge",
+						Usage: "edge.yaml (with --config): check that the control plane has every proxy the edge names"},
+				},
 				Action: validateAction,
 			},
 			startCommand(),
@@ -59,6 +63,9 @@ func validateAction(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("validate: %w", err)
 	}
+	if c.String("edge") != "" && c.String("config") == "" {
+		return errors.New("validate: --edge needs --config")
+	}
 	d := newDeps()
 	hint := unknownTypeHint(newPluginRegistry(), nil)
 	manifestsName := "manifests"
@@ -67,6 +74,15 @@ func validateAction(c *cli.Context) error {
 		cfg, err := loadCPConfig(path)
 		if err != nil {
 			return err
+		}
+		if ep := c.String("edge"); ep != "" {
+			edgeCfg, err := loadEdgeConfig(ep)
+			if err != nil {
+				return err
+			}
+			if err := checkEdgeProxies(cfg, edgeCfg); err != nil {
+				return fmt.Errorf("validate: %w", err)
+			}
 		}
 		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel

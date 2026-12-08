@@ -219,6 +219,7 @@ linters:
             - $gostd
             - orc/internal/core
             - orc/internal/expr
+            - orc/internal/script
             - github.com/stretchr/testify
         tests-dsl:
           list-mode: strict
@@ -229,6 +230,7 @@ linters:
             - orc/internal/core
             - orc/internal/dsl
             - orc/internal/expr
+            - orc/internal/script
             - orc/internal/nodes
             - orc/internal/store/memory
             - github.com/stretchr/testify
@@ -252,6 +254,7 @@ linters:
             - orc/internal/integrations/github/fake
             - orc/internal/integrations/jira/fake
             - orc/internal/expr
+            - orc/internal/script
             - orc/internal/dsl
             - orc/internal/durable/memory
             - orc/internal/store/memory

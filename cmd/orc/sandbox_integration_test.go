@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/cgi"
@@ -22,7 +23,9 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/cp"
+	"orc/internal/edge"
 	"orc/internal/sandbox/host"
+	"orc/internal/script"
 	"orc/internal/sys"
 	grpctransport "orc/internal/transport/grpc"
 )
@@ -68,8 +71,11 @@ func TestSandboxGitThroughCP(t *testing.T) {
 
 	gh := fakeGitHub(t, remotes, "gh-token")
 	srv := grpctransport.NewServer("127.0.0.1:0", map[string]string{"e1": "edge-token"}, sys.NewClock(), nil)
+	gitScript, err := script.Compile("git", cp.ScriptParams, gitPrepare([]string{"acme/app"}, []string{"orc/"}))
+	require.NoError(t, err)
 	srv.HandleEgress(cp.NewEgress(map[string]cp.Upstream{
-		"git": cp.GitUpstream{Base: gh, Token: func(context.Context) (string, error) { return "gh-token", nil }, Repos: []string{"acme/app"}, PushBranches: []string{"orc/*"}},
+		"git": &cp.ScriptUpstream{Name: "git", Base: gh, Script: gitScript,
+			Funcs: map[string]cp.ScriptFunc{"github.token": func(context.Context, []any) (any, error) { return "gh-token", nil }}},
 	}, nil, nil))
 	addr, err := srv.Listen(ctx)
 	require.NoError(t, err)
@@ -80,7 +86,7 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	pusher := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}
 	runAs := func(access core.SandboxAccess, script string) (int, string) {
 		var out bytes.Buffer
-		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []string{"git"}, access, core.SandboxExec{
+		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []edge.Proxy{gitProxy(t)}, access, core.SandboxExec{
 			Args:   []string{"bash", "-c", script},
 			Env:    map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"},
 			Stdout: &out, Stderr: &out,
@@ -143,10 +149,10 @@ env | grep -ci github_token || true`)
 	require.Contains(t, out, "403")
 
 	// the gateway without the sandbox's token
-	code, out = run(`curl -s -o /dev/null -w '%{http_code}' "$ORC_SERVICE_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' "$GIT_PROXY_URL/acme/app.git/info/refs?service=git-upload-pack"`)
 	require.Equal(t, 0, code)
 	require.Equal(t, "401", out)
-	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$ORC_SERVICE_GIT/acme/app.git/info/refs?service=git-upload-pack"`)
+	code, out = run(`curl -s -o /dev/null -w '%{http_code}' -u orc:wrong "$GIT_PROXY_URL/acme/app.git/info/refs?service=git-upload-pack"`)
 	require.Equal(t, 0, code)
 	require.Equal(t, "401", out)
 }
@@ -191,12 +197,66 @@ func TestFirecrackerCommitIdentity(t *testing.T) {
 	gh := fakeGitHub(t, f.remotes, "gh-token")
 	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
 		"plugins: { github: { api_url: \""+gh.String()+"\", token_env: DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
-		"egress: { git: { kind: git, url: \""+gh.String()+"\", push_branches: [bot/*] } }\n"), 0o600))
+		"proxies: { git: { url: \""+gh.String()+"\", prepare: "+gitPrepareYAML(t, []string{"org/api"}, []string{"bot/"})+" } }\n"), 0o600))
 	require.NoError(t, os.WriteFile(f.edgeYAML, []byte("id: laptop\nroot: edge-root\nrepos: [org/api]\n"+
 		"git_identity: { name: Bot Name, email: bot@example.com }\n"+
-		"sandbox: { driver: firecracker, services: [git] }\n"), 0o600))
+		"sandbox: { driver: firecracker, proxies: [{ name: git, env: \""+gitProxyEnv+"\" }] }\n"), 0o600))
 	code, out, errOut := f.run(t, "--start", "build", "--input", "issue=ABC-1", "--exit")
 	require.Contains(t, out, " success ", "code %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 	require.Equal(t, "vmcommit|Bot Name,bot@example.com,Bot Name,bot@example.com",
 		gitRun(t, f.bare, "log", "-1", "--format=%s|%an,%ae,%cn,%ce", "bot/ABC-1"))
 }
+
+// gitProxyEnv is the env script of the git proxy: https://github.com/ remotes
+// go through the gateway, with the token as basic auth.
+const gitProxyEnv = "return { GIT_PROXY_URL: url, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.http://orc:' + token + '@' + url.replace('http://', '') + '/.insteadOf', GIT_CONFIG_VALUE_0: 'https://github.com/' }"
+
+func gitProxy(t *testing.T) edge.Proxy {
+	t.Helper()
+	sc, err := script.Compile("git", edge.EnvParams, gitProxyEnv)
+	require.NoError(t, err)
+	return edge.Proxy{Name: "git", Env: sc}
+}
+
+// gitPrepare is the prepare script of a git proxy: git over smart HTTP of
+// repos, pushes only to the branches below the pushBranches prefixes (and
+// only where the job's access allows).
+func gitPrepare(repos, pushBranches []string) string {
+	r, _ := json.Marshal(repos)
+	b, _ := json.Marshal(pushBranches)
+	return "const repos = " + string(r) + ";\nconst pushBranches = " + string(b) + ";\n" + gitPrepareBody
+}
+
+// gitPrepareYAML is gitPrepare as a YAML string.
+func gitPrepareYAML(t *testing.T, repos, pushBranches []string) string {
+	t.Helper()
+	b, err := json.Marshal(gitPrepare(repos, pushBranches))
+	require.NoError(t, err)
+	return string(b)
+}
+
+const gitPrepareBody = `
+const m = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(req.path);
+if (!m) refuse(req.path + " is not a git smart HTTP path");
+const repo = m[1] + "/" + m[2];
+if (!repos.includes(repo.toLowerCase())) refuse("repository " + repo + " is not allowed");
+const mayPush = access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
+if (m[3] === "info/refs") {
+  const svc = req.query.service;
+  if (req.method !== "GET" || (svc !== "git-upload-pack" && svc !== "git-receive-pack")) refuse(req.method + " " + req.path);
+  if (svc === "git-receive-pack" && !mayPush) refuse("push to " + repo + ": this access is read only");
+} else {
+  if (req.method !== "POST") refuse(req.method + " " + req.path);
+  if (m[3] === "git-receive-pack") {
+    if (!mayPush) refuse("push to " + repo + ": this access is read only");
+    for (const ref of git.pushRefs(req)) {
+      if (!ref.startsWith("refs/heads/")) refuse("push to " + repo + ": " + ref + " is not a branch");
+      const b = ref.slice("refs/heads/".length);
+      if (!pushBranches.some(p => b.startsWith(p) && b.length > p.length)) refuse("push to " + repo + ": branch " + b + " is not a push branch");
+      if (!access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase() && p.branch === b)) refuse("push to " + repo + ": branch " + b + " is not this access's");
+    }
+  }
+}
+req.path = "/" + repo + ".git/" + m[3];
+req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());
+`

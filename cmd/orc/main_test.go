@@ -314,7 +314,7 @@ func TestAPIConfigProxy(t *testing.T) {
 	require.ErrorContains(t, err, "auth.password_env is required")
 
 	var cfg cpConfig
-	cfg.Auth.Proxy = &proxyConfig{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}
+	cfg.Auth.Proxy = &authProxyConfig{Emails: []string{"a@x.io"}, Groups: []string{"devs"}}
 	ac, err := apiConfig(cfg)
 	require.NoError(t, err)
 	require.Empty(t, ac.Password)
@@ -329,7 +329,7 @@ func TestAPIConfigProxy(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("workflows_dir: d\nauth:\n  proxy: {email_header: X-E, groups_header: X-G, emails: [a@x.io], groups: [g]}\n"), 0o600))
 	loaded, err := loadCPConfig(path)
 	require.NoError(t, err)
-	require.Equal(t, &proxyConfig{EmailHeader: "X-E", GroupsHeader: "X-G", Emails: []string{"a@x.io"}, Groups: []string{"g"}}, loaded.Auth.Proxy)
+	require.Equal(t, &authProxyConfig{EmailHeader: "X-E", GroupsHeader: "X-G", Emails: []string{"a@x.io"}, Groups: []string{"g"}}, loaded.Auth.Proxy)
 }
 
 func TestEdgeConfigGitIdentity(t *testing.T) {

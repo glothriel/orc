@@ -1,6 +1,6 @@
 // Package plugin is the abstraction GitHub, Jira and Slack sit behind: a
 // plugin is named, built from its own config node, and contributes sources,
-// differs, node types, subject linkers, egress kinds, a git host, edge
+// differs, node types, subject linkers, script functions, a git host, edge
 // capabilities and UI metadata only through Contribution. The Registry
 // enforces that everything a plugin contributes carries the plugin's name.
 package plugin
@@ -16,7 +16,7 @@ import (
 )
 
 // Plugin is one integration. Name is the plugin's name: its source and
-// differ, node type prefix (<name>.), egress kind prefix (<name>:), subject
+// differ, node type prefix (<name>.), script function prefix (<name>.), subject
 // prefix (<name>:) and UI system all equal or start with it.
 type Plugin interface {
 	Name() string
@@ -37,10 +37,20 @@ type GitHostPlugin interface {
 	GitFiles(deps PluginDeps, cfg Decoder) (nodes.RepoFiles, error)
 }
 
-// EdgePlugin is implemented by plugins that add capabilities to the edge,
-// which has no plugin config: it only has the tunnel.
+// EdgePlugin is implemented by plugins that add capabilities to the edge.
+// Capabilities is called for a plugin configured under plugins: in
+// edge.yaml, with that node; the tunnel is nil when only the config is
+// checked.
 type EdgePlugin interface {
-	Capabilities(tunnel core.EgressTunnel) []core.Capability
+	Capabilities(tunnel core.EgressTunnel, cfg Decoder) (EdgeContribution, error)
+}
+
+// EdgeContribution is what a plugin adds to the edge.
+type EdgeContribution struct {
+	Capabilities []core.Capability
+	// Proxies are the names of the CP's proxies the capabilities read; they
+	// count as proxy names the CP must have.
+	Proxies []string
 }
 
 // Decoder strictly decodes the plugin's YAML node into v: unknown keys are
@@ -55,9 +65,6 @@ type PluginDeps struct {
 	Logger        *slog.Logger
 	Manifests     core.CentralManifests
 	ParseManifest nodes.ManifestParser
-	// PushGuard reports whether the CP may delete a branch. It is a closure
-	// filled once the egress is built.
-	PushGuard func(repo, branch string) bool
 }
 
 // Contribution is everything a plugin adds.
@@ -69,9 +76,10 @@ type Contribution struct {
 	// NodeTypes are keyed by node type name, which starts with "<name>.".
 	NodeTypes map[string]core.NodeType
 	Linkers   []core.SubjectLinker
-	// EgressKinds are keyed by kind, which starts with "<name>:".
-	EgressKinds map[string]EgressKind
-	GitHost     *GitHost
+	// ScriptFunctions are the functions proxy scripts call, keyed by
+	// "<name>.<function>" (github.token).
+	ScriptFunctions map[string]cp.ScriptFunc
+	GitHost         *GitHost
 	// HasGitHost is set by Offline when Build contributes a GitHost, which
 	// Offline cannot build without clients.
 	HasGitHost bool
@@ -83,18 +91,10 @@ type Contribution struct {
 	OnWorkflows func(ctx context.Context, workflows []core.Workflow)
 }
 
-// EgressKind builds the upstream of an egress entry; opts decodes the
-// kind's own keys of the entry.
-type EgressKind func(opts Decoder) (cp.Upstream, error)
-
-// GitHost is a plugin's git hosting: where repositories are cloned from,
-// the credential to clone and push, the repositories and a file reader.
+// GitHost is a plugin's git hosting: the repositories and a file reader.
 type GitHost struct {
-	// CloneURL is the base of clone URLs (https://github.com).
-	CloneURL string
-	Token    cp.Credential
-	Repos    []string
-	Files    nodes.RepoFiles
+	Repos []string
+	Files nodes.RepoFiles
 }
 
 // ProjectCatalog maps the projects of an issue tracker to repositories.

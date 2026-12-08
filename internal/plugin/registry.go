@@ -76,9 +76,9 @@ func Check(name string, c Contribution) (Contribution, error) {
 			return c, fmt.Errorf("plugin %q: node type %q must start with %q", name, t, name+".")
 		}
 	}
-	for k := range c.EgressKinds {
-		if !strings.HasPrefix(k, name+":") {
-			return c, fmt.Errorf("plugin %q: egress kind %q must start with %q", name, k, name+":")
+	for k := range c.ScriptFunctions {
+		if !strings.HasPrefix(k, name+".") {
+			return c, fmt.Errorf("plugin %q: script function %q must start with %q", name, k, name+".")
 		}
 	}
 	for _, e := range c.UI {

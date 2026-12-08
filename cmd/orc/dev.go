@@ -61,6 +61,9 @@ func devAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := checkEdgeProxies(cpCfg, edgeCfg); err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	s, err := newSystem(ctx, cpCfg, edgeCfg, newLogger(c))

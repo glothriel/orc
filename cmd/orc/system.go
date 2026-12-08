@@ -22,7 +22,6 @@ import (
 	"orc/internal/engine"
 	"orc/internal/events"
 	"orc/internal/expr"
-	"orc/internal/plugin"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
 	"orc/internal/transport/inproc"
@@ -122,10 +121,11 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	if err != nil {
 		return nil, err
 	}
-	upstreams, err := egressUpstreams(cpCfg, ints)
+	upstreams, err := proxyUpstreams(cpCfg, ints)
 	if err != nil {
 		return nil, err
 	}
+	registry.SetProxies(sortedKeys(upstreams))
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
 	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, plugins: ints.pluginTypes, files: ints.gitFiles()}
@@ -209,16 +209,24 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	}
 	logger.Info("sandbox pool", "max_jobs", maxJobs, "max_running", maxRunning, "sleep_after", sleepAfter)
 	clock := sys.NewClock()
-	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Egress: edgeCfg.Sandbox.Services,
+	proxies, err := edgeCfg.Sandbox.compileProxies()
+	if err != nil {
+		return err
+	}
+	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
 		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger},
 		edge.PoolConfig{MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
+	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, egress)
+	if err != nil {
+		return err
+	}
 	feedback := &feedbackForwarder{}
 	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered},
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: append(proxyNames(proxies), pluginProxies...)},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
@@ -266,22 +274,6 @@ func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeT
 	return defs, nil
 }
 
-// capabilityRegistry are the capabilities an agent node can grant, by name:
-// those of the bundled plugins.
-func capabilityRegistry(egress core.EgressTunnel) map[string]core.Capability {
-	reg := map[string]core.Capability{}
-	for _, p := range bundledPlugins() {
-		ep, ok := p.(plugin.EdgePlugin)
-		if !ok {
-			continue
-		}
-		for _, c := range ep.Capabilities(egress) {
-			reg[c.Name()] = c
-		}
-	}
-	return reg
-}
-
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agents.
 func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
@@ -290,7 +282,11 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
 	agent := acp.NewAgent(agentCfgs, logger)
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, capabilityRegistry(egress), result.Reminder)
+	caps, _, err := edgePlugins(cfg.Plugins, egress)
+	if err != nil {
+		return nil, nil, err
+	}
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string

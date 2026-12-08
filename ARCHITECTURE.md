@@ -70,7 +70,7 @@ flowchart TB
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
 | `edge` (`handlers`, `workspace`) | job execution on the edge machine |
 | `agent/acp`, `agent/result` | ACP client for the agent, `submit_result` MCP server |
-| `edge/capabilities` | capabilities of agent nodes (`github.ci-logs`: failed job logs through the egress tunnel) |
+| `edge/capabilities` | capabilities of agent nodes (`github.ci-logs`: failed job logs through the egress tunnel and a configured proxy) |
 | `transport/grpc`, `transport/inproc` | CP-edge protocol (`proto/orc/v1`), egress tunnel |
 | `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
 | `sys` | real clock, IDs and process execution (fakes in `sys/memory`) |
@@ -303,7 +303,7 @@ sequenceDiagram
   the workspace's branches for `git.push` and the agent's commit). In the
   sandbox's work directory: per repository one bare clone in `repos/`
   (made on first use from `git_url`, by default
-  `https://github.com/{repo}.git` through the sandbox's git service;
+  `https://github.com/{repo}.git` through the sandbox's git proxy;
   recording the remote's default branch as `origin/HEAD`); in `work/`, a
   worktree per repository on a branch (`<org__repo>`) and a detached
   checkout per read-only base (`base/...`); a multi-repository job runs
@@ -489,32 +489,32 @@ sequenceDiagram
   of the workflow run takes it, the tool returns an error and nothing is
   stored; the chat shows `accepts_feedback` either way.
 
-## 8. Sandboxes and egress
+## 8. Sandboxes and proxies
 
 Sandboxed work (the goal: an agent with its tools, Docker included)
-holds no credentials. It reaches named **services** (`anthropic`,
+holds no credentials. It reaches named **proxies** (`anthropic`,
 `openai`, `git`, ...) at `127.0.0.1:<port>` inside the sandbox; the
 edge serves them and sends every request through the **egress tunnel**
-to the CP, which adds its own credentials.
+to the CP, which runs the proxy's `prepare` script and adds its own credentials.
 
 ```
 sandbox ── 127.0.0.1:port ──▶ driver (vsock / loopback) ──▶ edge gateway
                                          sandbox token checked, dropped
 edge ── gRPC EgressService.Forward (edge bearer token) ──▶ CP egress
-CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.com, ...
+CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, github.com, ...
 ```
 
 - **Drivers** (`core.SandboxDriver`) are interchangeable: `host` (a
-  process of the edge's user, services on the host's loopback: the
+  process of the edge's user, proxies on the host's loopback: the
   local mode, no isolation) and `firecracker` (a microVM per sandbox in a
   runner container; the host reaches it only over vsock, `orc-sandboxd`
-  inside forwards the service ports and runs commands). A driver moves
+  inside forwards the proxy ports and runs commands). A driver moves
   connections and runs commands; it knows nothing of HTTP or tokens.
-- **Services are a decorator.** `edge.ServiceDriver`
+- **Proxies are a decorator.** `edge.ServiceDriver`
   (`core.ServiceSandboxes`) wraps any driver: the sandboxes it creates
-  serve the egress services (tunnelled to the CP) and the edge's own
-  (`orc`: the MCP server of the result collector), one gateway server per
-  service; they are `core.Sandbox` like any other, and nothing reaches
+  serve the proxies of `sandbox.proxies` (tunnelled to the CP) and the edge's own
+  tool server (`orc`: the MCP server of the result collector, not a proxy), one gateway server per
+  proxy; they are `core.Sandbox` like any other, and nothing reaches
   into a sandbox but through that interface.
 - **Sandbox per workflow run.** `edge.WorkflowRunSandboxes` creates an
   workflow run's sandbox on its first agent or chat job; its jobs share it,
@@ -541,12 +541,12 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
   driver confining commands to their sandbox's directory (bubblewrap or
   Landlock) is planned. The workspace lives inside the sandbox, so the
   interface needs no host mounts.
-- **Grants.** A sandbox's egress services and tool server take only the tokens it granted
+- **Grants.** A sandbox's proxies and tool server take only the tokens it granted
   (`Grant(access)`, until `Revoke`): a random token per job's commands,
-  carrying the job it is for. The grant's `Env` holds the addresses of the services
-  addresses (`ORC_SERVICE_<NAME>`) and the variables their clients read
-  with the token (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, basic auth in
-  git's `insteadOf` for `https://github.com/`); the caller passes it to
+  carrying the job it is for. The grant's `Env` is the merge of the `env`
+  scripts of `sandbox.proxies`: each gets the gateway's `url` and the `token`
+  and returns the variables its clients read (a variable set twice, a script
+  error or a timeout fails the grant naming the proxy); the caller passes it to
   the commands it means. The gateway answers 401 otherwise, so local
   processes cannot use the CP's credentials (with `firecracker` the
   gateway listens only on sockets in a private directory anyway), and a
@@ -554,24 +554,31 @@ CP: upstream per service (orc.yaml egress) ──▶ api.anthropic.com, github.c
 - **Access travels with each request.** A grant's access (its job and
   the branches it may push to) goes with every egress request through
   the tunnel; the edge vouches for it, sandbox tokens never reach the CP.
-- **Upstreams** (`cp.Upstream`): `http` sets one credential header
-  (API key or bearer token); `git` allows only smart HTTP of the allowed
-  repositories (the repos of the git host, `plugins.github.repos`, by default)
-  with the git host's token (PAT or App installation token) as basic auth; a
-  `git` entry names its plugin in `git_host` (default: the only git host), and
-  the CP's branch delete guard derives from the resolved `git` entries.
-  Plugins add kinds named `<plugin>:<kind>` (`github:actions`). Fetching needs
-  nothing more. A push (`git-receive-pack`, and its `info/refs`) needs an
-  access that may push to the repository; the CP reads the ref update
-  commands at the start of the body and refuses the whole push unless
-  every ref is a branch both of the access and of the CP's
-  `push_branches` (names or `prefix/*`; none: no pushes, whatever an edge
-  asks). Agents' and chats' grants are read only.
+- **Proxies** (`cp.ScriptUpstream`, a `cp.Upstream`): a `proxies.<name>` entry has
+  a `url` and a `prepare` script, compiled at start (`internal/script`, goja) into
+  one runtime per proxy behind a mutex. For each request the script sees `req`
+  (method, path, query, headers; path and headers settable, no body), the
+  grant's `access`, `secret(name)` (an environment variable of the CP),
+  `refuse(msg)`, `git.pushRefs(req)` and the functions plugins contribute
+  (`Contribution.ScriptFunctions`, `github.token()`), then the request goes to
+  `url`. Only the script's own JavaScript is bounded (2 seconds); every Go
+  helper gets the request's context with a 30-second deadline. A refusal is
+  a 403, a script error or helper timeout a 502 naming the proxy. The git
+  push policy (repositories, push branches, read only access) is such a
+  script: `git.pushRefs` reads the ref update commands at the start of the
+  body, which stays a stream, and the script refuses the whole push unless
+  every ref is a branch both of the access and of its list. Agents' and
+  chats' grants are read only. The CP's branch delete rule is not derived
+  from a proxy: it is `plugins.github.delete_branches`.
+- **Unknown proxies.** An edge sends the names of its proxies (`EdgeInfo.Proxies`:
+  `sandbox.proxies` and the proxies its plugin capabilities read, such as
+  `plugins.github.ci_logs_proxy`) when it connects; the CP rejects one that names
+  a proxy it has not. `orc dev` and `orc validate --config ... --edge ...` check the same.
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its
   own connection, so `orc sandbox run` needs no edge registration.
 - Not yet: snapshots of a ready VM, egress allowlists for the VM's own
-  network (it has NAT for `docker pull`), scoping a grant's services (a
+  network (it has NAT for `docker pull`), scoping a grant's proxies (a
   check's grant also reaches the model APIs). With the `host` driver an
   edge restart destroys the sandboxes and with them the workspaces: the next
   job of the workflow run clones again from the remote (what was pushed

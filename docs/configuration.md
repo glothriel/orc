@@ -24,7 +24,7 @@ plugins:
   jira: { ... }   # integrations/jira.md
   github: { ... } # integrations/github.md, plugins.md
   slack: { ... }  # integrations/slack.md
-egress: { ... }   # below
+proxies: { ... }  # below
 dbos: { poll_interval: 1s }
 ```
 
@@ -41,49 +41,51 @@ dbos: { poll_interval: 1s }
 | `edges[].id`, `edges[].token_env` | none | One entry per edge that may connect (`orc cp`): its id and the variable with its bearer token. Both required. |
 | `plugins.jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email_env`, `token_env`, `bot_account_id`, `webhook_token_env`, `jql`, `poll_interval`, `projects`. |
 | `plugins.slack.*` | section absent | See [Slack](integrations/slack.md) and [plugins](plugins.md): `api_url`, `bot_token_env`, `signing_secret_env`, `channels`, `users`. |
-| `egress.<service>.*` | none | Outside services edges reach through the CP; below. |
+| `proxies.<name>.*` | none | Outside services edges reach through the CP: `url` and `prepare`; below. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
 
 `/healthz` answers `ok` without authentication.
 
-### egress
+### proxies
 
-`egress` maps a service name to an upstream; an edge's sandbox may call the names in its `sandbox.services`. Three kinds:
+`proxies` maps a name to an outside service an edge's sandbox may reach through the CP; an edge's `sandbox.proxies` lists the names it uses. Each proxy has an absolute `url` and a `prepare` script: the body of a JavaScript function that runs on every request, sets the credentials and may refuse it.
 
 ```yaml
-egress:
-  anthropic:                       # kind http (default)
+proxies:
+  anthropic:
     url: https://api.anthropic.com
-    header: x-api-key
-    prefix: ""
-    value_env: ANTHROPIC_API_KEY
-    headers: { anthropic-version: "2023-06-01" }
+    prepare: |
+      req.headers["x-api-key"] = secret("ANTHROPIC_API_KEY");
   git:
-    kind: git
-    url: https://github.com        # default
-    git_host: github               # default: the only plugin with a git host
-    repos: [acme/api, acme/web]    # default: plugins.github.repos
-    push_branches: ["orc/*"]
+    url: https://github.com
+    prepare: |
+      // the push policy: see examples/sandbox/orc.yaml
+      req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());
   github-actions:
-    kind: github:actions
-    url: https://api.github.com    # default
-    repos: [acme/api, acme/web]    # default: plugins.github.repos
+    url: https://api.github.com
+    prepare: |
+      if (req.method !== "GET" || !/^\/repos\/acme\/api\/actions\/(runs\/[0-9]+\/jobs|jobs\/[0-9]+\/logs)$/.test(req.path)) refuse(req.method + " " + req.path);
+      req.headers["Authorization"] = "Bearer " + github.token();
 ```
 
-Kind `github:actions` (of the github plugin) lets an edge read the job list of a GitHub workflow run (`GET /repos/{owner}/{name}/actions/runs/{id}/jobs`) and the logs of a job (`GET /repos/{owner}/{name}/actions/jobs/{id}/logs`) with the token of `plugins.github`, and nothing else. The logs endpoint's redirect is passed on unfollowed.
+| Key | Meaning |
+|---|---|
+| `url` | Absolute URL, required. The request goes there: its path prefix first, then `req.path`. The sandbox's credential headers are removed before `prepare` runs. |
+| `prepare` | Required; compiled at start and by `orc validate --config`, so a syntax error fails there. |
 
-| Key | Kind | Meaning |
-|---|---|---|
-| `kind` | all | `http` (default), `git` or a kind of a plugin (`github:actions`). |
-| `url` | all | Absolute URL. Required for `http`; `git` defaults to the clone URL of its git host (`https://github.com`), `github:actions` to `https://api.github.com`. |
-| `header`, `value_env` | http | Credential header and the variable holding its value. Required. |
-| `prefix` | http | Put before the value, e.g. `"Bearer "`. |
-| `headers` | http | Extra headers on every request. |
-| `git_host` | git | The plugin whose git host and token the entry uses. Defaults to the only plugin with a git host; with none or several it is a config error naming the choices. |
-| `repos` | git, github:actions | Repositories the service may reach; defaults to the repos of the git host (`plugins.github.repos`). One of them is required. |
-| `push_branches` | git | The only branches a push may update: names or `prefix/*`. Empty means git is read only. Keep default branches out of it. |
+What `prepare` sees:
 
-A `git` entry takes its credential from a git host (a plugin that has one, `plugins.github`), and it must not set `header`, `prefix`, `value_env` or `headers`; an `http` entry must not set `repos` or `push_branches`. Provider keys: [models](integrations/models.md).
+| Name | Meaning |
+|---|---|
+| `req` | The request: `method`, `path`, `query` (a map; a request that repeats a query parameter is refused), `headers` (a map whose keys are case-insensitive: read, set and delete a header in any spelling). `path` and `headers` can be set; the body is not visible and passes untouched. |
+| `access` | What the job's grant allows: `job` and `push`, a list of `{repo, branch}` the job may push to. Agents and chats have an empty list (read only). |
+| `secret(name)` | The value of the CP's environment variable `name`; an unset variable is an error. A script has no other access to the environment. |
+| `refuse(msg)` | Ends the request with 403 and the message. |
+| `git.pushRefs(req)` | The refs a git push (`git-receive-pack`) updates, read from the start of the body while it stays a stream. A compressed or malformed body, or more than 1000 ref updates, is refused. |
+| `github.token()` | A function of a plugin (`<plugin>.<function>`): the App installation token or the personal access token of `plugins.github`. Plugins contribute these functions, see [plugins](plugins.md). |
+| `btoa(s)` | Base64 of a string. `eval`, `Function`, `new Date()` with no argument, `Date.now` and `Math.random` throw; scripts run in strict mode. |
+
+A script that throws, runs longer than 2 seconds of its own JavaScript, or calls a function that fails or takes over 30 seconds answers 502 naming the proxy; `refuse` answers 403. A proxy runs one request's script at a time. Provider keys: [models](integrations/models.md).
 
 ## edge.yaml
 
@@ -98,7 +100,10 @@ agents:
   claude: { command: claude-agent-acp, args: [], env: {} }
 sandbox:
   driver: host
-  services: [anthropic, git]
+  proxies:
+    - name: anthropic
+      env: |
+        return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token };
   firecracker: { rootfs: ghcr.io/acme/orc-sandboxd:latest, vcpus: 2, memory_mib: 2048 }
 ```
 
@@ -119,7 +124,8 @@ sandbox:
 | `sandbox.sleep_after` | `5m` | How long a sandbox stays awake after its last job; then it sleeps and keeps its workspace. A job of its workflow run wakes it. |
 | `sandbox.sleep_mode` | `stop` | `stop` or `hibernate` (`firecracker` driver; the host driver warns when it is set). `stop` stops the VM and keeps the disk, so processes are lost. `hibernate` also keeps a memory snapshot, so processes survive the sleep; the snapshot takes the VM's memory in disk space and is deleted on wake. |
 | `sandbox.min_free_disk` | smaller of a tenth of the partition and `5GiB` | Free disk space (a size such as `5GiB`) that creating a VM, waking one and writing a hibernate snapshot must leave (`firecracker` driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. |
-| `sandbox.services` | none | `egress` service names a sandbox may call. |
+| `sandbox.proxies` | none | The CP proxies a sandbox may call, each `{name, env}`: `env` is the body of a JavaScript function that runs at every grant with `url` (the gateway's address in the sandbox) and `token`, and returns a map of environment variables for the sandbox's commands. The same name twice, or a variable set by two entries, is an error; so is a script error or timeout (naming the proxy). It is the only source of a sandbox's variables. |
+| `plugins.<name>.*` | none | Config of the edge side of a plugin. `plugins.github.ci_logs_proxy`: the CP proxy the [`github.ci-logs`](capabilities/github.ci-logs.md) capability reads; without it the capability is not offered. |
 | `sandbox.firecracker.rootfs` | `ghcr.io/glothriel/orc/sandbox-rootfs:<version>` (`local:sandbox-rootfs` in a dev build) | Root filesystem artifact (the `sandbox` image as ext4); `local:<name>` names a cache entry. Build your own: [sandboxes](setup/sandboxes.md). |
 | `sandbox.firecracker.boot` | `ghcr.io/glothriel/orc/sandbox-boot:<version>` (`local:sandbox-boot`) | Kernel and initrd artifact. |
 | `sandbox.firecracker.runner` | `ghcr.io/glothriel/orc/sandbox-runner:<version>` (`orc-sandbox-runner`) | Runner docker image. |
@@ -136,14 +142,14 @@ Every variable a config names. "Side" is the process that reads it, so where it 
 | `edges[].token_env` | CP | Bearer token of an edge; must equal the value the edge has. |
 | `cp.token_env` | edge | The edge's token for connecting to the CP. |
 | `plugins.github.token_env` | CP | GitHub personal access token (or use `plugins.github.app_id_env` and `plugins.github.private_key_env`; they exclude `token_env`). |
-| `github.app_id_env`, `github.private_key_env` | CP | GitHub App ID and PEM private key, each in its own variable; set together, instead of `token_env`. |
-| `github.webhook_secret_env` | CP | HMAC secret of GitHub webhooks. |
+| `plugins.github.app_id_env`, `plugins.github.private_key_env` | CP | GitHub App ID and PEM private key, each in its own variable; set together, instead of `token_env`. |
+| `plugins.github.webhook_secret_env` | CP | HMAC secret of GitHub webhooks. |
 | `plugins.jira.email_env` | CP | E-mail of the Jira account. |
 | `plugins.jira.token_env` | CP | Jira API token. |
 | `plugins.jira.webhook_token_env` | CP | Token in the Jira webhook URL. |
 | `plugins.slack.bot_token_env` | CP | Slack bot token. |
 | `plugins.slack.signing_secret_env` | CP | Signing secret of Slack webhooks. |
-| `egress.<name>.value_env` | CP | Credential of an outside service (provider API keys). |
+| `secret("NAME")` in `proxies.<name>.prepare` | CP | Credential of an outside service (provider API keys). |
 
 Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds only its own token. (Exception: `agents.*.env` with the `host` driver is plain configuration on the edge, see [models](integrations/models.md).)
 
@@ -159,15 +165,15 @@ Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds on
 
 **Orc reacts to its own comments**: `github.bot_login` or `jira.bot_account_id` is missing or wrong.
 
-**A push is refused (`refused: ...` from the git egress)**: the branch is not in the `egress.git.push_branches` list, the list is empty (read only), or the job's own access does not allow pushing that repository or branch (the workflow's `git.push` and `workspace` decide that). Add `prefix/*` for the branches workflows push, never the default branch.
+**A push is refused (`refused: ...` from the git proxy)**: the `prepare` script of the proxy refuses it: the branch is not among the branches the script allows, the repository is not in its list, or the job's own access does not allow pushing that repository or branch (the workflow's `git.push` and `workspace` decide that). A push branch is `prefix/*`, never the default branch.
 
-**A GitHub workflow run's jobs or logs are refused (`refused: ...` from the github:actions egress)**: the repository is not in `egress.github-actions.repos` (or `plugins.github.repos`), or the request is not a GET of a run's jobs or a job's logs.
+**A request answers 502 naming a proxy**: its `prepare` script threw, ran too long, read an unset `secret(...)`, or a function it called failed (for example `github.token()`). The message says which.
 
-**`git` fails with the repository not allowed**: the repository is not in `egress.git.repos` (or `plugins.github.repos`).
+**The edge is rejected with `proxy X is not configured on the control plane`**: a name in the edge's `sandbox.proxies` (or `plugins.github.ci_logs_proxy`) is not in the CP's `proxies`. `orc dev` and `orc validate --config orc.yaml --edge edge.yaml` find it before start.
 
 **`/dev/kvm` missing or permission denied** (firecracker driver): the host has no KVM (a VM without nested virtualization, a container) or the edge's user is not in the `kvm` group; `ls -l /dev/kvm`. Use `driver: host` where KVM is unavailable. If the edge fails pulling the rootfs or boot artifact, run `orc sandbox pull --config edge.yaml` and check the registry credentials in the docker config; a dev build needs `images/firecracker/build.sh` first.
 
-**A sandbox cannot reach a service**: the service is not in the edge's `sandbox.services`, or not in the CP's `egress` (an unknown service is an error at start). A model API answering 401 means the CP's key is wrong.
+**A sandbox cannot reach a proxy**: the proxy is not in the edge's `sandbox.proxies`, or its `env` does not set the variables the client reads (an unknown proxy is an error when the edge connects). A model API answering 401 means the CP's key is wrong.
 
 **`plugins.github.app_id_env needs plugins.github.repos`**: the installation is looked up through the first repository (or organization) of the list.
 
