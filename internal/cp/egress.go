@@ -76,6 +76,10 @@ func (e *Egress) Egress(ctx context.Context, edgeID, service string, access core
 	}
 	req.RequestURI = ""
 	if err := up.Prepare(ctx, edgeID, access, req); err != nil {
+		if errors.Is(err, ErrScript) && !errors.Is(err, ErrRefused) {
+			e.logger.Warn("egress script failed", "edge", edgeID, "job", access.Job, "service", service, "method", req.Method, "path", req.URL.Path, "error", err)
+			return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %v\n", err)), nil
+		}
 		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "service", service, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
 	}
