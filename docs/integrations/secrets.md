@@ -1,6 +1,6 @@
 # Secret stores: 1Password and Bitwarden
 
-A [ref](../configuration.md#secret-refs) `op:...` or `bwserve:...` reads a value from a secret store instead of an environment variable. A store is a plugin: configure `plugins.op` or `plugins.bwserve` and every ref key of the control plane, and `secret(ref)` in a `prepare` script, can use it. Resolution is lazy and cached, see [configuration](../configuration.md#secret-refs): an unreachable store never stops `orc cp`, the cache lasts `cache_ttl` (default `1m`), and there is no stale value.
+A [ref](../configuration.md#secret-refs) `op:...`, `bwserve:...` or `bwcli:...` reads a value from a secret store instead of an environment variable. A store is a plugin: configure `plugins.op`, `plugins.bwserve` or `plugins.bwcli` and every ref key of the control plane, and `secret(ref)` in a `prepare` script, can use it. Resolution is lazy and cached, see [configuration](../configuration.md#secret-refs): an unreachable store never stops `orc cp`, the cache lasts `cache_ttl` (default `1m`), and there is no stale value.
 
 The store's own credential is an `env:` ref: a store cannot be its own bootstrap.
 
@@ -59,6 +59,29 @@ plugins:
     signing_secret: "env:SLACK_SIGNING_SECRET"
 ```
 
+## Bitwarden CLI (`bwcli`)
+
+The `bwcli` plugin has the control plane exec `bw` itself, with a file that holds the master password, so no `bw serve` has to listen.
+
+```yaml
+plugins:
+  bwcli:
+    password_file: /etc/orc/bw-master-password   # absolute, mode 0600
+    client_id: env:BW_CLIENTID                   # an env: ref
+    client_secret: env:BW_CLIENTSECRET           # an env: ref
+    server: https://vault.example.com            # optional
+    binary: bw                                   # optional, the default
+    cache_ttl: 1m                                # optional
+```
+
+- On first use orc runs `bw config server` (when `server` is set) and `bw login --apikey` (when `bw status` says unauthenticated), then `bw unlock --passwordfile`. The session stays in memory and goes to later commands as `BW_SESSION`. Nothing runs at start; a failure fails only that use, and the next use tries again.
+- State of `bw` is kept in `<data_dir>/bwcli` (`BITWARDENCLI_APPDATA_DIR`, mode 0700).
+- Before a fetch orc runs `bw sync` when the last sync is older than `cache_ttl`; concurrent fetches share one. A "locked" or "not logged in" answer renews the session once and retries once.
+- A `password_file` that group or others can read is refused at use. `orc validate --config` rejects a relative `password_file` and a `client_id` or `client_secret` that is not an `env:` ref.
+- Errors name the ref, the `bw` subcommand and a fixed reason; the output of `bw` is never copied.
+
+Ref form: `bwcli:<item>/<field>`, as for `bwserve`.
+
 Errors: a locked vault says to unlock `bw serve`; a refused connection says that `bw serve` is not running at `url`. No error contains a value.
 
 ### Running `bw serve` with systemd
@@ -88,4 +111,4 @@ Keep `/etc/bw-serve.env` readable by `bw` only. To read the master password from
 
 ## Checking
 
-`orc validate --config orc.yaml` rejects an `op:` ref when `plugins.op` is not configured and a `bwserve:` ref when `plugins.bwserve` is not, and a bare name or an unknown store anywhere. It reads no value and calls no store.
+`orc validate --config orc.yaml` rejects an `op:` ref when `plugins.op` is not configured and a `bwserve:` ref when `plugins.bwserve` is not, a `bwcli:` ref when `plugins.bwcli` is not, and a bare name or an unknown store anywhere. It reads no value and calls no store.

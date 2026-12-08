@@ -19,6 +19,7 @@ A ref is `<store>:<key>`, split at the first colon. A bare name, an empty store 
 | `env` | `NAME` | The environment variable `NAME` of the process that reads the ref. Built in; an unset or empty variable is an error naming it. Not cached. |
 | `op` | `<vault>/<item>/<field>` | 1Password, with `plugins.op`. See [secrets](integrations/secrets.md). |
 | `bwserve` | `<item>/<field>` | Bitwarden, through `bw serve`, with `plugins.bwserve`. See [secrets](integrations/secrets.md). |
+| `bwcli` | `<item>/<field>` | Bitwarden, through `bw` run with a password file, with `plugins.bwcli`. See [secrets](integrations/secrets.md). |
 
 - **Lazy.** A ref is resolved at the use that needs it (a `prepare` run, a webhook check, a login, a client request), never when the control plane starts. An unreachable or failing store does not stop `orc cp`; it fails the uses that need it.
 - **Cache.** A store's values are cached in memory per key for `cache_ttl` (default `1m`, set on the store's plugin). After that the store is read again; if that fails, the use fails (a `prepare` run answers 502). A stale value is never used, so a rotated secret is picked up within one `cache_ttl`. Concurrent reads of one key make one call to the store. Values are never logged.
