@@ -558,7 +558,7 @@ CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, gi
   a `url` and a `prepare` script, compiled at start (`internal/script`, goja) into
   one runtime per proxy behind a mutex. For each request the script sees `req`
   (method, path, query, headers; path and headers settable, no body), the
-  grant's `access`, `secret(name)` (an environment variable of the CP),
+  grant's `access`, `secret(ref)` (a value of an `env:`, `op:` or `bw:` ref, cached),
   `refuse(msg)`, `git.pushRefs(req)` and the functions plugins contribute
   (`Contribution.ScriptFunctions`, `github.token()`), then the request goes to
   `url`. Only the script's own JavaScript is bounded (2 seconds); every Go
@@ -605,7 +605,7 @@ CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, gi
   `Math.random` throw. YAML aliases are rejected.
 - **SQLite.** One `orc.db` (WAL, one connection, embedded migrations) plus
   DBOS's `dbos.db`, both in `data_dir`.
-- **Config.** Secrets only by environment variable name (`*_env`); relative
+- **Config.** Secrets only as refs (`env:NAME`, `op:...`, `bw:...`), resolved at use through a cached store; relative
   paths are relative to the config file; unknown keys are errors.
 - **Deployments live outside this repository** (for example
   `../configs/<name>/`) and are checked with `orc validate --config`; orc's
