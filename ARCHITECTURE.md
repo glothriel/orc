@@ -419,6 +419,7 @@ schema), terminates and interrupts them. Server-sent events push changes: `workf
 | `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |
 | `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
 | `GET /api/edges` | edges, connected or not |
+| `GET /api/plugins/ui` | plugin UI metadata: `version` and `links` (system, kind, label, icon path data) |
 | `POST /api/workflow-runs/{id}/chats` `{node, number}` | open a side chat on an `agent` node run |
 | `GET /api/workflow-runs/{id}/chats`, `GET /api/chats` | chats of a workflow run, all chats (newest change first) |
 | `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback` |

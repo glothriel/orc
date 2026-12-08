@@ -152,8 +152,10 @@ type APIDeps struct {
 	SubjectLinkers []core.SubjectLinker
 	NodeTypes      NodeTypeGetter
 	// Eval renders the workflow run titles; nil: no titles.
-	Eval        core.Evaluator
-	Edges       EdgeLister
+	Eval  core.Evaluator
+	Edges EdgeLister
+	// UI is the plugin UI metadata served on /api/plugins/ui.
+	UI          []core.UIEntry
 	Broadcaster Broadcaster
 	// Chats serves the side chats; nil: no chat endpoints.
 	Chats  *ChatService
@@ -191,6 +193,7 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	a.mux.HandleFunc("GET /api/jobs/{id}/events", a.jobEvents)
 	a.mux.HandleFunc("GET /api/jobs/{id}/stream", a.streamJob)
 	a.mux.HandleFunc("GET /api/edges", a.listEdges)
+	a.mux.HandleFunc("GET /api/plugins/ui", a.pluginUI)
 	if d.Chats != nil {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.openChat)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chats", a.listChats)
@@ -619,6 +622,38 @@ func (a *API) listEdges(w http.ResponseWriter, _ *http.Request) {
 		out = append(out, edgeInfoView(e))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// UILinkView is one entry of the plugin UI metadata.
+type UILinkView struct {
+	System string   `json:"system"`
+	Kind   string   `json:"kind"`
+	Label  string   `json:"label"`
+	Icon   []string `json:"icon"`
+}
+
+// PluginUIView is the response of GET /api/plugins/ui.
+type PluginUIView struct {
+	Version int          `json:"version"`
+	Links   []UILinkView `json:"links"`
+}
+
+func (a *API) pluginUI(w http.ResponseWriter, _ *http.Request) {
+	links := make([]UILinkView, 0, len(a.d.UI))
+	for _, e := range a.d.UI {
+		icon := e.Icon
+		if icon == nil {
+			icon = []string{}
+		}
+		links = append(links, UILinkView{System: e.System, Kind: e.Kind, Label: e.Label, Icon: icon})
+	}
+	sort.SliceStable(links, func(i, j int) bool {
+		if links[i].System != links[j].System {
+			return links[i].System < links[j].System
+		}
+		return links[i].Kind < links[j].Kind
+	})
+	writeJSON(w, http.StatusOK, PluginUIView{Version: core.UIVersion, Links: links})
 }
 
 func (a *API) internal(w http.ResponseWriter, what string, err error) {
