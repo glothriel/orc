@@ -21,7 +21,7 @@ The `verdicts` (or `done` without any) and `failed`; also `limit` when the node 
 
 ### The `limit` port
 
-When the agent reports a usage or rate limit, a node with `on: { limit: <node> }` leaves through `limit` and nothing is committed (partial work stays in the worktree). Without `on.limit` the limit fails the node like any agent error. Output of that node run: `resets_at` (RFC 3339 UTC, empty when unknown), `limit_type` (empty when unknown) and `session_id`. Typically `limit` goes to a [`sleep`](sleep.md) that goes back to the agent, bounded by a budget (see [limit-sleep.yaml](../../examples/limit-sleep.yaml)).
+When the agent reports a usage or rate limit, a node with `on: { limit: <node> }` leaves through `limit` and nothing is committed (partial work stays in the worktree). Without `on.limit` the limit fails the node like any agent error. Output of that node run: `resets_at` (RFC 3339 UTC, empty when unknown), `limit_type` (empty when unknown) and `session_id`. Typically `limit` goes to a [`wait`](wait.md) with only a `timeout` that goes back to the agent, bounded by a budget (see [limit-wait.yaml](../../examples/limit-wait.yaml)).
 
 Detected per agent (by the name under `agents.<name>` in edge.yaml; other names are not classified):
 
@@ -31,7 +31,7 @@ Detected per agent (by the name under `agents.<name>` in edge.yaml; other names 
 | `codex` | `usageLimitExceeded` | unknown |
 | `opencode` | API error 429 or limit text | from `retry-after` or `x-ratelimit-reset` when sent, else unknown |
 
-The `codex` and `opencode` adapters rest on unconfirmed fixtures. Where `resets_at` is empty a `sleep` with `until` errors: use `duration` there.
+The `codex` and `opencode` adapters rest on unconfirmed fixtures. Where `resets_at` is empty the timeout expression of the example falls back to a fixed duration.
 
 ## Output
 

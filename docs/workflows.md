@@ -191,9 +191,9 @@ same way before `set`.
 
 ### Cycles
 
-A cycle (a loop back to an earlier node) must pass through **a `wait` or
-`sleep` node or a node with a `budget`**, otherwise validation fails with
-`cycle without a budget, wait or sleep node`. `interrupted` edges do not count as
+A cycle (a loop back to an earlier node) must pass through **a `wait` node or a
+node with a `budget`**, otherwise validation fails with
+`cycle without a budget or wait node`. `interrupted` edges do not count as
 cycle edges (a workflow run takes one at most once). A loop such as
 `develop -> check -> fix -> check` is typically bounded by a budget on `fix`.
 

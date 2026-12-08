@@ -29,7 +29,7 @@ func TestRun(t *testing.T) {
 		{"valid dir", []string{"validate", "../../internal/dsl/testdata/valid"}, 0, []string{"ok parent ", "ok child "}, nil},
 		{"valid file", []string{"validate", "../../internal/dsl/testdata/valid/child.yaml"}, 0, []string{"ok child "}, nil},
 		{"invalid file", []string{"validate", "../../internal/dsl/testdata/invalid/rule6-cycle.yaml"}, 1, nil,
-			[]string{"testdata/invalid/rule6-cycle.yaml:8: cycle without a budget, wait or sleep node: a -> b -> a", "validation failed: 1 problem(s)"}},
+			[]string{"testdata/invalid/rule6-cycle.yaml:8: cycle without a budget or wait node: a -> b -> a", "validation failed: 1 problem(s)"}},
 		{"invalid dir", []string{"validate", "../../internal/dsl/testdata/invalid"}, 1, nil, []string{"rule2-node-ids.yaml:4:"}},
 		{"missing path", []string{"validate", "nope"}, 1, nil, []string{"validate: stat nope"}},
 		{"no args", []string{"validate"}, 1, nil, []string{"expected one <file|dir> argument"}},
