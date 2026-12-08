@@ -116,3 +116,25 @@ func TestEdgeSandboxProxiesConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestEdgeSandboxProxyPortConfig(t *testing.T) {
+	fc := "  driver: firecracker\n  proxies:\n"
+	cfg, err := loadEdgeConfig(writeEdgeYAML(t, fc+"    - { name: a, port: 12000 }\n    - { name: b }\n"))
+	require.NoError(t, err)
+	proxies, err := cfg.Sandbox.compileProxies()
+	require.NoError(t, err)
+	require.Equal(t, 12000, proxies[0].Port)
+	require.Zero(t, proxies[1].Port)
+
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"low":       {fc + "    - { name: a, port: 1000 }\n", "proxy a: port 1000 is not in 1024-65535"},
+		"high":      {fc + "    - { name: a, port: 70000 }\n", "proxy a: port 70000"},
+		"duplicate": {fc + "    - { name: a, port: 12000 }\n    - { name: b, port: 12000 }\n", "proxy b: port 12000 is also the port of a"},
+		"host":      {"  proxies:\n    - { name: a, port: 12000 }\n", "proxy a: port needs sandbox.driver firecracker"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadEdgeConfig(writeEdgeYAML(t, tc.yaml))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
