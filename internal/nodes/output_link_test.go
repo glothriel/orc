@@ -20,3 +20,14 @@ func TestOutputLinkKinds(t *testing.T) {
 	require.Equal(t, "url", key)
 	require.Equal(t, core.Link{Label: "Comment", System: "github", Kind: core.LinkKindComment}, l)
 }
+
+func TestOutputEffects(t *testing.T) {
+	require.Equal(t, []core.Effect{
+		{Kind: core.EffectKindCommit, Label: "Commit abcdef1 pushed"},
+		{Kind: core.EffectKindBranch, Label: "Branch org/api:orc/x pushed"},
+	}, nodes.NewGitPush().OutputEffects(map[string]any{"sha": "abcdef1234567", "repo": "org/api", "branch": "orc/x"}))
+	require.Empty(t, nodes.NewGitPush().OutputEffects(map[string]any{}))
+	require.Equal(t, []core.Effect{{Kind: core.EffectKindBranch, Label: "Branch org/api:orc/x deleted"}},
+		nodes.NewGitHubBranchDelete(nil).OutputEffects(map[string]any{"repo": "org/api", "branch": "orc/x"}))
+	require.Empty(t, nodes.NewGitHubBranchDelete(nil).OutputEffects(map[string]any{}))
+}

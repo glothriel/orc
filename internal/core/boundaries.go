@@ -47,6 +47,27 @@ type OutputLinker interface {
 	OutputLink(spec NodeSpec) (key string, link Link, ok bool)
 }
 
+// Effect is a side effect of a node run: a commit or a branch pushed or
+// deleted.
+type Effect struct {
+	// Kind is one of the EffectKind constants.
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+}
+
+// Kinds of Effect.
+const (
+	EffectKindCommit = "commit"
+	EffectKindBranch = "branch"
+)
+
+// OutputEffector is optionally implemented by node types whose output
+// describes side effects.
+type OutputEffector interface {
+	// OutputEffects returns the effects the output of a node run holds.
+	OutputEffects(output map[string]any) []Effect
+}
+
 // SubjectLinker is implemented by the integration owning a kind of
 // subjects.
 type SubjectLinker interface {

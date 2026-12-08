@@ -32,3 +32,22 @@ func (GitPush) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 	force, _ := spec.Attrs["force"].(bool)
 	return runEdgeJob(ctx, x, spec, "git.push", map[string]any{"message": msg, "force": force}, PortDone, PortFailed)
 }
+
+// OutputEffects reports the commit and the branch pushed.
+func (GitPush) OutputEffects(output map[string]any) []core.Effect {
+	var effects []core.Effect
+	if sha, _ := output["sha"].(string); sha != "" {
+		if len(sha) > 7 {
+			sha = sha[:7]
+		}
+		effects = append(effects, core.Effect{Kind: core.EffectKindCommit, Label: "Commit " + sha + " pushed"})
+	}
+	if branch, _ := output["branch"].(string); branch != "" {
+		label := "Branch " + branch + " pushed"
+		if repo, _ := output["repo"].(string); repo != "" {
+			label = "Branch " + repo + ":" + branch + " pushed"
+		}
+		effects = append(effects, core.Effect{Kind: core.EffectKindBranch, Label: label})
+	}
+	return effects
+}

@@ -22,7 +22,7 @@ type pushParams struct {
 }
 
 // Handle commits (when dirty or merging) and pushes (force: with lease);
-// the result carries sha.
+// the result carries sha, repo and branch.
 func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
 	prm, err := params[pushParams](job)
 	if err != nil {
@@ -44,7 +44,7 @@ func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _
 	if err != nil {
 		return core.JobResult{}, err
 	}
-	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"sha": sha}}, nil
+	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"sha": sha, "repo": repo.Repo, "branch": repo.Branch}}, nil
 }
 
 // Release removes the worktrees and the sandbox of the job's workflow run.
