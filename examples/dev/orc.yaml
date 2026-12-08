@@ -6,7 +6,7 @@
 listen: { http: "127.0.0.1:8080" }
 data_dir: ../.work/data
 workflows_dir: ..
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
   jira:
     base_url: http://127.0.0.1:8092

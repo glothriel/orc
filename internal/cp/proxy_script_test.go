@@ -13,6 +13,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/cp"
 	"orc/internal/script"
+	"orc/internal/secret"
 )
 
 // gitScript is the git push policy as a prepare script.
@@ -44,14 +45,14 @@ if (m[3] === "info/refs") {
   }
 }
 req.path = "/" + repo + ".git/" + m[3];
-req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + secret("TEST_GH_TOKEN"));
+req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + secret("env:TEST_GH_TOKEN"));
 `
 
 func scriptProxyAt(t *testing.T, name, body string, funcs map[string]cp.ScriptFunc, base *url.URL) *cp.ScriptUpstream {
 	t.Helper()
 	s, err := script.Compile(name, cp.ScriptParams, body)
 	require.NoError(t, err)
-	return &cp.ScriptUpstream{Name: name, Base: base, Script: s, Funcs: funcs}
+	return &cp.ScriptUpstream{Name: name, Base: base, Script: s, Funcs: funcs, Secrets: secret.NewResolver(nil)}
 }
 
 func TestScriptGitPush(t *testing.T) {
@@ -144,7 +145,9 @@ func TestScriptFailures(t *testing.T) {
 		"refuse":  mk("refuse", `refuse("no way")`),
 		"throw":   mk("throw", `throw new Error("boom")`),
 		"loop":    timeout,
-		"secret":  mk("secret", `secret("TEST_UNSET_SECRET_X")`),
+		"secret":  mk("secret", `secret("env:TEST_UNSET_SECRET_X")`),
+		"bare":    mk("bare", `secret("TEST_UNSET_SECRET_X")`),
+		"store":   mk("store", `secret("bad:k")`),
 		"slow":    slow,
 		"badpath": mk("badpath", `req.path = "x"`),
 	}, nil, nil)
@@ -156,7 +159,9 @@ func TestScriptFailures(t *testing.T) {
 		{"refuse", http.StatusForbidden, "no way"},
 		{"throw", http.StatusBadGateway, "boom"},
 		{"loop", http.StatusBadGateway, "timed out"},
-		{"secret", http.StatusBadGateway, "not set"},
+		{"secret", http.StatusBadGateway, "unset or empty"},
+		{"bare", http.StatusBadGateway, "TEST_UNSET_SECRET_X"},
+		{"store", http.StatusBadGateway, `no secret store "bad"`},
 		{"slow", http.StatusBadGateway, "p.hang: timed out"},
 		{"badpath", http.StatusBadGateway, "req.path"},
 	} {

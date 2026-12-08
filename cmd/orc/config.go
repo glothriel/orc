@@ -26,8 +26,9 @@ type cpConfig struct {
 	// workflows_dir (default manifests). Resolved to an absolute path.
 	ManifestsDir string `yaml:"manifests_dir"`
 	Auth         struct {
-		Username    string `yaml:"username"`
-		PasswordEnv string `yaml:"password_env"`
+		Username string `yaml:"username"`
+		// Password is a secret ref resolved when a request authenticates.
+		Password string `yaml:"password"`
 		// Proxy trusts the identity headers of an OAuth proxy in front of orc.
 		Proxy *authProxyConfig `yaml:"proxy"`
 	} `yaml:"auth"`
@@ -144,6 +145,11 @@ func loadCPConfig(path string) (cpConfig, error) {
 	c.WorkflowsDir = resolvePath(path, c.WorkflowsDir)
 	if err := checkPlugins(newPluginRegistry(), c.Plugins); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	if c.Auth.Password != "" {
+		if err := newSecretChecker(newPluginRegistry(), c.Plugins).Check(c.Auth.Password); err != nil {
+			return c, fmt.Errorf("config %s: auth.password: %w", path, err)
+		}
 	}
 	if c.WorkflowsDir == "" {
 		return c, fmt.Errorf("config %s: workflows_dir is required", path)

@@ -197,7 +197,7 @@ func (f *demoFixture) configure(defs, repos, jql string, webhooks bool) {
 	require.NoError(t, os.WriteFile(orcYAML, []byte(fmt.Sprintf(`data_dir: data
 workflows_dir: %s
 listen: { http: %q }
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
   jira: { base_url: %q, email_env: DEMO_JIRA_EMAIL, token_env: DEMO_JIRA_TOKEN, bot_account_id: orc-bot, webhook_token_env: DEMO_JIRA_HOOK, jql: %q, poll_interval: %s, projects: { DEMO: [%s] } }
   github: { api_url: %q, token_env: DEMO_GH_TOKEN, bot_login: orc-bot, webhook_secret_env: DEMO_GH_SECRET, repos: [%s], poll_interval: %s }

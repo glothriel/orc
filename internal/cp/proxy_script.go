@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/script"
+	"orc/internal/secret"
 )
 
 // ErrScript marks a proxy whose prepare script failed: it threw, timed out,
@@ -55,6 +55,8 @@ type ScriptUpstream struct {
 	Script *script.Script
 	// Funcs are the plugin functions, by "<plugin>.<function>".
 	Funcs map[string]ScriptFunc
+	// Secrets resolves the refs secret(ref) takes.
+	Secrets *secret.Resolver
 
 	// ScriptTimeout and HelperTimeout override the defaults when set.
 	ScriptTimeout time.Duration
@@ -121,16 +123,15 @@ func (u *ScriptUpstream) Prepare(ctx context.Context, _ string, access core.Sand
 		if err := set("access", map[string]any{"job": access.Job, "push": push}); err != nil {
 			return err
 		}
-		if err := set("secret", c.native(rt, "secret", false, func(_ context.Context, args []any) (any, error) {
+		if err := set("secret", c.native(rt, "secret", false, func(ctx context.Context, args []any) (any, error) {
 			if len(args) != 1 {
-				return nil, errors.New("secret(name) takes one argument")
+				return nil, errors.New("secret(ref) takes one argument")
 			}
-			name, _ := args[0].(string)
-			v, ok := os.LookupEnv(name)
-			if !ok {
-				return nil, fmt.Errorf("secret %q: environment variable is not set", name)
+			ref, _ := args[0].(string)
+			if u.Secrets == nil {
+				return nil, fmt.Errorf("secret %q: no secret resolver", ref)
 			}
-			return v, nil
+			return u.Secrets.Resolve(ctx, ref)
 		})); err != nil {
 			return err
 		}

@@ -13,6 +13,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/cp"
 	"orc/internal/nodes"
+	"orc/internal/secret"
 )
 
 // Plugin is one integration. Name is the plugin's name: its source and
@@ -26,8 +27,9 @@ type Plugin interface {
 	// for `orc validate` without a config.
 	Offline() Contribution
 	// Check decodes and statically checks the config node, with no
-	// environment and no clients, for `orc validate --config`.
-	Check(cfg Decoder) error
+	// environment and no clients, for `orc validate --config`. refs checks
+	// the secret refs of the config.
+	Check(cfg Decoder, refs *secret.Checker) error
 }
 
 // GitHostPlugin is implemented by plugins with a git host. GitFiles builds
@@ -65,6 +67,9 @@ type PluginDeps struct {
 	Logger        *slog.Logger
 	Manifests     core.CentralManifests
 	ParseManifest nodes.ManifestParser
+	// Secrets is the shared resolver of secret refs. Plugins resolve at use,
+	// never in Build: the stores are registered after the plugins are built.
+	Secrets *secret.Resolver
 }
 
 // Contribution is everything a plugin adds.
@@ -86,7 +91,16 @@ type Contribution struct {
 	Projects   *ProjectCatalog
 	// HasProjects is set by Offline when Build contributes Projects.
 	HasProjects bool
-	UI          []core.UIEntry
+	// SecretStore is the plugin's secret store, registered under the
+	// plugin's name; nil for none.
+	SecretStore secret.Store
+	// SecretTTL is how long the store's values are cached (0: the
+	// resolver's default).
+	SecretTTL time.Duration
+	// HasSecretStore is set by Offline when Build contributes a
+	// SecretStore, which Offline cannot build without clients.
+	HasSecretStore bool
+	UI             []core.UIEntry
 	// OnWorkflows is called with the workflows when they are loaded.
 	OnWorkflows func(ctx context.Context, workflows []core.Workflow)
 }

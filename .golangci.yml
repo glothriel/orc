@@ -255,6 +255,7 @@ linters:
             - orc/internal/integrations/jira/fake
             - orc/internal/expr
             - orc/internal/script
+            - orc/internal/secret
             - orc/internal/dsl
             - orc/internal/durable/memory
             - orc/internal/store/memory
