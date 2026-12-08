@@ -69,27 +69,6 @@ func TestEgressConfig(t *testing.T) {
 	require.Nil(t, ups)
 }
 
-func TestPushGuard(t *testing.T) {
-	t.Setenv("ORC_TEST_SET", "x")
-	cfg := cpConfig{Plugins: map[string]any{"github": map[string]any{"token_env": "ORC_TEST_SET", "repos": []string{"acme/*"}}}, Egress: map[string]egressConfig{
-		"git":   {Kind: "git", PushBranches: []string{"orc/*"}},
-		"other": {Kind: "git", Repos: []string{"x/y"}, PushBranches: []string{"bot"}},
-		"api":   {URL: "https://x", Header: "h", ValueEnv: "ORC_TEST_SET"},
-	}}
-	ints, err := newIntegrations(cfg, nil, nil)
-	require.NoError(t, err)
-	require.False(t, ints.pushGuard("acme/app", "orc/x"), "no resolved git entry before the egress is built")
-	_, err = egressUpstreams(cfg, ints)
-	require.NoError(t, err)
-	allowed := ints.pushGuard
-	require.True(t, allowed("acme/app", "orc/x"), "repos default to the repos of the git host")
-	require.True(t, allowed("x/y", "bot"), "any entry allows")
-	require.False(t, allowed("acme/app", "bot"), "bot is the other entry's, for x/y only")
-	require.False(t, allowed("acme/app", "main"))
-	require.False(t, allowed("x/y", "orc/x"))
-	require.False(t, allowed("z/z", "orc/x"))
-}
-
 func TestSelectGitHost(t *testing.T) {
 	host := func(url string) plugin.Contribution {
 		return plugin.Contribution{GitHost: &plugin.GitHost{CloneURL: url}}

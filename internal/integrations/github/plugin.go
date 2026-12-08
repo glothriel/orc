@@ -39,6 +39,10 @@ type PluginConfig struct {
 	BotLogin         string   `yaml:"bot_login"`
 	WebhookSecretEnv string   `yaml:"webhook_secret_env"`
 	Repos            []string `yaml:"repos"`
+	// DeleteBranches are the only branches github.branch.delete may delete
+	// (names or prefix/*), in the repositories of repos. Empty: the node
+	// always fails. Keep default branches out.
+	DeleteBranches []string `yaml:"delete_branches"`
 	// PollInterval is a Go duration (default DefaultPollInterval).
 	PollInterval string `yaml:"poll_interval"`
 	// Trusted decides whose comments and reviews reach workflows.
@@ -114,6 +118,9 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 			return g, 0, fmt.Errorf("config: plugins.github.trusted.permission: %q is not one of read, triage, write, maintain, admin", p)
 		}
 	}
+	if err := checkDeleteBranches(g.DeleteBranches); err != nil {
+		return g, 0, fmt.Errorf("config: plugins.github.delete_branches: %w", err)
+	}
 	poll := DefaultPollInterval
 	if g.PollInterval != "" {
 		var err error
@@ -171,20 +178,29 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 	gcfg := Config{APIURL: g.APIURL, BotLogin: botLogin, WebhookSecret: secret, Repos: g.Repos,
 		Trusted: Trusted{Logins: g.Trusted.Logins, Permission: g.Trusted.Permission}}
 	files := NewRepoFiles(c)
-	b := &boundaries{prs: NewPullRequests(c), closers: NewClosers(c), branches: NewBranches(c, deps.PushGuard),
+	b := &boundaries{prs: NewPullRequests(c), closers: NewClosers(c), branches: NewBranches(c, deleteRule(g.Repos, g.DeleteBranches)),
 		comments: NewComments(c), files: files, issueLabels: NewIssueLabels(c)}
 	labels := NewLabels(c, g.Repos)
 	return plugin.Contribution{
-		Source:       NewSource(c, gcfg, deps.Clock),
-		Differ:       NewDiffer(botLogin),
-		PollInterval: poll,
-		NodeTypes:    nodeTypes(b, deps),
-		Linkers:      []core.SubjectLinker{SubjectLinks{}},
-		EgressKinds:  map[string]plugin.EgressKind{ActionsKind: actionsKind(tokens.Token, g.Repos)},
-		GitHost:      &plugin.GitHost{CloneURL: DefaultCloneURL, Token: tokens.Token, Repos: g.Repos, Files: files},
-		UI:           uiEntries(),
-		OnWorkflows:  func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
+		Source:          NewSource(c, gcfg, deps.Clock),
+		Differ:          NewDiffer(botLogin),
+		PollInterval:    poll,
+		NodeTypes:       nodeTypes(b, deps),
+		Linkers:         []core.SubjectLinker{SubjectLinks{}},
+		EgressKinds:     map[string]plugin.EgressKind{ActionsKind: actionsKind(tokens.Token, g.Repos)},
+		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
+		GitHost:         &plugin.GitHost{CloneURL: DefaultCloneURL, Token: tokens.Token, Repos: g.Repos, Files: files},
+		UI:              uiEntries(),
+		OnWorkflows:     func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
 	}, nil
+}
+
+// tokenFunc is the script function github.token(): the App installation
+// token or the personal access token, refreshed with the request's ctx.
+func tokenFunc(tokens TokenSource) cp.ScriptFunc {
+	return func(ctx context.Context, _ []any) (any, error) {
+		return tokens.Token(ctx)
+	}
 }
 
 // actionsKind builds the upstream of the egress kind github:actions: the
