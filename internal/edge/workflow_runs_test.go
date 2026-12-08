@@ -488,3 +488,65 @@ func TestPoolDeclinedWakeIsCancelledWithItsJob(t *testing.T) {
 		t.Fatal("the declined wake kept waiting after cancel")
 	}
 }
+
+// TestWithoutCreate: a cleanup never creates a sandbox.
+func TestWithoutCreate(t *testing.T) {
+	ctx := context.Background()
+	drv := &countingSandboxes{}
+	is := edge.NewWorkflowRunSandboxes(drv, edge.PoolConfig{Clock: sysmem.NewClock(time.Now())})
+	_, err := is.Sandbox(core.WithoutCreate(ctx), "demo/1")
+	require.ErrorIs(t, err, core.ErrSandboxGone)
+	_, _, err = is.Exec(core.WithoutCreate(ctx), "demo/1", core.SandboxAccess{})
+	require.ErrorIs(t, err, core.ErrSandboxGone)
+	require.Empty(t, drv.created)
+
+	// an existing sandbox is used
+	_, err = is.Sandbox(ctx, "demo/1")
+	require.NoError(t, err)
+	_, err = is.Sandbox(core.WithoutCreate(ctx), "demo/1")
+	require.NoError(t, err)
+	require.Len(t, drv.created, 1)
+
+	// a released one is reported as such
+	require.NoError(t, is.Release(ctx, "demo/1"))
+	_, err = is.Sandbox(core.WithoutCreate(ctx), "demo/1")
+	require.ErrorIs(t, err, core.ErrReleased)
+	require.Len(t, drv.created, 1)
+}
+
+// TestCancelledJobKeepsSharedSandbox: the job of one workflow run on a shared
+// sandbox is cancelled (as a cancel or terminate of the child does); the
+// sandbox is not destroyed and a job of a sibling on it still runs.
+func TestCancelledJobKeepsSharedSandbox(t *testing.T) {
+	ctx := context.Background()
+	drv := &countingSandboxes{}
+	is := edge.NewWorkflowRunSandboxes(drv, edge.PoolConfig{Clock: sysmem.NewClock(time.Now())})
+
+	jobCtx, cancel := context.WithCancel(ctx)
+	jobCtx, end := is.BeginJob(jobCtx, "owner")
+	exec, done, err := is.Exec(jobCtx, "owner", core.SandboxAccess{})
+	require.NoError(t, err)
+	errc := make(chan error, 1)
+	go func() {
+		_, err := exec.Run(jobCtx, core.ExecSpec{Command: "sleep", Args: []string{"60"}})
+		errc <- err
+	}()
+	// a sibling's job on the same sandbox, while the first runs
+	sibCtx, sibEnd := is.BeginJob(ctx, "owner")
+	defer sibEnd()
+	sib, sibDone, err := is.Exec(sibCtx, "owner", core.SandboxAccess{})
+	require.NoError(t, err)
+	defer sibDone()
+
+	cancel()
+	require.ErrorIs(t, <-errc, context.Canceled)
+	done()
+	end()
+
+	require.Len(t, drv.created, 1)
+	require.Zero(t, drv.sbs[0].destroyed)
+	res, err := sib.Run(ctx, core.ExecSpec{Command: "echo", Args: []string{"alive"}})
+	require.NoError(t, err)
+	require.Equal(t, "alive", res.Stdout)
+	require.Len(t, drv.created, 1, "no second sandbox")
+}

@@ -332,17 +332,17 @@ func (mr *MockWorkspacesMockRecorder) Acquire(ctx, sandboxRunID, workflowRunID, 
 }
 
 // Release mocks base method.
-func (m *MockWorkspaces) Release(ctx context.Context, workflowRunID string) error {
+func (m *MockWorkspaces) Release(ctx context.Context, sandboxRunID, workflowRunID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Release", ctx, workflowRunID)
+	ret := m.ctrl.Call(m, "Release", ctx, sandboxRunID, workflowRunID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Release indicates an expected call of Release.
-func (mr *MockWorkspacesMockRecorder) Release(ctx, workflowRunID any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) Release(ctx, sandboxRunID, workflowRunID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkspaces)(nil).Release), ctx, workflowRunID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkspaces)(nil).Release), ctx, sandboxRunID, workflowRunID)
 }
 
 // MockAgentSession is a mock of AgentSession interface.

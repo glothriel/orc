@@ -337,6 +337,9 @@ func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRu
 			slot.sleeper, _ = sb.(core.Sleeper)
 			slot.asleep = slot.sleeper != nil
 		case errors.Is(err, core.ErrSandboxGone):
+			if core.CreateForbidden(ctx) {
+				return err
+			}
 			return s.create(ctx, slot, spec)
 		default:
 			return fmt.Errorf("attach: %w", err)

@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -226,23 +227,73 @@ func (g *Git) ChatSnapshot(ctx context.Context, sandboxRunID, workflowRunID, cha
 	return ws, nil
 }
 
-// Release forgets a workflow run: its files go with its sandbox
-// (core.WorkflowRunSandboxes.Release).
-func (g *Git) Release(_ context.Context, workflowRunID string) error {
+// Release cleans up after a workflow run. For the owner of the sandbox
+// (sandboxRunID == workflowRunID) it forgets the state of the sandbox; its
+// files go with the sandbox. For any other run it removes work/<run> in the
+// owner's sandbox and prunes the worktree metadata of the bare clones (under
+// the owner's repo lock), then drops the run's own locks. It never creates a
+// sandbox: a sandbox that is gone or released is nothing to clean.
+func (g *Git) Release(ctx context.Context, sandboxRunID, workflowRunID string) error {
+	var err error
+	if sandboxRunID != workflowRunID {
+		err = g.clean(ctx, sandboxRunID, workflowRunID)
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.roots, workflowRunID)
+	prefix := workflowRunID + "\x00"
 	for k := range g.locks {
-		if strings.HasPrefix(k, workflowRunID+"\x00") {
+		if strings.HasPrefix(k, prefix) {
 			delete(g.locks, k)
 		}
 	}
-	for k := range g.repoMu {
-		if strings.HasPrefix(k, workflowRunID+"\x00") {
-			delete(g.repoMu, k)
+	if sandboxRunID == workflowRunID {
+		delete(g.roots, sandboxRunID)
+		for k := range g.repoMu {
+			if strings.HasPrefix(k, prefix) {
+				delete(g.repoMu, k)
+			}
 		}
 	}
-	return nil
+	return err
+}
+
+// clean removes the files of a non-owner run from the owner's sandbox.
+func (g *Git) clean(ctx context.Context, sandboxRunID, workflowRunID string) error {
+	w, done, err := g.open(core.WithoutCreate(ctx), sandboxRunID, workflowRunID)
+	if errors.Is(err, core.ErrSandboxGone) || errors.Is(err, core.ErrReleased) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer done()
+	if res, err := w.exec.Run(ctx, core.ExecSpec{Command: "rm", Args: []string{"-rf", w.dir()}}); err != nil {
+		return fmt.Errorf("workspace release: %w", err)
+	} else if res.ExitCode != 0 {
+		return fmt.Errorf("workspace release: rm exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	res, err := w.exec.Run(ctx, core.ExecSpec{Command: "find", Args: []string{path.Join(w.root, "repos"), "-mindepth", "2", "-maxdepth", "2", "-name", "*.git", "-type", "d"}})
+	if err != nil {
+		return fmt.Errorf("workspace release: %w", err)
+	}
+	if res.ExitCode != 0 {
+		return nil // no repos directory: nothing to prune
+	}
+	reposDir := path.Join(w.root, "repos") + "/"
+	var errs []error
+	for _, bare := range strings.Fields(res.Stdout) {
+		repo := strings.TrimSuffix(strings.TrimPrefix(bare, reposDir), ".git")
+		errs = append(errs, w.prune(ctx, repo, bare))
+	}
+	return errors.Join(errs...)
+}
+
+// prune drops the worktree metadata of removed worktrees from a bare clone,
+// under the repository's lock of the sandbox.
+func (w *inst) prune(ctx context.Context, repo, bare string) error {
+	defer w.g.lockRepo(w.owner, repo)()
+	_, err := w.git(ctx, bare, "worktree", "prune")
+	return err
 }
 
 // onBranch prepares the workflow run's worktree of a repository on its

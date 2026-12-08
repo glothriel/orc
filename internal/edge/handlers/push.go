@@ -47,7 +47,7 @@ func (p *Push) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, _
 	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"sha": sha, "repo": repo.Repo, "branch": repo.Branch}}, nil
 }
 
-// Release removes the worktrees and the sandbox of the job's workflow run.
+// Release cleans up after the job's workflow run; the owner also destroys the sandbox.
 type Release struct {
 	ws        core.Workspaces
 	sandboxes core.WorkflowRunSandboxes
@@ -58,9 +58,16 @@ func NewRelease(ws core.Workspaces, sandboxes core.WorkflowRunSandboxes) *Releas
 	return &Release{ws: ws, sandboxes: sandboxes}
 }
 
-// Handle releases the workflow run's workspace and sandbox.
+// Handle cleans the job's workflow run's workspace and, when that run is the
+// sandbox owner, destroys the sandbox. A child's release keeps the sandbox.
 func (r *Release) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
-	if err := errors.Join(r.sandboxes.Release(ctx, job.SandboxOwner()), r.ws.Release(ctx, job.WorkflowRunID)); err != nil {
+	owner := job.SandboxOwner()
+	// the workspace first: a non-owner's cleanup needs the sandbox
+	err := r.ws.Release(ctx, owner, job.WorkflowRunID)
+	if owner == job.WorkflowRunID {
+		err = errors.Join(err, r.sandboxes.Release(ctx, owner))
+	}
+	if err != nil {
 		return core.JobResult{}, err
 	}
 	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{}}, nil

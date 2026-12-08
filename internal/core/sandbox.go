@@ -184,3 +184,18 @@ type SandboxGrant struct {
 type SandboxService interface {
 	ServeSandbox(w http.ResponseWriter, r *http.Request, access SandboxAccess)
 }
+
+type withoutCreateKey struct{}
+
+// WithoutCreate returns a context for which WorkflowRunSandboxes.Sandbox and
+// Exec never create a sandbox: when the owner has none they fail with
+// ErrSandboxGone (cleanup must not bring a sandbox back to life).
+func WithoutCreate(ctx context.Context) context.Context {
+	return context.WithValue(ctx, withoutCreateKey{}, true)
+}
+
+// CreateForbidden reports whether ctx came from WithoutCreate.
+func CreateForbidden(ctx context.Context) bool {
+	v, _ := ctx.Value(withoutCreateKey{}).(bool)
+	return v
+}
