@@ -82,7 +82,7 @@ func (f *fakeBW) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(false, nil)
 	case strings.HasPrefix(p, "/object/totp/"):
-		reply(true, "123456")
+		reply(true, map[string]any{"object": "string", "data": "123456"})
 	case p == "/list/object/items":
 		q := r.URL.Query().Get("search")
 		var out []map[string]any

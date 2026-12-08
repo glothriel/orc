@@ -277,7 +277,10 @@ func (s *Store) Get(ctx context.Context, key string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", ref, err)
 		}
-		if !ok || json.Unmarshal(data, &code) != nil || code == "" {
+		if ok {
+			code = stringData(data)
+		}
+		if !ok || code == "" {
 			return "", fmt.Errorf("%s: the item has no totp", ref)
 		}
 		return code, nil
@@ -306,4 +309,20 @@ func (bwPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Contri
 		return plugin.Contribution{}, err
 	}
 	return plugin.Contribution{SecretStore: NewStore(c.URL, ttl, deps.Clock, nil), SecretTTL: ttl}, nil
+}
+
+// stringData reads the answer of a string object: bw serve wraps it as
+// {"object":"string","data":"..."}; a bare JSON string is accepted too.
+func stringData(data json.RawMessage) string {
+	var wrapped struct {
+		Data string `json:"data"`
+	}
+	if json.Unmarshal(data, &wrapped) == nil {
+		return wrapped.Data
+	}
+	var bare string
+	if json.Unmarshal(data, &bare) == nil {
+		return bare
+	}
+	return ""
 }
