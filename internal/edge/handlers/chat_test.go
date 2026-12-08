@@ -34,7 +34,7 @@ type chatSnaps struct {
 	got core.WorkspaceRef
 }
 
-func (c *chatSnaps) ChatSnapshot(_ context.Context, _, _ string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
+func (c *chatSnaps) ChatSnapshot(_ context.Context, _, _, _ string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
 	c.got = ref
 	return c.ws, c.err
 }

@@ -57,9 +57,10 @@ func New(sandboxes core.WorkflowRunSandboxes, gitURL string, identity Identity, 
 // inst is the workspace of one workflow run during a call: commands in its
 // sandbox, with git read only.
 type inst struct {
-	g    *Git
-	id   string
-	exec core.Exec
+	g     *Git
+	owner string // the sandbox owner: keys the locks of the bare clones
+	id    string
+	exec  core.Exec
 	// root is the sandbox's work directory: repos/ holds the bare
 	// clones (shared by the runs of the sandbox), work/<run>/ the files of one
 	// workflow run.
@@ -68,13 +69,13 @@ type inst struct {
 
 // open returns the workflow run's workspace; call done at the end of the
 // call.
-func (g *Git) open(ctx context.Context, workflowRunID string) (*inst, func(), error) {
-	exec, done, err := g.sandboxes.Exec(ctx, workflowRunID, core.SandboxAccess{})
+func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string) (*inst, func(), error) {
+	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("workspace: %w", err)
 	}
 	g.mu.Lock()
-	root, ok := g.roots[workflowRunID]
+	root, ok := g.roots[sandboxRunID]
 	g.mu.Unlock()
 	if !ok {
 		if root, err = core.WorkDir(ctx, exec); err != nil {
@@ -82,10 +83,10 @@ func (g *Git) open(ctx context.Context, workflowRunID string) (*inst, func(), er
 			return nil, nil, fmt.Errorf("workspace: %w", err)
 		}
 		g.mu.Lock()
-		g.roots[workflowRunID] = root
+		g.roots[sandboxRunID] = root
 		g.mu.Unlock()
 	}
-	return &inst{g: g, id: workflowRunID, exec: exec, root: root}, done, nil
+	return &inst{g: g, owner: sandboxRunID, id: workflowRunID, exec: exec, root: root}, done, nil
 }
 
 // Acquire prepares the workspace of a workflow run and locks it. Every
@@ -97,11 +98,11 @@ func (g *Git) open(ctx context.Context, workflowRunID string) (*inst, func(), er
 // repository is the job's working directory itself; several are linked
 // into <workflow run>/views/<key>/<org__repo>. Root is that view for
 // every size (a single repository's view holds one link).
-func (g *Git) Acquire(ctx context.Context, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
+func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, nil, fmt.Errorf("workspace without repositories")
 	}
-	w, done, err := g.open(ctx, workflowRunID)
+	w, done, err := g.open(ctx, sandboxRunID, workflowRunID)
 	if err != nil {
 		return core.WorkspaceDir{}, nil, err
 	}
@@ -178,11 +179,11 @@ func (w *inst) linkView(ctx context.Context, dir string, repos []core.RepoDir) (
 // are on this edge. It takes no lock of the workflow run's worktrees, and is
 // made once and kept for every turn of the chat (a snapshot, not
 // refreshed). One repository is the working directory itself.
-func (g *Git) ChatSnapshot(ctx context.Context, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
+func (g *Git) ChatSnapshot(ctx context.Context, sandboxRunID, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, fmt.Errorf("chat without repositories")
 	}
-	w, done, err := g.open(ctx, workflowRunID)
+	w, done, err := g.open(ctx, sandboxRunID, workflowRunID)
 	if err != nil {
 		return core.WorkspaceDir{}, err
 	}
@@ -299,7 +300,7 @@ func (w *inst) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.Re
 // one repository are added one at a time (git picks the administrative
 // name of a worktree without a lock). It reports whether wt was created.
 func (w *inst) syncAndAdd(ctx context.Context, repo, wt string, addArgs func(bare string) ([]string, error)) (bool, error) {
-	defer w.g.lockRepo(w.id, repo)()
+	defer w.g.lockRepo(w.owner, repo)()
 	bare, err := w.sync(ctx, repo)
 	if err != nil {
 		return false, err
@@ -320,10 +321,10 @@ func (w *inst) syncAndAdd(ctx context.Context, repo, wt string, addArgs func(bar
 	return true, nil
 }
 
-// lockRepo takes the lock of a repository's bare clone and returns its
+// lockRepo takes the lock of a repository's bare clone in a sandbox and returns its
 // unlock.
-func (g *Git) lockRepo(workflowRunID, repo string) func() {
-	key := workflowRunID + "\x00" + repo
+func (g *Git) lockRepo(sandboxRunID, repo string) func() {
+	key := sandboxRunID + "\x00" + repo
 	g.mu.Lock()
 	m, ok := g.repoMu[key]
 	if !ok {

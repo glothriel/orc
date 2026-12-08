@@ -27,7 +27,7 @@ type FeedbackSender interface {
 // ChatSnapshots prepares the read-only working directory of a chat
 // (workspace.Git).
 type ChatSnapshots interface {
-	ChatSnapshot(ctx context.Context, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error)
+	ChatSnapshot(ctx context.Context, sandboxRunID, workflowRunID, chatID string, ref core.WorkspaceRef) (core.WorkspaceDir, error)
 }
 
 // Chat runs one turn of a side chat (agent.chat): the first turn forks
@@ -69,11 +69,11 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	failed := func(err error) (core.JobResult, error) {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error()}, nil
 	}
-	ws, err := c.snaps.ChatSnapshot(ctx, p.WorkflowRunID, p.ChatID, core.WorkspaceRef{Repos: p.Repos})
+	ws, err := c.snaps.ChatSnapshot(ctx, job.SandboxOwner(), p.WorkflowRunID, p.ChatID, core.WorkspaceRef{Repos: p.Repos})
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	sb, grant, err := jobGrant(ctx, c.sandboxes, job.WorkflowRunID, job.ID)
+	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), job.ID)
 	if err != nil {
 		return failed(err)
 	}

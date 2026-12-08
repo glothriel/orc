@@ -116,7 +116,7 @@ func (f *fixture) release(t *testing.T, workflowRunID string) {
 
 func (f *fixture) acquire(t *testing.T, ref core.WorkspaceRef) (core.WorkspaceDir, func()) {
 	t.Helper()
-	ws, release, err := f.ws.Acquire(f.ctx, "inst/1", ref)
+	ws, release, err := f.ws.Acquire(f.ctx, "inst/1", "inst/1", ref)
 	require.NoError(t, err)
 	return ws, release
 }
@@ -392,7 +392,7 @@ func TestMixedWorkspace(t *testing.T) {
 	// the same worktree is locked while the multi-repository job runs
 	ctx, cancel := context.WithCancel(f.ctx)
 	cancel()
-	_, _, err = f.ws.Acquire(ctx, "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "spec/1"}}})
+	_, _, err = f.ws.Acquire(ctx, "inst/1", "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "spec/1"}}})
 	require.ErrorContains(t, err, "workspace lock")
 	release()
 
@@ -410,21 +410,21 @@ func TestMixedWorkspace(t *testing.T) {
 
 func TestWorkspaceErrors(t *testing.T) {
 	f := newFixture(t)
-	_, _, err := f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing", Branch: "b"}}})
+	_, _, err := f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing", Branch: "b"}}})
 	require.ErrorContains(t, err, "clone")
 	remote(t, f.remotes, "org/badmanifest", map[string]string{".orc/repo.yaml": "colour: blue\n"})
-	_, _, err = f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", ReadOnly: true}}})
+	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", ReadOnly: true}}})
 	require.ErrorContains(t, err, "manifest of org/badmanifest", "a manifest that does not parse is an error")
-	_, _, err = f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", Branch: "b"}}})
+	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", Branch: "b"}}})
 	require.ErrorContains(t, err, "colour")
 	remote(t, f.remotes, "org/badsetup", map[string]string{".orc/repo.yaml": "setup: [exit 3]\n"})
-	_, _, err = f.ws.Acquire(f.ctx, "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badsetup", Branch: "b"}}})
+	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badsetup", Branch: "b"}}})
 	require.ErrorContains(t, err, "exited with 3")
 
 	_, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}})
 	ctx, cancel := context.WithCancel(f.ctx)
 	cancel()
-	_, _, err = f.ws.Acquire(ctx, "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}})
+	_, _, err = f.ws.Acquire(ctx, "inst/1", "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}})
 	require.ErrorContains(t, err, "workspace lock", "the worktree is locked by the first job")
 	release()
 
@@ -492,7 +492,7 @@ func TestChatSnapshot(t *testing.T) {
 	// the workflow run's worktree stays locked by a running job: the chat does not wait for it
 
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}
-	chat, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
+	chat, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "inst/1", "c1", ref)
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(chat.Path, "org__api", "plan.md"), "the local branch, not pushed")
 	require.FileExists(t, filepath.Join(chat.Path, "org__web", "web.txt"))
@@ -504,23 +504,23 @@ func TestChatSnapshot(t *testing.T) {
 	gitRun(t, ws.Path, "add", "later.md")
 	gitRun(t, ws.Path, "commit", "-m", "later")
 	release()
-	again, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c1", ref)
+	again, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "inst/1", "c1", ref)
 	require.NoError(t, err)
 	require.Equal(t, chat, again)
 	require.NoFileExists(t, filepath.Join(again.Path, "org__api", "later.md"))
 
-	one, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "c2", core.WorkspaceRef{Repos: ref.Repos[:1]})
+	one, err := f.ws.ChatSnapshot(f.ctx, "inst/1", "inst/1", "c2", core.WorkspaceRef{Repos: ref.Repos[:1]})
 	require.NoError(t, err)
 	require.FileExists(t, filepath.Join(one.Path, "later.md"), "one repository is the working directory itself")
 
 	f.release(t, "inst/1")
 	require.NoDirExists(t, chat.Path)
 
-	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c3", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/gone", ReadOnly: true}}})
+	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "inst/2", "c3", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/gone", ReadOnly: true}}})
 	require.ErrorIs(t, err, core.ErrNotFound)
-	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c4", core.WorkspaceRef{})
+	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "inst/2", "c4", core.WorkspaceRef{})
 	require.Error(t, err)
-	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "c5", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing"}}})
+	_, err = f.ws.ChatSnapshot(f.ctx, "inst/2", "inst/2", "c5", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing"}}})
 	require.Error(t, err)
 }
 

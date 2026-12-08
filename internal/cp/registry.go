@@ -153,7 +153,7 @@ func (r *Registry) destroyOrphans(ctx context.Context, info core.EdgeInfo) {
 	}
 	alive := make(map[string]bool, len(runs))
 	for _, run := range runs {
-		alive[core.WorkflowRunSandboxID(run.ID)] = true
+		alive[core.WorkflowRunSandboxID(run.SandboxOwner())] = true
 	}
 	var orphans []string
 	for _, id := range info.Sandboxes {

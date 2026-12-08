@@ -60,7 +60,7 @@ func NewRelease(ws core.Workspaces, sandboxes core.WorkflowRunSandboxes) *Releas
 
 // Handle releases the workflow run's workspace and sandbox.
 func (r *Release) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
-	if err := errors.Join(r.sandboxes.Release(ctx, job.WorkflowRunID), r.ws.Release(ctx, job.WorkflowRunID)); err != nil {
+	if err := errors.Join(r.sandboxes.Release(ctx, job.SandboxOwner()), r.ws.Release(ctx, job.WorkflowRunID)); err != nil {
 		return core.JobResult{}, err
 	}
 	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{}}, nil
