@@ -26,21 +26,28 @@ var (
 	ErrSecretNotText       = errors.New("secret value is not text")
 )
 
-// hkdfExpand is HKDF-Expand (RFC 5869) with SHA-256 for n <= 32.
+// hkdfExpand is HKDF-Expand (RFC 5869) with SHA-256.
 func hkdfExpand(prk, info []byte, n int) []byte {
-	m := hmac.New(sha256.New, prk)
-	m.Write(info)
-	m.Write([]byte{1})
-	return m.Sum(nil)[:n]
+	var out, t []byte
+	for i := byte(1); len(out) < n; i++ {
+		m := hmac.New(sha256.New, prk)
+		m.Write(t)
+		m.Write(info)
+		m.Write([]byte{i})
+		t = m.Sum(nil)
+		out = append(out, t...)
+	}
+	return out[:n]
 }
 
 // deriveTokenKey expands the 16-byte seed of an access token into the
-// encryption and MAC keys of the token key.
+// encryption and MAC keys of the token key: one 64-byte expand, first half
+// encrypts, second half authenticates.
 func deriveTokenKey(seed []byte) (enc, mac []byte) {
 	m := hmac.New(sha256.New, []byte("bitwarden-accesstoken"))
 	m.Write(seed)
-	prk := m.Sum(nil)
-	return hkdfExpand(prk, []byte("enc"), 32), hkdfExpand(prk, []byte("mac"), 32)
+	okm := hkdfExpand(m.Sum(nil), []byte("sm-access-token"), 64)
+	return okm[:32], okm[32:]
 }
 
 // decryptEncString decrypts an EncString of type 2, checking the MAC first.

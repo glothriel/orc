@@ -44,6 +44,7 @@ func TestRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("ORC_UI_PASSWORD", "pw")
 			var out, errOut bytes.Buffer
 			code := run(append([]string{"orc"}, tt.args...), &out, &errOut)
 			require.Equal(t, tt.wantCode, code, errOut.String())

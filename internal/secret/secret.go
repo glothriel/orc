@@ -21,6 +21,10 @@ const EnvStore = "env"
 // cache_ttl.
 const DefaultTTL = time.Minute
 
+// FailureTTL is how long a failed fetch is remembered per key, so a mistyped
+// ref or a store outage does not call the store on every use.
+const FailureTTL = 10 * time.Second
+
 // Ref is a parsed secret ref.
 type Ref struct {
 	Store string
@@ -71,6 +75,8 @@ type entry struct {
 	value   string
 	fetched time.Time
 	valid   bool
+	err     error
+	errAt   time.Time
 	call    *call
 }
 
@@ -134,8 +140,13 @@ func (r *Resolver) Resolve(ctx context.Context, ref string) (string, error) {
 		r.mu.Unlock()
 		return v, nil
 	}
+	if e.err != nil && r.clock.Now().Sub(e.errAt) < FailureTTL {
+		err := e.err
+		r.mu.Unlock()
+		return "", fmt.Errorf("secret ref %q: %w", ref, err)
+	}
 	// Expired or never fetched: drop the old value, it is never served again.
-	e.valid, e.value = false, ""
+	e.valid, e.value, e.err = false, "", nil
 	c := e.call
 	if c == nil {
 		c = &call{done: make(chan struct{})}
@@ -162,7 +173,9 @@ func (r *Resolver) fetch(p Ref, reg registered, e *entry, c *call) {
 	v, err := reg.store.Get(ctx, p.Key)
 	r.mu.Lock()
 	if err == nil {
-		e.value, e.fetched, e.valid = v, r.clock.Now(), true
+		e.value, e.fetched, e.valid, e.err = v, r.clock.Now(), true, nil
+	} else {
+		e.err, e.errAt = err, r.clock.Now()
 	}
 	e.call = nil
 	r.mu.Unlock()

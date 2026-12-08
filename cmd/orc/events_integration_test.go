@@ -304,9 +304,9 @@ func TestStartThroughAPI(t *testing.T) {
 	errOut.Reset()
 	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "nope"}, &out, &errOut))
 	require.Contains(t, errOut.String(), "404 Not Found")
-	t.Setenv("ORC_UI_PASSWORD", "wrong")
+	t.Setenv("ORC_TEST_CLIENT_PASSWORD", "wrong")
 	errOut.Reset()
-	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "hello"}, &out, &errOut))
+	require.Equal(t, 1, run([]string{"orc", "start", "--url", f.base, "--password", "env:ORC_TEST_CLIENT_PASSWORD", "hello"}, &out, &errOut))
 	require.Contains(t, errOut.String(), "401 Unauthorized")
 }
 

@@ -24,11 +24,12 @@ Parsing: split the string at `.` into exactly three parts (`0`, `<id>`, and the 
 The 16-byte seed is expanded into a 64-byte key, split into an encryption half and a MAC half, in two steps:
 
 1. Extract: `prk = HMAC-SHA256(key = "bitwarden-accesstoken", data = seed)`. The salt `bitwarden-accesstoken` (21 ASCII bytes) is the HMAC key and the seed is the message; this is HKDF-Extract (RFC 5869) with that salt and the seed as input keying material. `prk` is 32 bytes.
-2. Expand: HKDF-Expand (RFC 5869) with SHA-256 and `prk`, twice:
-   - `enc = HKDF-Expand(prk, info = "enc", L = 32)`
-   - `mac = HKDF-Expand(prk, info = "mac", L = 32)`
+2. Expand: one HKDF-Expand (RFC 5869) with SHA-256 over `prk`, with `info = "sm-access-token"` (the 15 ASCII bytes) and `L = 64`:
+   - `okm = HKDF-Expand(prk, info = "sm-access-token", L = 64)`
+   - `enc = okm[0:32]`, the first 32 bytes
+   - `mac = okm[32:64]`, the last 32 bytes
 
-   `info` is the three ASCII bytes, with no counter or length prefix of its own. As L is at most 32, each is a single block: `HMAC-SHA256(prk, info || 0x01)`.
+   `info` has no counter or length prefix of its own. As L is 64, there are two blocks: `T1 = HMAC-SHA256(prk, info || 0x01)` and `T2 = HMAC-SHA256(prk, T1 || info || 0x02)`; `okm = T1 || T2`.
 
 `enc` is the AES-256 key and `mac` the HMAC key of the *token key*. They decrypt only the login's encrypted payload (section 4). There is no byte-order question: both values are plain byte strings.
 
@@ -140,8 +141,8 @@ id     11111111-2222-3333-4444-555555555555
 secret AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA   (30 times "A")
 seed   000102030405060708090a0b0c0d0e0f
 prk    aede2863d74bdce145335a8701313556d2d0f67bde50db6b37d8ceb2ae232e6b
-enc    bc5a04910be8149429d1d1e8ab9626f4daf906b1f308066d37e436184c0ab479
-mac    8a5346c46fa6630120f22f6de55bfb7cb3a8bf9793821fc7a038f93f892aa512
+enc    565621a407eea6fe20ca2b3b6518635fa1ba327c3f010dc8e522a29e4c93d14b
+mac    8a18e3c2c6f3b33cc8e7f2b0a4ede285ee766ab9dbb76d35fe01104269ad0f99
 ```
 
 ### 8.2 Login payload to organization key
@@ -149,7 +150,7 @@ mac    8a5346c46fa6630120f22f6de55bfb7cb3a8bf9793821fc7a038f93f892aa512
 The `encrypted_payload` (token key above):
 
 ```
-2.ICEiIyQlJicoKSorLC0uLw==|uC/uXNOaj2dUtPNiZqdHqF28iKDx6BiRj7fLvCgfSSIoZvOjXKjuogsReOV9zZWMA0/hcp/ChVQR6uzZDTlc16SrtkL02HSUmLM9/rFKbaBquwCRECpFRgTJnWdZ418GzomtbqqIiIJKF09adEfUfA==|XG5t6mnGLR979v0AnW+Xj61rhl9561omgK4+O84rHo4=
+2.ICEiIyQlJicoKSorLC0uLw==|a1j9IjR+pMjH/dorWl+6OGIPMnwDiCyaRe4PQ1XcE1LMUKVqHCZe+p5M7UJu6Mn0YUjHnnb0BFvIlprWMf8+eigGtKE6JR+cn37I5rij86fNgJbOue1GCrcAyKDMS4Whvhk+h0K4F/V0zoQCqrJdOg==|/l4MGWKCAeZYKBl16m73+migGv5aKAufp9YYDkhiA7o=
 ```
 
 IV `202122232425262728292a2b2c2d2e2f`. Plaintext (compact JSON, 108 bytes):
@@ -208,7 +209,8 @@ def hkdf_expand(prk, info, n):
 
 def derive(seed16):
     prk = hmac.new(b"bitwarden-accesstoken", seed16, hashlib.sha256).digest()
-    return hkdf_expand(prk, b"enc", 32), hkdf_expand(prk, b"mac", 32)
+    okm = hkdf_expand(prk, b"sm-access-token", 64)
+    return okm[:32], okm[32:]
 
 def encrypt(enc, mac, iv, pt):
     p = padding.PKCS7(128).padder(); d = p.update(pt) + p.finalize()
@@ -248,9 +250,10 @@ The HKDF steps can be cross-checked with `openssl` (the seed is written as raw b
 ```sh
 PRK=$(perl -e 'print pack("H*", "000102030405060708090a0b0c0d0e0f")' \
   | openssl dgst -sha256 -mac HMAC -macopt key:bitwarden-accesstoken -r | cut -d' ' -f1)
-printf 'enc\001' | openssl dgst -sha256 -mac HMAC -macopt hexkey:$PRK -r | cut -d' ' -f1   # enc
-printf 'mac\001' | openssl dgst -sha256 -mac HMAC -macopt hexkey:$PRK -r | cut -d' ' -f1   # mac
+T1=$(printf 'sm-access-token\001' | openssl dgst -sha256 -mac HMAC -macopt hexkey:$PRK -r | cut -d' ' -f1)   # enc
+(perl -e 'print pack("H*", "'$T1'")'; printf 'sm-access-token\002') \
+  | openssl dgst -sha256 -mac HMAC -macopt hexkey:$PRK -r | cut -d' ' -f1   # mac
 ```
 
-The appended byte `0x01` is the HKDF block counter. A ciphertext is decrypted by hand, after the MAC check, with
+The appended bytes `0x01` and `0x02` are the HKDF block counters. A ciphertext is decrypted by hand, after the MAC check, with
 `openssl enc -d -aes-256-cbc -K <key hex> -iv <iv hex> -in data.bin`.

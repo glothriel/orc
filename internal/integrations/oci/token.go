@@ -48,13 +48,21 @@ type tokens struct {
 
 	mu    sync.Mutex
 	cache map[tokenKey]cachedToken
+	calls map[tokenKey]*tokenCall
+}
+
+// tokenCall is one in-flight fetch shared by concurrent requests for a key.
+type tokenCall struct {
+	done chan struct{}
+	tok  string
+	err  error
 }
 
 func newTokens(clock core.Clock, hc *http.Client) *tokens {
 	if hc == nil {
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
-	return &tokens{clock: clock, http: hc, cache: map[tokenKey]cachedToken{}}
+	return &tokens{clock: clock, http: hc, cache: map[tokenKey]cachedToken{}, calls: map[tokenKey]*tokenCall{}}
 }
 
 func stringArg(m map[string]any, key string, required bool) (string, error) {
@@ -115,16 +123,42 @@ func (t *tokens) token(ctx context.Context, realm, service, scope, user, pass st
 	if ok && now.Before(c.expires) {
 		return c.token, nil
 	}
-	tok, life, err := t.fetch(ctx, realm, service, scope, user, pass)
-	if err != nil {
-		return "", err
-	}
-	if life -= expiryMargin; life > 0 {
-		t.mu.Lock()
-		t.cache[key] = cachedToken{token: tok, expires: t.clock.Now().Add(life)}
+	t.mu.Lock()
+	if c, ok := t.cache[key]; ok && t.clock.Now().Before(c.expires) {
 		t.mu.Unlock()
+		return c.token, nil
 	}
-	return tok, nil
+	call := t.calls[key]
+	if call == nil {
+		call = &tokenCall{done: make(chan struct{})}
+		t.calls[key] = call
+		go t.run(key, call, realm, service, scope, user, pass)
+	}
+	t.mu.Unlock()
+	select {
+	case <-call.done:
+		return call.tok, call.err
+	case <-ctx.Done():
+		return "", fmt.Errorf("oci.token: realm %s: %w", realm, ctx.Err())
+	}
+}
+
+// run does the fetch shared by all callers of a key, so it takes no one
+// caller's cancellation.
+func (t *tokens) run(key tokenKey, call *tokenCall, realm, service, scope, user, pass string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tok, life, err := t.fetch(ctx, realm, service, scope, user, pass)
+	t.mu.Lock()
+	if err == nil {
+		if life -= expiryMargin; life > 0 {
+			t.cache[key] = cachedToken{token: tok, expires: t.clock.Now().Add(life)}
+		}
+	}
+	delete(t.calls, key)
+	t.mu.Unlock()
+	call.tok, call.err = tok, err
+	close(call.done)
 }
 
 func (t *tokens) fetch(ctx context.Context, realm, service, scope, user, pass string) (string, time.Duration, error) {

@@ -25,7 +25,8 @@ func TestEdgeTokensLazy(t *testing.T) {
 		ID    string `yaml:"id"`
 		Token string `yaml:"token"`
 	}{"e1", "vault:k"})
-	r := secret.NewResolver(sysmem.NewClock(time.Unix(0, 0)))
+	clock := sysmem.NewClock(time.Unix(0, 0))
+	r := secret.NewResolver(clock)
 	store := &flakyStore{err: errors.New("unreachable")}
 	r.Register("vault", store, time.Minute)
 	var cur *secret.Resolver
@@ -39,6 +40,7 @@ func TestEdgeTokensLazy(t *testing.T) {
 	_, err = lookup(t.Context(), "e1")
 	require.ErrorContains(t, err, "unreachable")
 	store.err, store.val = nil, "tok"
+	clock.Advance(secret.FailureTTL)
 	v, err := lookup(t.Context(), "e1")
 	require.NoError(t, err)
 	require.Equal(t, "tok", v)
