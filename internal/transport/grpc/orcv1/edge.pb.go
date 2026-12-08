@@ -925,8 +925,10 @@ type Job struct {
 	Params            []byte `protobuf:"bytes,5,opt,name=params,proto3" json:"params,omitempty"`
 	Edge              string `protobuf:"bytes,6,opt,name=edge,proto3" json:"edge,omitempty"`
 	CreatedAtUnixNano int64  `protobuf:"varint,7,opt,name=created_at_unix_nano,json=createdAtUnixNano,proto3" json:"created_at_unix_nano,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The sandbox owner; empty means workflow_run_id.
+	SandboxRunId  string `protobuf:"bytes,8,opt,name=sandbox_run_id,json=sandboxRunId,proto3" json:"sandbox_run_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
@@ -1006,6 +1008,13 @@ func (x *Job) GetCreatedAtUnixNano() int64 {
 		return x.CreatedAtUnixNano
 	}
 	return 0
+}
+
+func (x *Job) GetSandboxRunId() string {
+	if x != nil {
+		return x.SandboxRunId
+	}
+	return ""
 }
 
 type Cancel struct {
@@ -1117,7 +1126,7 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
 	"\x04from\x18\x03 \x01(\tR\x04from\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
-	"\bmanifest\x18\x05 \x01(\tR\bmanifest\"\xdf\x01\n" +
+	"\bmanifest\x18\x05 \x01(\tR\bmanifest\"\x85\x02\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fworkflow_run_id\x18\x02 \x01(\tR\rworkflowRunId\x12\x12\n" +
@@ -1125,7 +1134,8 @@ const file_orc_v1_edge_proto_rawDesc = "" +
 	"\tworkspace\x18\x04 \x01(\v2\x11.orc.v1.WorkspaceR\tworkspace\x12\x16\n" +
 	"\x06params\x18\x05 \x01(\fR\x06params\x12\x12\n" +
 	"\x04edge\x18\x06 \x01(\tR\x04edge\x12/\n" +
-	"\x14created_at_unix_nano\x18\a \x01(\x03R\x11createdAtUnixNano\"\x1f\n" +
+	"\x14created_at_unix_nano\x18\a \x01(\x03R\x11createdAtUnixNano\x12$\n" +
+	"\x0esandbox_run_id\x18\b \x01(\tR\fsandboxRunId\"\x1f\n" +
 	"\x06Cancel\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId2M\n" +
 	"\vEdgeService\x12>\n" +

@@ -139,7 +139,7 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 	if err != nil {
 		return core.Job{}, err
 	}
-	job := core.Job{ID: req.ID, WorkflowRunID: req.WorkflowRunID, Kind: req.Kind, Edge: edge,
+	job := core.Job{ID: req.ID, WorkflowRunID: req.WorkflowRunID, SandboxRunID: req.SandboxRunID, Kind: req.Kind, Edge: edge,
 		Workspace: req.Workspace, Params: req.Params, CreatedAt: s.d.Clock.Now()}
 	if err := s.d.Jobs.Put(ctx, job); err != nil {
 		return core.Job{}, fmt.Errorf("store job: %w", err)

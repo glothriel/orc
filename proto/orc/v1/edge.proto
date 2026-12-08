@@ -118,6 +118,8 @@ message Job {
   bytes params = 5;
   string edge = 6;
   int64 created_at_unix_nano = 7;
+  // The sandbox owner; empty means workflow_run_id.
+  string sandbox_run_id = 8;
 }
 
 message Cancel {

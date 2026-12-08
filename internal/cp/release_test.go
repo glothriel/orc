@@ -60,6 +60,17 @@ func TestReleasingWorkflowRuns(t *testing.T) {
 	inner.EXPECT().Finish(ctx, "i", end).Return(boom)
 	require.ErrorIs(t, w.Finish(ctx, "i", end), boom)
 
+	// a child that shares its parent's sandbox: the release job names the owner
+	reader := mocks.NewMockWorkflowRunReader(ctrl)
+	w = cp.NewReleasingWorkflowRuns(inner, cp.ReleaseDeps{Affinity: aff, Reader: reader, Server: server, Clock: sysmem.NewClock(at)})
+	inner.EXPECT().Finish(ctx, "i", end).Return(nil)
+	reader.EXPECT().Get(ctx, "i").Return(core.WorkflowRun{ID: "i", SandboxRunID: "root"}, nil)
+	for _, edge := range []string{"e1", "e2"} {
+		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", SandboxRunID: "root", Kind: "workspace.release", Edge: edge, CreatedAt: at}
+		server.EXPECT().SendTo(ctx, edge, core.CPMessage{Job: &want}).Return(nil)
+	}
+	require.NoError(t, w.Finish(ctx, "i", end))
+
 	affMock := mocks.NewMockAffinityStore(ctrl)
 	w = cp.NewReleasingWorkflowRuns(inner, cp.ReleaseDeps{Affinity: affMock, Server: server, Clock: sysmem.NewClock(at)})
 	inner.EXPECT().Finish(ctx, "i", end).Return(nil)
