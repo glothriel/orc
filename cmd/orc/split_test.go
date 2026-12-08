@@ -53,7 +53,7 @@ func TestEnvToken(t *testing.T) {
 	require.Equal(t, "v", v)
 	_, err = envToken("cp.token", "env:ORC_TEST_NOPE")
 	require.ErrorContains(t, err, "ORC_TEST_NOPE is not set")
-	_, err = envToken("cp.token", "bw:x")
+	_, err = envToken("cp.token", "bwserve:x")
 	require.ErrorContains(t, err, "the edge has no stores")
 	_, err = envToken("cp.token", "bare")
 	require.Error(t, err)
