@@ -1,0 +1,94 @@
+// The mock API as a pure function of the request: no window, no network.
+import {
+  chatTargets,
+  chatViews,
+  chats,
+  edgeInfos,
+  runDetail,
+  runExists,
+  runTree,
+  startError,
+  startErrorTarget,
+} from './data.ts'
+
+export type Reply = { status: number; body: unknown }
+export type Scenario = 'loading' | 'empty' | 'error' | 'nochats'
+
+const known: Scenario[] = ['loading', 'empty', 'error', 'nochats']
+
+// parseScenarios reads the comma separated value of ?scenario=; unknown names are ignored.
+export function parseScenarios(value: string | null): Set<Scenario> {
+  return new Set((value ?? '').split(',').map((s) => s.trim()).filter((s): s is Scenario => known.includes(s as Scenario)))
+}
+
+const ok = (body: unknown): Reply => ({ status: 200, body })
+const fail = (status: number, error: string): Reply => ({ status, body: { error } })
+
+// shape names the endpoint of a path: ids are replaced by {id}.
+function shape(seg: string[]): string {
+  if ((seg[0] === 'workflow-runs' || seg[0] === 'chats') && seg.length > 1) return [seg[0], '{id}', ...seg.slice(2)].join('/')
+  return seg.join('/')
+}
+
+// route answers a request, or 'pending' when it never answers (scenario loading).
+export function route(method: string, path: string, search: string, scenarios: Set<Scenario>, body?: unknown): Reply | 'pending' {
+  const q = new URLSearchParams(search)
+  const seg = path.replace(/^\/api\//, '').split('/').map(decodeURIComponent)
+  const unmocked = fail(501, `not mocked: ${method} ${path}`)
+  if (!path.startsWith('/api/')) return unmocked
+  const key = `${method} ${shape(seg)}`
+
+  switch (key) {
+    case 'GET workflow-runs':
+      if (scenarios.has('loading')) return 'pending'
+      if (scenarios.has('error')) return fail(500, 'database is locked')
+      if (scenarios.has('empty')) return ok([])
+      return ok(runTree(q.get('archived') === '1'))
+    case 'GET workflow-runs/{id}': {
+      const d = runDetail(seg[1])
+      return d ? ok(d) : fail(404, `workflow run ${seg[1]} not found`)
+    }
+    case 'GET workflow-runs/{id}/chats': {
+      if (!runExists(seg[1])) return fail(404, `workflow run ${seg[1]} not found`)
+      if (scenarios.has('nochats')) return ok([])
+      const tree = q.get('tree') === '1'
+      return ok(chatViews().filter((c) => tree ? c.workflow_run_id.startsWith(seg[1]) : c.workflow_run_id === seg[1]))
+    }
+    case 'GET workflow-runs/{id}/chat-targets':
+      if (!runExists(seg[1])) return fail(404, `workflow run ${seg[1]} not found`)
+      if (scenarios.has('nochats')) return ok([])
+      return ok(chatTargets.filter((t) => t.workflow_run_id.startsWith(seg[1])))
+    case 'POST workflow-runs/{id}/chats': {
+      const { node = '', number = 0 } = (body ?? {}) as { node?: string; number?: number }
+      if (seg[1] === startErrorTarget.workflow_run_id && node === startErrorTarget.node && number === startErrorTarget.number)
+        return fail(409, startError)
+      const existing = chats.find((c) => c.workflow_run_id === seg[1] && c.node === node && c.number === number)
+      return ok(existing ?? { ...chats[0], id: 'chat-new', workflow_run_id: seg[1], node, number, turns: 0, title: '', items: [] })
+    }
+    case 'POST workflow-runs/{id}/interrupt':
+    case 'POST workflow-runs/{id}/terminate':
+    case 'POST workflow-runs/{id}/archive':
+    case 'POST workflow-runs/{id}/unarchive': {
+      const d = runDetail(seg[1])
+      return d ? ok(d.workflow_run) : fail(404, `workflow run ${seg[1]} not found`)
+    }
+    case 'GET chats':
+      if (scenarios.has('nochats')) return ok([])
+      return ok(chatViews())
+    case 'GET chats/{id}': {
+      const c = chats.find((x) => x.id === seg[1])
+      return c ? ok(c) : fail(404, `chat ${seg[1]} not found`)
+    }
+    case 'POST chats/{id}/messages':
+      return chats.some((x) => x.id === seg[1]) ? ok({ job_id: 'job-chat-new' }) : fail(404, `chat ${seg[1]} not found`)
+    case 'GET edges':
+      return ok(edgeInfos)
+    case 'GET plugins/ui':
+      return ok({
+        version: 1,
+        links: [{ system: 'github', kind: 'issue', label: 'GitHub issue', icon: ['M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1z'] }],
+      })
+    default:
+      return unmocked
+  }
+}
