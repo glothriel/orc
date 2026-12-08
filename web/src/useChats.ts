@@ -1,7 +1,8 @@
 // Chats of one workflow run, or all, reloaded on every chat change
 // (/api/chats/stream).
 import { useEffect, useState } from 'react'
-import { type ChatView, enc, getJSON } from './api'
+import { type ChatView, enc, getJSON, postJSON } from './api'
+import { chatPath, navigate } from './router'
 
 export function useChats(workflowRunId?: string, opts: { tree?: boolean } = {}): { list: ChatView[] | null; error: string } {
   const [list, setList] = useState<ChatView[] | null>(null)
@@ -34,3 +35,15 @@ export function useChats(workflowRunId?: string, opts: { tree?: boolean } = {}):
   return { list, error }
 }
 
+
+// useOpenChat starts (or opens) a chat for a node run of a workflow run and goes to it.
+export function useOpenChat(): { open: (runId: string, node: string, number: number) => void; error: string } {
+  const [error, setError] = useState('')
+  const open = (runId: string, node: string, number: number) => {
+    setError('')
+    postJSON<ChatView>(`/api/workflow-runs/${enc(runId)}/chats`, { node, number })
+      .then((c) => navigate(chatPath(c.id)))
+      .catch((e: Error) => setError(e.message))
+  }
+  return { open, error }
+}
