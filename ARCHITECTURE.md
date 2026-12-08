@@ -304,7 +304,8 @@ sequenceDiagram
   sandbox's work directory: per repository one bare clone in `repos/`
   (made on first use from `git_url`, by default
   `https://github.com/{repo}.git` through the sandbox's git proxy;
-  recording the remote's default branch as `origin/HEAD`); in `work/`, a
+  recording the remote's default branch as `origin/HEAD`); in `work/<run>/` (`<run>` the first 12 hex digits of the SHA-256 of
+  the workflow run ID, so runs in one sandbox never collide), a
   worktree per repository on a branch (`<org__repo>`) and a detached
   checkout per read-only base (`base/...`); a multi-repository job runs
   in `views/<key>/` with a link to each. A job locks every worktree it
