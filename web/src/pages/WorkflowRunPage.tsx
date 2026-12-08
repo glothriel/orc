@@ -5,9 +5,9 @@ import { NodePanel } from '../NodePanel'
 import { type Selection, defaultSelection } from '../selection'
 import { GraphView } from '../graph/Graph'
 import { type WorkflowRunTab, workflowRunPath } from '../router'
-import { useChats, useOpenChat } from '../useChats'
+import { useOpenChat } from '../useChats'
 import { useWorkflowRun } from '../useWorkflowRun'
-import { ChatTable } from './Chats'
+import { RunChats } from './RunChats'
 import { Banner } from './Banner'
 import { Steps } from './Steps'
 
@@ -15,6 +15,7 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
   const { detail, error, live } = useWorkflowRun(id)
   const [picked, setPicked] = useState<Selection | null>(null)
   const opening = useOpenChat()
+  const [side, setSide] = useState<'details' | 'chats'>('details')
 
   if (error && !detail) return <main className="page error">{error}</main>
   if (!detail) return <main className="page muted">Loading…</main>
@@ -53,7 +54,6 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
         </span>
       </div>
       <Banner detail={detail} />
-      <WorkflowRunChats id={id} />
       <nav className="tabs">
         <Link to={workflowRunPath(id)} className={'tab' + (tab === 'steps' ? ' on' : '')}>
           Steps
@@ -72,7 +72,23 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           )}
         </div>
         <aside className="side">
-          {selection ? (
+          <div className="side-tabs">
+            <button className={side === 'details' ? 'on' : ''} onClick={() => setSide('details')}>
+              Details
+            </button>
+            <button className={side === 'chats' ? 'on' : ''} onClick={() => setSide('chats')}>
+              Chats
+            </button>
+          </div>
+          {side === 'chats' ? (
+            <RunChats
+              id={id}
+              onSelect={(s) => {
+                setPicked(s)
+                setSide('details')
+              }}
+            />
+          ) : selection ? (
             <PanelOf key={selection.run + '/' + selection.node} selection={selection} />
           ) : (
             <div className="empty">
@@ -199,17 +215,5 @@ function ArchiveAction({ inst }: { inst: WorkflowRun }) {
       </button>
       {error && <span className="error small">{error}</span>}
     </span>
-  )
-}
-
-// WorkflowRunChats is the workflow run's Chats tab: collapsed, with the count.
-function WorkflowRunChats({ id }: { id: string }) {
-  const { list } = useChats(id)
-  if (!list || list.length === 0) return null
-  return (
-    <details className="workflow-run-chats">
-      <summary>Chats ({list.length})</summary>
-      <ChatTable list={list} showWorkflowRun={false} />
-    </details>
   )
 }
