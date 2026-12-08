@@ -226,3 +226,19 @@ func TestChecker(t *testing.T) {
 		t.Error("CheckEnv accepted op")
 	}
 }
+
+func TestCheckerNotBuilt(t *testing.T) {
+	reason := "this orc was built without the op store: rebuild with -tags op"
+	for _, configured := range [][]string{nil, {"op"}} {
+		c := secret.NewChecker([]string{"op"}, configured).WithNotBuilt(map[string]string{"op": reason})
+		err := c.Check("op:v/i/f")
+		if err == nil || !strings.Contains(err.Error(), "-tags op") || strings.Contains(err.Error(), "unknown store") {
+			t.Errorf("configured %v: %v", configured, err)
+		}
+	}
+	// without the unknown store the reason still wins
+	c := secret.NewChecker(nil, nil).WithNotBuilt(map[string]string{"op": reason})
+	if err := c.Check("op:x"); err == nil || !strings.Contains(err.Error(), "-tags op") {
+		t.Error(err)
+	}
+}

@@ -25,6 +25,9 @@ func TestPlugin(t *testing.T, p Plugin, built ...Contribution) {
 		}
 	})
 	for i, c := range built {
+		if p.Offline().NotBuilt != "" && c.SecretStore == nil {
+			continue
+		}
 		if c.SecretStore != nil && !p.Offline().HasSecretStore {
 			t.Errorf("plugin %q: Build contributes a secret store but Offline does not set HasSecretStore", name)
 		}

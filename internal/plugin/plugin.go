@@ -100,7 +100,11 @@ type Contribution struct {
 	// HasSecretStore is set by Offline when Build contributes a
 	// SecretStore, which Offline cannot build without clients.
 	HasSecretStore bool
-	UI             []core.UIEntry
+	// NotBuilt is set by Offline when the plugin is missing from this build
+	// (compiled out by a build tag): the reason, which Check and Build of
+	// such a plugin return.
+	NotBuilt string
+	UI       []core.UIEntry
 	// OnWorkflows is called with the workflows when they are loaded.
 	OnWorkflows func(ctx context.Context, workflows []core.Workflow)
 }
