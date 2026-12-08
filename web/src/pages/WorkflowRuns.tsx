@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { type WorkflowRun, getJSON } from '../api'
 import { type AttentionFilter, attentionFilters, attentionOf, matchesFilter } from '../attention'
 import { OneLine } from '../AttentionLine'
-import { Link, LinkIcons, Since, Status } from '../components'
+import { Link, Status, Time } from '../components'
+import { duration, useNow } from '../time'
 import { workflowRunPath, navigate } from '../router'
 
 const countOrder = ['blocked', 'failed', 'waiting', 'working', 'done'] as const
@@ -29,6 +30,8 @@ export function WorkflowRunsPage() {
   const [archived, setArchived] = useState(false)
   const [list, setList] = useState<WorkflowRun[] | null>(null)
   const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const now = useNow()
   // the user's choice per workflow run ID: true opened, false collapsed
   const [opened, setOpened] = useState<Record<string, boolean>>({})
 
@@ -49,7 +52,7 @@ export function WorkflowRunsPage() {
       ctl.abort()
       window.clearInterval(timer)
     }
-  }, [archived])
+  }, [archived, attempt])
 
   const all = list ?? []
   const shown = all.filter((i) => anyMatch(i, filter))
@@ -62,7 +65,7 @@ export function WorkflowRunsPage() {
     const open = opened[i.id] ?? (filter === 'all' ? a.state !== 'done' : descMatch(i, filter))
     const c = counters(i)
     const out: React.ReactNode[] = [
-      <tr key={i.id} className={'row-link' + (depth > 0 ? ' child-row' : '')} onClick={() => navigate(workflowRunPath(i.id))}>
+      <tr key={i.id} className={'row-link' + (depth > 0 ? ' child-row' : '') + (a.state === 'waiting' || a.state === 'blocked' ? ' needs-you' : '')} onClick={() => navigate(workflowRunPath(i.id))}>
         <td style={{ paddingLeft: depth ? 10 + depth * 22 : undefined }}>
           <span className="nowrap">
             {kids.length > 0 ? (
@@ -83,22 +86,24 @@ export function WorkflowRunsPage() {
             <Link to={workflowRunPath(i.id)} className="subject" title={i.id}>
               {i.subject || i.id}
             </Link>
-            <LinkIcons links={i.links} stopPropagation />
             {i.archived && <span className="tag archived">archived</span>}
-            {c && <span className="muted small counts">{c}</span>}
+            {c && <span className="counts">{c}</span>}
           </span>
           {i.title && <div className="muted small">{i.title}</div>}
         </td>
         <td>{i.workflow}</td>
         <td>
-          <Status status={a.state} />
+          <div className="status-cell">
+            <Status status={a.state} />
+            <span className="attn-line">
+              <OneLine a={a} />
+            </span>
+          </div>
         </td>
         <td>
-          <OneLine a={a} />
+          <Time at={i.created_at} />
         </td>
-        <td>
-          <Since at={a.since} />
-        </td>
+        <td className="since">{duration(i.created_at, a.state === 'working' || a.state === 'waiting' || a.state === 'blocked' ? undefined : i.updated_at, now)}</td>
       </tr>,
     ]
     if (open) for (const k of kids) out.push(...rows(k, depth + 1))
@@ -119,20 +124,35 @@ export function WorkflowRunsPage() {
           <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived
         </label>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <div className="error error-box">
+          Could not load the workflow runs: {error}{' '}
+          <button onClick={() => setAttempt(attempt + 1)}>Retry</button>
+        </div>
+      )}
       {list === null ? (
-        <p className="muted">Loading…</p>
+        error ? null : (
+          <div className="skeleton">
+            <p className="muted">Loading workflow runs…</p>
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="skel-row" />
+            ))}
+          </div>
+        )
       ) : shown.length === 0 ? (
-        <p className="muted">No workflowRuns.</p>
+        <div className="empty">
+          <b>No workflow runs yet</b>
+          <p className="muted">A workflow run starts when a trigger matches an event, for example a label on a GitHub issue.</p>
+        </div>
       ) : (
         <table>
           <thead>
             <tr>
               <th>Subject</th>
               <th>Workflow</th>
-              <th>Attention</th>
-              <th className="grow"></th>
-              <th>Since</th>
+              <th className="grow">Status</th>
+              <th>Created</th>
+              <th>Duration</th>
             </tr>
           </thead>
           <tbody>

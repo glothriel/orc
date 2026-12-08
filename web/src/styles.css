@@ -931,3 +931,15 @@ marker .ar0 {
 .banner details.raw { margin-top: 4px; color: var(--muted); font-size: 12px; }
 .banner details.raw summary { cursor: pointer; }
 .budget-warning { margin: 8px 0 2px; padding: 6px 10px; border-radius: 6px; background: var(--failed-bg); color: var(--failed); border: 1px solid var(--failed); }
+
+/* ---- workflow runs list (issue 335) ---- */
+.counts { color: var(--muted); font-size: 11px; margin-left: 8px; opacity: 0.8; }
+tr.needs-you td { background: var(--waiting-bg); }
+tr.needs-you td:first-child { box-shadow: inset 4px 0 0 var(--waiting); }
+tr.needs-you .subject { font-weight: 700; }
+.status-cell { display: flex; gap: 10px; align-items: baseline; }
+.attn-line { color: var(--fg); }
+.attn-line .ext { margin-left: 4px; }
+.error-box { border: 1px solid var(--failed); background: var(--failed-bg); padding: 10px 14px; border-radius: 8px; }
+.empty { border: 1px dashed var(--line); border-radius: 8px; padding: 28px; text-align: center; margin: 12px 0; }
+.skel-row { height: 34px; margin: 8px 0; border-radius: 6px; background: linear-gradient(90deg, var(--panel), var(--line), var(--panel)); opacity: 0.7; }
