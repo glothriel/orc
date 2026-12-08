@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 
 	"orc/internal/core"
@@ -41,14 +42,81 @@ func (a *API) openChat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listChats(w http.ResponseWriter, r *http.Request) {
-	list, err := a.d.Chats.List(r.Context(), r.PathValue("id"))
-	if err != nil {
-		a.internal(w, "list chats", err)
-		return
+	id := r.PathValue("id")
+	ids := []string{id}
+	if id != "" && r.URL.Query().Get("tree") != "" {
+		runs, ok := a.runTree(w, r, id)
+		if !ok {
+			return
+		}
+		ids = ids[:0]
+		for _, run := range runs {
+			ids = append(ids, run.ID)
+		}
+	}
+	var list []core.Chat
+	for _, wr := range ids {
+		cs, err := a.d.Chats.List(r.Context(), wr)
+		if err != nil {
+			a.internal(w, "list chats", err)
+			return
+		}
+		list = append(list, cs...)
+	}
+	if len(ids) > 1 {
+		sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
 	}
 	out := make([]ChatView, 0, len(list))
 	for _, c := range list {
 		out = append(out, chatSummary(c))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// runTree returns the workflow run id and its descendants (the run first);
+// false when the response is written.
+func (a *API) runTree(w http.ResponseWriter, r *http.Request, id string) ([]core.WorkflowRun, bool) {
+	root, err := a.d.WorkflowRuns.Get(r.Context(), id)
+	if errors.Is(err, core.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return nil, false
+	}
+	if err != nil {
+		a.internal(w, "get workflow run", err)
+		return nil, false
+	}
+	kids, err := a.descendants(r.Context(), []core.WorkflowRun{root})
+	if err != nil {
+		a.internal(w, "list descendants", err)
+		return nil, false
+	}
+	runs := []core.WorkflowRun{root}
+	for i := 0; i < len(runs); i++ {
+		runs = append(runs, kids[runs[i].ID]...)
+	}
+	return runs, true
+}
+
+// chatTargets lists the node runs of running workflow runs of the tree that
+// a chat can be started on now.
+func (a *API) chatTargets(w http.ResponseWriter, r *http.Request) {
+	runs, ok := a.runTree(w, r, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	out := []ChatTargetView{}
+	for _, run := range runs {
+		if run.Status != core.WorkflowRunRunning || run.Archived {
+			continue
+		}
+		targets, err := a.d.Chats.Targets(r.Context(), run.ID)
+		if err != nil {
+			a.internal(w, "chat targets", err)
+			return
+		}
+		for _, t := range targets {
+			out = append(out, ChatTargetView{WorkflowRunID: run.ID, Node: t.NodeID, Number: t.Number, Subject: run.Subject})
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

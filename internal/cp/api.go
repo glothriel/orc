@@ -201,6 +201,7 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	if d.Chats != nil {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.openChat)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chats", a.listChats)
+		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chat-targets", a.chatTargets)
 		a.mux.HandleFunc("GET /api/chats", a.listChats)
 		a.mux.HandleFunc("GET /api/chats/stream", a.streamChats)
 		a.mux.HandleFunc("GET /api/chats/{chat}", a.getChat)
