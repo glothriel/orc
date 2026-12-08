@@ -127,7 +127,11 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
-	types, err := newNodeTypes(deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, jira: ints.jira, plugins: ints.pluginTypes, files: ints.gitFiles(), catalog: ints.gitFiles() != nil})
+	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, plugins: ints.pluginTypes, files: ints.gitFiles()}
+	if pc := projectCatalog(ints.built); pc != nil && nd.files != nil {
+		nd.catalog, nd.repos, nd.project = true, pc.Repos, pc.Project
+	}
+	types, err := newNodeTypes(nd)
 	if err != nil {
 		return nil, err
 	}

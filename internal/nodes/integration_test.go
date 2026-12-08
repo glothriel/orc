@@ -68,7 +68,7 @@ func intCtx(t *testing.T, subject string, ws map[string]any) core.ExecContext {
 	passThrough(d)
 	return core.ExecContext{
 		WorkflowRun: core.RunInput{WorkflowRunID: "inst", Subject: subject},
-		Workflow:    core.Workflow{Workspace: ws, Projects: map[string][]string{"ABC": {"org/api", "org/web", "org/docs"}, "BAD": {"org/bad"}}},
+		Workflow:    core.Workflow{Workspace: ws},
 		Node:        "n", Number: 2, Prefix: "n#2", Durable: d, Eval: expr.New(0),
 		Env: core.EvalEnv{Scope: map[string]any{"input": map[string]any{"title": "Add X", "n": 1}}},
 	}
@@ -190,10 +190,21 @@ func TestCommentExecute(t *testing.T) {
 	require.Error(t, err)
 }
 
+func testProjects(project string) ([]string, bool) {
+	repos, ok := map[string][]string{"ABC": {"org/api", "org/web", "org/docs"}, "BAD": {"org/bad"}}[project]
+	return repos, ok
+}
+
+func testSubjectProject(subject string) (string, bool) {
+	key, ok := strings.CutPrefix(subject, "jira:")
+	project, _, _ := strings.Cut(key, "-")
+	return project, ok
+}
+
 func TestReposCatalogExecute(t *testing.T) {
 	ctx := context.Background()
 	f := newIntFixture()
-	typ := nodes.NewReposCatalog(f.gh, nil, parseManifest)
+	typ := nodes.NewReposCatalog(testProjects, testSubjectProject, f.gh, nil, parseManifest)
 	out, err := typ.Execute(ctx, intCtx(t, "jira:ABC-12", nil), spec("repos.catalog", nil))
 	require.NoError(t, err)
 	require.Equal(t, "done", out.Port)
@@ -213,17 +224,17 @@ func TestReposCatalogExecute(t *testing.T) {
 	require.Equal(t, "Docs", docs["description"], "the manifest's description wins")
 
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "NOPE"}))
-	require.Error(t, err)
+	require.ErrorContains(t, err, `project "NOPE" is not in plugins.jira.projects`)
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "BAD"}))
 	require.Error(t, err)
 	files := nodemocks.NewMockRepoFiles(gomock.NewController(t))
 	files.EXPECT().Read(gomock.Any(), "org/api", "", ".orc/repo.yaml").Return(nil, errors.New("api down"))
-	_, err = nodes.NewReposCatalog(files, nil, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
+	_, err = nodes.NewReposCatalog(testProjects, testSubjectProject, files, nil, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
 	require.ErrorContains(t, err, "api down")
 	files = nodemocks.NewMockRepoFiles(gomock.NewController(t))
 	files.EXPECT().Read(gomock.Any(), "org/api", "", ".orc/repo.yaml").Return(nil, core.ErrNotFound)
 	files.EXPECT().Repo(gomock.Any(), "org/api").Return(core.Repository{}, errors.New("repo down"))
-	_, err = nodes.NewReposCatalog(files, nil, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
+	_, err = nodes.NewReposCatalog(testProjects, testSubjectProject, files, nil, parseManifest).Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
 	require.ErrorContains(t, err, "repo down")
 	_, err = typ.Execute(ctx, intCtx(t, "", nil), spec("repos.catalog", map[string]any{"project": "{{nope.x}}"}))
 	require.Error(t, err)
@@ -254,7 +265,7 @@ func TestCentralManifestFirst(t *testing.T) {
 	require.Equal(t, "merge", got.Method)
 
 	// without GitHub files: no read of the repository file is needed
-	cat := nodes.NewReposCatalog(f.gh, central, parseManifest)
+	cat := nodes.NewReposCatalog(testProjects, testSubjectProject, f.gh, central, parseManifest)
 	out, err = cat.Execute(ctx, intCtx(t, "jira:ABC-1", nil), spec("repos.catalog", nil))
 	require.NoError(t, err)
 	api := out.Output["repos"].([]any)[0].(map[string]any)

@@ -10,6 +10,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/integrations/github"
+	"orc/internal/integrations/jira"
 	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
@@ -20,6 +21,7 @@ import (
 func bundledPlugins() []plugin.Plugin {
 	return []plugin.Plugin{
 		github.Plugin(),
+		jira.Plugin(),
 		slack.Plugin(),
 	}
 }
@@ -119,18 +121,54 @@ func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.Node
 	return out
 }
 
-// offlineGitHost reports whether any of the named plugins (every bundled
-// plugin when names is nil) contributes a git host.
-func offlineGitHost(reg *plugin.Registry, names []string) bool {
+// offlineCatalog reports whether the named plugins (every bundled plugin
+// when names is nil) contribute both a git host and a project catalog,
+// which registers repos.catalog.
+func offlineCatalog(reg *plugin.Registry, names []string) bool {
 	if names == nil {
 		names = reg.Names()
 	}
+	host, projects := false, false
 	for _, n := range names {
-		if p, ok := reg.Get(n); ok && p.Offline().HasGitHost {
-			return true
+		if p, ok := reg.Get(n); ok {
+			c := p.Offline()
+			host = host || c.HasGitHost
+			projects = projects || c.HasProjects
 		}
 	}
-	return false
+	return host && projects
+}
+
+// projectCatalog merges the project catalogs of contributions, nil without
+// one.
+func projectCatalog(cs map[string]plugin.Contribution) *plugin.ProjectCatalog {
+	var catalogs []*plugin.ProjectCatalog
+	for _, name := range sortedKeys(cs) {
+		if p := cs[name].Projects; p != nil {
+			catalogs = append(catalogs, p)
+		}
+	}
+	if len(catalogs) == 0 {
+		return nil
+	}
+	return &plugin.ProjectCatalog{
+		Repos: func(project string) ([]string, bool) {
+			for _, c := range catalogs {
+				if repos, ok := c.Repos(project); ok {
+					return repos, true
+				}
+			}
+			return nil, false
+		},
+		Project: func(subject string) (string, bool) {
+			for _, c := range catalogs {
+				if project, ok := c.Project(subject); ok {
+					return project, true
+				}
+			}
+			return "", false
+		},
+	}
 }
 
 // unknownTypeHint explains an unknown node type "<plugin>.<name>" whose

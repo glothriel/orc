@@ -30,30 +30,24 @@ func TestLoadDirProblems(t *testing.T) {
 		want  []string
 	}{
 		{
-			name: "lib, schema and projects problems",
+			name: "lib and schema problems",
 			files: map[string]string{
 				"a.yaml":            "version: 1\nname: a\nnodes:\n  done: { type: end }\n",
 				"lib/bad.js":        "function (",
 				"schemas/bad.json":  `{"type": 12}`,
 				"schemas/json.json": `{`,
-				"projects.yaml":     "ABC: org/api\n",
 			},
 			want: []string{
 				"lib/bad.js:1: compile library: SyntaxError: Unexpected token (",
-				`projects.yaml:1: project "ABC" must be a list of repositories`,
 				"schemas/bad.json:1: schema schemas/bad.json: \"mem:///schemas/bad.json#\" is not valid against metaschema",
 				"schemas/json.json:1: schema schemas/json.json: unexpected EOF",
 			},
 		},
 		{
-			name:  "projects not a mapping",
-			files: map[string]string{"projects.yaml": "- a\n"},
-			want:  []string{"projects.yaml:1: projects must map a Jira project to a list of repositories"},
-		},
-		{
-			name:  "projects yaml error",
-			files: map[string]string{"projects.yaml": "a: [\n"},
-			want:  []string{"projects.yaml:1: yaml: sequence end token ']' not found"},
+			name:  "projects.yaml is a workflow file",
+			files: map[string]string{"projects.yaml": "ABC: [org/api]\n"},
+			want: []string{`projects.yaml:1: unknown key "ABC"`, `projects.yaml:1: missing required key "version"`,
+				`projects.yaml:1: missing required key "name"`, `projects.yaml:1: missing required key "nodes"`},
 		},
 		{
 			name: "structure",

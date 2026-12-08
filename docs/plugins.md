@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin adds one integration to the control plane through `plugin.Plugin`. Slack is the first bundled plugin; GitHub and Jira follow.
+A plugin adds one integration to the control plane through `plugin.Plugin`. GitHub, Jira and Slack are the bundled plugins.
 
 ## Configuration
 

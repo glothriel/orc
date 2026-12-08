@@ -10,12 +10,6 @@ import (
 	"orc/internal/core"
 )
 
-// Poll intervals of the v1 sources.
-const (
-	GitHubPollInterval = 60 * time.Second
-	JiraPollInterval   = 120 * time.Second
-)
-
 // PollerDeps are the dependencies of a poller.
 type PollerDeps struct {
 	Source  core.Source
