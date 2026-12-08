@@ -13,7 +13,7 @@ There is no node-level `match`: give each event its own.
 
 ## Ports
 
-One port per `type` in `event`, named like the type (`pr.merged`; write it as a key in `on`), plus `timeout` when `timeout` is set.
+One port per `type` in `event`, named like the type (`github.pr_merged`; write it as a key in `on`), plus `timeout` when `timeout` is set.
 
 ## Output
 
@@ -27,7 +27,7 @@ One port per `type` in `event`, named like the type (`pr.merged`; write it as a 
 - `match` values are templates and a list accepts any of its values; `author: humans` means not a bot. A key the event does not have does not match.
 - With only a `timeout` (no `event`), the wait takes no events; only the timeout or an interrupt ends it. Neither `event` nor `timeout` fails validation.
 - `now` (the start of the node run) makes a timeout computable: `Date.parse(x) - Date.parse(now)` in milliseconds, written as `'<n>ms'`.
-- Port names with dots are legal YAML keys: `on: { pr.merged: done }`.
+- Port names with dots are legal YAML keys: `on: { github.pr_merged: done }`.
 - A cycle through a `wait` needs no `budget`; a `wait` is what makes a loop wait for the outside world instead of spinning.
 - Not accepted: `workspace`.
 - `interrupted` (`orc interrupt`, the UI, or an event of the workflow's [`interrupt`](../workflows.md#interrupt)): the wait is cut short at once, pending events are kept; an event that interrupts the workflow run is not delivered to its waits. `terminate`: the subscription is removed.
@@ -42,9 +42,9 @@ nodes:
     type: wait
     timeout: 7d
     event:
-      - { type: pr.merged, match: { repo: acme/app, author: humans } }
-      - { type: pr.closed, match: { repo: acme/app } }
-    on: { pr.merged: done, pr.closed: bad, timeout: bad }
+      - { type: github.pr_merged, match: { repo: acme/app, author: humans } }
+      - { type: github.pr_closed, match: { repo: acme/app } }
+    on: { github.pr_merged: done, github.pr_closed: bad, timeout: bad }
   done: { type: end }
   bad: { type: end, status: failed }
 ```
@@ -55,4 +55,4 @@ An `agent` with `on: { limit: rest }` leaves through `limit` when the agent hits
 
 ## Pattern: react to a merge conflict
 
-Wait for `pr.merged`, `pr.closed` and `pr.conflicted` together; on a conflict run `git.sync-base`, let an `agent` resolve, `check`, `git.push` and go back to the same wait. The loop passes through the wait, so only the agent/check cycle needs a `budget`; when it runs out, the workflow run ends `failed`. An approving review is not in the list, so it does not leave the wait. See [`examples/pr-wait.yaml`](../../examples/pr-wait.yaml).
+Wait for `github.pr_merged`, `github.pr_closed` and `github.pr_conflicted` together; on a conflict run `git.sync-base`, let an `agent` resolve, `check`, `git.push` and go back to the same wait. The loop passes through the wait, so only the agent/check cycle needs a `budget`; when it runs out, the workflow run ends `failed`. An approving review is not in the list, so it does not leave the wait. See [`examples/pr-wait.yaml`](../../examples/pr-wait.yaml).
