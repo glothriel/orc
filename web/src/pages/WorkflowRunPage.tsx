@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { type WorkflowRun, type WorkflowRunDetail, enc, getJSON, postJSON } from '../api'
-import { Link, LinkIcons, Status, Time } from '../components'
+import { Link, Status, Time } from '../components'
 import { GraphView } from '../graph/Graph'
 import { type WorkflowRunTab, workflowRunPath } from '../router'
 import { useChats } from '../useChats'
@@ -21,7 +21,6 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
       {inst.parent_id && <Crumbs inst={inst} />}
       <h1>
         {inst.subject || inst.id}
-        <LinkIcons links={inst.links} />
         {inst.title && <span className="title"> {inst.title}</span>}
         {inst.archived && <span className="tag archived">archived</span>}
       </h1>
@@ -48,7 +47,6 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           {live ? '● live' : '○ reconnecting'}
         </span>
       </div>
-      <Budgets detail={detail} />
       <Banner detail={detail} />
       <WorkflowRunChats id={id} />
       <nav className="tabs">
@@ -92,28 +90,6 @@ function useSubject(id: string): string {
     return () => ctl.abort()
   }, [id])
   return subject
-}
-
-// Budgets shows each budget as name used/max, red when full.
-function Budgets({ detail }: { detail: WorkflowRunDetail }) {
-  const used = detail.state?.budgets ?? {}
-  const items = detail.workflow.nodes
-    .filter((n) => n.budget && n.budget_max)
-    .map((n) => ({ name: n.budget as string, max: n.budget_max as number }))
-    .filter((b, i, all) => all.findIndex((x) => x.name === b.name) === i)
-  if (items.length === 0) return null
-  return (
-    <div className="budgets">
-      {items.map((b) => {
-        const u = used[b.name] ?? 0
-        return (
-          <span key={b.name} className={'budget' + (u >= b.max ? ' full' : '')}>
-            {b.name} {u}/{b.max}
-          </span>
-        )
-      })}
-    </div>
-  )
 }
 
 // The stop actions of a running workflow run (POST /api/workflow-runs/{id}/interrupt

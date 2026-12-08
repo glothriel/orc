@@ -432,26 +432,6 @@ button.danger {
   border-color: var(--failed);
 }
 
-.budgets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
-}
-
-.budget {
-  font-size: 12px;
-  padding: 1px 8px;
-  border-radius: 4px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-}
-
-.budget.full {
-  border-color: var(--failed);
-  color: var(--failed);
-}
-
 .banner {
   border-radius: 8px;
   padding: 12px 16px;
@@ -944,3 +924,10 @@ marker .ar0 {
   font-size: 13px;
   cursor: pointer;
 }
+
+.wait-on { display: flex; gap: 10px; align-items: center; font-size: 15px; margin: 6px 0; flex-wrap: wrap; }
+.wait-link { padding: 3px 10px; border: 1px solid var(--waiting); border-radius: 6px; background: var(--bg); font-weight: 600; white-space: nowrap; }
+.banner.blocked .wait-link { border-color: var(--blocked); }
+.banner details.raw { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.banner details.raw summary { cursor: pointer; }
+.budget-warning { margin: 8px 0 2px; padding: 6px 10px; border-radius: 6px; background: var(--failed-bg); color: var(--failed); border: 1px solid var(--failed); }
