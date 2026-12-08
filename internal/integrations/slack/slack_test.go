@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/plugin"
 	sysmem "orc/internal/sys/memory"
 )
 
@@ -327,4 +328,18 @@ func TestRepliesUpsert(t *testing.T) {
 	require.ErrorIs(t, err, core.ErrNotFound)
 	_, err = r.Upsert(ctx, core.CommentSpec{Target: "bad", Marker: "m"})
 	require.Error(t, err)
+}
+
+type yamlless struct{ cfg PluginConfig }
+
+func (d yamlless) Decode(v any) error { *(v.(*PluginConfig)) = d.cfg; return nil }
+
+func TestPluginContract(t *testing.T) {
+	t.Setenv("SLACK_TOK", "xoxb-1")
+	t.Setenv("SLACK_SIGN", "s")
+	built, err := Plugin().Build(plugin.PluginDeps{Clock: sysmem.NewClock(time.Now())}, yamlless{PluginConfig{BotTokenEnv: "SLACK_TOK", SigningSecretEnv: "SLACK_SIGN"}})
+	require.NoError(t, err)
+	plugin.TestPlugin(t, Plugin(), built)
+	_, err = Plugin().Build(plugin.PluginDeps{}, yamlless{PluginConfig{SigningSecretEnv: "SLACK_SIGN"}})
+	require.ErrorContains(t, err, "plugins.slack.bot_token_env is required")
 }

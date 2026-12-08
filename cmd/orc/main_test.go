@@ -72,6 +72,27 @@ func TestValidateWithConfig(t *testing.T) {
 	require.Equal(t, 1, run([]string{"orc", "validate", "--config", "missing.yaml", "x"}, &out, &errOut))
 }
 
+func TestValidatePluginNodeTypes(t *testing.T) {
+	dir := t.TempDir()
+	wf := filepath.Join(dir, "w.yaml")
+	require.NoError(t, os.WriteFile(wf, []byte("version: 1\nname: w\nnodes:\n  a:\n    type: slack.reply\n    thread: C1:1.2\n    body: hi\n    on: { done: done, failed: done }\n  done: { type: end }\n"), 0o600))
+	var out, errOut bytes.Buffer
+	code := run([]string{"orc", "validate", wf}, &out, &errOut)
+	require.Equal(t, 0, code, errOut.String()+out.String())
+	cfg := filepath.Join(dir, "orc.yaml")
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\n"), 0o600))
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{"orc", "validate", "--config", cfg, wf}, &out, &errOut)
+	require.Equal(t, 1, code)
+	require.Contains(t, errOut.String(), `unknown type "slack.reply"`)
+	require.Contains(t, errOut.String(), `plugin "slack" is not configured`)
+	require.NoError(t, os.WriteFile(cfg, []byte("workflows_dir: d\nplugins:\n  slack: { bot_token_env: X, signing_secret_env: Y }\n"), 0o600))
+	out.Reset()
+	errOut.Reset()
+	require.Equal(t, 0, run([]string{"orc", "validate", "--config", cfg, wf}, &out, &errOut), errOut.String())
+}
+
 func TestIntegrationConfigErrors(t *testing.T) {
 	t.Setenv("ORC_TEST_SET", "x")
 	t.Setenv("ORC_TEST_EMPTY", "")

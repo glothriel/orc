@@ -24,14 +24,23 @@ const ProjectsFile = "projects.yaml"
 
 // Loader loads and validates workflows from a workflows directory.
 type Loader struct {
-	types    core.Lookup[core.NodeType]
-	analyzer core.ExprAnalyzer
+	types       core.Lookup[core.NodeType]
+	analyzer    core.ExprAnalyzer
+	unknownHint func(nodeType string) string
 }
 
 // NewLoader returns a loader validating node types against types and
 // expressions with analyzer.
 func NewLoader(types core.Lookup[core.NodeType], analyzer core.ExprAnalyzer) *Loader {
 	return &Loader{types: types, analyzer: analyzer}
+}
+
+// WithUnknownTypeHint returns the loader with hint, which explains an
+// unknown node type (for example, that the plugin owning it is not
+// configured); an empty result adds nothing.
+func (l *Loader) WithUnknownTypeHint(hint func(nodeType string) string) *Loader {
+	l.unknownHint = hint
+	return l
 }
 
 // dirContext is the shared content of a workflows directory.

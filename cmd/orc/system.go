@@ -127,17 +127,18 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
-	types, err := newNodeTypes(deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira, slack: ints.slack})
+	types, err := newNodeTypes(deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, github: ints.github, jira: ints.jira, plugins: ints.pluginTypes})
 	if err != nil {
 		return nil, err
 	}
 	s.types, s.linkers = types, ints.linkers
-	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, eval, db.Workflows())
+	hint := unknownTypeHint(newPluginRegistry(), cpCfg.Plugins)
+	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, eval, db.Workflows())
 	if err != nil {
 		return nil, err
 	}
 	ensureLabels(ctx, ints, defs, logger)
-	eng := engine.New(engine.Deps{Types: types, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
+	eng := engine.New(engine.Deps{Types: types, UnknownTypeHint: hint, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
 		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results, pub.NodeRuns(db.NodeRuns())), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
@@ -240,8 +241,8 @@ func (s *system) close() {
 
 // loadWorkflows validates the workflows directory and stores every
 // workflow.
-func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
-	defs, probs, err := dsl.NewLoader(types, eval).LoadDir(dir)
+func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], hint func(string) string, eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
+	defs, probs, err := dsl.NewLoader(types, eval).WithUnknownTypeHint(hint).LoadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("workflows: %w", err)
 	}

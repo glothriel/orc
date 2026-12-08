@@ -106,6 +106,7 @@ linters:
             - "**/internal/sandbox/**/*.go"
             - "**/internal/sys/**/*.go"
             - "!$test"
+            - "!**/internal/integrations/*/plugin.go"
           allow:
             # code generated from proto/ for the gRPC transport (its own package)
             - orc/internal/transport/grpc/orcv1
@@ -142,6 +143,36 @@ linters:
               desc: mocks are for tests only
             - pkg: orc/internal/core/contracttest
               desc: contract batteries are for tests only
+        plugin-files:
+          # integrations/*/plugin.go is the plugin: it builds node types
+          # (nodes) and implements plugin.Plugin (plugin, cp); other
+          # implementations stay off limits.
+          list-mode: lax
+          files:
+            - "**/internal/integrations/*/plugin.go"
+          deny:
+            - pkg: orc/internal/engine
+              desc: a plugin does not depend on the engine
+            - pkg: orc/internal/dsl
+              desc: a plugin does not depend on the dsl
+            - pkg: orc/internal/expr
+              desc: a plugin does not depend on expr
+            - pkg: orc/internal/events
+              desc: a plugin does not depend on events
+            - pkg: orc/internal/edge
+              desc: a plugin does not depend on the edge
+            - pkg: orc/internal/durable
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/store
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/transport
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/agent
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sandbox
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sys
+              desc: an implementation never imports another implementation
         # ---- tests: additionally mocks, in-memory fakes, contract batteries,
         # and the pure real collaborators allowed (expr, nodes) -------
         tests-core:
@@ -217,6 +248,7 @@ linters:
             - $gostd
             - orc/internal/core
             - orc/internal/integrations
+            - orc/internal/plugin
             - orc/internal/durable
             - orc/internal/store
             - orc/internal/sys

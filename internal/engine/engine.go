@@ -27,15 +27,17 @@ const PortFailed = "failed"
 
 // Deps are the engine dependencies.
 type Deps struct {
-	Types        core.Lookup[core.NodeType]
-	Defs         core.WorkflowStore
-	WorkflowRuns core.WorkflowRunWriter
-	NodeRuns     core.NodeRunStore
-	Eval         core.Evaluator
-	Jobs         core.JobDispatcher
-	Events       core.EventWaiter
-	Clock        core.Clock
-	Logger       *slog.Logger
+	Types core.Lookup[core.NodeType]
+	// UnknownTypeHint explains an unknown node type (optional).
+	UnknownTypeHint func(nodeType string) string
+	Defs            core.WorkflowStore
+	WorkflowRuns    core.WorkflowRunWriter
+	NodeRuns        core.NodeRunStore
+	Eval            core.Evaluator
+	Jobs            core.JobDispatcher
+	Events          core.EventWaiter
+	Clock           core.Clock
+	Logger          *slog.Logger
 	// MaxSteps overrides DefaultMaxSteps when > 0.
 	MaxSteps int
 	// Reader reads workflow runs (Terminate, Interrupt).
@@ -310,7 +312,13 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, number int, prefi
 	}
 	typ, ok := r.e.d.Types.Get(spec.Type)
 	if !ok {
-		return failed(fmt.Errorf("unknown node type %q", spec.Type)), nil, nil
+		msg := fmt.Sprintf("unknown node type %q", spec.Type)
+		if h := r.e.d.UnknownTypeHint; h != nil {
+			if hint := h(spec.Type); hint != "" {
+				msg += ": " + hint
+			}
+		}
+		return failed(errors.New(msg)), nil, nil
 	}
 	x := core.ExecContext{
 		WorkflowRun: r.in, Workflow: r.def, Node: spec.ID, Number: number, Prefix: prefix,
