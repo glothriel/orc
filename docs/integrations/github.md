@@ -1,6 +1,6 @@
 # GitHub integration
 
-The `github` section of `orc.yaml` (control plane) gives orc a GitHub client for the `github.*` nodes, the event source (pull requests, issues, comments, reviews, CI) and, with an `egress` entry of `kind: git`, the token that sandboxes use for git. Without the section none of this is registered. All of it runs on the CP; edges never hold the token (see [configuration](../configuration.md)).
+The `github` section of `orc.yaml` (control plane) gives orc a GitHub client for the `github.*` nodes, the event source (pull requests, issues, comments, reviews, CI) and, through the `github.token()` function of a [proxy](../configuration.md#proxies) script, the token that sandboxes use for git. Without the section none of this is registered. All of it runs on the CP; edges never hold the token (see [configuration](../configuration.md)).
 
 ## 1. Choose the credential
 
@@ -73,7 +73,7 @@ plugins:
       permission: write               # default
 ```
 
-The github plugin is the git host of the `git` egress kind (see [configuration](../configuration.md#egress)) and owns the egress kind `github:actions` and the capability `github.ci-logs`.
+The github plugin contributes the script function `github.token()` (see [configuration](../configuration.md#proxies)) and the capability `github.ci-logs`.
 
 Keys:
 
@@ -81,7 +81,8 @@ Keys:
 - `token_env`, or `app_id_env` with `private_key_env`: the credential (step 1); the token excludes the App pair.
 - `bot_login`: the account orc writes as. Events from it are marked as a bot's, so a workflow's `wait` does not wake on orc's own comments and reviews. A wrong value makes orc react to itself.
 - `webhook_secret_env`: environment variable with the webhook secret. Without it every webhook delivery is rejected with 401 (polling still works).
-- `repos`: the repositories the event source covers, each `org/name` or `org/*`. Webhook deliveries for other repositories are ignored. It is also the default `repos` of an `egress` entry of `kind: git`.
+- `repos`: the repositories the event source covers, each `org/name` or `org/*`. Webhook deliveries for other repositories are ignored. A repository must be in it for `delete_branches` to apply.
+- `delete_branches`: the branches the [`github.branch.delete`](../nodes/github.branch.delete.md) node may delete, names or `prefix/*` (never a bare `*`). Empty means the node always fails. Keep default branches out of it.
 - `poll_interval`: Go duration, default `60s`.
 - `trusted`: whose comments and reviews reach workflows, see below.
 

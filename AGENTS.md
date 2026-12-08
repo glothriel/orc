@@ -8,7 +8,9 @@ Every concept has one name and every name one meaning, in Go identifiers and
 packages, config keys, CLI, API paths and JSON fields, event types, UI labels,
 docs and shipped prompts. New names must follow the [glossary](#glossary); a
 review checks changes against it. Renames are breaking: no aliases, deprecated
-keys, migration notes or "formerly X" text.
+keys, migration notes or "formerly X" text. The one exception: a guide in
+`docs/migrations/<version>.md` for each breaking minor release is the only
+place that names old forms.
 
 ## Plugins
 
@@ -22,7 +24,7 @@ keys, migration notes or "formerly X" text.
 - Only `cmd/` imports `internal/integrations`; a test in `internal/plugin`
   fails otherwise.
 - Everything a plugin contributes carries its name: node types `<name>.*`,
-  egress kinds `<name>:*`, subjects `<name>:*`, UI system `<name>`. Each
+  script functions `<name>.*`, subjects `<name>:*`, UI system `<name>`. Each
   plugin runs `plugin.TestPlugin`.
 
 ## Glossary
@@ -73,12 +75,14 @@ GitHub workflow run.
   node run (a node run may use several turns).
 - **grant**: a token (`SandboxGrant`) a sandbox issues for the commands of one
   job. Not a credential of a user.
-- **egress service**: an outside service a sandbox may reach through the control
-  plane's egress proxy (a model provider, GitHub, Jira). "service" means only
-  this; the sandbox's own `orc` MCP service is the **tool server**.
+- **proxy**: an entry of the control plane's `proxies` (a `url` and a `prepare`
+  script) that a sandbox may reach through the control plane's egress tunnel
+  (a model provider, GitHub, Jira), and the gateway of the same name in a
+  sandbox (`sandbox.proxies`, with an `env` script). Not a service; the
+  sandbox's own `orc` MCP service is the **tool server**, not a proxy.
 - **plugin**: a package that adds one integration (GitHub, Jira, Slack) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
-  linkers, egress kinds, a git host, edge capabilities and UI metadata, all
+  linkers, script functions, a git host, edge capabilities and UI metadata, all
   carrying its name. Not a node type, not an agent and not an edge.
 - **subject**: the thing a workflow run is about (an issue, a pull request, a
   Jira ticket). Not the repository.

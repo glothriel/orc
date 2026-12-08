@@ -32,15 +32,15 @@ green, verified before the next. ARCHITECTURE.md §8 describes what exists.
 
 ## Next
 
-### A. One access mechanism: grants, one services gateway
+### A. One access mechanism: grants, one proxies gateway
 
 Done (A1):
 
 - `edge.ServiceDriver` (`core.ServiceSandboxes`) replaces `EgressDriver`:
-  one gateway per sandbox serves the egress services and the edge's own
+  one gateway per sandbox serves the proxies and the edge's own
   `orc` service with the same tokens.
 - Tokens are grants: `ServiceSandbox.Grant(access)` returns a token, the
-  services' URLs and the environment for the commands that use it;
+  proxies' URLs and the environment for the commands that use it;
   `Revoke` ends it. Access carries the job. Nothing is added to `Exec`
   behind the caller's back; the agent handler grants per job and passes
   the grant's `Env` to the agent. (A grant rather than a token minted

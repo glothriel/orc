@@ -1,4 +1,4 @@
-# A control plane that only serves egress to sandboxes (examples/sandbox,
+# A control plane that only serves proxies to sandboxes (examples/sandbox,
 # see README.md). Secrets come from the environment (run.sh).
 listen: { http: "127.0.0.1:8095", grpc: "127.0.0.1:9095" }
 data_dir: ../.work/sandbox/data
