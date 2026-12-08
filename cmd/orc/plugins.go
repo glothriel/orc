@@ -117,6 +117,38 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 	return out, nil
 }
 
+// edgePlugins checks the plugins: of edge.yaml and returns the capabilities
+// an agent node can grant, by name, and the proxy names they read. Only
+// configured plugins contribute. tunnel is nil when only checking.
+func edgePlugins(cfg map[string]any, tunnel core.EgressTunnel) (map[string]core.Capability, []string, error) {
+	reg := newPluginRegistry()
+	if err := checkPluginNames(reg, cfg); err != nil {
+		return nil, nil, err
+	}
+	caps := map[string]core.Capability{}
+	var proxies []string
+	for _, name := range reg.Names() {
+		node, ok := cfg[name]
+		if !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		ep, ok := p.(plugin.EdgePlugin)
+		if !ok {
+			return nil, nil, fmt.Errorf("config: plugin %q has nothing to configure on the edge (plugins.%s)", name, name)
+		}
+		c, err := ep.Capabilities(tunnel, nodeDecoder(name, node))
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, capab := range c.Capabilities {
+			caps[capab.Name()] = capab
+		}
+		proxies = append(proxies, c.Proxies...)
+	}
+	return caps, proxies, nil
+}
+
 // pluginUI returns the UI entries of contributions, sorted by plugin name.
 func pluginUI(cs map[string]plugin.Contribution) []core.UIEntry {
 	var out []core.UIEntry

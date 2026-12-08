@@ -78,6 +78,8 @@ type edgeConfig struct {
 	Repos   []string               `yaml:"repos"`
 	Agents  map[string]agentConfig `yaml:"agents"`
 	Sandbox sandboxConfig          `yaml:"sandbox"`
+	// Plugins are the edge configs of the bundled plugins, by plugin name.
+	Plugins map[string]any `yaml:"plugins"`
 }
 
 func loadYAML(path string, v any) error {
@@ -187,6 +189,9 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 		return c, fmt.Errorf("config %s: sandbox.sleep_mode: %q is not stop or hibernate", path, c.Sandbox.SleepMode)
 	}
 	if _, err := c.Sandbox.compileProxies(); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	if _, _, err := edgePlugins(c.Plugins, nil); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
 	if _, err := parseMinFreeDisk(c.Sandbox.MinFreeDisk); err != nil {

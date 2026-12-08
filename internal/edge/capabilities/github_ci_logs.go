@@ -19,9 +19,6 @@ import (
 	"orc/internal/core"
 )
 
-// ActionsService is the egress service CILogs reads GitHub through.
-const ActionsService = "github-actions"
-
 // MaxCILogsBytes is the largest answer of the ci_failed_logs tool.
 const MaxCILogsBytes = 1 << 20
 
@@ -42,6 +39,8 @@ var (
 // only the edge's egress tunnel, so it works with every sandbox driver.
 type CILogs struct {
 	Tunnel core.EgressTunnel
+	// Proxy is the name of the CP's proxy that reaches the GitHub API.
+	Proxy string
 	// Redirects fetches the signed URL the logs endpoint redirects to; it
 	// must not follow redirects itself and carries no credentials.
 	// nil: a plain client.
@@ -262,7 +261,7 @@ func (t *ciLogsTool) get(ctx context.Context, path, what string) (io.ReadCloser,
 		return resp.Body, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
-	return nil, statusError(resp, what)
+	return nil, t.statusError(resp, what)
 }
 
 func (t *ciLogsTool) roundTrip(ctx context.Context, path string) (*http.Response, error) {
@@ -274,19 +273,19 @@ func (t *ciLogsTool) roundTrip(ctx context.Context, path string) (*http.Response
 	if err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
-	resp, err := t.c.Tunnel.RoundTrip(ctx, ActionsService, core.SandboxAccess{}, req)
+	resp, err := t.c.Tunnel.RoundTrip(ctx, t.c.Proxy, core.SandboxAccess{}, req)
 	if err != nil {
-		return nil, fmt.Errorf("github-actions egress service: %w", err)
+		return nil, fmt.Errorf("proxy %s: %w", t.c.Proxy, err)
 	}
 	return resp, nil
 }
 
-func statusError(resp *http.Response, what string) error {
+func (t *ciLogsTool) statusError(resp *http.Response, what string) error {
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	text := strings.TrimSpace(string(msg))
 	switch {
 	case resp.StatusCode == http.StatusNotFound && strings.Contains(text, "no service"):
-		return fmt.Errorf("the %s egress service is not configured on the control plane", ActionsService)
+		return fmt.Errorf("the %s proxy is not configured on the control plane", t.c.Proxy)
 	case resp.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("%s not found (or its logs expired)", what)
 	case resp.StatusCode == http.StatusForbidden:
@@ -314,7 +313,7 @@ func (t *ciLogsTool) jobLogs(ctx context.Context, job int64, limit int) ([]byte,
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, statusError(resp, what)
+		return nil, 0, t.statusError(resp, what)
 	}
 	return tail(resp.Body, limit)
 }

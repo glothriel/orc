@@ -104,9 +104,17 @@ func TestPluginEnsuresLabels(t *testing.T) {
 func TestEdgeCapabilities(t *testing.T) {
 	ep, ok := github.Plugin().(plugin.EdgePlugin)
 	require.True(t, ok)
-	caps := ep.Capabilities(nil)
-	require.Len(t, caps, 1)
-	require.Equal(t, "github.ci-logs", caps[0].Name())
+	got, err := ep.Capabilities(nil, yamlDecoder("{}"))
+	require.NoError(t, err)
+	require.Empty(t, got.Capabilities, "without ci_logs_proxy the capability is not offered")
+	require.Empty(t, got.Proxies)
+	got, err = ep.Capabilities(nil, yamlDecoder("{ci_logs_proxy: gh-logs}"))
+	require.NoError(t, err)
+	require.Len(t, got.Capabilities, 1)
+	require.Equal(t, "github.ci-logs", got.Capabilities[0].Name())
+	require.Equal(t, []string{"gh-logs"}, got.Proxies)
+	_, err = ep.Capabilities(nil, yamlDecoder("{bogus: 1}"))
+	require.Error(t, err)
 }
 
 func TestTokenFunction(t *testing.T) {
