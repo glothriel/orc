@@ -138,3 +138,23 @@ func TestEdgeSandboxProxyPortConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestEdgeSandboxProxyTokenConfig(t *testing.T) {
+	fc := "  driver: firecracker\n  proxies:\n"
+	cfg, err := loadEdgeConfig(writeEdgeYAML(t, fc+"    - { name: a, token: none }\n    - { name: b }\n"))
+	require.NoError(t, err)
+	proxies, err := cfg.Sandbox.compileProxies()
+	require.NoError(t, err)
+	require.True(t, proxies[0].NoToken)
+	require.False(t, proxies[1].NoToken)
+
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"host":    {"  proxies:\n    - { name: a, token: none }\n", "proxy a: token none needs sandbox.driver firecracker"},
+		"unknown": {fc + "    - { name: a, token: any }\n", `proxy a: token "any" is not none`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadEdgeConfig(writeEdgeYAML(t, tc.yaml))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}

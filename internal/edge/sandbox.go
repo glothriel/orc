@@ -38,6 +38,8 @@ type Proxy struct {
 	Env *script.Script
 	// Port is the fixed port of the gateway inside the sandbox; 0: automatic.
 	Port int
+	// NoToken makes the gateway accept requests without a token.
+	NoToken bool
 }
 
 // ServiceDriver decorates a sandbox driver with the edge's services
@@ -82,10 +84,12 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 	}
 	proxies := make([]string, len(d.Proxies))
 	envs := make(map[string]*script.Script, len(d.Proxies))
+	noToken := map[string]bool{}
 	var ports map[string]int
 	for i, p := range d.Proxies {
 		proxies[i] = p.Name
 		envs[p.Name] = p.Env
+		noToken[p.Name] = p.NoToken
 		if p.Port != 0 {
 			if ports == nil {
 				ports = map[string]int{}
@@ -111,6 +115,9 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 			return nil, fmt.Errorf("sandbox %s: service %s: %w", spec.ID, svc, err)
 		}
 		g := &gateway{service: svc, grants: s.access, logger: logger.With("sandbox", spec.ID, "service", svc)}
+		if noToken[svc] {
+			g.anonymous = s.onlyAccess
+		}
 		if local, ok := d.Local[svc]; ok {
 			g.local = local
 		} else {
@@ -205,6 +212,22 @@ func (s *serviceSandbox) access(token string) (core.SandboxAccess, bool) {
 		}
 	}
 	return core.SandboxAccess{}, false
+}
+
+// onlyAccess is the access of the sandbox's only current grant; with several
+// grants it is the empty access (no job, no push); with none it is false.
+func (s *serviceSandbox) onlyAccess() (core.SandboxAccess, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch len(s.grants) {
+	case 0:
+		return core.SandboxAccess{}, false
+	case 1:
+		for _, a := range s.grants {
+			return a, true
+		}
+	}
+	return core.SandboxAccess{}, true
 }
 
 // Listen serves a service of the spec; the edge's services are the
@@ -309,9 +332,12 @@ func runEnv(sc *script.Script, name, url, token string) (map[string]string, erro
 type gateway struct {
 	service string
 	grants  func(token string) (core.SandboxAccess, bool)
-	tunnel  core.EgressTunnel
-	local   core.SandboxService
-	logger  *slog.Logger
+	// anonymous, set only for a proxy with token none, gives the access of a
+	// request without a granted token.
+	anonymous func() (core.SandboxAccess, bool)
+	tunnel    core.EgressTunnel
+	local     core.SandboxService
+	logger    *slog.Logger
 }
 
 // dropHeaders never leave the sandbox: hop-by-hop headers and the
@@ -323,6 +349,9 @@ var dropHeaders = []string{ //nolint:gochecknoglobals // constant list
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	access, ok := g.authorized(r)
+	if !ok && g.anonymous != nil {
+		access, ok = g.anonymous()
+	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Basic realm="orc"`)
 		http.Error(w, "orc sandbox gateway: missing or wrong token", http.StatusUnauthorized)

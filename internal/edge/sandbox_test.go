@@ -261,3 +261,54 @@ func TestServiceDriverPassesFixedPorts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]int{"b": 12000}, drv.spec.Ports)
 }
+
+func TestSandboxGatewayTokenNone(t *testing.T) {
+	ctx := context.Background()
+	tun := recordingTunnel{got: make(chan *http.Request, 10), access: make(chan core.SandboxAccess, 10)}
+	open := proxy(t, "mirror", anthropicEnv)
+	open.NoToken = true
+	sbs := edge.ServiceDriver{Driver: &loopSandbox{}, Tunnel: tun, Proxies: []edge.Proxy{open, proxy(t, "closed", openaiEnv)}}
+	sb, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb"})
+	require.NoError(t, err)
+	defer func() { _ = sb.Destroy(ctx) }()
+
+	get := func(base string, hdr map[string]string) int {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v2/", nil)
+		require.NoError(t, err)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	g1, err := sb.Grant(core.SandboxAccess{Job: "job/1", Push: []core.PushRef{{Repo: "a/b", Branch: "x"}}})
+	require.NoError(t, err)
+	mirror, closed := g1.URLs["mirror"], g1.URLs["closed"]
+	require.Equal(t, http.StatusAccepted, get(mirror, map[string]string{"Authorization": "Basic Zm9vOmJhcg=="}))
+	r := <-tun.got
+	require.Empty(t, r.Header.Get("Authorization"))
+	<-tun.access
+
+	// one grant: its access
+	require.Equal(t, http.StatusAccepted, get(mirror, nil))
+	<-tun.got
+	require.Equal(t, "job/1", (<-tun.access).Job)
+	// a gateway without none still wants the token
+	require.Equal(t, http.StatusUnauthorized, get(closed, nil))
+
+	// several grants: no job, no push
+	g2, err := sb.Grant(core.SandboxAccess{Job: "job/2"})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusAccepted, get(mirror, nil))
+	<-tun.got
+	require.Equal(t, core.SandboxAccess{}, <-tun.access)
+
+	// no grant: 401
+	sb.Revoke(g1.Token)
+	sb.Revoke(g2.Token)
+	require.Equal(t, http.StatusUnauthorized, get(mirror, nil))
+	require.Empty(t, tun.got)
+}
