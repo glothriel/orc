@@ -31,7 +31,14 @@ proxies:
 
 The SDK client is created on first use (about 3 seconds) and shared afterwards; concurrent first uses share one creation. A failed creation fails that use, and the next use tries again. An error names the ref (`op:ci/github/token`), never a value.
 
-## Bitwarden (`bwserve`)
+## Bitwarden: `bwserve` or `bwcli`
+
+Orc has two Bitwarden stores. Both read `<item>/<field>` refs, work with any Bitwarden account (free and Families plans included) and with Vaultwarden.
+
+- Pick `bwserve` when you already run, or want to run, `bw serve` under your own supervisor (systemd), and want orc to hold no Bitwarden secret. The cost: an unauthenticated localhost port that exposes the whole vault.
+- Pick `bwcli` when you want no listening port and one process to manage. The cost: orc holds a file with the master password and an API key in its environment.
+
+### `bwserve`
 
 The `bwserve` plugin reads from `bw serve`, the local server of the Bitwarden CLI (the Vault Management API over HTTP). It works with any Bitwarden account, including the free and Families plans, and with Vaultwarden. The operator runs `bw serve` beside the control plane, logged in and unlocked; orc does not start, log in to or unlock it.
 
@@ -59,32 +66,9 @@ plugins:
     signing_secret: "env:SLACK_SIGNING_SECRET"
 ```
 
-## Bitwarden CLI (`bwcli`)
-
-The `bwcli` plugin has the control plane exec `bw` itself, with a file that holds the master password, so no `bw serve` has to listen.
-
-```yaml
-plugins:
-  bwcli:
-    password_file: /etc/orc/bw-master-password   # absolute, mode 0600
-    client_id: env:BW_CLIENTID                   # an env: ref
-    client_secret: env:BW_CLIENTSECRET           # an env: ref
-    server: https://vault.example.com            # optional
-    binary: bw                                   # optional, the default
-    cache_ttl: 1m                                # optional
-```
-
-- On first use orc runs `bw config server` (when `server` is set) and `bw login --apikey` (when `bw status` says unauthenticated), then `bw unlock --passwordfile`. The session stays in memory and goes to later commands as `BW_SESSION`. Nothing runs at start; a failure fails only that use, and the next use tries again.
-- State of `bw` is kept in `<data_dir>/bwcli` (`BITWARDENCLI_APPDATA_DIR`, mode 0700).
-- Before a fetch orc runs `bw sync` when the last sync is older than `cache_ttl`; concurrent fetches share one. A "locked" or "not logged in" answer renews the session once and retries once.
-- A `password_file` that group or others can read is refused at use. `orc validate --config` rejects a relative `password_file` and a `client_id` or `client_secret` that is not an `env:` ref.
-- Errors name the ref, the `bw` subcommand and a fixed reason; the output of `bw` is never copied.
-
-Ref form: `bwcli:<item>/<field>`, as for `bwserve`.
-
 Errors: a locked vault says to unlock `bw serve`; a refused connection says that `bw serve` is not running at `url`. No error contains a value.
 
-### Running `bw serve` with systemd
+#### Running `bw serve` with systemd
 
 ```ini
 # /etc/systemd/system/bw-serve.service
@@ -108,6 +92,33 @@ WantedBy=multi-user.target
 ```
 
 Keep `/etc/bw-serve.env` readable by `bw` only. To read the master password from a file instead, use `ExecStartPre=/bin/sh -c '/usr/local/bin/bw unlock --passwordfile /etc/bw-password --raw > /run/bw-serve/session'`. A restart of the unit logs in again; if `bw login` reports an existing login, run `bw logout` first.
+
+### `bwcli`
+
+The `bwcli` plugin has the control plane exec `bw` itself, with a file that holds the master password, so no `bw serve` has to listen.
+
+```yaml
+plugins:
+  bwcli:
+    password_file: /etc/orc/bw-master-password   # absolute, mode 0600
+    client_id: env:BW_CLIENTID                   # an env: ref
+    client_secret: env:BW_CLIENTSECRET           # an env: ref
+    server: https://vault.example.com            # optional
+    binary: bw                                   # optional, the default
+    cache_ttl: 1m                                # optional
+```
+
+- On first use orc runs `bw config server` (when `server` is set) and `bw login --apikey` (when `bw status` says unauthenticated), then `bw unlock --passwordfile`. The session stays in memory and goes to later commands as `BW_SESSION`. Nothing runs at start; a failure fails only that use, and the next use tries again.
+- State of `bw` is kept in `<data_dir>/bwcli` (`BITWARDENCLI_APPDATA_DIR`, mode 0700).
+- Before a fetch orc runs `bw sync` when the last sync is older than `cache_ttl`; concurrent fetches share one. A "locked" or "not logged in" answer renews the session once and retries once.
+- A `password_file` that group or others can read is refused at use. `orc validate --config` rejects a relative `password_file` and a `client_id` or `client_secret` that is not an `env:` ref.
+- Errors name the ref, the `bw` subcommand and a fixed reason; the output of `bw` is never copied.
+
+Ref form: `bwcli:<item>/<field>`, as for `bwserve`.
+
+**The password file.** `password_file` holds the master password, which opens the whole Bitwarden account, not one item. Create it with mode 0600, owned by the user that runs `orc cp` (`install -m 0600 -o orc /dev/stdin /etc/orc/bw-master-password`); a file readable by group or others is refused. Anyone who can read the file, or the API key in the control plane's environment, can read everything the account can. So give orc its own Bitwarden account, not yours: put the secrets orc needs in an organisation with one collection, and share only that collection with the account. Then a leak exposes that collection and nothing else.
+
+**`server`.** Set it for a Bitwarden server other than the US cloud: `https://vault.bitwarden.eu` for the EU cloud, or the URL of a self-hosted Vaultwarden or Bitwarden. It is applied by `bw config server` when `bw` is not yet logged in, so to change it later run `bw logout` with the same `BITWARDENCLI_APPDATA_DIR` (`<data_dir>/bwcli`).
 
 ## Checking
 
