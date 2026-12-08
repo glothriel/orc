@@ -36,7 +36,7 @@ func newWaitFixture(t *testing.T) *waitFixture {
 	f.waiter = w
 	f.host = durablemem.NewHost(f.clock, func(ctx context.Context, d core.Durable, in core.RunInput) error {
 		req := core.WaitRequest{SubscriptionID: in.WorkflowRunID + "/w/1", WorkflowRunID: in.WorkflowRunID, Prefix: "w#1",
-			Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0}
+			Events: []core.EventFilter{{Type: "github.pr_comment_added"}}, Since: t0}
 		if in.Input["none"] == true {
 			req.Events = nil
 		}
@@ -71,7 +71,7 @@ func (f *waitFixture) start(t *testing.T, id string, input map[string]any) {
 }
 
 func comment(key string, at time.Time, bot bool) core.Event {
-	return core.Event{Type: "pr.comment_added", Subject: "github:org/api#1", DedupeKey: key, At: at,
+	return core.Event{Type: "github.pr_comment_added", Subject: "github:org/api#1", DedupeKey: key, At: at,
 		Actor: core.Actor{Login: "x", Bot: bot}, Data: map[string]any{"body": key}}
 }
 
@@ -142,7 +142,7 @@ func TestWaitInterrupted(t *testing.T) {
 	subs, inbox := storemem.NewSubscriptions(), storemem.NewInbox()
 	w := events.NewWaiter(subs, inbox, sender(func(context.Context, string, string, any) error { return nil }), nil)
 	res, err := w.Wait(ctx, interruptedDurable{}, core.WaitRequest{SubscriptionID: "i1/w/1", WorkflowRunID: "i1", Prefix: "w#1",
-		Events: []core.EventFilter{{Type: "pr.comment_added"}}, Since: t0})
+		Events: []core.EventFilter{{Type: "github.pr_comment_added"}}, Since: t0})
 	require.NoError(t, err)
 	require.True(t, res.Interrupted)
 	matching, err := subs.Matching(ctx, comment("", t0, false))
@@ -238,7 +238,7 @@ func TestWaitRoutedLeftover(t *testing.T) {
 func TestWaitTimeoutNoLeftover(t *testing.T) {
 	ctx := context.Background()
 	f := newWaitFixture(t)
-	_, err := f.inbox.Add(ctx, core.Event{Type: "pr.merged", DedupeKey: "m", At: t0.Add(time.Second)})
+	_, err := f.inbox.Add(ctx, core.Event{Type: "github.pr_merged", DedupeKey: "m", At: t0.Add(time.Second)})
 	require.NoError(t, err)
 	f.start(t, "i1", map[string]any{"timeout": 5.0})
 	require.NoError(t, f.host.WaitIdle(ctx))
@@ -255,7 +255,7 @@ func TestWaitTakesPending(t *testing.T) {
 	ctx := context.Background()
 	f := newWaitFixture(t)
 	pending := []core.Event{
-		{Type: "pr.merged", DedupeKey: "other-type", At: t0.Add(-3 * time.Hour)},
+		{Type: "github.pr_merged", DedupeKey: "other-type", At: t0.Add(-3 * time.Hour)},
 		comment("consumed", t0.Add(-2*time.Hour), false),
 		comment("pending", t0.Add(-time.Hour), false),
 		comment("later", t0.Add(-time.Minute), false),

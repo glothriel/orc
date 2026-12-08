@@ -72,12 +72,12 @@ func TestWaitSeesEventsSincePreviousNode(t *testing.T) {
 	h := newEventsHarness(t)
 	require.NoError(t, h.types.Register("act", actNode{fn: func() {
 		h.clock.Advance(time.Second)
-		h.observe(humanEvent("pr.merged", "merged", h.clock.Now()))
+		h.observe(humanEvent("github.pr_merged", "merged", h.clock.Now()))
 		h.clock.Advance(time.Second)
 	}}))
 	h.put(def("d",
 		n("note", "act", on("done", "merged"), nil),
-		n("merged", "wait", on("pr.merged", "done"), map[string]any{"event": []any{map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "org/api#1"}}}}),
+		n("merged", "wait", on("github.pr_merged", "done"), map[string]any{"event": []any{map[string]any{"type": "github.pr_merged", "match": map[string]any{"pr": "org/api#1"}}}}),
 		end("done")))
 	h.start("i", "d", nil)
 	h.idle()
@@ -94,19 +94,19 @@ func TestWaitSeesEventsSincePreviousNode(t *testing.T) {
 func TestWaitDoesNotRedeliverConsumedEvent(t *testing.T) {
 	h := newEventsHarness(t)
 	wait := func(id, next string) core.NodeSpec {
-		return n(id, "wait", on("pr.comment_added", next), map[string]any{"event": []any{map[string]any{"type": "pr.comment_added"}}})
+		return n(id, "wait", on("github.pr_comment_added", next), map[string]any{"event": []any{map[string]any{"type": "github.pr_comment_added"}}})
 	}
 	h.put(def("d", wait("w1", "w2"), wait("w2", "done"), end("done")))
 	h.start("i", "d", nil)
 	h.idle()
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.comment_added", "c1", h.clock.Now()))
+	h.observe(humanEvent("github.pr_comment_added", "c1", h.clock.Now()))
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
 	require.Equal(t, core.WorkflowRunRunning, inst.Status, "w2 took the event w1 consumed")
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.comment_added", "c2", h.clock.Now()))
+	h.observe(humanEvent("github.pr_comment_added", "c2", h.clock.Now()))
 	inst = h.wait("i")
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, "c1", h.state("i").Outputs["w1"]["dedupe_key"])
@@ -138,11 +138,11 @@ func TestWaitKeepsEventsDeliveredTogether(t *testing.T) {
 	h := newEventsHarness(t)
 	h.tick(time.Minute)
 	h.put(def("d",
-		waitFor("human", map[string]string{"pr.review_submitted": "triage", "pr.merged": "done"}, "pr.review_submitted", "pr.merged"),
+		waitFor("human", map[string]string{"github.pr_review_submitted": "triage", "github.pr_merged": "done"}, "github.pr_review_submitted", "github.pr_merged"),
 		n("triage", "tick", on("done", "ignore"), nil),
 		script("ignore", "return { port: 'ignore' }", map[string]string{"ignore": "human"}),
 		end("done")))
-	for _, ev := range []core.Event{humanEvent("pr.review_submitted", "approve", h.clock.Now()), humanEvent("pr.merged", "merge", h.clock.Now().Add(time.Millisecond))} {
+	for _, ev := range []core.Event{humanEvent("github.pr_review_submitted", "approve", h.clock.Now()), humanEvent("github.pr_merged", "merge", h.clock.Now().Add(time.Millisecond))} {
 		_, err := h.inbox.Add(h.ctx, ev)
 		require.NoError(t, err)
 	}
@@ -162,16 +162,16 @@ func TestPendingEventWaitsForAMatchingWait(t *testing.T) {
 	h := newEventsHarness(t)
 	h.tick(0)
 	h.put(def("d",
-		waitFor("w1", map[string]string{"pr.comment_added": "w2"}, "pr.comment_added"),
-		waitFor("w2", map[string]string{"pr.merged": "later"}, "pr.merged"),
+		waitFor("w1", map[string]string{"github.pr_comment_added": "w2"}, "github.pr_comment_added"),
+		waitFor("w2", map[string]string{"github.pr_merged": "later"}, "github.pr_merged"),
 		n("later", "tick", on("done", "w3"), nil),
-		waitFor("w3", map[string]string{"pr.comment_added": "done", "pr.label_added": "done"}, "pr.comment_added", "pr.label_added"),
+		waitFor("w3", map[string]string{"github.pr_comment_added": "done", "github.pr_label_added": "done"}, "github.pr_comment_added", "github.pr_label_added"),
 		end("done")))
 	now := h.clock.Now()
 	for _, ev := range []core.Event{
-		humanEvent("pr.comment_added", "c1", now),
-		humanEvent("pr.comment_added", "c2", now.Add(time.Millisecond)),
-		humanEvent("pr.label_added", "label", now.Add(2*time.Millisecond)), // w1 does not accept it
+		humanEvent("github.pr_comment_added", "c1", now),
+		humanEvent("github.pr_comment_added", "c2", now.Add(time.Millisecond)),
+		humanEvent("github.pr_label_added", "label", now.Add(2*time.Millisecond)), // w1 does not accept it
 	} {
 		_, err := h.inbox.Add(h.ctx, ev)
 		require.NoError(t, err)
@@ -185,7 +185,7 @@ func TestPendingEventWaitsForAMatchingWait(t *testing.T) {
 	require.Equal(t, "c2", st.Pending[0].DedupeKey, "w2 does not accept it; it stays pending")
 
 	h.clock.Advance(time.Hour) // w3's Since (the start of "later") is an hour after c2
-	h.observe(humanEvent("pr.merged", "m", h.clock.Now()))
+	h.observe(humanEvent("github.pr_merged", "m", h.clock.Now()))
 	inst := h.wait("i")
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	st = h.state("i")
@@ -201,11 +201,11 @@ func TestPendingSurvivesCrash(t *testing.T) {
 		h := newEventsHarness(t)
 		h.tick(time.Minute)
 		h.put(def("d",
-			waitFor("human", map[string]string{"pr.review_submitted": "triage", "pr.merged": "done"}, "pr.review_submitted", "pr.merged"),
+			waitFor("human", map[string]string{"github.pr_review_submitted": "triage", "github.pr_merged": "done"}, "github.pr_review_submitted", "github.pr_merged"),
 			n("triage", "tick", on("done", "ignore"), nil),
 			script("ignore", "return { port: 'ignore' }", map[string]string{"ignore": "human"}),
 			end("done")))
-		for _, ev := range []core.Event{humanEvent("pr.review_submitted", "approve", h.clock.Now()), humanEvent("pr.merged", "merge", h.clock.Now().Add(time.Millisecond))} {
+		for _, ev := range []core.Event{humanEvent("github.pr_review_submitted", "approve", h.clock.Now()), humanEvent("github.pr_merged", "merge", h.clock.Now().Add(time.Millisecond))} {
 			_, err := h.inbox.Add(h.ctx, ev)
 			require.NoError(t, err)
 		}
@@ -237,14 +237,14 @@ func TestPRWaitPattern(t *testing.T) {
 	h := newEventsHarness(t)
 	h.tick(time.Millisecond)
 	h.put(def("d",
-		waitFor("wait", map[string]string{"pr.merged": "done", "pr.conflicted": "fix"}, "pr.merged", "pr.conflicted"),
+		waitFor("wait", map[string]string{"github.pr_merged": "done", "github.pr_conflicted": "fix"}, "github.pr_merged", "github.pr_conflicted"),
 		n("fix", "tick", on("done", "wait"), nil),
 		end("done")))
 	h.start("i", "d", nil)
 	h.idle()
 
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.review_submitted", "approve", h.clock.Now()))
+	h.observe(humanEvent("github.pr_review_submitted", "approve", h.clock.Now()))
 	h.idle()
 	inst, err := h.inst.Get(h.ctx, "i")
 	require.NoError(t, err)
@@ -252,14 +252,14 @@ func TestPRWaitPattern(t *testing.T) {
 	require.Empty(t, h.state("i").Consumed, "an approving review is not accepted by the wait")
 
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.conflicted", "c1", h.clock.Now()))
+	h.observe(humanEvent("github.pr_conflicted", "c1", h.clock.Now()))
 	h.idle()
 	require.Equal(t, 1, h.state("i").NodeRuns["wait"], "one finished number: the conflict")
 	require.Equal(t, []string{"c1"}, h.state("i").Consumed)
 	require.Equal(t, 1, h.state("i").NodeRuns["fix"])
 
 	h.clock.Advance(time.Second)
-	h.observe(humanEvent("pr.merged", "m1", h.clock.Now()))
+	h.observe(humanEvent("github.pr_merged", "m1", h.clock.Now()))
 	inst = h.wait("i")
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 }

@@ -152,7 +152,7 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 	return t
 }
 
-const interruptForm = "interrupt: {event: [{type: issue.closed, match: {author: humans}}]}"
+const interruptForm = "interrupt: {event: [{type: github.issue_closed, match: {author: humans}}]}"
 
 // interrupt reads interrupt.event: a non-empty list of {type, match} with
 // unique types and literal match values.

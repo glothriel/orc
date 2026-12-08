@@ -227,12 +227,12 @@ func TestWaitExecute(t *testing.T) {
 	passThrough(d)
 	ev := mocks.NewMockEvaluator(ctrl)
 	events := []any{
-		map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "{{input.pr}}"}},
-		map[string]any{"type": "pr.closed"},
+		map[string]any{"type": "github.pr_merged", "match": map[string]any{"pr": "{{input.pr}}"}},
+		map[string]any{"type": "github.pr_closed"},
 	}
 	ev.EXPECT().Render(gomock.Any(), gomock.Any(), events).Return([]any{
-		map[string]any{"type": "pr.merged", "match": map[string]any{"pr": "org/a#1"}},
-		map[string]any{"type": "pr.closed"},
+		map[string]any{"type": "github.pr_merged", "match": map[string]any{"pr": "org/a#1"}},
+		map[string]any{"type": "github.pr_closed"},
 	}, nil)
 	ev.EXPECT().Render(gomock.Any(), gomock.Any(), "2d").Return("2d", nil)
 	waiter := mocks.NewMockEventWaiter(ctrl)
@@ -240,23 +240,23 @@ func TestWaitExecute(t *testing.T) {
 	since := started.Add(-time.Minute)
 	waiter.EXPECT().Wait(gomock.Any(), d, core.WaitRequest{
 		SubscriptionID: "i/w/2", WorkflowRunID: "i", Node: "w", Number: 2, Prefix: "w#2",
-		Events: []core.EventFilter{{Type: "pr.merged", Match: map[string]any{"pr": "org/a#1"}}, {Type: "pr.closed"}},
+		Events: []core.EventFilter{{Type: "github.pr_merged", Match: map[string]any{"pr": "org/a#1"}}, {Type: "github.pr_closed"}},
 		Since:  since, Exclude: []string{"k1"}, Timeout: 48 * time.Hour,
-	}).Return(core.WaitResult{Event: core.Event{Type: "pr.closed", Data: map[string]any{"pr": "org/a#1"}}}, nil)
+	}).Return(core.WaitResult{Event: core.Event{Type: "github.pr_closed", Data: map[string]any{"pr": "org/a#1"}}}, nil)
 	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Number: 2, Prefix: "w#2", StartedAt: started,
 		EventsSince: since, Consumed: []string{"k1"}, Durable: d, Eval: ev, Events: waiter}
 	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": events, "timeout": "2d"}))
 	require.NoError(t, err)
-	require.Equal(t, "pr.closed", out.Port)
-	require.Equal(t, "pr.closed", out.Event.Type)
+	require.Equal(t, "github.pr_closed", out.Port)
+	require.Equal(t, "github.pr_closed", out.Event.Type)
 	require.Equal(t, map[string]any{"pr": "org/a#1"}, out.Output["data"])
 	require.True(t, out.Waited, "it subscribed: the node's next window starts at its end")
 
-	ev.EXPECT().Render(gomock.Any(), gomock.Any(), events).Return([]any{map[string]any{"type": "pr.closed"}}, nil)
-	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).Return(core.WaitResult{Event: core.Event{Type: "pr.closed"}, FromPending: true}, nil)
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), events).Return([]any{map[string]any{"type": "github.pr_closed"}}, nil)
+	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).Return(core.WaitResult{Event: core.Event{Type: "github.pr_closed"}, FromPending: true}, nil)
 	out, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": events}))
 	require.NoError(t, err)
-	require.Equal(t, "pr.closed", out.Port)
+	require.Equal(t, "github.pr_closed", out.Port)
 	require.False(t, out.Waited, "a pending event: the wait looked at no new event, the window stays")
 
 	ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("bad template"))
