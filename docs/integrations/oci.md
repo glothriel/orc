@@ -1,6 +1,6 @@
 # OCI registries (ACR, Docker Hub) through a proxy
 
-A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../configuration.md#proxies) of the control plane (CP) fetches a bearer token with the `oci.token` function and adds it to each request; the sandbox reaches the proxy on a fixed port, and its container runtime is told to use that address as a mirror with a `hosts.toml`.
+A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../configuration.md#proxies) of the control plane (CP) fetches a bearer token with the `oci.token` function and adds it to each request; the sandbox reaches the proxy on a fixed port, and its container runtime is told to use that address as a mirror with a static `hosts.toml`.
 
 ## 1. Enable the plugin
 
@@ -59,25 +59,38 @@ sandbox:
   proxies:
     - name: acr
       port: 5001
+      token: none
       env: |
         return {};
 ```
+
+`token: none` lets the proxy's gateway accept the container runtime's requests, which carry no token (it cannot send one from a static `hosts.toml`). Without it the gateway answers `401` to a request without a granted token. It needs `driver: firecracker`. The request is attributed to the sandbox's only current grant (with several grants, to an access with no job and no push rights); `Authorization` and `X-Api-Key` are still stripped before forwarding.
 
 Without `port` the gateway port is automatic and differs per proxy and per edge setup.
 
 ## 4. `hosts.toml` in the sandbox
 
-The sandbox's base image cannot ship this file (the host and port belong to your deployment). Put it in your own image, `FROM` the [`sandbox` image](../setup/sandboxes.md), at `/etc/containerd/certs.d/<registry host>/hosts.toml`:
+The sandbox's base image cannot ship this file (the host and port belong to your deployment). Put it in your own image, `FROM` the [`sandbox` image](../setup/sandboxes.md), at `/etc/docker/certs.d/<registry host>/hosts.toml`:
 
 ```toml
-# /etc/containerd/certs.d/acme.azurecr.io/hosts.toml
+# /etc/docker/certs.d/acme.azurecr.io/hosts.toml
 server = "https://acme.azurecr.io"
 
 [host."http://127.0.0.1:5001"]
   capabilities = ["pull", "resolve"]
 ```
 
-`127.0.0.1:5001` is the proxy of step 3 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. For Docker Hub the directory is `docker.io` and the `server` is `https://registry-1.docker.io`.
+`127.0.0.1:5001` is the proxy of step 3 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. The file has no header and no credential.
+
+**Docker Hub** (proxy `dockerhub` of step 2, `port: 5002`, `token: none` in `sandbox.proxies`):
+
+```toml
+# /etc/docker/certs.d/docker.io/hosts.toml
+server = "https://registry-1.docker.io"
+
+[host."http://127.0.0.1:5002"]
+  capabilities = ["pull", "resolve"]
+```
 
 ## The fallback pitfall
 
@@ -85,6 +98,6 @@ When the mirror in `hosts.toml` fails, containerd falls back to `server`, the re
 
 - Look at the CP: a `502` naming the proxy means the `prepare` script threw (an unset `secret`, a failing store, a realm that refused the credentials).
 - A `refuse` of the script is a `403` on the mirror, which also ends in the fallback.
-- Check that the proxy is in the edge's `sandbox.proxies`, that its `port` matches the `hosts.toml`, and that the directory under `certs.d` is the exact registry host as it appears in the image name.
+- Check that the proxy is in the edge's `sandbox.proxies`, that its `port` matches the `hosts.toml`, and that the proxy has `token: none`, that the directory under `certs.d` is the exact registry host as it appears in the image name.
 
 No registry credential is ever in the sandbox, so the fallback can never succeed: any `401` from the registry means the mirror path failed first.
