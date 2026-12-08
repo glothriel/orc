@@ -55,9 +55,6 @@ type PluginDeps struct {
 	Logger        *slog.Logger
 	Manifests     core.CentralManifests
 	ParseManifest nodes.ManifestParser
-	// PushGuard reports whether the CP may delete a branch. It is a closure
-	// filled once the egress is built.
-	PushGuard func(repo, branch string) bool
 }
 
 // Contribution is everything a plugin adds.
@@ -71,7 +68,10 @@ type Contribution struct {
 	Linkers   []core.SubjectLinker
 	// EgressKinds are keyed by kind, which starts with "<name>:".
 	EgressKinds map[string]EgressKind
-	GitHost     *GitHost
+	// ScriptFunctions are the functions proxy scripts call, keyed by
+	// "<name>.<function>" (github.token).
+	ScriptFunctions map[string]cp.ScriptFunc
+	GitHost         *GitHost
 	// HasGitHost is set by Offline when Build contributes a GitHost, which
 	// Offline cannot build without clients.
 	HasGitHost bool

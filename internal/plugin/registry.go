@@ -81,6 +81,11 @@ func Check(name string, c Contribution) (Contribution, error) {
 			return c, fmt.Errorf("plugin %q: egress kind %q must start with %q", name, k, name+":")
 		}
 	}
+	for k := range c.ScriptFunctions {
+		if !strings.HasPrefix(k, name+".") {
+			return c, fmt.Errorf("plugin %q: script function %q must start with %q", name, k, name+".")
+		}
+	}
 	for _, e := range c.UI {
 		if e.System != name {
 			return c, fmt.Errorf("plugin %q: ui system %q must equal the plugin name", name, e.System)

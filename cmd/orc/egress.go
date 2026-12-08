@@ -53,12 +53,6 @@ func (e egressConfig) pluginOptions(section string) (plugin.Decoder, error) {
 	return yamlDecoder{label: section, node: m}, nil
 }
 
-// gitEntry is a resolved egress entry of kind git: what a push may update.
-type gitEntry struct {
-	repos        []string
-	pushBranches []string
-}
-
 // pluginsWithGitHost returns the names of the plugins with a git host.
 func pluginsWithGitHost(built map[string]plugin.Contribution) []string {
 	var names []string
@@ -100,8 +94,7 @@ func listOrNone(names []string) string {
 }
 
 // egressUpstreams builds the upstreams of the egress section; nil when
-// the section is empty. It records the resolved git entries in ints for
-// the push guard.
+// the section is empty.
 func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, error) {
 	if len(cfg.Egress) == 0 {
 		return nil, nil //nolint:nilnil // no egress configured
@@ -137,12 +130,11 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 			ups[name] = cp.HTTPUpstream{Base: base, Header: e.Header, Prefix: e.Prefix, Headers: e.Headers,
 				Credential: func(context.Context) (string, error) { return v, nil }}
 		case "git":
-			up, entry, err := gitUpstream(section, e, ints.built)
+			up, err := gitUpstream(section, e, ints.built)
 			if err != nil {
 				return nil, err
 			}
 			ups[name] = up
-			ints.gitEntries = append(ints.gitEntries, entry)
 		default:
 			build, ok := kinds[e.Kind]
 			if !ok {
@@ -163,13 +155,13 @@ func egressUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, 
 	return ups, nil
 }
 
-func gitUpstream(section string, e egressConfig, built map[string]plugin.Contribution) (cp.Upstream, gitEntry, error) {
+func gitUpstream(section string, e egressConfig, built map[string]plugin.Contribution) (cp.Upstream, error) {
 	if e.Header != "" || e.Prefix != "" || e.ValueEnv != "" || len(e.Headers) > 0 {
-		return nil, gitEntry{}, fmt.Errorf("config: %s: kind git takes its credentials from the git host (no header, prefix, value_env, headers)", section)
+		return nil, fmt.Errorf("config: %s: kind git takes its credentials from the git host (no header, prefix, value_env, headers)", section)
 	}
 	host, err := selectGitHost(built, e.GitHost)
 	if err != nil {
-		return nil, gitEntry{}, fmt.Errorf("config: %s: %w", section, err)
+		return nil, fmt.Errorf("config: %s: %w", section, err)
 	}
 	raw := e.URL
 	if raw == "" {
@@ -177,23 +169,22 @@ func gitUpstream(section string, e egressConfig, built map[string]plugin.Contrib
 	}
 	base, err := parseEgressURL(section, raw)
 	if err != nil {
-		return nil, gitEntry{}, err
+		return nil, err
 	}
 	repos := e.Repos
 	if len(repos) == 0 {
 		repos = host.Repos
 	}
 	if len(repos) == 0 {
-		return nil, gitEntry{}, fmt.Errorf("config: %s: no repositories (repos, or the repos of the git host)", section)
+		return nil, fmt.Errorf("config: %s: no repositories (repos, or the repos of the git host)", section)
 	}
 	if err := checkRepoPatterns(repos); err != nil {
-		return nil, gitEntry{}, fmt.Errorf("config: %s.repos: %w", section, err)
+		return nil, fmt.Errorf("config: %s.repos: %w", section, err)
 	}
 	if err := cp.CheckPushBranches(e.PushBranches); err != nil {
-		return nil, gitEntry{}, fmt.Errorf("config: %s.push_branches: %w", section, err)
+		return nil, fmt.Errorf("config: %s.push_branches: %w", section, err)
 	}
-	return cp.GitUpstream{Base: base, Token: host.Token, Repos: repos, PushBranches: e.PushBranches},
-		gitEntry{repos: repos, pushBranches: e.PushBranches}, nil
+	return cp.GitUpstream{Base: base, Token: host.Token, Repos: repos, PushBranches: e.PushBranches}, nil
 }
 
 func parseEgressURL(section, raw string) (*url.URL, error) {
@@ -219,16 +210,4 @@ func joinOr(l []string) string {
 		return strings.Join(l, "")
 	}
 	return strings.Join(l[:len(l)-1], ", ") + " or " + l[len(l)-1]
-}
-
-// pushGuard decides which branches the CP may delete: those a resolved git
-// entry of the egress section allows to push (its repos and push_branches).
-// A branch is allowed if any entry allows it.
-func (i *integrations) pushGuard(repo, branch string) bool {
-	for _, e := range i.gitEntries {
-		if cp.PushAllowed(e.repos, e.pushBranches, repo, branch) {
-			return true
-		}
-	}
-	return false
 }

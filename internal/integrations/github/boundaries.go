@@ -94,7 +94,7 @@ func (cl *Closers) Close(ctx context.Context, repo string, number int, comment, 
 	return cl.c.do(ctx, http.MethodPatch, path, body, nil)
 }
 
-// Branches deletes branches of repositories the CP allows to push.
+// Branches deletes the branches plugins.github.delete_branches allows.
 type Branches struct {
 	c       *Client
 	allowed func(repo, branch string) bool
@@ -111,7 +111,7 @@ func NewBranches(c *Client, allowed func(repo, branch string) bool) *Branches {
 // exist (404, or 422 "Reference does not exist") is left as it is.
 func (b *Branches) Delete(ctx context.Context, repo, branch string) error {
 	if b.allowed == nil || !b.allowed(repo, branch) {
-		return fmt.Errorf("%w: branch %s of %s is not among the CP's push branches", core.ErrInvalidInput, branch, repo)
+		return fmt.Errorf("%w: branch %s of %s is not among plugins.github.delete_branches", core.ErrInvalidInput, branch, repo)
 	}
 	segs := strings.Split(branch, "/")
 	for i, s := range segs {

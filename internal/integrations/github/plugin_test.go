@@ -32,6 +32,8 @@ func TestPluginContract(t *testing.T) {
 	require.Equal(t, []string{"org/api"}, built.GitHost.Repos)
 	require.Contains(t, built.EgressKinds, "github:actions")
 	require.Contains(t, built.NodeTypes, "github.pr")
+	require.Contains(t, built.ScriptFunctions, "github.token")
+	require.Empty(t, github.Plugin().Offline().ScriptFunctions)
 	require.True(t, github.Plugin().Offline().HasGitHost)
 }
 
@@ -53,6 +55,9 @@ func TestPluginConfigErrors(t *testing.T) {
 		{"app id not numeric", "{app_id_env: ORC_TEST_SET, private_key_env: ORC_TEST_SET, repos: [o/r]}", "plugins.github.app_id_env (ORC_TEST_SET)"},
 		{"bad repo", `{token_env: ORC_TEST_SET, repos: ["*/x"]}`, `plugins.github.repos: repository "*/x"`},
 		{"permission", "{token_env: ORC_TEST_SET, trusted: {permission: owner}}", `plugins.github.trusted.permission: "owner"`},
+		{"delete branch bare star", "{token_env: ORC_TEST_SET, delete_branches: ['*']}", "plugins.github.delete_branches"},
+		{"delete branch no slash", "{token_env: ORC_TEST_SET, delete_branches: ['orc*']}", "plugins.github.delete_branches"},
+		{"delete branch empty", "{token_env: ORC_TEST_SET, delete_branches: ['']}", "plugins.github.delete_branches"},
 		{"unknown key", "{token_env: ORC_TEST_SET, nope: 1}", "nope"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -136,4 +141,14 @@ func TestEdgeCapabilities(t *testing.T) {
 	caps := ep.Capabilities(nil)
 	require.Len(t, caps, 1)
 	require.Equal(t, "github.ci-logs", caps[0].Name())
+}
+
+func TestTokenFunction(t *testing.T) {
+	t.Setenv("GH_TOK", "secret-pat")
+	e := newEnv(t)
+	c, err := github.Plugin().Build(plugin.PluginDeps{Clock: e.clock}, yamlDecoder("{api_url: "+e.gh.Server().URL+", token_env: GH_TOK, repos: [org/api]}"))
+	require.NoError(t, err)
+	got, err := c.ScriptFunctions["github.token"](context.Background(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "secret-pat", got)
 }
