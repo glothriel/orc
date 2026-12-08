@@ -5,6 +5,7 @@ import type { Attention, WorkflowRunDetail, NodeRun } from '../api'
 import { attentionOf, blockedWhy, currentRun, isFailed, nodeAt, ownFailure, recoveredIn } from '../attention'
 import { Filters, Link, LinkIcon, Since } from '../components'
 import { workflowRunPath } from '../router'
+import { exhaustedBudgets } from '../budgets'
 
 function Row({ label, children }: { label?: string; children: ReactNode }) {
   return (
@@ -55,6 +56,47 @@ function lastError(runs: NodeRun[], skip: string): NodeRun | undefined {
     if (!last || r.started_at >= last.started_at) last = r
   }
   return last
+}
+
+// WaitBlock says in plain words what the run waits on, with its link; the raw filters sit in a disclosure.
+function WaitBlock({ a }: { a: Attention }) {
+  return (
+    <>
+      <div className="wait-on">
+        <span className="wait-icon">⏳</span>
+        <span>
+          {a.waiting_on ? <>Waiting for {a.waiting_on.text}</> : <>Waiting for an event</>}
+        </span>
+        {a.waiting_on?.link && (
+          <a className="wait-link" href={a.waiting_on.link.url} target="_blank" rel="noreferrer">
+            <LinkIcon link={a.waiting_on.link} /> Open {a.waiting_on.link.label} ↗
+          </a>
+        )}
+      </div>
+      {a.waiting_for?.length ? (
+        <details className="raw">
+          <summary>details</summary>
+          <Filters list={a.waiting_for} />
+        </details>
+      ) : null}
+    </>
+  )
+}
+
+function BudgetWarning({ detail }: { detail: WorkflowRunDetail }) {
+  const ex = exhaustedBudgets(detail)
+  if (ex.length === 0) return null
+  return (
+    <div className="budget-warning">
+      ⚠ Budget spent:{' '}
+      {ex.map((b) => (
+        <b key={b.name}>
+          {b.name} {b.used}/{b.max}{' '}
+        </b>
+      ))}
+      — the workflow run left through the <code>exhausted</code> port.
+    </div>
+  )
 }
 
 export function Banner({ detail }: { detail: WorkflowRunDetail }) {
@@ -115,9 +157,7 @@ export function Banner({ detail }: { detail: WorkflowRunDetail }) {
           <Row label="node">
             <NodeAt a={a} run={run} /> since <Since at={a.since} />
           </Row>
-          <Row label="waiting for">
-            <Filters list={a.waiting_for} />
-          </Row>
+          <WaitBlock a={a} />
         </section>
       )
     case 'blocked': {
@@ -143,21 +183,8 @@ export function Banner({ detail }: { detail: WorkflowRunDetail }) {
           <Row label="since">
             <Since at={a.since} />
           </Row>
-          <Row label="unblocks when">
-            <Filters list={a.waiting_for} />
-          </Row>
-          {inst.links?.length ? (
-            <Row label="act on">
-              {inst.links.map((l) => (
-                <span key={l.url} className="act">
-                  <LinkIcon link={l} />
-                  <a href={l.url} target="_blank" rel="noreferrer">
-                    {l.label || l.url}
-                  </a>
-                </span>
-              ))}
-            </Row>
-          ) : null}
+          <WaitBlock a={a} />
+          <BudgetWarning detail={detail} />
         </section>
       )
     }
