@@ -127,6 +127,40 @@ func TestTokenRequestAndCache(t *testing.T) {
 	}
 }
 
+func TestConcurrentFetchesShareOne(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		<-release
+		_, _ = w.Write([]byte(`{"token":"T","expires_in":300}`))
+	}))
+	defer srv.Close()
+	tk := newTokens(&fakeClock{t: time.Unix(1000, 0)}, nil)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got, err := call(t, tk, args(srv.URL, "/v2/lib/app/blobs/sha256:x"))
+			if err != nil || got != "T" {
+				t.Errorf("got %v, %v", got, err)
+			}
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Errorf("calls = %d, want 1", calls)
+	}
+}
+
 func TestAccessTokenAndDefaultLifetime(t *testing.T) {
 	r := newRealm(`{"access_token":"A"}`)
 	defer r.Close()

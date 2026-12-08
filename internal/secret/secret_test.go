@@ -135,8 +135,31 @@ func TestTTLAndNoStale(t *testing.T) {
 	s.mu.Lock()
 	s.err = nil
 	s.mu.Unlock()
+	clock.Advance(secret.FailureTTL)
 	if v, err := r.Resolve(ctx, "op:k"); err != nil || v != "b-k" {
 		t.Fatal(v, err)
+	}
+}
+
+func TestFailureRemembered(t *testing.T) {
+	r, clock := newResolver()
+	s := &fakeStore{err: errors.New("down")}
+	r.Register("op", s, time.Minute)
+	ctx := context.Background()
+	for range 3 {
+		if _, err := r.Resolve(ctx, "op:k"); err == nil || !strings.Contains(err.Error(), "down") {
+			t.Fatal(err)
+		}
+	}
+	if n := s.calls.Load(); n != 1 {
+		t.Fatalf("store called %d times within the failure TTL", n)
+	}
+	clock.Advance(secret.FailureTTL)
+	if _, err := r.Resolve(ctx, "op:k"); err == nil {
+		t.Fatal("want error")
+	}
+	if n := s.calls.Load(); n != 2 {
+		t.Fatalf("store called %d times after the failure TTL", n)
 	}
 }
 

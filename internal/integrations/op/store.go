@@ -5,9 +5,14 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	onepassword "github.com/1password/onepassword-sdk-go"
 )
+
+// createTimeout bounds the creation of the client, so a hanging SDK
+// initialisation cannot block every later resolve.
+const createTimeout = 30 * time.Second
 
 // Client is the part of the 1Password SDK client the store uses.
 type Client interface {
@@ -74,7 +79,9 @@ func (s *Store) get(ctx context.Context) (Client, error) {
 // create runs detached from any caller's context, so that one caller giving
 // up does not fail the creation the others wait for.
 func (s *Store) create(p *creation) {
-	p.client, p.err = s.newClient(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), createTimeout)
+	defer cancel()
+	p.client, p.err = s.newClient(ctx)
 	s.mu.Lock()
 	if p.err == nil {
 		s.client = p.client
