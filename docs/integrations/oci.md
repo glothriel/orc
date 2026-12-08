@@ -1,0 +1,90 @@
+# OCI registries (ACR, Docker Hub) through a proxy
+
+A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../configuration.md#proxies) of the control plane (CP) fetches a bearer token with the `oci.token` function and adds it to each request; the sandbox reaches the proxy on a fixed port, and its container runtime is told to use that address as a mirror with a `hosts.toml`.
+
+## 1. Enable the plugin
+
+```yaml
+plugins:
+  oci: {}
+```
+
+`oci` has no keys. It contributes `oci.token({realm, service, path, username, password})`; the details (scope, cache, errors) are in [configuration](../configuration.md#oci-registries-through-a-proxy).
+
+## 2. The proxy on the CP
+
+The registry answers an unauthenticated request with `401` and a `WWW-Authenticate: Bearer realm="...",service="..."` header; the realm and service are what `oci.token` needs. A token realm takes Basic credentials and returns a token for one repository. The script gets the token for the path of each request, so a pull of another repository gets its own token.
+
+**Azure Container Registry** (token realm `https://<name>.azurecr.io/oauth2/token`, a service principal or a repository token as the credentials):
+
+```yaml
+proxies:
+  acr:
+    url: https://acme.azurecr.io
+    prepare: |
+      req.headers["Authorization"] = "Bearer " + oci.token({
+        realm: "https://acme.azurecr.io/oauth2/token",
+        service: "acme.azurecr.io",
+        path: req.path,
+        username: secret("env:ACR_USER"),
+        password: secret("op:ci/acr/password"),
+      });
+```
+
+**Docker Hub** (realm `https://auth.docker.io/token`, service `registry.docker.io`, upstream `https://registry-1.docker.io`; a username and an access token raise the pull limits):
+
+```yaml
+proxies:
+  dockerhub:
+    url: https://registry-1.docker.io
+    prepare: |
+      req.headers["Authorization"] = "Bearer " + oci.token({
+        realm: "https://auth.docker.io/token",
+        service: "registry.docker.io",
+        path: req.path,
+        username: secret("env:DOCKERHUB_USER"),
+        password: secret("env:DOCKERHUB_TOKEN"),
+      });
+```
+
+Refuse what the sandbox must not read, as for any proxy: `if (req.method !== "GET" && req.method !== "HEAD") refuse(req.method);`.
+
+## 3. A fixed port on the edge
+
+The `hosts.toml` below names the proxy's address, so the port must not change between sandboxes. Fix it with `port` (firecracker driver only; 1024 to 65535, unique):
+
+```yaml
+sandbox:
+  driver: firecracker
+  proxies:
+    - name: acr
+      port: 5001
+      env: |
+        return {};
+```
+
+Without `port` the gateway port is automatic and differs per proxy and per edge setup.
+
+## 4. `hosts.toml` in the sandbox
+
+The sandbox's base image cannot ship this file (the host and port belong to your deployment). Put it in your own image, `FROM` the [`sandbox` image](../setup/sandboxes.md), at `/etc/containerd/certs.d/<registry host>/hosts.toml`:
+
+```toml
+# /etc/containerd/certs.d/acme.azurecr.io/hosts.toml
+server = "https://acme.azurecr.io"
+
+[host."http://127.0.0.1:5001"]
+  capabilities = ["pull", "resolve"]
+```
+
+`127.0.0.1:5001` is the proxy of step 3 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. For Docker Hub the directory is `docker.io` and the `server` is `https://registry-1.docker.io`.
+
+## The fallback pitfall
+
+When the mirror in `hosts.toml` fails, containerd falls back to `server`, the registry itself, which the sandbox cannot authenticate to. The error you then see is the registry's `401 Unauthorized` (or a network error if the sandbox has no route), not the mirror's. When a pull fails with `401` for a repository the proxy should serve:
+
+- Look at the CP: a `502` naming the proxy means the `prepare` script threw (an unset `secret`, a failing store, a realm that refused the credentials).
+- A `refuse` of the script is a `403` on the mirror, which also ends in the fallback.
+- Check that the proxy is in the edge's `sandbox.proxies`, that its `port` matches the `hosts.toml`, and that the directory under `certs.d` is the exact registry host as it appears in the image name.
+
+No registry credential is ever in the sandbox, so the fallback can never succeed: any `401` from the registry means the mirror path failed first.

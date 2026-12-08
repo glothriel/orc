@@ -4,22 +4,22 @@ Agents run on edges, usually in a sandbox. The edge does not hold provider API k
 
 ## 1. Add the key to the CP
 
-Export the key where the CP runs, then add a proxy whose `prepare` script reads it with `secret`:
+Export the key where the CP runs (or keep it in a store, see [secrets](secrets.md)), then add a proxy whose `prepare` script reads it with `secret`:
 
 ```yaml
 proxies:
   anthropic:
     url: https://api.anthropic.com
     prepare: |
-      req.headers["x-api-key"] = secret("ANTHROPIC_API_KEY");
+      req.headers["x-api-key"] = secret("env:ANTHROPIC_API_KEY");
       req.headers["anthropic-version"] = "2023-06-01";
   openai:
     url: https://api.openai.com
     prepare: |
-      req.headers["Authorization"] = "Bearer " + secret("OPENAI_API_KEY");
+      req.headers["Authorization"] = "Bearer " + secret("env:OPENAI_API_KEY");
 ```
 
-`url` is the provider's absolute base URL. `secret(name)` is the CP's environment variable `name`; an unset one fails the request with 502. What else a script sees: [configuration](../configuration.md#proxies). The proxy name (`anthropic`, `openai`) is what the edge's `sandbox.proxies` refers to; it can be anything.
+`url` is the provider's absolute base URL. `secret(ref)` is the value of a [ref](../configuration.md#secret-refs): `env:NAME` is the CP's environment variable; an unset one fails the request with 502. What else a script sees: [configuration](../configuration.md#proxies). The proxy name (`anthropic`, `openai`) is what the edge's `sandbox.proxies` refers to; it can be anything.
 
 ## 2. Allow it on the edge
 
@@ -44,7 +44,7 @@ proxies:
   anthropic:
     url: https://api.anthropic.com
     prepare: |
-      req.headers["Authorization"] = "Bearer " + secret("CLAUDE_CODE_OAUTH_TOKEN");
+      req.headers["Authorization"] = "Bearer " + secret("env:CLAUDE_CODE_OAUTH_TOKEN");
       const beta = (req.headers["anthropic-beta"] || "").split(",").map(f => f.trim()).filter(Boolean);
       if (!beta.includes("oauth-2025-04-20")) beta.push("oauth-2025-04-20");
       req.headers["anthropic-beta"] = beta.join(",");

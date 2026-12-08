@@ -23,18 +23,18 @@ build machine, your laptop, several edges).
   ```yaml
   # orc.yaml
   edges:
-    - { id: build1, token_env: ORC_EDGE_BUILD1_TOKEN }
+    - { id: build1, token: "env:ORC_EDGE_BUILD1_TOKEN" }
   ```
 
   ```yaml
   # edge.yaml
   id: build1
-  cp: { addr: "cp.internal:9090", token_env: ORC_EDGE_TOKEN }
+  cp: { addr: "cp.internal:9090", token: "env:ORC_EDGE_TOKEN" }
   ```
 
   The same random value goes into `ORC_EDGE_BUILD1_TOKEN` on the CP and
   `ORC_EDGE_TOKEN` on the edge (for example `head -c16 /dev/urandom | xxd -p`).
-  The CP refuses to start when a token variable is unset.
+  The CP resolves an edge's token when the edge connects, so an unset variable or an unreachable store refuses that edge, never the start; `edge.yaml` takes `env:` refs only.
 - Several edges: one `edges:` entry and one `id` each; each edge lists the
   repositories it serves in `repos`.
 - Start the CP first, then the edges; an edge reconnects with backoff (1 s to 30 s) when the CP restarts.

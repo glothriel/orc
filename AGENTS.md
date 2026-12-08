@@ -80,10 +80,20 @@ GitHub workflow run.
   (a model provider, GitHub, Jira), and the gateway of the same name in a
   sandbox (`sandbox.proxies`, with an `env` script). Not a service; the
   sandbox's own `orc` MCP service is the **tool server**, not a proxy.
-- **plugin**: a package that adds one integration (GitHub, Jira, Slack) to orc
+- **plugin**: a package that adds one integration (GitHub, Jira, Slack, 1Password, Bitwarden, OCI registries) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
-  linkers, script functions, a git host, edge capabilities and UI metadata, all
+  linkers, script functions, secret stores, a git host, edge capabilities and UI metadata, all
   carrying its name. Not a node type, not an agent and not an edge.
+- **ref**: `<store>:<key>`, the value of a config key or of `secret(...)` that
+  says where a secret is (`env:NAME`, `op:vault/item/field`, `bw:<secret id>`).
+  Never the secret itself, and not a git ref.
+- **secret store**: what a ref's `<store>` names: `env` (built in) or a plugin
+  that contributes a store (`op`, `bw`); the control plane resolves refs through
+  it lazily and caches values for `cache_ttl`. Not a vault or a workspace file.
+- **`op`, `bw`, `oci`**: the plugins for 1Password (`op:` refs), Bitwarden
+  Secrets Manager (`bw:` refs) and OCI registry tokens (`oci.token` in `prepare`
+  scripts). "1Password" and "Bitwarden" are display titles; the names are the
+  store prefixes.
 - **subject**: the thing a workflow run is about (an issue, a pull request, a
   Jira ticket). Not the repository.
 - **issue**: a GitHub issue or Jira ticket, the usual subject. Not a task.

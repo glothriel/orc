@@ -40,10 +40,10 @@ best: the agent pushes a branch and opens a pull request).
 listen: { http: "127.0.0.1:8080" }
 data_dir: ./data
 workflows_dir: ./workflows
-auth: { username: admin, password_env: ORC_UI_PASSWORD }
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
 plugins:
   github:
-    token_env: GITHUB_TOKEN
+    token: "env:GITHUB_TOKEN"
     repos: [YOUR-ORG/YOUR-REPO]
 ```
 
@@ -132,7 +132,7 @@ ORC_UI_PASSWORD=dev orc start hello --input repo=YOUR-ORG/YOUR-REPO \
 ## If it does not work
 
 - `environment variable ... is not set`: export the variable named by the
-  `*_env` key.
+  ref key (`env:NAME`).
 - The `agent` node run fails to start: `claude-agent-acp` is not on `PATH` (or give
   its path in `command`).
 - Clone or push fails: run `git ls-remote git@github.com:YOUR-ORG/YOUR-REPO.git`

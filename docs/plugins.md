@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin adds one integration to the control plane through `plugin.Plugin`. GitHub, Jira and Slack are the bundled plugins.
+A plugin adds one integration to the control plane through `plugin.Plugin`. GitHub, Jira, Slack, 1Password (`op`), Bitwarden (`bw`) and `oci` are the bundled plugins.
 
 ## Configuration
 
@@ -9,8 +9,8 @@ Plugins are configured under `plugins:` in `orc.yaml`, by plugin name. A plugin 
 ```yaml
 plugins:
   slack:
-    bot_token_env: SLACK_BOT_TOKEN
-    signing_secret_env: SLACK_SIGNING_SECRET
+    bot_token: "env:SLACK_BOT_TOKEN"
+    signing_secret: "env:SLACK_SIGNING_SECRET"
 ```
 
 - The keys of a plugin are decoded strictly: an unknown key is a config error.
@@ -24,7 +24,7 @@ A plugin implements `plugin.Plugin` (`internal/plugin`):
 - `Name()`: the plugin's name. Everything it contributes carries it: node types `<name>.*`, script functions `<name>.*`, subjects `<name>:*`, UI system `<name>`. The names `chat`, `git` and `repos` belong to core.
 - `Build(deps, cfg)`: builds the plugin from its config node and returns a `plugin.Contribution`: source and differ (together), poll interval, node types, subject linkers, script functions, a git host, UI metadata. `Contribution.ScriptFunctions` maps `<name>.<function>` to a `cp.ScriptFunc` that `prepare` scripts of the CP's `proxies` call as `<name>.<function>()` (the github plugin gives `github.token()`); each gets the request's context with a 30-second deadline. `Offline` contributes none.
 - `Offline()`: node types and UI metadata only, with no clients, for `orc validate` without a config.
-- `Check(cfg)`: decodes and statically checks the plugin's config with no environment and no clients; `orc validate --config` runs it for every configured plugin.
+- `Check(cfg, refs)`: decodes and statically checks the plugin's config and every ref key with the `secret.Checker` `refs`, with no environment and no clients; `orc validate --config` runs it for every configured plugin.
 - `GitFiles(deps, cfg)` (optional, `GitHostPlugin`): builds only the file reader of the git host, so validation does not need unrelated environment variables.
 
 Code outside a plugin never branches on a plugin's name. A missing hook is added to the interface.
