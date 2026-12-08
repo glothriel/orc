@@ -172,7 +172,7 @@ func testJobRunsAndReportsProgress(t *testing.T, tr transport) {
 	stop := e.start()
 	defer stop()
 	release := func() {}
-	e.ws.EXPECT().Acquire(gomock.Any(), "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}).
+	e.ws.EXPECT().Acquire(gomock.Any(), "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}).
 		Return(core.WorkspaceDir{Path: "/w"}, func() { release() }, nil)
 	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), core.WorkspaceDir{Path: "/w"}, gomock.Any()).
 		DoAndReturn(func(ctx context.Context, _ core.Job, _ core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
@@ -266,7 +266,7 @@ func testCancelAndErrors(t *testing.T, tr transport) {
 	e.send(core.Job{ID: "i/x/1", WorkflowRunID: "i", Kind: "unknown"})
 	require.Contains(t, e.cp.result(t).Result.Error, `no handler for job kind "unknown"`)
 
-	e.ws.EXPECT().Acquire(gomock.Any(), "i", gomock.Any()).Return(core.WorkspaceDir{}, nil, errors.New("no manifest"))
+	e.ws.EXPECT().Acquire(gomock.Any(), "i", "i", gomock.Any()).Return(core.WorkspaceDir{}, nil, errors.New("no manifest"))
 	e.send(core.Job{ID: "i/y/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}})
 	require.Contains(t, e.cp.result(t).Result.Error, "workspace: no manifest")
 

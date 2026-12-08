@@ -316,9 +316,9 @@ func (m *MockWorkspaces) EXPECT() *MockWorkspacesMockRecorder {
 }
 
 // Acquire mocks base method.
-func (m *MockWorkspaces) Acquire(ctx context.Context, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
+func (m *MockWorkspaces) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Acquire", ctx, workflowRunID, ref)
+	ret := m.ctrl.Call(m, "Acquire", ctx, sandboxRunID, workflowRunID, ref)
 	ret0, _ := ret[0].(core.WorkspaceDir)
 	ret1, _ := ret[1].(func())
 	ret2, _ := ret[2].(error)
@@ -326,9 +326,9 @@ func (m *MockWorkspaces) Acquire(ctx context.Context, workflowRunID string, ref 
 }
 
 // Acquire indicates an expected call of Acquire.
-func (mr *MockWorkspacesMockRecorder) Acquire(ctx, workflowRunID, ref any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) Acquire(ctx, sandboxRunID, workflowRunID, ref any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Acquire", reflect.TypeOf((*MockWorkspaces)(nil).Acquire), ctx, workflowRunID, ref)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Acquire", reflect.TypeOf((*MockWorkspaces)(nil).Acquire), ctx, sandboxRunID, workflowRunID, ref)
 }
 
 // Release mocks base method.

@@ -94,7 +94,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	sb, grant, err := jobGrant(ctx, a.sandboxes, job.WorkflowRunID, job.ID)
+	sb, grant, err := jobGrant(ctx, a.sandboxes, job.SandboxOwner(), job.ID)
 	if err != nil {
 		return failed(err)
 	}

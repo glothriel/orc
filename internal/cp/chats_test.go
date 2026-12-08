@@ -344,11 +344,15 @@ func TestRegistryOrphanSandboxes(t *testing.T) {
 	require.NoError(t, runs.Create(ctx, core.WorkflowRun{ID: "over", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
 	require.NoError(t, runs.Finish(ctx, "over", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
 
+	// a child on the sandbox of its finished parent keeps that sandbox
+	require.NoError(t, runs.Create(ctx, core.WorkflowRun{ID: "child", SandboxRunID: "shared", WorkflowName: "d", Status: core.WorkflowRunRunning, CreatedAt: t0}))
+
 	e := edges.Client()
 	require.NoError(t, e.Connect(ctx, core.EdgeInfo{ID: "laptop", Sandboxes: []string{
-		core.WorkflowRunSandboxID("live"), core.WorkflowRunSandboxID("over"), core.WorkflowRunSandboxID("unknown")}}))
+		core.WorkflowRunSandboxID("live"), core.WorkflowRunSandboxID("over"), core.WorkflowRunSandboxID("unknown"),
+		core.WorkflowRunSandboxID("shared"), core.WorkflowRunSandboxID("child")}}))
 	m := recvCP(t, e)
-	require.Equal(t, []string{core.WorkflowRunSandboxID("over"), core.WorkflowRunSandboxID("unknown")}, m.DestroySandboxes)
+	require.Equal(t, []string{core.WorkflowRunSandboxID("over"), core.WorkflowRunSandboxID("unknown"), core.WorkflowRunSandboxID("child")}, m.DestroySandboxes)
 
 	// no kept sandboxes: nothing is sent
 	e2 := edges.Client()

@@ -77,7 +77,7 @@ type JobHandler interface {
 // Workspaces allocates worktrees on an edge.
 type Workspaces interface {
 	// Acquire prepares the workspace and locks it until release is called.
-	Acquire(ctx context.Context, workflowRunID string, ref WorkspaceRef) (ws WorkspaceDir, release func(), err error)
+	Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref WorkspaceRef) (ws WorkspaceDir, release func(), err error)
 	Release(ctx context.Context, workflowRunID string) error
 }
 
