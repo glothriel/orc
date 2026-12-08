@@ -36,6 +36,8 @@ type Proxy struct {
 	Name string
 	// Env runs at each grant with url and token and returns a string map.
 	Env *script.Script
+	// Port is the fixed port of the gateway inside the sandbox; 0: automatic.
+	Port int
 }
 
 // ServiceDriver decorates a sandbox driver with the edge's services
@@ -80,9 +82,16 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 	}
 	proxies := make([]string, len(d.Proxies))
 	envs := make(map[string]*script.Script, len(d.Proxies))
+	var ports map[string]int
 	for i, p := range d.Proxies {
 		proxies[i] = p.Name
 		envs[p.Name] = p.Env
+		if p.Port != 0 {
+			if ports == nil {
+				ports = map[string]int{}
+			}
+			ports[p.Name] = p.Port
+		}
 	}
 	services := append(slices.Clone(proxies), slices.Sorted(maps.Keys(d.Local))...)
 	for _, svc := range spec.Services {
@@ -90,7 +99,7 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 			return nil, fmt.Errorf("sandbox %s: service %s is the edge's", spec.ID, svc)
 		}
 	}
-	inner, err := open(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(services), spec.Services...)})
+	inner, err := open(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(services), spec.Services...), Ports: ports})
 	if err != nil {
 		return nil, fmt.Errorf("sandbox %s: %w", spec.ID, err)
 	}
