@@ -100,9 +100,16 @@ func issueRef(key string) core.EntityRef {
 }
 
 // Webhook checks the path token and returns the issue of the delivery.
-func (s *Source) Webhook(_ context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
+func (s *Source) Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
 	got := http.Header(headers).Get(HookTokenHeader)
-	if s.cfg.WebhookToken == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.WebhookToken)) != 1 {
+	want := s.cfg.WebhookToken
+	if s.cfg.WebhookTokenFunc != nil {
+		var err error
+		if want, err = s.cfg.WebhookTokenFunc(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if want == "" || subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
 		return nil, fmt.Errorf("jira webhook token: %w", core.ErrUnauthorized)
 	}
 	var p struct {

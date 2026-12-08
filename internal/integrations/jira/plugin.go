@@ -1,8 +1,8 @@
 package jira
 
 import (
+	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -17,12 +17,13 @@ const DefaultPollInterval = 120 * time.Second
 
 // PluginConfig is the plugins.jira section of orc.yaml.
 type PluginConfig struct {
-	BaseURL         string `yaml:"base_url"`
-	EmailEnv        string `yaml:"email_env"`
-	TokenEnv        string `yaml:"token_env"`
-	BotAccountID    string `yaml:"bot_account_id"`
-	WebhookTokenEnv string `yaml:"webhook_token_env"`
-	JQL             string `yaml:"jql"`
+	BaseURL string `yaml:"base_url"`
+	// Email, Token and WebhookToken are secret refs, resolved at use.
+	Email        string `yaml:"email"`
+	Token        string `yaml:"token"`
+	BotAccountID string `yaml:"bot_account_id"`
+	WebhookToken string `yaml:"webhook_token"`
+	JQL          string `yaml:"jql"`
 	// PollInterval is a Go duration (default DefaultPollInterval).
 	PollInterval string `yaml:"poll_interval"`
 	// Projects maps a Jira project key to its allowed repositories.
@@ -55,6 +56,12 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 	if j.BaseURL == "" {
 		return j, 0, fmt.Errorf("config: plugins.jira.base_url is required")
 	}
+	if j.Email == "" {
+		return j, 0, fmt.Errorf("config: plugins.jira.email is required")
+	}
+	if j.Token == "" {
+		return j, 0, fmt.Errorf("config: plugins.jira.token is required")
+	}
 	poll := DefaultPollInterval
 	if j.PollInterval != "" {
 		var err error
@@ -73,9 +80,20 @@ func checkConfig(dec plugin.Decoder) (PluginConfig, time.Duration, error) {
 }
 
 // Check decodes and statically checks the config.
-func (jiraPlugin) Check(dec plugin.Decoder, _ *secret.Checker) error {
-	_, _, err := checkConfig(dec)
-	return err
+func (jiraPlugin) Check(dec plugin.Decoder, refs *secret.Checker) error {
+	j, _, err := checkConfig(dec)
+	if err != nil {
+		return err
+	}
+	for _, k := range []struct{ key, ref string }{{"email", j.Email}, {"token", j.Token}, {"webhook_token", j.WebhookToken}} {
+		if k.ref == "" {
+			continue
+		}
+		if err := refs.Check(k.ref); err != nil {
+			return fmt.Errorf("config: plugins.jira.%s: %w", k.key, err)
+		}
+	}
+	return nil
 }
 
 // GitFiles is nil: jira has no git host.
@@ -88,20 +106,31 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 	if err != nil {
 		return plugin.Contribution{}, err
 	}
-	email, err := env("email_env", j.EmailEnv, true)
-	if err != nil {
-		return plugin.Contribution{}, err
+	resolve := func(key, ref string) func(context.Context) (string, error) {
+		return func(ctx context.Context) (string, error) {
+			if deps.Secrets == nil {
+				return "", fmt.Errorf("jira %s: no secret resolver", key)
+			}
+			v, err := deps.Secrets.Resolve(ctx, ref)
+			if err != nil {
+				return "", fmt.Errorf("jira %s: %w", key, err)
+			}
+			return v, nil
+		}
 	}
-	token, err := env("token_env", j.TokenEnv, true)
-	if err != nil {
-		return plugin.Contribution{}, err
+	email, token := resolve("email", j.Email), resolve("token", j.Token)
+	c := NewClientFunc(j.BaseURL, func(ctx context.Context) (string, string, error) {
+		e, err := email(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		t, err := token(ctx)
+		return e, t, err
+	}, nil)
+	jcfg := Config{BaseURL: j.BaseURL, BotAccountID: j.BotAccountID, JQL: j.JQL}
+	if j.WebhookToken != "" {
+		jcfg.WebhookTokenFunc = resolve("webhook_token", j.WebhookToken)
 	}
-	hook, err := env("webhook_token_env", j.WebhookTokenEnv, false)
-	if err != nil {
-		return plugin.Contribution{}, err
-	}
-	c := NewClient(j.BaseURL, email, token, nil)
-	jcfg := Config{BaseURL: j.BaseURL, Email: email, Token: token, BotAccountID: j.BotAccountID, WebhookToken: hook, JQL: j.JQL}
 	return plugin.Contribution{
 		Source:       NewSource(c, jcfg, deps.Clock),
 		Differ:       NewDiffer(j.BotAccountID),
@@ -124,19 +153,4 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 			},
 		},
 	}, nil
-}
-
-// env reads the environment variable named by a plugins.jira key.
-func env(key, name string, required bool) (string, error) {
-	if name == "" {
-		if required {
-			return "", fmt.Errorf("config: plugins.jira.%s is required", key)
-		}
-		return "", nil
-	}
-	v := os.Getenv(name)
-	if v == "" {
-		return "", fmt.Errorf("config: plugins.jira.%s: environment variable %s is not set", key, name)
-	}
-	return v, nil
 }
