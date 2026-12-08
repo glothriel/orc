@@ -481,10 +481,6 @@ button.danger {
   color: var(--muted);
 }
 
-.workflow-run-chats summary {
-  cursor: pointer;
-}
-
 .tabs {
   display: flex;
   gap: 2px;
@@ -1031,4 +1027,8 @@ tr.needs-you .subject { font-weight: 700; }
 .budget-badge { font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); white-space: nowrap; }
 .budget-badge.full { border-color: var(--failed); color: var(--failed); background: var(--failed-bg); font-weight: 700; }
 
-
+.side-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.side-tabs button.on { background: var(--fg); color: var(--bg); }
+.run-chats h3:first-child { margin-top: 0; }
+.chat-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.chat-btn { white-space: nowrap; font-size: 12px; padding: 2px 8px; }
