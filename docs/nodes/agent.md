@@ -13,7 +13,19 @@ Runs one turn of a coding agent (over ACP) on an edge, in the workflow run's wor
 | `session` | string `continue(<agent node>)` | new session | no | continues the agent session of another agent node on the same edge |
 | `agent` | string | `claude` | no | which agent the edge starts |
 | `commit` | string | `<node>#<number>` | yes | message of the commit of the turn's changes |
+| `model` | string | none: the agent's default | yes | model the agent runs with; see [Model](#model) |
 | `capabilities` | mapping of name to mapping | none | yes | [capabilities](../capabilities/README.md) granted to the agent: each adds MCP tools to the `orc` tool server. Unknown names fail the node through `failed` |
+
+## Model
+
+`model` is set on every node run, also on a continued (`session: continue(...)`) or forked session, through the agent's ACP session config option of category `model`. Absent, or rendered empty, nothing is set and the agent keeps its default. If the agent advertises no `model` option, or the value is not one of its choices, the node fails through `failed` with an error naming the agent, the value and the available choices; there is no fallback. The names are the agent's own, and `orc validate` does not check them.
+
+```yaml
+review:
+  type: agent
+  model: "{{input.model}}"
+  prompt: "Review the change."
+```
 
 ## Ports
 

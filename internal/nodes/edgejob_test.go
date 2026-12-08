@@ -205,6 +205,7 @@ func TestAgentExecute(t *testing.T) {
 	require.Equal(t, "e1", params["edge"])
 	require.Equal(t, "codex", params["agent"])
 	require.Equal(t, "n#2", params["commit_message"])
+	require.NotContains(t, params, "model", "absent model adds nothing")
 	require.Equal(t, "object", params["result_schema"].(map[string]any)["type"])
 
 	// inline result schema, string prompt, default agent, failed job
@@ -213,7 +214,7 @@ func TestAgentExecute(t *testing.T) {
 			require.NoError(t, json.Unmarshal(req.Params, &params))
 			return core.JobResult{Status: core.JobFailed, Error: "no submit_result"}, nil
 		})
-	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}, "commit": "{{input.issue}}: work",
+	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}, "commit": "{{input.issue}}: work", "model": "m-{{input.issue}}",
 		"capabilities": map[string]any{"fake": map[string]any{"issue": "{{input.issue}}"}}})
 	out, err = nodes.NewAgent(fixedContract{}).Execute(ctx, execCtx(t, jobs), s)
 	require.NoError(t, err)
@@ -221,6 +222,7 @@ func TestAgentExecute(t *testing.T) {
 	require.Equal(t, "claude", params["agent"])
 	require.Equal(t, "Do ABC-1", params["prompt_parts"].(map[string]any)["node"])
 	require.Equal(t, "ABC-1: work", params["commit_message"], "commit is the rendered commit message")
+	require.Equal(t, "m-ABC-1", params["model"], "model is rendered")
 	require.Equal(t, map[string]any{"fake": map[string]any{"issue": "ABC-1"}}, params["capabilities"], "capabilities are rendered")
 
 	errorCases := []struct {
