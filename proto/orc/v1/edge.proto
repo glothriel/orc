@@ -45,6 +45,8 @@ message Register {
   repeated string sandboxes = 6;
   // names of the proxies the edge uses (sandbox.proxies)
   repeated string proxies = 7;
+  // names of the images the edge has (sandbox.firecracker.images and default)
+  repeated string images = 8;
 }
 
 // DestroySandboxes lists kept sandboxes whose workflow run is not running.
