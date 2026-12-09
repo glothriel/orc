@@ -70,24 +70,20 @@ dbos: { poll_interval: 1s }
 
 `proxies` maps a name to an outside service an edge's sandbox may reach through the CP; an edge's `sandbox.proxies` lists the names it uses. Each proxy has an absolute `url` and a `prepare` script: the body of a JavaScript function that runs on every request, sets the credentials and may refuse it.
 
-A plugin can provide a proxy under its own name: the jira plugin provides `jira`, which adds the Jira credentials and allows only the requests the `jira.read` and `jira.write` capabilities use. Listing it in an edge's `sandbox.proxies` exposes those requests, `PUT` on every issue included, to the sandbox without the tools' rules; see [Jira](integrations/jira.md#5-agents-capabilities-and-the-proxy).
+A plugin can provide a proxy under its own name: `anthropic` and `openai` (the model providers), `github` and `github-actions`, `jira` and `oci-<registry>`. A hand-written proxy cannot take a plugin's name: that is a config error on the CP and on the edge. A job reaches a proxy only through [`sandbox.egress`](workflows.md#sandbox-egress); a name that is neither a plugin's proxy nor in `proxies` fails `orc validate` and start. The jira plugin provides `jira`, which adds the Jira credentials and allows only the requests the `jira.read` and `jira.write` capabilities use. Listing it in an edge's `sandbox.proxies` exposes those requests, `PUT` on every issue included, to the sandbox without the tools' rules; see [Jira](integrations/jira.md#5-agents-capabilities-and-the-proxy).
 
 ```yaml
 proxies:
-  anthropic:
-    url: https://api.anthropic.com
+  mistral:
+    url: https://api.mistral.ai
     prepare: |
-      req.headers["x-api-key"] = secret("env:ANTHROPIC_API_KEY");
-  git:
+      // access.egress holds this proxy's sandbox.egress settings
+      req.headers["Authorization"] = "Bearer " + secret("env:MISTRAL_API_KEY");
+  repo-mirror:
     url: https://github.com
     prepare: |
-      // the push policy: see examples/sandbox/orc.yaml
+      if (!access.repos.includes("acme/api")) refuse("not for this workspace");
       req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());
-  github-actions:
-    url: https://api.github.com
-    prepare: |
-      if (req.method !== "GET" || !/^\/repos\/acme\/api\/actions\/(runs\/[0-9]+\/jobs|jobs\/[0-9]+\/logs)$/.test(req.path)) refuse(req.method + " " + req.path);
-      req.headers["Authorization"] = "Bearer " + github.token();
 ```
 
 | Key | Meaning |
@@ -100,7 +96,7 @@ What `prepare` sees:
 | Name | Meaning |
 |---|---|
 | `req` | The request: `method`, `path`, `query` (a map; a request that repeats a query parameter is refused), `headers` (a map whose keys are case-insensitive: read, set and delete a header in any spelling). `path` and `headers` can be set; the body is not visible and passes untouched. |
-| `access` | What the job's grant allows: `job` and `push`, a list of `{repo, branch}` the job may push to (agents and chats have an empty list, read only), and `gateways`, the names of the gateways the grant may use (`git`, `orc` for the tool server, and proxies). The CP does not enforce `gateways`; the edge's gateway does. |
+| `access` | What the job's grant allows: `job`; `push`, a list of `{repo, branch}` the job may push to (agents and chats have an empty list, read only); `repos`, the workspace's repositories (`owner/name`); and `egress`, the `sandbox.egress` settings of this proxy only (a hand-written proxy reads its settings from `access.egress`). The CP does not enforce the grant of other gateways; the edge's gateway does. |
 | `secret(ref)` | The value of a [ref](#secret-refs): `secret("env:ANTHROPIC_API_KEY")`, `secret("op:vault/item/field")`. A bare name, an unknown store or a failing store is an error. A script has no other access to the environment. |
 | `refuse(msg)` | Ends the request with 403 and the message. |
 | `git.pushRefs(req)` | The refs a git push (`git-receive-pack`) updates, read from the start of the body while it stays a stream. A compressed or malformed body, or more than 1000 ref updates, is refused. |
@@ -146,10 +142,6 @@ agents:
   claude: { command: claude-agent-acp, args: [], env: {}, sandbox: { egress: { anthropic: {} } } }
 sandbox:
   driver: host
-  proxies:
-    - name: anthropic
-      env: |
-        return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token };
   firecracker: { rootfs: ghcr.io/acme/orc-sandboxd:latest, vcpus: 2, memory_mib: 2048 }
 ```
 
@@ -225,7 +217,7 @@ Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds on
 
 **Orc reacts to its own comments**: `github.bot_login` or `jira.bot_account_id` is missing or wrong.
 
-**A push is refused (`refused: ...` from the git proxy)**: the `prepare` script of the proxy refuses it: the branch is not among the branches the script allows, the repository is not in its list, or the job's own access does not allow pushing that repository or branch (the workflow's `git.push` and `workspace` decide that). A push branch is `prefix/*`, never the default branch.
+**A push is refused (`refused: ...` from the `github` proxy)**: the repository is not in `plugins.github.repos` (nor the workspace's own), the branch is not one the grant names, or the job's own access does not allow pushing that repository or branch (the workflow's `git.push` and `workspace` decide that). A push branch is `prefix/*`, never the default branch.
 
 **A request answers 502 naming a proxy**: its `prepare` script threw, ran too long, read a `secret(...)` that is unset or whose store failed, or a function it called failed (for example `github.token()`). The message says which.
 
@@ -233,7 +225,7 @@ Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds on
 
 **`/dev/kvm` missing or permission denied** (firecracker driver): the host has no KVM (a VM without nested virtualization, a container) or the edge's user is not in the `kvm` group; `ls -l /dev/kvm`. Use `driver: host` where KVM is unavailable. If the edge fails pulling the rootfs or boot artifact, run `orc sandbox pull --config edge.yaml` and check the registry credentials in the docker config; a dev build needs `images/firecracker/build.sh` first.
 
-**A sandbox cannot reach a proxy**: the proxy is not in the edge's `sandbox.proxies`, or its `env` does not set the variables the client reads (an unknown proxy is an error when the edge connects). A model API answering 401 means the CP's key is wrong.
+**A sandbox cannot reach a proxy**: the job's `sandbox.egress` does not name it (the 403 names the missing entry), the proxy is a hand-written one that is not in the edge's `sandbox.proxies`, or its `env` does not set the variables the client reads (an unknown proxy is an error when the edge connects). A model API answering 401 means the CP's key is wrong.
 
 **`plugins.github.app_id needs plugins.github.repos`**: the installation is looked up through the first repository (or organization) of the list.
 

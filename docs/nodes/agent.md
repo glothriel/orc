@@ -15,6 +15,7 @@ Runs one turn of a coding agent (over ACP) on an edge, in the workflow run's wor
 | `commit` | string | `<node>#<number>` | yes | message of the commit of the turn's changes |
 | `model` | string | none: the agent's default | yes | model the agent runs with; see [Model](#model) |
 | `capabilities` | mapping of name to mapping | none | yes | [capabilities](../capabilities/README.md) granted to the agent: each adds MCP tools to the `orc` tool server. Unknown names fail the node through `failed` |
+| `sandbox` | mapping | none | no | `{ image, egress }`: `egress` adds to the agent's `sandbox.egress` of edge.yaml and the workflow's, see [sandbox egress](../workflows.md#sandbox-egress) |
 
 ## Model
 

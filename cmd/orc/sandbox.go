@@ -330,6 +330,7 @@ func sandboxCommand() *cli.Command {
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "config", Value: "edge.yaml"},
 				&cli.StringSliceFlag{Name: "egress", Usage: "proxy to grant the command (repeatable); default: all the edge's proxies"},
+				&cli.StringSliceFlag{Name: "repo", Usage: "repository (owner/name) the command works in, as the workspace's repositories of a job (repeatable); the git host proxy serves these"},
 				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
 			},
 			Action: sandboxRunAction,
@@ -389,7 +390,7 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	code, err := runInSandbox(ctx, driver, tunnel, proxies, grantAccess(granted), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	code, err := runInSandbox(ctx, driver, tunnel, proxies, grantAccess(granted, c.StringSlice("repo")), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
 	if err != nil {
 		return err
 	}
@@ -443,9 +444,10 @@ func grantedProxies(proxies []edge.Proxy, names []string) ([]string, error) {
 	return names, nil
 }
 
-// grantAccess is the access to the named gateways, the tool server included.
-func grantAccess(granted []string) core.SandboxAccess {
-	access := core.SandboxAccess{}
+// grantAccess is the access to the named gateways, the tool server included,
+// with repos as the workspace's repositories.
+func grantAccess(granted, repos []string) core.SandboxAccess {
+	access := core.SandboxAccess{Repos: repos}
 	for _, g := range granted {
 		if g == core.ToolServer {
 			access.Tools = true
