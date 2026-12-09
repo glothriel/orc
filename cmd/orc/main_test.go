@@ -67,7 +67,7 @@ func TestValidateWithConfig(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, errOut.String(), `unknown type "jira.comment"`, "integrations absent from the config are not registered")
 	full := filepath.Join(dir, "full.yaml")
-	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token: env:X}\n  jira: {base_url: x, email: env:E, token: env:T}\n"), 0o600))
+	require.NoError(t, os.WriteFile(full, []byte("workflows_dir: d\nplugins:\n  github: {token: env:X, repos: [o/r]}\n  jira: {base_url: x, email: env:E, token: env:T}\nproxies:\n  oci-hub: { url: 'https://o.example', prepare: 'req.path = req.path;' }\n  anthropic: { url: 'https://a.example', prepare: 'req.path = req.path;' }\n"), 0o600))
 	out.Reset()
 	errOut.Reset()
 	require.Equal(t, 0, run([]string{"orc", "validate", "--config", full, "../../internal/dsl/testdata/valid"}, &out, &errOut), errOut.String())
