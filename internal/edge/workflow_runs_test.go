@@ -233,7 +233,7 @@ func poolEnv(drv *sleepySandboxes, max int) (*edge.WorkflowRunSandboxes, *sysmem
 // useAsync takes a lease and a sandbox of the workflow run in the background;
 // states reports the states the job went through.
 func useAsync(ctx context.Context, p *edge.WorkflowRunSandboxes, run string, states chan<- string) (done chan error, end func()) {
-	jctx, end := p.BeginJob(ctx, run)
+	jctx, end := p.BeginJob(ctx, run, "")
 	jctx = core.WithSandboxState(jctx, func(s, _ string) { states <- run + ":" + s })
 	done = make(chan error, 1)
 	go func() {
@@ -269,7 +269,7 @@ func TestPoolSleepsAfterGraceAndWakes(t *testing.T) {
 	ctx := context.Background()
 	drv := &sleepySandboxes{}
 	p, clock := poolEnv(drv, 2)
-	jctx, end := p.BeginJob(ctx, "a")
+	jctx, end := p.BeginJob(ctx, "a", "")
 	_, err := p.Sandbox(jctx, "a")
 	require.NoError(t, err)
 	sb := drv.made[core.WorkflowRunSandboxID("a")]
@@ -342,7 +342,7 @@ func TestPoolCancelledJobLeavesQueue(t *testing.T) {
 	waitDone(t, doneA)
 
 	cctx, cancel := context.WithCancel(ctx)
-	jctx, endB := p.BeginJob(cctx, "b")
+	jctx, endB := p.BeginJob(cctx, "b", "")
 	defer endB()
 	errB := make(chan error, 1)
 	go func() { _, err := p.Sandbox(jctx, "b"); errB <- err }()
@@ -426,7 +426,7 @@ func TestPoolDeclinedWakeRetriesWithReason(t *testing.T) {
 	ctx := context.Background()
 	drv := &sleepySandboxes{}
 	p, clock := poolEnv(drv, 2)
-	jctx, end := p.BeginJob(ctx, "a")
+	jctx, end := p.BeginJob(ctx, "a", "")
 	_, err := p.Sandbox(jctx, "a")
 	require.NoError(t, err)
 	sb := drv.made[core.WorkflowRunSandboxID("a")]
@@ -439,7 +439,7 @@ func TestPoolDeclinedWakeRetriesWithReason(t *testing.T) {
 	sb.mu.Unlock()
 
 	reasons := make(chan string, 4)
-	jctx, end = p.BeginJob(ctx, "a")
+	jctx, end = p.BeginJob(ctx, "a", "")
 	defer end()
 	jctx = core.WithSandboxState(jctx, func(s, reason string) {
 		if reason != "" {
@@ -464,7 +464,7 @@ func TestPoolDeclinedWakeRetriesWithReason(t *testing.T) {
 func TestPoolDeclinedWakeIsCancelledWithItsJob(t *testing.T) {
 	drv := &sleepySandboxes{}
 	p, clock := poolEnv(drv, 2)
-	jctx, end := p.BeginJob(context.Background(), "a")
+	jctx, end := p.BeginJob(context.Background(), "a", "")
 	_, err := p.Sandbox(jctx, "a")
 	require.NoError(t, err)
 	sb := drv.made[core.WorkflowRunSandboxID("a")]
@@ -523,7 +523,7 @@ func TestCancelledJobKeepsSharedSandbox(t *testing.T) {
 	is := edge.NewWorkflowRunSandboxes(drv, edge.PoolConfig{Clock: sysmem.NewClock(time.Now())})
 
 	jobCtx, cancel := context.WithCancel(ctx)
-	jobCtx, end := is.BeginJob(jobCtx, "owner")
+	jobCtx, end := is.BeginJob(jobCtx, "owner", "")
 	exec, done, err := is.Exec(jobCtx, "owner", core.SandboxAccess{})
 	require.NoError(t, err)
 	errc := make(chan error, 1)
@@ -532,7 +532,7 @@ func TestCancelledJobKeepsSharedSandbox(t *testing.T) {
 		errc <- err
 	}()
 	// a sibling's job on the same sandbox, while the first runs
-	sibCtx, sibEnd := is.BeginJob(ctx, "owner")
+	sibCtx, sibEnd := is.BeginJob(ctx, "owner", "")
 	defer sibEnd()
 	sib, sibDone, err := is.Exec(sibCtx, "owner", core.SandboxAccess{})
 	require.NoError(t, err)

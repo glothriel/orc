@@ -36,7 +36,8 @@ Runs in the control plane: starts a child workflow run of another workflow for e
   - CPU and RAM of the sandbox are shared by all children, so `concurrency` bounds the load; there is no per-child limit;
   - shared failure: if the sandbox dies or is destroyed, every child on it is affected.
 - Use `own` (the default) for children that must not see each other. The sandbox lives until the owner ends, which happens after its children; a child's end removes only its own workspace.
-- Not accepted: `workspace`. `sandbox` must be `own` or `parent`, not a template.
+- Not accepted: `workspace`. `sandbox` must be `own` or `parent`, not a template. On `map` it stays a string; on other nodes it is a mapping (`sandbox: { image: ... }`).
+- Images ([sandbox image](../workflows.md#sandbox-image)): a child with `own` takes the parent's workflow-level image as its default and may override it. A child with `parent` cannot switch the shared sandbox: without `sandbox.image` it uses the sandbox's current image, and one that renders to another image fails naming both. `orc validate` rejects `sandbox: parent` when the child workflow names an image at workflow level or in any node.
 - `interrupted`: the map starts no more items and waits for all children, which are interrupted too and each end through their own route; a child that ends that way is a failed item. `terminate`: the children are terminated and count as failed items.
 
 ## Example

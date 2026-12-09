@@ -45,6 +45,8 @@ message Register {
   repeated string sandboxes = 6;
   // names of the proxies the edge uses (sandbox.proxies)
   repeated string proxies = 7;
+  // names of the images the edge has (sandbox.firecracker.images and default)
+  repeated string images = 8;
 }
 
 // DestroySandboxes lists kept sandboxes whose workflow run is not running.
@@ -120,6 +122,8 @@ message Job {
   int64 created_at_unix_nano = 7;
   // The sandbox owner; empty means workflow_run_id.
   string sandbox_run_id = 8;
+  // The sandbox image name; empty keeps the sandbox's current image.
+  string image = 9;
 }
 
 message Cancel {

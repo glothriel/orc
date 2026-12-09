@@ -43,6 +43,8 @@ type Config struct {
 	// Proxies are the names of the proxies the edge uses, sent in the
 	// registration.
 	Proxies []string
+	// Images are the image names the edge has, sent in the registration.
+	Images []string
 }
 
 // OrphanSandboxes destroys kept sandboxes by ID.
@@ -127,7 +129,7 @@ func nextBackoff(prev time.Duration, connected bool) time.Duration {
 
 // serve runs one connection; connected reports whether Connect succeeded.
 func (e *Edge) serve(ctx context.Context) (connected bool, err error) {
-	info := core.EdgeInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: e.cfg.Proxies}
+	info := core.EdgeInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: e.cfg.Proxies, Images: e.cfg.Images}
 	if err := e.d.Client.Connect(ctx, info); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}
@@ -262,7 +264,10 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 	snk := &sink{e: e, jobID: job.ID}
 	if e.d.Sandboxes != nil {
 		var end func()
-		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner())
+		if job.SandboxOwner() != job.WorkflowRunID {
+			ctx = core.WithSharedSandboxImage(ctx)
+		}
+		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner(), job.Image)
 		defer end()
 		ctx = core.WithSandboxState(ctx, func(state, reason string) {
 			ev := map[string]any{"state": state}

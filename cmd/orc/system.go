@@ -220,7 +220,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	}
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
 		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger},
-		edge.PoolConfig{MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
+		edge.PoolConfig{Images: edgeCfg.Sandbox.imageNames(), EdgeID: edgeCfg.ID, MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
 	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, egress)
 	if err != nil {
@@ -231,7 +231,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: append(proxyNames(proxies), pluginProxies...)},
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: append(proxyNames(proxies), pluginProxies...), Images: edgeCfg.Sandbox.imageNames()},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)

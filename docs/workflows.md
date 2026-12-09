@@ -76,6 +76,7 @@ starts; every node must be reachable from it.
 | `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
 | `defaults` | mapping | no | Only `on` is allowed: ports every node falls back to. |
 | `workspace` | mapping | no | Default workspace of edge nodes, see [Workspace](#workspace). |
+| `sandbox` | mapping | no | Only `image` is allowed: the default [image](#sandbox-image) of the sandbox for nodes that run a job. |
 | `output` | mapping | no | Templates rendered when the workflow run ends; the result of the workflow run. |
 | `nodes` | mapping | yes | Non-empty mapping of node id to node. |
 
@@ -131,6 +132,7 @@ Every node has these keys; the rest depend on the `type`.
 | `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
 | `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
 | `workspace` | mapping | no | Overrides the workflow's workspace for this node (edge nodes only; other types reject it). |
+| `sandbox` | mapping | no | `{ image: <template> }`: overrides the workflow's image for this node (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](nodes/map.md). |
 
 ### Ports
 
@@ -291,6 +293,40 @@ expressions. They are part of the hash.
 
 A node run is durable: after a crash or restart the workflow run continues at
 the node it was in.
+
+## Sandbox image
+
+`sandbox.image` names the image the sandbox boots from, on the workflow and on
+a node that runs a job:
+
+```yaml
+sandbox: { image: "{{input.event.data.stack}}" }   # workflow default
+nodes:
+  build:
+    type: check
+    sandbox: { image: rust }                         # this node only
+```
+
+- Precedence: the node, the workflow, the image the parent workflow run took
+  (a child of `map` with `sandbox: own`), then `default`. Without any of them
+  nothing changes.
+- The value is a template, rendered when the node runs. A value that renders
+  empty or is not an image name (`^[a-z0-9][a-z0-9-]{0,30}$`) fails the node;
+  `orc validate` rejects a literal that is none. `default` is the edge's
+  `sandbox.firecracker.rootfs`. The edge defines the other names, see
+  [configuration](configuration.md).
+- When a job's image differs from its sandbox's current one, the edge switches
+  it: it stops the VM without a snapshot, drops a hibernation snapshot and
+  boots cold on the new image. `/home/orc` and `/var/lib/docker` (so the
+  workspace) survive; changes elsewhere (`/usr`, `/etc`, packages) and
+  running processes do not. The same image reuses the sandbox. Jobs of one
+  workflow run that need different images wait for each other: a switch waits
+  until no job runs in the sandbox, and later jobs queue behind it.
+- Chats and the release job use the sandbox's current image and never switch it.
+- Failures: no edge has the image: `no edge has image "X"`; the edge fixed by
+  the workspace, the sandbox owner or the `edge` param lacks it: `edge E has no
+  image "X"`. The workspace never moves and `default` is never substituted.
+  Edges with the host driver ignore images.
 
 ## Workspace
 

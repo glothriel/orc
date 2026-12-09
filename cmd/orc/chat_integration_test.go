@@ -82,9 +82,12 @@ func TestSideChat(t *testing.T) {
 	chat, err := s.chats.Open(f.ctx, id, "plan", 1, "admin")
 	require.NoError(t, err)
 	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/chat", ReadOnly: true}}, chat.Workspace.Repos)
-	accepts, err := s.chats.AcceptsFeedback(f.ctx, chat)
-	require.NoError(t, err)
-	require.True(t, accepts)
+	// The node run of the wait exists before the wait is registered.
+	require.Eventually(t, func() bool {
+		accepts, err := s.chats.AcceptsFeedback(f.ctx, chat)
+		require.NoError(t, err)
+		return accepts
+	}, time.Minute, 50*time.Millisecond, "the wait never accepted feedback")
 
 	turn := func(text string) core.ChatTurn {
 		t.Helper()

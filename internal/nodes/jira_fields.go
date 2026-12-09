@@ -24,7 +24,7 @@ func (*JiraFields) Validate(spec core.NodeSpec, _ core.ValidationContext) []core
 			probs = append(probs, problem(spec, "fields", "attribute \"fields\" must be a non-empty map of field ID or name to value"))
 		}
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute sets the fields (by ID or unique name) and outputs them.

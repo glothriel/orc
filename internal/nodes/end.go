@@ -21,7 +21,7 @@ func (End) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem
 	if s, ok := spec.Attrs["status"].(string); ok && s != string(core.WorkflowRunSuccess) && s != string(core.WorkflowRunFailed) {
 		probs = append(probs, problem(spec, "status", "status must be success or failed, got %q", s))
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute requests the end of the workflow run.

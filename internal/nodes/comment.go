@@ -24,7 +24,7 @@ func (*GitHubComment) OutputLink(core.NodeSpec) (string, core.Link, bool) {
 // Validate checks target, as and body.
 func (*GitHubComment) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "target", kind: kindAny, required: true}, {name: "as", kind: kindString}, {name: "body", kind: kindString, required: true}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute writes the comment on target (org/repo#N, or a pull request
@@ -53,7 +53,7 @@ func (*JiraComment) Ports(core.NodeSpec) []string { return []string{PortDone, Po
 // Validate checks issue, as and body.
 func (*JiraComment) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "issue", kind: kindString}, {name: "as", kind: kindString}, {name: "body", kind: kindString, required: true}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute writes the comment on issue (default: the jira:KEY subject of

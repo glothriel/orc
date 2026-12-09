@@ -312,3 +312,51 @@ func TestSandboxGatewayTokenNone(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, get(mirror, nil))
 	require.Empty(t, tun.got)
 }
+
+// switchSandbox is a loopSandbox that sleeps and switches its image.
+type switchSandbox struct {
+	loopSandbox
+	image    string
+	switched []string
+}
+
+func (s *switchSandbox) Sleep(context.Context) error { return nil }
+func (s *switchSandbox) Wake(context.Context) error  { return nil }
+func (s *switchSandbox) Image() string               { return s.image }
+func (s *switchSandbox) SwitchImage(_ context.Context, image string) error {
+	s.switched = append(s.switched, image)
+	s.image = image
+	return nil
+}
+
+type switchDriver struct{ sb *switchSandbox }
+
+func (d switchDriver) Create(_ context.Context, spec core.SandboxSpec) (core.Sandbox, error) {
+	d.sb.spec = spec
+	return d.sb, nil
+}
+func (switchDriver) Recover(context.Context) ([]string, error) { return nil, nil }
+func (switchDriver) Attach(context.Context, core.SandboxSpec) (core.Sandbox, error) {
+	return nil, core.ErrSandboxGone
+}
+
+func TestGatewaySandboxForwardsImageSwitcher(t *testing.T) {
+	sb := &switchSandbox{image: "default"}
+	got, err := edge.GatewayDriver{Driver: switchDriver{sb}}.Create(context.Background(), core.SandboxSpec{ID: "sb", Image: "big"})
+	require.NoError(t, err)
+	require.Equal(t, "big", sb.spec.Image)
+	_, ok := got.(core.Sleeper)
+	require.True(t, ok)
+	sw, ok := got.(core.ImageSwitcher)
+	require.True(t, ok)
+	require.Equal(t, "default", sw.Image())
+	require.NoError(t, sw.SwitchImage(context.Background(), "big"))
+	require.Equal(t, []string{"big"}, sb.switched)
+	require.Equal(t, "big", sw.Image())
+
+	// a sandbox that does not switch is not wrapped as one
+	plain, err := edge.GatewayDriver{Driver: &loopSandbox{}}.Create(context.Background(), core.SandboxSpec{ID: "sb2"})
+	require.NoError(t, err)
+	_, ok = plain.(core.ImageSwitcher)
+	require.False(t, ok)
+}

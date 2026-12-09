@@ -79,6 +79,6 @@ fi
 	require.Equal(t, "1073741824 0\n", string(disk)) // 1 GiB apparent, no blocks
 	ls, err := os.ReadFile(filepath.Join(out, "ls"))
 	require.NoError(t, err)
-	require.Equal(t, "config.json\ndisk.ext4\n", string(ls))
+	require.Equal(t, "config.json\ndisk.ext4\nimage\n", string(ls))
 	require.NoDirExists(t, filepath.Join(dir, "root", "inst-a")) // failed create cleans up
 }

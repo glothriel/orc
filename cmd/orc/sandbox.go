@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -133,12 +134,45 @@ type firecrackerConfig struct {
 	Cache string `yaml:"cache"`
 	// Runner is the runner image (default ghcr.io/glothriel/orc/sandbox-runner:<version>,
 	// orc-sandbox-runner for a dev build).
-	Runner    string `yaml:"runner"`
-	VCPUs     int    `yaml:"vcpus"`
-	MemoryMiB int    `yaml:"memory_mib"`
+	Runner string `yaml:"runner"`
+	// Images are more rootfs artifacts by image name, each a registry
+	// reference or local:<name>; default is the reserved name of rootfs.
+	Images    map[string]string `yaml:"images"`
+	VCPUs     int               `yaml:"vcpus"`
+	MemoryMiB int               `yaml:"memory_mib"`
 	// DiskSizeGiB is the writable disk per sandbox (default 20).
 	DiskSizeGiB int `yaml:"disk_size_gib"`
 }
+
+// imageName is the form of an image name.
+var imageName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+
+// checkImages fails on an image name that is malformed, is default or has
+// no artifact reference.
+func (f firecrackerConfig) checkImages() error {
+	for _, n := range sortedKeys(f.Images) {
+		switch {
+		case n == defaultImage:
+			return fmt.Errorf("sandbox.firecracker.images: %s is the reserved name of sandbox.firecracker.rootfs", defaultImage)
+		case !imageName.MatchString(n):
+			return fmt.Errorf("sandbox.firecracker.images: %q is not an image name (%s)", n, imageName)
+		case f.Images[n] == "":
+			return fmt.Errorf("sandbox.firecracker.images.%s: artifact reference is empty", n)
+		}
+	}
+	return nil
+}
+
+// imageNames are the image names the edge registers: default and the
+// defined ones for the firecracker driver, none for the host driver.
+func (c sandboxConfig) imageNames() []string {
+	if c.Driver != "firecracker" {
+		return nil
+	}
+	return append([]string{defaultImage}, sortedKeys(c.Firecracker.Images)...)
+}
+
+const defaultImage = "default"
 
 const registryPrefix = "ghcr.io/glothriel/orc/"
 
@@ -165,17 +199,23 @@ func (f firecrackerConfig) withDefaults(version string) firecrackerConfig {
 	return f
 }
 
-// pullArtifacts resolves both artifacts into the cache and returns their
-// directories.
-func pullArtifacts(ctx context.Context, f firecrackerConfig, logger *slog.Logger) (rootfsDir, bootDir string, err error) {
+// pullArtifacts resolves the artifacts into the cache and returns the
+// directories of the images (default included) and of boot.
+func pullArtifacts(ctx context.Context, f firecrackerConfig, logger *slog.Logger) (images map[string]string, bootDir string, err error) {
 	p := &artifact.Puller{Cache: artifact.Cache{Dir: f.Cache}, Logger: logger}
-	if rootfsDir, err = p.Rootfs(ctx, f.Rootfs); err != nil {
-		return "", "", fmt.Errorf("sandbox.firecracker.rootfs: %w", err)
+	images = map[string]string{}
+	if images[defaultImage], err = p.Rootfs(ctx, f.Rootfs); err != nil {
+		return nil, "", fmt.Errorf("sandbox.firecracker.rootfs: %w", err)
+	}
+	for _, n := range sortedKeys(f.Images) {
+		if images[n], err = p.Rootfs(ctx, f.Images[n]); err != nil {
+			return nil, "", fmt.Errorf("sandbox.firecracker.images.%s: %w", n, err)
+		}
 	}
 	if bootDir, err = p.Boot(ctx, f.Boot); err != nil {
-		return "", "", fmt.Errorf("sandbox.firecracker.boot: %w", err)
+		return nil, "", fmt.Errorf("sandbox.firecracker.boot: %w", err)
 	}
-	return rootfsDir, bootDir, nil
+	return images, bootDir, nil
 }
 
 // sandboxDriver returns the configured driver; its state lives under
@@ -188,6 +228,9 @@ func sandboxDriver(ctx context.Context, cfg edgeConfig, logger *slog.Logger) (co
 		if f.Rootfs != "" || f.Boot != "" {
 			logger.Warn("sandbox.firecracker.rootfs and boot are ignored by the host driver")
 		}
+		if len(f.Images) > 0 {
+			logger.Warn("sandbox.firecracker.images is ignored by the host driver")
+		}
 		if cfg.Sandbox.SleepMode != "" {
 			logger.Warn("sandbox.sleep_mode is ignored by the host driver")
 		}
@@ -197,7 +240,7 @@ func sandboxDriver(ctx context.Context, cfg edgeConfig, logger *slog.Logger) (co
 		return host.Driver{Root: root}, nil
 	case "firecracker":
 		f := cfg.Sandbox.Firecracker.withDefaults(version)
-		rootfsDir, bootDir, err := pullArtifacts(ctx, f, logger)
+		images, bootDir, err := pullArtifacts(ctx, f, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -205,7 +248,7 @@ func sandboxDriver(ctx context.Context, cfg edgeConfig, logger *slog.Logger) (co
 		if err != nil {
 			return nil, err
 		}
-		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: rootfsDir, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode}), nil
+		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}
@@ -257,11 +300,15 @@ func sandboxPullAction(c *cli.Context) error {
 		return fmt.Errorf("sandbox pull: sandbox.driver is %q, not firecracker", cfg.Sandbox.Driver)
 	}
 	f := cfg.Sandbox.Firecracker.withDefaults(version)
-	rootfsDir, bootDir, err := pullArtifacts(c.Context, f, newLogger(c))
+	images, bootDir, err := pullArtifacts(c.Context, f, newLogger(c))
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(c.App.Writer, "cache: %s\nrootfs: %s\nboot: %s\n", f.Cache, filepath.Base(rootfsDir), filepath.Base(bootDir))
+	_, _ = fmt.Fprintf(c.App.Writer, "cache: %s\n", f.Cache)
+	for _, n := range sortedKeys(images) {
+		_, _ = fmt.Fprintf(c.App.Writer, "image %s: %s\n", n, filepath.Base(images[n]))
+	}
+	_, _ = fmt.Fprintf(c.App.Writer, "boot: %s\n", filepath.Base(bootDir))
 	return nil
 }
 

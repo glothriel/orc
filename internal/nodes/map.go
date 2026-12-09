@@ -60,6 +60,9 @@ func (*Map) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Probl
 	if run, ok := spec.Attrs["run"].(string); ok && !vc.WorkflowExists(run) {
 		probs = append(probs, problem(spec, "run", "run: workflow %q does not exist", run))
 	}
+	if run, ok := spec.Attrs["run"].(string); ok && spec.Attrs["sandbox"] == SandboxParent && vc.WorkflowNamesImage(run) {
+		probs = append(probs, problem(spec, "run", "run: workflow %q sets sandbox.image, which a child with sandbox: parent cannot switch", run))
+	}
 	if c, ok := spec.Attrs["concurrency"].(map[string]any); ok {
 		for _, k := range sortedKeys(c) {
 			if k != "total" && k != "per_group" {
@@ -71,7 +74,7 @@ func (*Map) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Probl
 			}
 		}
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 type expandResult struct {

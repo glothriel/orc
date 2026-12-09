@@ -90,7 +90,7 @@ func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Proble
 			}
 		}
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute renders the event filters and waits for an event; the port is

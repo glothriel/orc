@@ -14,7 +14,7 @@ import (
 
 func toPBJob(j core.Job) *pb.Job {
 	return &pb.Job{
-		Id: j.ID, WorkflowRunId: j.WorkflowRunID, SandboxRunId: j.SandboxRunID, Kind: j.Kind, Params: j.Params, Edge: j.Edge,
+		Id: j.ID, WorkflowRunId: j.WorkflowRunID, SandboxRunId: j.SandboxRunID, Kind: j.Kind, Params: j.Params, Edge: j.Edge, Image: j.Image,
 		CreatedAtUnixNano: j.CreatedAt.UnixNano(),
 		Workspace:         toPBWorkspace(j.Workspace),
 	}
@@ -39,7 +39,7 @@ func fromPBWorkspace(ws *pb.Workspace) core.WorkspaceRef {
 func fromPBJob(j *pb.Job) core.Job {
 	ws := j.GetWorkspace()
 	job := core.Job{
-		ID: j.GetId(), WorkflowRunID: j.GetWorkflowRunId(), SandboxRunID: j.GetSandboxRunId(), Kind: j.GetKind(), Params: j.GetParams(), Edge: j.GetEdge(),
+		ID: j.GetId(), WorkflowRunID: j.GetWorkflowRunId(), SandboxRunID: j.GetSandboxRunId(), Kind: j.GetKind(), Params: j.GetParams(), Edge: j.GetEdge(), Image: j.GetImage(),
 		Workspace: fromPBWorkspace(ws),
 	}
 	if n := j.GetCreatedAtUnixNano(); n != 0 {
@@ -87,7 +87,7 @@ func toPBRequest(m core.EdgeMessage) (*pb.ConnectRequest, error) {
 	case m.Register != nil:
 		r := m.Register
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Register{Register: &pb.Register{
-			EdgeId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs), Sandboxes: r.Sandboxes, Proxies: r.Proxies}}}, nil //nolint:gosec // job counts are small
+			EdgeId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs), Sandboxes: r.Sandboxes, Proxies: r.Proxies, Images: r.Images}}}, nil //nolint:gosec // job counts are small
 	case m.Accepted != "":
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Accepted{Accepted: &pb.Accepted{JobId: m.Accepted}}}, nil
 	case m.Event != nil:
@@ -116,7 +116,7 @@ func fromPBRequest(r *pb.ConnectRequest) (core.EdgeMessage, error) {
 	switch {
 	case r.GetRegister() != nil:
 		g := r.GetRegister()
-		m.Register = &core.EdgeInfo{ID: g.GetEdgeId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs()), Sandboxes: g.GetSandboxes(), Proxies: g.GetProxies()}
+		m.Register = &core.EdgeInfo{ID: g.GetEdgeId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs()), Sandboxes: g.GetSandboxes(), Proxies: g.GetProxies(), Images: g.GetImages()}
 	case r.GetAccepted() != nil:
 		m.Accepted = r.GetAccepted().GetJobId()
 	case r.GetEvent() != nil:

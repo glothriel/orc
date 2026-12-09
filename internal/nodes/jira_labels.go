@@ -58,7 +58,7 @@ func (*JiraLabels) Validate(spec core.NodeSpec, _ core.ValidationContext) []core
 			}
 		}
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute removes, then adds, the labels and outputs the final label set.

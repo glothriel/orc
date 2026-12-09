@@ -1,6 +1,9 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+)
 
 // Workflow is a parsed and validated workflow together with its prompts,
 // schemas and JS library. It is immutable and identified by Hash.
@@ -22,7 +25,9 @@ type Workflow struct {
 	Budgets   map[string]Budget
 	Defaults  Defaults
 	Workspace map[string]any
-	Output    map[string]any
+	// Sandbox holds the sandbox settings (image); nil when none.
+	Sandbox map[string]any
+	Output  map[string]any
 	// Nodes keeps workflow order; the first node is the start node.
 	Nodes []NodeSpec
 	// Files maps a path relative to the workflows dir (prompts/x.md,
@@ -57,7 +62,10 @@ type NodeSpec struct {
 	Budget    string
 	Set       map[string]any
 	Workspace map[string]any
-	Attrs     map[string]any
+	// Sandbox holds the sandbox settings (image); nil when none. A
+	// non-mapping value (map's own|parent) stays in Attrs.
+	Sandbox map[string]any
+	Attrs   map[string]any
 	// Line is the line of the node id; Lines maps attribute name -> line.
 	Line  int
 	Lines map[string]int
@@ -74,3 +82,11 @@ type Problem struct {
 func (p Problem) String() string {
 	return fmt.Sprintf("%s:%d: %s", p.File, p.Line, p.Message)
 }
+
+// DefaultImage is the reserved name of the edge's default sandbox image.
+const DefaultImage = "default"
+
+var imageNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+
+// ValidImageName reports whether s is a sandbox image name.
+func ValidImageName(s string) bool { return imageNameRe.MatchString(s) }

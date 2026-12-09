@@ -37,10 +37,24 @@ type Sleeper interface {
 	Wake(ctx context.Context) error
 }
 
+// ImageSwitcher is a sandbox that boots on a named image and can change it.
+// Not every sandbox is one (the host driver's is not).
+type ImageSwitcher interface {
+	// Image returns the name of the sandbox's current image.
+	Image() string
+	// SwitchImage stops the sandbox without a snapshot, drops a snapshot and
+	// records the image; the sandbox sleeps until Wake, which boots it cold
+	// on the new image. Files in the home and Docker data survive.
+	SwitchImage(ctx context.Context, image string) error
+}
+
 // SandboxSpec describes a sandbox to create.
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the edge; letters, digits, -).
 	ID string
+	// Image names the image the sandbox boots on ("" is "default"); drivers
+	// without images ignore it. Attach uses the image the sandbox recorded.
+	Image string
 	// Gateways are the names of the gateways (proxies and the tool server) reachable inside the
 	// sandbox, each at its own address (see Sandbox.Listen).
 	Gateways []string
@@ -117,7 +131,25 @@ type WorkflowRunSandboxes interface {
 	// with it takes (waking the sandbox, waiting for a slot when the edge
 	// runs too many), and the sandbox stays awake until end is called.
 	// A sandbox sleeps only some time after its last lease ended.
-	BeginJob(ctx context.Context, sandboxRunID string) (jobCtx context.Context, end func())
+	// image is the image the job needs: a job whose image differs from the
+	// sandbox's waits until no lease is held, switches the sandbox and runs;
+	// "" keeps the current image, and so does a ctx marked SharedSandbox,
+	// which fails instead when the image differs.
+	BeginJob(ctx context.Context, sandboxRunID, image string) (jobCtx context.Context, end func())
+}
+
+type sharedImageKey struct{}
+
+// WithSharedSandboxImage marks the jobs begun with ctx as sharing the sandbox
+// of a parent workflow run: they never switch its image.
+func WithSharedSandboxImage(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sharedImageKey{}, true)
+}
+
+// SharedSandboxImage reports whether ctx was marked by WithSharedSandboxImage.
+func SharedSandboxImage(ctx context.Context) bool {
+	v, _ := ctx.Value(sharedImageKey{}).(bool)
+	return v
 }
 
 // SandboxStateWaiting and SandboxStateWaking are the states a job's sandbox
