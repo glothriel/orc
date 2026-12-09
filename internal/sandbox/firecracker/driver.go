@@ -115,7 +115,84 @@ type Driver struct{ cfg Config }
 var (
 	_ core.SandboxDriver = (*Driver)(nil)
 	_ core.Sleeper       = (*sandbox)(nil)
+	_ core.ImageSwitcher = (*sandbox)(nil)
 )
+
+// imageFile in a sandbox's directory records the name of its image.
+const imageFile = "image"
+
+// DefaultImage is the image of a spec without one.
+const DefaultImage = "default"
+
+// imageDir returns the directory of the named image ("" is the default).
+func (d *Driver) imageDir(name string) (string, error) {
+	if name == "" {
+		name = DefaultImage
+	}
+	if dir, ok := d.cfg.Images[name]; ok {
+		return dir, nil
+	}
+	if name == DefaultImage {
+		return d.cfg.RootfsDir, nil
+	}
+	return "", fmt.Errorf("firecracker: unknown image %q", name)
+}
+
+// readImage returns the image recorded in dir; a missing file is the default.
+func readImage(dir string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(dir, imageFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return DefaultImage, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("firecracker: %w", err)
+	}
+	if name := strings.TrimSpace(string(b)); name != "" {
+		return name, nil
+	}
+	return DefaultImage, nil
+}
+
+// Image returns the sandbox's current image.
+func (s *sandbox) Image() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.image
+}
+
+// setImage records the image in the sandbox's directory and in memory.
+func (s *sandbox) setImage(name string) error {
+	if err := os.WriteFile(filepath.Join(s.dir, imageFile), []byte(name+"\n"), 0o600); err != nil {
+		return fmt.Errorf("firecracker: %w", err)
+	}
+	s.mu.Lock()
+	s.image = name
+	s.mu.Unlock()
+	return nil
+}
+
+// SwitchImage stops the VM without a snapshot, deletes a snapshot and
+// records the image; the sandbox is asleep after it and the next Wake boots
+// cold on the new image. The writable disk is kept; the boot init clears the
+// overlay layer when it sees the new image.
+func (s *sandbox) SwitchImage(ctx context.Context, name string) error {
+	if _, err := s.d.imageDir(name); err != nil {
+		return err
+	}
+	if s.running(ctx) {
+		s.syncGuest(ctx)
+	}
+	if err := s.removeContainer(ctx); err != nil {
+		return fmt.Errorf("firecracker: switch image: %w", err)
+	}
+	if err := os.RemoveAll(s.snapshotDir()); err != nil {
+		return fmt.Errorf("firecracker: delete snapshot: %w", err)
+	}
+	if err := s.setImage(name); err != nil {
+		return err
+	}
+	return s.writeConfig()
+}
 
 // New returns a driver, with defaults for unset fields.
 func New(cfg Config) *Driver {
@@ -201,6 +278,9 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	if err := d.checkDisk(0); err != nil {
 		return nil, err
 	}
+	if _, err := d.imageDir(spec.Image); err != nil {
+		return nil, err
+	}
 	s, err := d.open(spec)
 	if err != nil {
 		return nil, err
@@ -215,7 +295,14 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	if err := createSparse(filepath.Join(s.dir, diskName), int64(d.cfg.DiskSizeGiB)<<30); err != nil {
 		return nil, fmt.Errorf("firecracker: disk: %w", err)
 	}
-	if err := s.writeConfig(spec); err != nil {
+	image := spec.Image
+	if image == "" {
+		image = DefaultImage
+	}
+	if err := s.setImage(image); err != nil {
+		return nil, err
+	}
+	if err := s.writeConfig(); err != nil {
 		return nil, err
 	}
 	if err := s.Wake(ctx); err != nil {
@@ -237,13 +324,21 @@ func (d *Driver) Attach(_ context.Context, spec core.SandboxSpec) (core.Sandbox,
 		}
 		return nil, fmt.Errorf("firecracker: %w", err)
 	}
+	image, err := readImage(filepath.Join(d.cfg.Root, spec.ID))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := d.imageDir(image); err != nil {
+		return nil, err
+	}
 	s, err := d.open(spec)
 	if err != nil {
 		return nil, err
 	}
+	s.image = image
 	// the listeners of the earlier process are stale; the config is rewritten
 	// so that it matches the spec
-	if err := s.writeConfig(spec); err != nil {
+	if err := s.writeConfig(); err != nil {
 		_ = s.closeListeners()
 		return nil, err
 	}
@@ -272,7 +367,7 @@ func (d *Driver) open(spec core.SandboxSpec) (*sandbox, error) {
 			return nil, fmt.Errorf("firecracker: %w", err)
 		}
 	}
-	s := &sandbox{d: d, dir: dir, socks: socks, container: "orc-sandbox-" + spec.ID, ports: map[string]uint32{}, listeners: map[string]net.Listener{}}
+	s := &sandbox{d: d, dir: dir, socks: socks, container: "orc-sandbox-" + spec.ID, ports: map[string]uint32{}, listeners: map[string]net.Listener{}, gateways: spec.Gateways, image: DefaultImage}
 	// The host side of each gateway: Firecracker connects a sandbox's
 	// connection to vsock port P to the socket <uds_path>_P.
 	assigned := assignPorts(spec)
@@ -317,17 +412,17 @@ func assignPorts(spec core.SandboxSpec) map[string]uint32 {
 }
 
 // writeConfig writes Firecracker's config of the sandbox's VMs.
-func (s *sandbox) writeConfig(spec core.SandboxSpec) error {
+func (s *sandbox) writeConfig() error {
 	d := s.d
-	ports := make([]string, 0, len(spec.Gateways))
-	for _, gw := range spec.Gateways {
+	ports := make([]string, 0, len(s.gateways))
+	for _, gw := range s.gateways {
 		ports = append(ports, strconv.Itoa(int(s.ports[gw])))
 	}
 	var vc vmConfig
 	vc.BootSource.Kernel = bootMount + "/vmlinux"
 	vc.BootSource.Initrd = bootMount + "/initrd.cpio"
-	vc.BootSource.BootArgs = fmt.Sprintf("console=ttyS0 reboot=k panic=1 pci=off quiet %s=%s %s=%d",
-		paramForward, strings.Join(ports, ","), paramNow, time.Now().Unix())
+	vc.BootSource.BootArgs = fmt.Sprintf("console=ttyS0 reboot=k panic=1 pci=off quiet %s=%s %s=%d %s=%s",
+		paramForward, strings.Join(ports, ","), paramNow, time.Now().Unix(), paramImage, s.Image())
 	// The rootfs is vda (read-only, shared, not the root device: the initrd
 	// mounts it), the writable disk is vdb.
 	vc.Drives = append(vc.Drives,
@@ -356,7 +451,11 @@ func (s *sandbox) Wake(ctx context.Context) error {
 	if err := s.d.checkDisk(0); err != nil {
 		return err
 	}
-	rootfs, err := filepath.Abs(s.d.cfg.RootfsDir)
+	imageDir, err := s.d.imageDir(s.Image())
+	if err != nil {
+		return err
+	}
+	rootfs, err := filepath.Abs(imageDir)
 	if err != nil {
 		return fmt.Errorf("firecracker: %w", err)
 	}
@@ -504,6 +603,8 @@ type sandbox struct {
 	socks     string
 	container string
 	ports     map[string]uint32
+	gateways  []string
+	image     string // guarded by mu
 	mu        sync.Mutex
 	listeners map[string]net.Listener
 }

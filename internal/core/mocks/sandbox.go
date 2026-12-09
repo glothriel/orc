@@ -140,6 +140,58 @@ func (mr *MockSleeperMockRecorder) Wake(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Wake", reflect.TypeOf((*MockSleeper)(nil).Wake), ctx)
 }
 
+// MockImageSwitcher is a mock of ImageSwitcher interface.
+type MockImageSwitcher struct {
+	ctrl     *gomock.Controller
+	recorder *MockImageSwitcherMockRecorder
+	isgomock struct{}
+}
+
+// MockImageSwitcherMockRecorder is the mock recorder for MockImageSwitcher.
+type MockImageSwitcherMockRecorder struct {
+	mock *MockImageSwitcher
+}
+
+// NewMockImageSwitcher creates a new mock instance.
+func NewMockImageSwitcher(ctrl *gomock.Controller) *MockImageSwitcher {
+	mock := &MockImageSwitcher{ctrl: ctrl}
+	mock.recorder = &MockImageSwitcherMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockImageSwitcher) EXPECT() *MockImageSwitcherMockRecorder {
+	return m.recorder
+}
+
+// Image mocks base method.
+func (m *MockImageSwitcher) Image() string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Image")
+	ret0, _ := ret[0].(string)
+	return ret0
+}
+
+// Image indicates an expected call of Image.
+func (mr *MockImageSwitcherMockRecorder) Image() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Image", reflect.TypeOf((*MockImageSwitcher)(nil).Image))
+}
+
+// SwitchImage mocks base method.
+func (m *MockImageSwitcher) SwitchImage(ctx context.Context, image string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SwitchImage", ctx, image)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SwitchImage indicates an expected call of SwitchImage.
+func (mr *MockImageSwitcherMockRecorder) SwitchImage(ctx, image any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SwitchImage", reflect.TypeOf((*MockImageSwitcher)(nil).SwitchImage), ctx, image)
+}
+
 // MockSandbox is a mock of Sandbox interface.
 type MockSandbox struct {
 	ctrl     *gomock.Controller

@@ -103,7 +103,7 @@ func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 			return nil, fmt.Errorf("sandbox %s: gateway %s is the edge's", spec.ID, gw)
 		}
 	}
-	inner, err := open(ctx, core.SandboxSpec{ID: spec.ID, Gateways: append(slices.Clone(gateways), spec.Gateways...), Ports: ports})
+	inner, err := open(ctx, core.SandboxSpec{ID: spec.ID, Image: spec.Image, Gateways: append(slices.Clone(gateways), spec.Gateways...), Ports: ports})
 	if err != nil {
 		return nil, fmt.Errorf("sandbox %s: %w", spec.ID, err)
 	}
@@ -134,10 +134,35 @@ func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 		}()
 		s.urls[gw] = "http://" + addr
 	}
-	if sl, ok := inner.(core.Sleeper); ok {
+	sl, sleeps := inner.(core.Sleeper)
+	sw, switches := inner.(core.ImageSwitcher)
+	switch {
+	case sleeps && switches:
+		return &switchingGatewaySandbox{sleepingGatewaySandbox: &sleepingGatewaySandbox{gatewaySandbox: s, sleeper: sl}, switcher: sw}, nil
+	case sleeps:
 		return &sleepingGatewaySandbox{gatewaySandbox: s, sleeper: sl}, nil
 	}
 	return s, nil
+}
+
+// switchingGatewaySandbox is a sleepingGatewaySandbox over a sandbox that
+// can also change its image.
+type switchingGatewaySandbox struct {
+	*sleepingGatewaySandbox
+	switcher core.ImageSwitcher
+}
+
+var _ core.ImageSwitcher = (*switchingGatewaySandbox)(nil)
+
+// Image returns the sandbox's current image.
+func (s *switchingGatewaySandbox) Image() string { return s.switcher.Image() }
+
+// SwitchImage changes the sandbox's image; it sleeps until Wake.
+func (s *switchingGatewaySandbox) SwitchImage(ctx context.Context, image string) error {
+	if err := s.switcher.SwitchImage(ctx, image); err != nil {
+		return fmt.Errorf("sandbox switch image: %w", err)
+	}
+	return nil
 }
 
 // sleepingGatewaySandbox is a gatewaySandbox over a sandbox that can sleep:
