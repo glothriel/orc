@@ -1,0 +1,125 @@
+// Package openai is the openai plugin: the proxy openai, through
+// which a sandbox reaches the OpenAI API with the control plane's
+// credential.
+package openai
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/plugin"
+	"orc/internal/secret"
+)
+
+// Name is the plugin's name and the name of its proxy.
+const Name = "openai"
+
+// Upstream is the API the proxy reaches.
+const Upstream = "https://api.openai.com"
+
+// PluginConfig is the plugins.openai section.
+type PluginConfig struct {
+	// APIKey is a secret ref.
+	APIKey string `yaml:"api_key"`
+}
+
+type openaiPlugin struct{}
+
+// Plugin returns the openai plugin.
+func Plugin() plugin.Plugin { return openaiPlugin{} }
+
+func (openaiPlugin) Name() string { return Name }
+
+// Offline names the proxy.
+func (openaiPlugin) Offline(plugin.Decoder) plugin.Contribution {
+	return plugin.Contribution{ProxyNames: []string{Name}}
+}
+
+func checkConfig(dec plugin.Decoder) (PluginConfig, error) {
+	var c PluginConfig
+	if err := dec.Decode(&c); err != nil {
+		return c, err
+	}
+	if c.APIKey == "" {
+		return c, fmt.Errorf("config: plugins.openai.api_key is required")
+	}
+	return c, nil
+}
+
+// Check decodes the config and checks its refs.
+func (openaiPlugin) Check(dec plugin.Decoder, refs *secret.Checker) error {
+	c, err := checkConfig(dec)
+	if err != nil {
+		return err
+	}
+	if err := refs.Check(c.APIKey); err != nil {
+		return fmt.Errorf("config: plugins.openai.api_key: %w", err)
+	}
+	return nil
+}
+
+// Build contributes the proxy; the ref resolves at use.
+func (openaiPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Contribution, error) {
+	c, err := checkConfig(dec)
+	if err != nil {
+		return plugin.Contribution{}, err
+	}
+	up, err := url.Parse(Upstream)
+	if err != nil {
+		return plugin.Contribution{}, fmt.Errorf("%s: upstream: %w", Name, err)
+	}
+	return plugin.Contribution{
+		Proxies: map[string]cp.Proxy{Name: &proxy{upstream: up, cfg: c, secrets: deps.Secrets}},
+	}, nil
+}
+
+type proxy struct {
+	upstream *url.URL
+	cfg      PluginConfig
+	secrets  *secret.Resolver
+}
+
+var _ cp.Proxy = (*proxy)(nil)
+
+// Prepare replaces the job's token with the credential and points the
+// request at the API. A secret that does not resolve is a script failure.
+func (p *proxy) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+	if p.secrets == nil {
+		return fmt.Errorf("proxy %s: %w: no secret resolver", Name, cp.ErrScript)
+	}
+	v, err := p.secrets.Resolve(ctx, p.cfg.APIKey)
+	if err != nil {
+		return fmt.Errorf("proxy %s: %w: api_key: %w", Name, cp.ErrScript, err)
+	}
+	for _, h := range []string{"Authorization", "X-Api-Key", "Api-Key", "Proxy-Authorization"} {
+		req.Header.Del(h)
+	}
+	req.Header.Set("Authorization", "Bearer "+v)
+	req.URL.Scheme, req.URL.Host = p.upstream.Scheme, p.upstream.Host
+	req.Host = p.upstream.Host
+	return nil
+}
+
+// SandboxProxies is the sandbox side: the base URL and the job's token as
+// the key.
+func (openaiPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error) {
+	return []plugin.SandboxProxy{{Name: Name, Env: func(gateway, token string) (map[string]string, error) {
+		return map[string]string{"OPENAI_BASE_URL": strings.TrimSuffix(gateway, "/") + "/v1", "OPENAI_API_KEY": token}, nil
+	}}}, nil
+}
+
+// CheckEgress accepts only empty settings for the openai proxy.
+func (openaiPlugin) CheckEgress(_ plugin.Decoder, name string, settings map[string]any) error {
+	if name != Name {
+		return fmt.Errorf("openai: no proxy %q", name)
+	}
+	if len(settings) > 0 {
+		return fmt.Errorf("openai: the proxy takes no settings")
+	}
+	return nil
+}

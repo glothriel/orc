@@ -9,6 +9,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"orc/internal/core"
+	"orc/internal/integrations/anthropic"
 	"orc/internal/integrations/bwcli"
 	"orc/internal/integrations/bwserve"
 	"orc/internal/integrations/github"
@@ -16,6 +17,7 @@ import (
 	"orc/internal/integrations/oci"
 	"orc/internal/integrations/op"
 	"orc/internal/integrations/opconnect"
+	"orc/internal/integrations/openai"
 	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
@@ -34,6 +36,8 @@ func bundledPlugins() []plugin.Plugin {
 		bwserve.Plugin(),
 		bwcli.Plugin(),
 		oci.Plugin(),
+		anthropic.Plugin(),
+		openai.Plugin(),
 	}
 }
 
