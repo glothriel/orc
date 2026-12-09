@@ -158,6 +158,35 @@ images/firecracker/build-rootfs.sh --push ghcr.io/acme/orc-sandbox-rootfs:latest
 images/firecracker/build-rootfs.sh --local mine sandbox/   # into the cache as local:mine
 ```
 
+### Images
+
+`sandbox.firecracker.images` adds named images next to `default` (`rootfs`):
+
+```yaml
+sandbox:
+  firecracker:
+    images:
+      rust: ghcr.io/acme/orc-sandbox-rust:latest
+      node: local:node
+```
+
+A workflow picks one with [`sandbox.image`](../workflows.md#sandbox-image).
+All are pulled at start (`orc sandbox pull` prints `image <name>: <dir>` for each).
+Edges register their image names, and a job goes only to an edge that has its
+image; an edge without the image never gets it, and the job fails naming it
+(`no edge has image "X"`, or `edge E has no image "X"` when the workspace or
+sandbox fixes the edge). An edge on the `host` driver registers no images and
+accepts any.
+
+When the next job needs another image than the sandbox's current one, the
+sandbox is switched: the VM stops without a snapshot, a hibernation snapshot is
+dropped and the VM boots cold on the new root disk. The data disk stays, so
+`/home/orc` and `/var/lib/docker` survive, while the overlay over the root
+(`/usr`, `/etc`, packages) is cleared by the boot init and processes are lost.
+The image is recorded per sandbox and survives sleep, wake and an edge restart.
+A custom boot artifact must be rebuilt with the current init
+(`images/firecracker/boot/init`).
+
 ### Registry credentials
 
 Pulls use the docker config (`$DOCKER_CONFIG/config.json`, default

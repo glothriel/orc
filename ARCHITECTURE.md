@@ -528,6 +528,14 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   owner's `workspace.release` (its end, after its children) destroys it. At start the edge calls the driver's `Recover`: `host`
   destroys everything; `firecracker` stops leftover VMs and keeps the
   sandboxes (disks), which `Attach` re-opens on first use.
+- **Images.** A job carries its resolved image (`Job.image`; empty keeps the
+  sandbox's). Edges register their image names (`Register.images`); the
+  dispatcher's `choose` and `checkEdge` skip or fail edges lacking it. The
+  firecracker driver records a sandbox's image in its `image` file and boots on
+  that one; `core.ImageSwitcher.SwitchImage` changes it, and the boot init
+  clears the overlay when `orc.image` differs from `/data/image`. The pool
+  orders switches: a switch waits until no lease is held, new leases queue
+  behind it, and a shared lease (child with `sandbox: parent`) never switches.
 - **The pool.** `WorkflowRunSandboxes` also bounds the awake sandboxes. A job
   takes a lease in its context (`BeginJob`); a sandbox with a lease is awake,
   and for `sandbox.sleep_after` after the last one. Then it sleeps
