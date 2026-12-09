@@ -11,7 +11,25 @@ plugins:
 
 `oci` has no keys. It contributes `oci.token({realm, service, path, username, password})`; the details (scope, cache, errors) are in [configuration](../configuration.md#oci-registries-through-a-proxy).
 
-## 2. The proxy on the CP
+## Registries of the plugin
+
+`plugins.oci.registries` on the control plane provides one read-only proxy `oci-<name>` per registry, so no `prepare` script is needed. A name is lowercase letters, digits and `-`:
+
+```yaml
+plugins:
+  oci:
+    registries:
+      acr:
+        url: https://acme.azurecr.io
+        username: env:ACR_USER
+        password: op:ci/acr/password
+```
+
+The proxy answers `GET` and `HEAD` only; the token realm and service come from the registry's `401` challenge. A job reaches it with `sandbox.egress: { oci-acr: {} }`; settings are rejected. A pull of a registry the job was not granted gets `403` naming `sandbox.egress.oci-acr`.
+
+On the edge, `plugins.oci.registries` lists the names (`registries: [acr]`). The gateway has no variables, no token check, and the port `30000 + fnv32a(name) % 10000` (firecracker driver only), which the `hosts.toml` below uses. Two registries whose ports are equal fail at start, naming both; adding a registry can clash with an existing one, and renaming one resolves it.
+
+## 2. The proxy on the CP (hand-written)
 
 The registry answers an unauthenticated request with `401` and a `WWW-Authenticate: Bearer realm="...",service="..."` header; the realm and service are what `oci.token` needs. A token realm takes Basic credentials and returns a token for one repository. The script gets the token for the path of each request, so a pull of another repository gets its own token.
 

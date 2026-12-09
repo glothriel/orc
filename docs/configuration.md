@@ -60,7 +60,7 @@ dbos: { poll_interval: 1s }
 | `plugins.jira.*` | section absent | See [Jira](integrations/jira.md): `base_url`, `email`, `token`, `bot_account_id`, `webhook_token`, `jql`, `poll_interval`, `projects`. |
 | `plugins.slack.*` | section absent | See [Slack](integrations/slack.md) and [plugins](plugins.md): `api_url`, `bot_token`, `signing_secret`, `channels`, `users`. |
 | `plugins.opconnect.*`, `plugins.op.*`, `plugins.bwserve.*`, `plugins.bwcli.*` | section absent | Secret stores, see [secrets](integrations/secrets.md): `token` (an `env:` ref) for `opconnect` and `op`, `url` for `opconnect` (default `http://127.0.0.1:8080`) and `bwserve`, `password_file`, `client_id`, `client_secret`, `server` and `binary` for `bwcli`, and `cache_ttl` for all. `plugins.op` exists only in an orc built with `-tags op`. |
-| `plugins.oci.*` | section absent | No keys; contributes `oci.token`, see [OCI registries](integrations/oci.md). |
+| `plugins.oci.*` | section absent | `registries` (name to `url`, `username`, `password`): one read-only proxy `oci-<name>` per registry, and `oci.token`; see [OCI registries](integrations/oci.md). |
 | `proxies.<name>.*` | none | Outside services edges reach through the CP: `url` and `prepare`; below. A plugin can provide a proxy of its own (the jira plugin provides `jira`), which needs no entry. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
 
