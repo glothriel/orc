@@ -196,6 +196,24 @@ const fixtures: Fixture[] = [
   },
 ]
 
+// older finished roots, so that the list has more than one page
+const doneFixture = fixtures.find((f) => f.run.id === 'wr-done')!
+for (let n = 0; n < 25; n++) {
+  const id = `wr-old-${n + 1}`
+  fixtures.push({
+    ...doneFixture,
+    run: {
+      ...doneFixture.run,
+      id,
+      subject: `glothriel/orc#${80 + n}`,
+      subject_link: undefined,
+      links: undefined,
+      created_at: ago(2000 + n * 60),
+      updated_at: ago(1900 + n * 60),
+    },
+  })
+}
+
 const byId = (id: string) => fixtures.find((f) => f.run.id === id)
 
 export function runDetail(id: string): WorkflowRunDetail | undefined {

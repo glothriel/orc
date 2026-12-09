@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { type WorkflowRun, getJSON } from '../api'
-import { type AttentionFilter, attentionFilters, attentionOf, matchesFilter } from '../attention'
+import { attentionOf } from '../attention'
 import { OneLine } from '../AttentionLine'
 import { Link, LinkIcon, Status, Time } from '../components'
 import { duration, useNow } from '../time'
@@ -15,18 +15,25 @@ function counters(i: WorkflowRun): string {
     .join(' · ')
 }
 
-// anyMatch: the workflow run or a descendant matches the chip.
-function anyMatch(i: WorkflowRun, f: AttentionFilter): boolean {
-  return matchesFilter(i, f) || (i.children ?? []).some((c) => anyMatch(c, f))
-}
+const sizes = [15, 30, 50, 100]
 
-// descMatch: a descendant matches the chip.
-function descMatch(i: WorkflowRun, f: AttentionFilter): boolean {
-  return (i.children ?? []).some((c) => anyMatch(c, f))
+// pageLinks: the page numbers to show, with null for a gap.
+function pageLinks(cur: number, last: number): (number | null)[] {
+  const keep = new Set([1, last, cur - 1, cur, cur + 1].filter((n) => n >= 1 && n <= last))
+  const out: (number | null)[] = []
+  let prev = 0
+  for (const n of [...keep].sort((x, y) => x - y)) {
+    if (n - prev > 1) out.push(null)
+    out.push(n)
+    prev = n
+  }
+  return out
 }
 
 export function WorkflowRunsPage() {
-  const [filter, setFilter] = useState<AttentionFilter>('all')
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(15)
+  const [total, setTotal] = useState(0)
   const [archived, setArchived] = useState(false)
   const [list, setList] = useState<WorkflowRun[] | null>(null)
   const [error, setError] = useState('')
@@ -38,9 +45,15 @@ export function WorkflowRunsPage() {
   useEffect(() => {
     const ctl = new AbortController()
     const load = () =>
-      getJSON<WorkflowRun[]>('/api/workflow-runs?tree=1' + (archived ? '&archived=1' : ''), ctl.signal)
+      getJSON<{ items: WorkflowRun[]; total: number }>(`/api/workflow-runs?tree=1&page=${page}&size=${size}` + (archived ? '&archived=1' : ''), ctl.signal)
         .then((l) => {
-          setList(l)
+          const last = Math.max(1, Math.ceil(l.total / size))
+          if (l.items.length === 0 && l.total > 0 && page > last) {
+            setPage(last)
+            return
+          }
+          setList(l.items)
+          setTotal(l.total)
           setError('')
         })
         .catch((e: Error) => {
@@ -52,17 +65,15 @@ export function WorkflowRunsPage() {
       ctl.abort()
       window.clearInterval(timer)
     }
-  }, [archived, attempt])
+  }, [archived, page, size, attempt])
 
-  const all = list ?? []
-  const shown = all.filter((i) => anyMatch(i, filter))
-  const needs = all.filter((i) => anyMatch(i, 'needs')).length
+  const shown = list ?? []
+  const last = Math.max(1, Math.ceil(total / size))
 
   const rows = (i: WorkflowRun, depth: number): React.ReactNode[] => {
     const kids = i.children ?? []
     const a = attentionOf(i)
-    // under 'all' every descendant matches, so a done parent collapses instead
-    const open = opened[i.id] ?? (filter === 'all' ? a.state !== 'done' : descMatch(i, filter))
+    const open = opened[i.id] ?? a.state !== 'done'
     const c = counters(i)
     const out: React.ReactNode[] = [
       <tr key={i.id} className={'row-link' + (depth > 0 ? ' child-row' : '') + (a.state === 'waiting' || a.state === 'blocked' ? ' needs-you' : '')} onClick={() => navigate(workflowRunPath(i.id))}>
@@ -115,14 +126,8 @@ export function WorkflowRunsPage() {
     <main className="page">
       <h1>Workflow runs</h1>
       <div className="chips">
-        {attentionFilters.map((f) => (
-          <button key={f.value} className={'chip' + (f.value === filter ? ' on' : '')} onClick={() => setFilter(f.value)}>
-            {f.label}
-            {f.value === 'needs' && list !== null ? ` (${needs})` : ''}
-          </button>
-        ))}
         <label className="archived-toggle">
-          <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived
+          <input type="checkbox" checked={archived} onChange={(e) => { setArchived(e.target.checked); setPage(1) }} /> Show archived
         </label>
       </div>
       {error && (
@@ -140,12 +145,13 @@ export function WorkflowRunsPage() {
             ))}
           </div>
         )
-      ) : shown.length === 0 ? (
+      ) : total === 0 ? (
         <div className="empty">
           <b>No workflow runs yet</b>
           <p className="muted">A workflow run starts when a trigger matches an event, for example a label on a GitHub issue.</p>
         </div>
       ) : (
+        <>
         <table>
           <thead>
             <tr>
@@ -160,6 +166,29 @@ export function WorkflowRunsPage() {
             {shown.flatMap((i) => rows(i, 0))}
           </tbody>
         </table>
+        <div className="pager">
+          <button disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Prev</button>
+          {pageLinks(page, last).map((n, k) =>
+            n === null ? (
+              <span key={'g' + k} className="muted">…</span>
+            ) : (
+              <button key={n} className={'page-link' + (n === page ? ' on' : '')} aria-current={n === page ? 'page' : undefined} onClick={() => setPage(n)}>
+                {n}
+              </button>
+            ),
+          )}
+          <button disabled={page >= last} onClick={() => setPage(page + 1)}>Next ›</button>
+          <span className="muted pager-total">{total} workflow runs</span>
+          <label className="muted">
+            Per page{' '}
+            <select value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(1) }}>
+              {sizes.map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        </>
       )}
     </main>
   )

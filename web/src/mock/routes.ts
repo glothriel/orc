@@ -12,9 +12,9 @@ import {
 } from './data.ts'
 
 export type Reply = { status: number; body: unknown }
-export type Scenario = 'loading' | 'empty' | 'error' | 'nochats' | 'nometa'
+export type Scenario = 'loading' | 'empty' | 'error' | 'nochats' | 'nometa' | 'shrink'
 
-const known: Scenario[] = ['loading', 'empty', 'error', 'nochats', 'nometa']
+const known: Scenario[] = ['loading', 'empty', 'error', 'nochats', 'nometa', 'shrink']
 
 // parseScenarios reads the comma separated value of ?scenario=; unknown names are ignored.
 export function parseScenarios(value: string | null): Set<Scenario> {
@@ -42,8 +42,17 @@ export function route(method: string, path: string, search: string, scenarios: S
     case 'GET workflow-runs':
       if (scenarios.has('loading')) return 'pending'
       if (scenarios.has('error')) return fail(500, 'database is locked')
-      if (scenarios.has('empty')) return ok([])
-      return ok(runTree(q.get('archived') === '1'))
+      if (scenarios.has('empty')) return ok({ items: [], total: 0 })
+      {
+        const page = Number(q.get('page') ?? 1)
+        const size = Number(q.get('size') ?? 15)
+        if (!Number.isInteger(page) || page < 1) return fail(400, 'bad page')
+        if (!Number.isInteger(size) || size < 1 || size > 100) return fail(400, 'bad size')
+        let roots = runTree(q.get('archived') === '1')
+        // shrink: the list has only 20 roots by the time a page past them is asked for
+        if (scenarios.has('shrink') && page > 2) roots = roots.slice(0, 20)
+        return ok({ items: roots.slice((page - 1) * size, page * size), total: roots.length })
+      }
     case 'GET workflow-runs/{id}': {
       const d = runDetail(seg[1])
       return d ? ok(d) : fail(404, `workflow run ${seg[1]} not found`)
