@@ -319,3 +319,20 @@ func onLimit(spec core.NodeSpec) bool {
 	_, ok := spec.On[PortLimit]
 	return ok
 }
+
+// OutputEffects reports the effects the agent's tools recorded.
+func (Agent) OutputEffects(output map[string]any) []core.Effect {
+	raw, ok := output["effects"]
+	if !ok {
+		return nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var effects []core.Effect
+	if err := json.Unmarshal(b, &effects); err != nil {
+		return nil
+	}
+	return effects
+}

@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -59,7 +61,43 @@ type Effect struct {
 const (
 	EffectKindCommit = "commit"
 	EffectKindBranch = "branch"
+	EffectKindIssue  = "issue"
 )
+
+// EffectLog collects the effects the tools of one job report.
+type EffectLog struct {
+	mu      sync.Mutex
+	effects []Effect
+}
+
+// Record adds an effect.
+func (l *EffectLog) Record(e Effect) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.effects = append(l.effects, e)
+}
+
+// Effects returns a copy of the recorded effects, in order.
+func (l *EffectLog) Effects() []Effect {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.effects)
+}
+
+type effectLogKey struct{}
+
+// WithEffectLog returns a context whose RecordEffect adds to log.
+func WithEffectLog(ctx context.Context, log *EffectLog) context.Context {
+	return context.WithValue(ctx, effectLogKey{}, log)
+}
+
+// RecordEffect adds an effect to the job of a tool call; without a log in
+// the context it does nothing.
+func RecordEffect(ctx context.Context, e Effect) {
+	if log, ok := ctx.Value(effectLogKey{}).(*EffectLog); ok {
+		log.Record(e)
+	}
+}
 
 // OutputEffector is optionally implemented by node types whose output
 // describes side effects.

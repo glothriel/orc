@@ -88,7 +88,7 @@ const fixtures: Fixture[] = [
     node_runs: [
       nr('plan', 1, 'done', 60, { port: 'next', job_id: 'job-plan', edge: 'edge-1' }),
       nr('tasks', 1, 'done', 50, { port: 'next' }),
-      nr('develop', 1, 'running', 6, { job_id: 'job-develop', edge: 'edge-1', effects: [{ kind: 'commit', label: 'T1: add the list' }] }),
+      nr('develop', 1, 'running', 6, { job_id: 'job-develop', edge: 'edge-1', effects: [{ kind: 'commit', label: 'T1: add the list' }, { kind: 'issue', label: 'Comment added to jira:ORC-12' }] }),
     ],
     maps: [
       {

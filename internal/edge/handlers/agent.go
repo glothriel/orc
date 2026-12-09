@@ -103,6 +103,13 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	if err != nil {
 		return failed(err)
 	}
+	effects := &core.EffectLog{}
+	for i := range tools {
+		call := tools[i].Call
+		tools[i].Call = func(ctx context.Context, args json.RawMessage) (string, error) {
+			return call(core.WithEffectLog(ctx, effects), args)
+		}
+	}
 	if err := a.results.Expect(ctx, job.ID, core.ResultContract{Verdicts: p.Verdicts, ResultSchema: p.ResultSchema, Tools: tools}); err != nil {
 		if errors.Is(err, core.ErrInvalidTools) {
 			return failed(err)
@@ -116,13 +123,13 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	}
 	defer func() { _ = session.Close() }()
 	if err := session.Prompt(ctx, prompt, sink); err != nil {
-		return a.promptError(ctx, err, p, session, prompt, sink)
+		return a.promptError(ctx, err, p, session, prompt, effects, sink)
 	}
 	res, ok := a.results.Take(job.ID)
 	if !ok {
 		_ = sink.Emit(ctx, "reminder", map[string]any{"text": a.reminder})
 		if err := session.Prompt(ctx, a.reminder, sink); err != nil {
-			return a.promptError(ctx, err, p, session, prompt, sink)
+			return a.promptError(ctx, err, p, session, prompt, effects, sink)
 		}
 		res, ok = a.results.Take(job.ID)
 	}
@@ -134,6 +141,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	} else if snap != "" {
 		own["chat_session_id"] = snap
 	}
+	withEffects(own, effects)
 	output := maps.Clone(own)
 	if !ok {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: fmt.Sprintf("%v: %s", core.ErrNoResult, NoResultHint), Output: output}, nil
@@ -156,10 +164,17 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	return core.JobResult{Status: core.JobOK, Port: port, Output: output}, nil
 }
 
+// withEffects adds the effects the tools recorded under effects, if any.
+func withEffects(output map[string]any, log *core.EffectLog) {
+	if e := log.Effects(); len(e) > 0 {
+		output["effects"] = e
+	}
+}
+
 // promptError turns a failed prompt into the job's outcome: with on_limit a
 // limit leaves through the port limit (nothing is committed), anything else is
 // the job error.
-func (a *Agent) promptError(ctx context.Context, err error, p agentParams, session core.AgentSession, prompt string, sink core.ProgressSink) (core.JobResult, error) {
+func (a *Agent) promptError(ctx context.Context, err error, p agentParams, session core.AgentSession, prompt string, effects *core.EffectLog, sink core.ProgressSink) (core.JobResult, error) {
 	var limit *core.RateLimitError
 	if !p.OnLimit || !errors.As(err, &limit) {
 		return core.JobResult{}, err
@@ -169,9 +184,11 @@ func (a *Agent) promptError(ctx context.Context, err error, p agentParams, sessi
 		resetsAt = limit.ResetsAt.UTC().Format(time.RFC3339)
 	}
 	_ = sink.Emit(ctx, "rate_limit", map[string]any{"resets_at": resetsAt, "limit_type": limit.Type})
-	return core.JobResult{Status: core.JobOK, Port: "limit", Output: map[string]any{
+	output := map[string]any{
 		"resets_at": resetsAt, "limit_type": limit.Type, "session_id": session.ID(), "prompt": prompt,
-	}}, nil
+	}
+	withEffects(output, effects)
+	return core.JobResult{Status: core.JobOK, Port: "limit", Output: output}, nil
 }
 
 // commit commits and pushes what the agent changed in the writable
