@@ -12,9 +12,9 @@ import {
 } from './data.ts'
 
 export type Reply = { status: number; body: unknown }
-export type Scenario = 'loading' | 'empty' | 'error' | 'nochats'
+export type Scenario = 'loading' | 'empty' | 'error' | 'nochats' | 'nometa'
 
-const known: Scenario[] = ['loading', 'empty', 'error', 'nochats']
+const known: Scenario[] = ['loading', 'empty', 'error', 'nochats', 'nometa']
 
 // parseScenarios reads the comma separated value of ?scenario=; unknown names are ignored.
 export function parseScenarios(value: string | null): Set<Scenario> {
@@ -84,9 +84,15 @@ export function route(method: string, path: string, search: string, scenarios: S
     case 'GET edges':
       return ok(edgeInfos)
     case 'GET plugins/ui':
+      if (scenarios.has('nometa')) return ok({ version: 1, links: [] })
       return ok({
         version: 1,
-        links: [{ system: 'github', kind: 'issue', label: 'GitHub issue', icon: ['M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1z'] }],
+        links: [
+          { system: 'github', kind: 'issue', label: 'GitHub issue', icon: ['M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1z'] },
+          { system: 'github', kind: 'pull_request', label: 'GitHub pull request', icon: ['M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1z'] },
+          { system: 'jira', kind: 'issue', label: 'Jira issue', icon: ['M8 1l7 7-7 7-7-7z'] },
+          { system: 'slack', kind: 'thread', label: 'Slack thread', icon: ['M2 2h12v9H6l-4 3z'] },
+        ],
       })
     default:
       return unmocked

@@ -54,16 +54,6 @@ export function LinkIcon({ link, stopPropagation }: { link: WorkflowRunLink; sto
   )
 }
 
-export function LinkIcons({ links, stopPropagation }: { links?: WorkflowRunLink[]; stopPropagation?: boolean }) {
-  return (
-    <>
-      {links?.map((l) => (
-        <LinkIcon key={`${l.url}|${l.kind ?? ''}`} link={l} stopPropagation={stopPropagation} />
-      ))}
-    </>
-  )
-}
-
 // Time is the time of day, with the full date as tooltip.
 export function Time({ at }: { at?: string }) {
   return (
