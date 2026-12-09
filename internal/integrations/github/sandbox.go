@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"orc/internal/core"
 	"orc/internal/plugin"
 )
 
@@ -16,7 +17,7 @@ func (githubPlugin) GitProxy() string { return gitProxy }
 // SandboxProxies is the sandbox side of the github proxy: git remotes of
 // github.com go through the gateway with the job's token.
 func (githubPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error) {
-	return []plugin.SandboxProxy{{Name: gitProxy, Env: gitEnv}}, nil
+	return []plugin.SandboxProxy{{Name: gitProxy, Env: gitEnv}}, nil // github-actions has no sandbox side
 }
 
 func gitEnv(gateway, token string) (map[string]string, error) {
@@ -36,10 +37,45 @@ func gitEnv(gateway, token string) (map[string]string, error) {
 	}, nil
 }
 
-// CheckEgress rejects settings for a proxy the plugin does not provide.
-func (githubPlugin) CheckEgress(_ plugin.Decoder, proxy string, _ map[string]any) error {
-	if proxy != gitProxy {
-		return fmt.Errorf("github: no proxy %q", proxy)
+// CheckEgress checks the settings of a proxy of the plugin: github takes
+// read and push, github-actions takes repo (a literal repository must be
+// inside plugins.github.repos; a template is checked when the job starts).
+func (githubPlugin) CheckEgress(cfg plugin.Decoder, proxy string, settings map[string]any) error {
+	switch proxy {
+	case gitProxy:
+		set, err := readSettings(settings)
+		if err != nil {
+			return err
+		}
+		repos := set.read
+		for _, p := range set.push {
+			repos = append(repos, p.Repo)
+		}
+		return checkInRepos(cfg, repos)
+	case ActionsProxy:
+		repo, ok := settings["repo"].(string)
+		if len(settings) != 1 || !ok || !validRepo(repo) {
+			return fmt.Errorf("github: %s takes exactly the setting repo (owner/name)", ActionsProxy)
+		}
+		return checkInRepos(cfg, []string{repo})
+	}
+	return fmt.Errorf("github: no proxy %q", proxy)
+}
+
+// checkInRepos rejects a repository outside plugins.github.repos; without
+// the config nothing is known and nothing is rejected.
+func checkInRepos(cfg plugin.Decoder, repos []string) error {
+	if cfg == nil || len(repos) == 0 {
+		return nil
+	}
+	var g PluginConfig
+	if err := cfg.Decode(&g); err != nil {
+		return err
+	}
+	for _, r := range repos {
+		if !core.MatchAnyRepo(g.Repos, r) {
+			return fmt.Errorf("github: repository %s is not in plugins.github.repos", r)
+		}
 	}
 	return nil
 }

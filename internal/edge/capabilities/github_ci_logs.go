@@ -273,7 +273,7 @@ func (t *ciLogsTool) roundTrip(ctx context.Context, path string) (*http.Response
 	if err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
-	resp, err := t.c.Tunnel.RoundTrip(ctx, t.c.Proxy, core.SandboxAccess{}, req)
+	resp, err := t.c.Tunnel.RoundTrip(ctx, t.c.Proxy, core.SandboxAccess{Egress: map[string]map[string]any{t.c.Proxy: {"repo": t.repo}}}, req)
 	if err != nil {
 		return nil, fmt.Errorf("proxy %s: %w", t.c.Proxy, err)
 	}

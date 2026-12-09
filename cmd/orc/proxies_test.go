@@ -93,13 +93,11 @@ func TestProxiesConfigFiles(t *testing.T) {
 func TestEdgePluginProxies(t *testing.T) {
 	caps, proxies, err := edgePlugins(map[string]any{"github": map[string]any{}}, nil)
 	require.NoError(t, err)
-	require.Empty(t, caps)
-	require.Empty(t, proxies)
-
-	caps, proxies, err = edgePlugins(map[string]any{"github": map[string]any{"ci_logs_proxy": "gh"}}, nil)
-	require.NoError(t, err)
 	require.Contains(t, caps, "github.ci-logs")
-	require.Equal(t, []string{"gh"}, proxies)
+	require.Equal(t, []string{"github-actions"}, proxies)
+
+	_, _, err = edgePlugins(map[string]any{"github": map[string]any{"ci_logs_proxy": "gh"}}, nil)
+	require.Error(t, err)
 
 	caps, proxies, err = edgePlugins(map[string]any{"jira": map[string]any{}}, nil)
 	require.NoError(t, err)
@@ -113,10 +111,10 @@ func TestEdgePluginProxies(t *testing.T) {
 	require.Error(t, err)
 
 	cpCfg := cpConfig{Proxies: map[string]proxyConfig{"git": {}}}
-	edgeCfg := edgeConfig{ID: "e1", Plugins: map[string]any{"github": map[string]any{"ci_logs_proxy": "gh"}}}
-	require.ErrorContains(t, checkEdgeProxies(cpCfg, edgeCfg), `proxy "gh" is not configured`)
-	cpCfg.Proxies["gh"] = proxyConfig{}
-	require.NoError(t, checkEdgeProxies(cpCfg, edgeCfg))
+	edgeCfg := edgeConfig{ID: "e1", Plugins: map[string]any{"github": map[string]any{}}}
+	require.ErrorContains(t, checkEdgeProxies(cpCfg, edgeCfg), `proxy "github-actions" is not configured`)
+	cpCfg.Plugins = map[string]any{"github": map[string]any{}}
+	require.NoError(t, checkEdgeProxies(cpCfg, edgeCfg), "plugin proxies need no hand-written entry")
 }
 
 func TestProxyEntriesPluginProxies(t *testing.T) {

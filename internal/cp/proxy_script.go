@@ -236,7 +236,7 @@ func (u *ScriptProxy) apply(obj *goja.Object, hdrs *headerObject, orig map[strin
 		}
 	}
 	req.URL.Path = p
-	target(u.Base, req)
+	Target(u.Base, req)
 	return nil
 }
 
@@ -290,7 +290,21 @@ func (c *call) native(rt *goja.Runtime, name string, helper bool, fn ScriptFunc)
 // pushRefs is git.pushRefs(req): the refs the request updates. The body
 // stays readable by the upstream.
 func (c *call) pushRefs(ctx context.Context, _ []any) (any, error) {
-	req := c.req
+	refs, err := PushRefs(ctx, c.req)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]any, len(refs))
+	for i, ref := range refs {
+		out[i] = ref
+	}
+	return out, nil
+}
+
+// PushRefs returns the refs a git-receive-pack request updates; the body
+// stays readable by the upstream. A request it cannot read is refused
+// (ErrRefused).
+func PushRefs(ctx context.Context, req *http.Request) ([]string, error) {
 	if enc := req.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
 		return nil, fmt.Errorf("%w: Content-Encoding %s", ErrRefused, enc)
 	}
@@ -317,11 +331,7 @@ func (c *call) pushRefs(ctx context.Context, _ []any) (any, error) {
 			io.Reader
 			io.Closer
 		}{io.MultiReader(&head, body), body}
-		out := make([]any, len(r.refs))
-		for i, ref := range r.refs {
-			out[i] = ref
-		}
-		return out, nil
+		return r.refs, nil
 	case <-ctx.Done():
 		return nil, fmt.Errorf("git.pushRefs: %w", ctx.Err())
 	}

@@ -592,7 +592,7 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   to the sandbox without those rules.
 - **Unknown proxies.** An edge sends the names of its proxies (`EdgeInfo.Proxies`:
   `sandbox.proxies` and the proxies its plugin capabilities read, such as
-  `plugins.github.ci_logs_proxy` and the proxy `jira` of `plugins.jira`) when it connects; the CP rejects one that names
+  the proxy `github-actions` of `plugins.github` and the proxy `jira` of `plugins.jira`) when it connects; the CP rejects one that names
   a proxy it has not. `orc dev` and `orc validate --config ... --edge ...` check the same.
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its

@@ -65,6 +65,7 @@ func (githubPlugin) Offline(plugin.Decoder) plugin.Contribution {
 		NodeTypes:  nodeTypes(nil, plugin.PluginDeps{}),
 		EventTypes: eventTypes(),
 		HasGitHost: true,
+		ProxyNames: []string{gitProxy, ActionsProxy},
 		UI:         uiEntries(),
 	}
 }
@@ -191,6 +192,10 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 	b := &boundaries{prs: NewPullRequests(c), closers: NewClosers(c), branches: NewBranches(c, deleteRule(g.Repos, g.DeleteBranches)),
 		comments: NewComments(c), files: files, issueLabels: NewIssueLabels(c)}
 	labels := NewLabels(c, g.Repos)
+	proxies, err := newProxies(g.Repos, tokens, g.APIURL)
+	if err != nil {
+		return plugin.Contribution{}, err
+	}
 	return plugin.Contribution{
 		Source:          NewSource(c, gcfg, deps.Clock),
 		Differ:          NewLookupDiffer(botLogin),
@@ -200,6 +205,7 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 		Linkers:         []core.SubjectLinker{SubjectLinks{}},
 		Describers:      []core.EventDescriber{EventDescriptions{}},
 		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
+		Proxies:         proxies,
 		GitHost:         &plugin.GitHost{Repos: g.Repos, Files: files},
 		UI:              uiEntries(),
 		OnWorkflows:     func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
