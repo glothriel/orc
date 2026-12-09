@@ -210,14 +210,20 @@ func (s *gatewaySandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, er
 	if err != nil {
 		return core.SandboxGrant{}, err
 	}
-	env, err := s.grantEnv(token)
+	env, err := s.grantEnv(token, access)
 	if err != nil {
 		return core.SandboxGrant{}, err
+	}
+	urls := map[string]string{}
+	for gw, u := range s.urls {
+		if slices.Contains(access.Gateways, gw) {
+			urls[gw] = u
+		}
 	}
 	s.mu.Lock()
 	s.grants[token] = access
 	s.mu.Unlock()
-	return core.SandboxGrant{Token: token, URLs: maps.Clone(s.urls), Env: env}, nil
+	return core.SandboxGrant{Token: token, URLs: urls, Env: env}, nil
 }
 
 // Revoke makes the gateways refuse token.
@@ -299,12 +305,15 @@ func newToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// grantEnv runs the env script of every proxy and merges the maps; a variable
+// grantEnv runs the env script of every granted proxy and merges the maps; a variable
 // set by two proxies, a script error and a timeout fail the grant.
-func (s *gatewaySandbox) grantEnv(token string) (map[string]string, error) {
+func (s *gatewaySandbox) grantEnv(token string, access core.SandboxAccess) (map[string]string, error) {
 	env := map[string]string{}
 	owner := map[string]string{}
 	for _, name := range s.proxies {
+		if !slices.Contains(access.Gateways, name) {
+			continue
+		}
 		vars, err := runEnv(s.envs[name], name, s.urls[name], token)
 		if err != nil {
 			return nil, err
@@ -380,6 +389,12 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Basic realm="orc"`)
 		http.Error(w, "orc sandbox gateway: missing or wrong token", http.StatusUnauthorized)
+		return
+	}
+	// a proxy with token none has no per-job identity: it is open to the
+	// whole sandbox
+	if g.anonymous == nil && !slices.Contains(access.Gateways, g.name) {
+		http.Error(w, "orc sandbox gateway: the grant does not include gateway "+g.name, http.StatusForbidden)
 		return
 	}
 	if g.local != nil {

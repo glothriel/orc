@@ -73,7 +73,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), job.ID)
+	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), job.ID, core.GitProxy, core.ToolServer)
 	if err != nil {
 		return failed(err)
 	}
