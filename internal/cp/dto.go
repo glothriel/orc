@@ -39,10 +39,9 @@ type WorkflowRunView struct {
 	// Links point to external systems (the subject, outputs, children).
 	Links []core.Link `json:"links,omitempty"`
 	// Tree mode only (GET /api/workflow-runs?tree=1): the map descendants, the
-	// descendants per attention state and whether the row matches the filter.
+	// descendants per attention state.
 	Children []WorkflowRunView `json:"children,omitempty"`
 	Counts   map[string]int    `json:"counts,omitempty"`
-	Matches  *bool             `json:"matches,omitempty"`
 }
 
 // StateView is the interpreter state of a workflow run.

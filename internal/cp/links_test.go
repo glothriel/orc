@@ -66,11 +66,11 @@ func TestAPILinks(t *testing.T) {
 	require.Empty(t, links["other"], "unknown node type")
 	require.Empty(t, links["w"], "no linker or no url")
 
-	var list []cp.WorkflowRunView
+	var list cp.WorkflowRunList
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs", &list))
 	subjectLink := core.Link{Label: "org/repo#7", URL: "https://github.com/org/repo/issues/7", System: "github", Kind: core.LinkKindIssue}
 	require.Equal(t, &subjectLink, d.WorkflowRun.SubjectLink)
-	for _, v := range list {
+	for _, v := range list.Items {
 		if v.ID == "d/2" {
 			require.Empty(t, v.Links, "unknown subject")
 			require.Nil(t, v.SubjectLink, "unknown subject")
@@ -80,9 +80,9 @@ func TestAPILinks(t *testing.T) {
 		}
 	}
 
-	var tree []cp.WorkflowRunView
+	var tree cp.WorkflowRunList
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs?tree=1", &tree))
-	for _, v := range tree {
+	for _, v := range tree.Items {
 		if v.ID != "d/1" {
 			continue
 		}

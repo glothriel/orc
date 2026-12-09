@@ -61,13 +61,12 @@ func (f *apiFixture) seedTree(t *testing.T) {
 func TestAPIListTree(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	f.seedTree(t)
-	var list []cp.WorkflowRunView
+	var list cp.WorkflowRunList
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs?tree=1", &list))
-	require.Len(t, list, 1)
-	root := list[0]
+	require.Len(t, list.Items, 1)
+	root := list.Items[0]
 	require.Equal(t, cp.AttentionWaiting, root.Attention.State, "the root keeps its bubbled attention")
 	require.Equal(t, "r/1/a", root.Attention.Path[0].WorkflowRun)
-	require.True(t, *root.Matches)
 	ids, states := []string{}, map[string]string{}
 	for _, c := range root.Children {
 		ids = append(ids, c.ID)
@@ -75,9 +74,6 @@ func TestAPIListTree(t *testing.T) {
 	}
 	require.Equal(t, []string{"r/1/a", "r/1/b", "r/1/c", "r/1/d"}, ids, "most recent first; both waiting children listed")
 	require.Equal(t, map[string]string{"r/1/a": "waiting", "r/1/b": "waiting", "r/1/c": "working", "r/1/d": "done"}, states)
-	require.True(t, *root.Children[0].Matches)
-	require.True(t, *root.Children[1].Matches)
-	require.False(t, *root.Children[3].Matches)
 	require.Equal(t, map[string]int{"waiting": 2, "working": 2, "done": 1}, root.Counts)
 	c := root.Children[2]
 	require.Len(t, c.Children, 1)
@@ -93,19 +89,14 @@ func TestAPIListTree(t *testing.T) {
 	require.Equal(t, []core.Link{pr, gpr}, root.Links, "active children's and grandchildren's PRs bubble up; pull/9 is on two children but listed once")
 	require.NotContains(t, root.Links, core.Link{Label: "Pull request", URL: "https://github.com/org/repo/pull/11", System: "github", Kind: core.LinkKindPullRequest},
 		"a done child's PR does not bubble")
-
-	f.get(t, "/api/workflow-runs?tree=1&filter=done", &list)
-	require.False(t, *list[0].Matches)
-	require.True(t, *list[0].Children[3].Matches)
 }
 
 func TestAPIListNoTree(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	f.seedTree(t)
-	var list []cp.WorkflowRunView
+	var list cp.WorkflowRunList
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs", &list))
-	require.Len(t, list, 1)
-	require.Nil(t, list[0].Children)
-	require.Nil(t, list[0].Counts)
-	require.Nil(t, list[0].Matches)
+	require.Len(t, list.Items, 1)
+	require.Nil(t, list.Items[0].Children)
+	require.Nil(t, list.Items[0].Counts)
 }
