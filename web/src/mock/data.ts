@@ -81,6 +81,7 @@ const run = (id: string, subject: string, status: string, attention: Attention, 
 const fixtures: Fixture[] = [
   {
     run: run('wr-working', 'glothriel/orc#101', 'running', { state: 'working', reason: 'agent develop#1 is running', node: 'develop', since: ago(6) }, {
+      subject_link: { label: 'glothriel/orc#101', url: 'https://github.com/glothriel/orc/issues/101', system: 'github', kind: 'issue' },
       links: [{ label: 'glothriel/orc#101', url: 'https://github.com/glothriel/orc/issues/101', system: 'github', kind: 'issue' }],
     }),
     state: st('develop'),
@@ -105,6 +106,7 @@ const fixtures: Fixture[] = [
       parent_id: 'wr-working',
       parent_node: 'tasks',
       key: 'T1',
+      subject_link: { label: 'ORC-12', url: 'https://example.atlassian.net/browse/ORC-12', system: 'jira', kind: 'issue' },
     }),
     state: st('tasks'),
     node_runs: [nr('tasks', 1, 'running', 5)],
@@ -134,7 +136,7 @@ const fixtures: Fixture[] = [
       waiting_for: ['github:pull_request_review'],
       waiting_on: { text: 'a review of the pull request', link: { label: 'PR #210', url: 'https://github.com/glothriel/orc/pull/210', system: 'github', kind: 'pull_request' } },
       since: ago(30),
-    }),
+    }, { subject_link: { label: 'Slack thread #dev', url: 'https://example.slack.com/archives/C1/p1', system: 'slack', kind: 'thread' } }),
     state: st('wait_review'),
     node_runs: [nr('develop', 1, 'done', 90, { port: 'next', job_id: 'job-develop', edge: 'edge-1' }), nr('check', 1, 'done', 70, { port: 'pass' }), nr('wait_review', 1, 'running', 30)],
     maps: [],
@@ -145,7 +147,7 @@ const fixtures: Fixture[] = [
       reason: 'the agent asked a question',
       node: 'develop',
       since: ago(45),
-    }),
+    }, { subject_link: { label: 'ORC-13', url: 'https://example.atlassian.net/browse/ORC-13', system: 'jira', kind: 'issue' } }),
     state: st('develop', { failure: { node: 'develop', number: 1, port: 'failed', error: 'the agent needs a decision' } }),
     node_runs: [nr('develop', 1, 'failed', 60, { port: 'failed', error: 'the agent needs a decision', job_id: 'job-develop', edge: 'edge-1' })],
     maps: [],
@@ -159,7 +161,11 @@ const fixtures: Fixture[] = [
     maps: [],
   },
   {
-    run: run('wr-done', 'glothriel/orc#105', 'done', { state: 'done', since: ago(300) }, { output: { pull_request: 'https://github.com/glothriel/orc/pull/211' } }),
+    run: run('wr-done', 'glothriel/orc#105', 'done', { state: 'done', since: ago(300) }, {
+      output: { pull_request: 'https://github.com/glothriel/orc/pull/211' },
+      subject_link: { label: 'glothriel/orc#105', url: 'https://github.com/glothriel/orc/issues/105', system: 'github', kind: 'issue' },
+      links: [{ label: 'glothriel/orc#105', url: 'https://github.com/glothriel/orc/issues/105', system: 'github', kind: 'issue' }, { label: 'PR #211', url: 'https://github.com/glothriel/orc/pull/211', system: 'github', kind: 'pull_request' }, { label: 'ORC-14', url: 'https://example.atlassian.net/browse/ORC-14', system: 'jira', kind: 'issue' }],
+    }),
     state: st('finish', { budgets: { rework: 1 } }),
     node_runs: [
       nr('develop', 1, 'done', 360, { port: 'next', job_id: 'job-develop', edge: 'edge-1' }),

@@ -19,6 +19,8 @@ export type WorkflowRun = {
   attention?: Attention
   // a finished root hidden from the default list (POST /api/workflow-runs/{id}/archive)
   archived?: boolean
+  // the subject link (first subject linker); links also has output and child links
+  subject_link?: WorkflowRunLink
   links?: WorkflowRunLink[]
   // tree mode (GET /api/workflow-runs?tree=1): map descendants, each with its own attention
   children?: WorkflowRun[]

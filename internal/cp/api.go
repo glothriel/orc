@@ -706,6 +706,10 @@ func (vw *viewer) workflowRunView(ctx context.Context, inst core.WorkflowRun) Wo
 	v := workflowRunView(inst)
 	for _, l := range vw.a.d.SubjectLinkers {
 		if link, ok := l.SubjectLink(inst.Subject); ok {
+			if v.SubjectLink == nil {
+				first := link
+				v.SubjectLink = &first
+			}
 			v.Links = append(v.Links, link)
 		}
 	}

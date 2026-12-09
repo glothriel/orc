@@ -51,3 +51,20 @@ test('a chat, a message and a missing chat', () => {
   assert.equal((route('POST', '/api/chats/chat-1/messages', '', none, { text: 'hi' }) as { status: number }).status, 200)
   assert.equal((get('/api/chats/nope') as { status: number }).status, 404)
 })
+
+test('subject links: github, jira, slack, none, extra output links and a child with its own icon', () => {
+  type R = { id: string; subject_link?: { system: string }; links?: unknown[]; children?: R[] }
+  const list = (get('/api/workflow-runs', '?tree=1') as { body: R[] }).body
+  const systems = new Set(list.map((x) => x.subject_link?.system))
+  for (const s of ['github', 'jira', 'slack', undefined]) assert.ok(systems.has(s), String(s))
+  const done = list.find((x) => x.id === 'wr-done')!
+  assert.equal(done.subject_link?.system, 'github')
+  assert.ok((done.links?.length ?? 0) > 1)
+  assert.equal(list.find((x) => x.id === 'wr-working')!.children![0].subject_link?.system, 'jira')
+})
+
+test('plugin UI: entries by default, none with nometa', () => {
+  const links = (sc = none) => ((get('/api/plugins/ui', '', sc) as { body: { links: { system: string }[] } }).body.links)
+  assert.deepEqual(new Set(links().map((l) => l.system)), new Set(['github', 'jira', 'slack']))
+  assert.deepEqual(links(parseScenarios('nometa')), [])
+})
