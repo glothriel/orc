@@ -38,7 +38,7 @@ func Plugin() plugin.Plugin { return bwcliPlugin{} }
 func (bwcliPlugin) Name() string { return Name }
 
 // Offline contributes nothing but the store flag, without clients.
-func (bwcliPlugin) Offline() plugin.Contribution {
+func (bwcliPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{HasSecretStore: true}
 }
 

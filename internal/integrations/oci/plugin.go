@@ -21,7 +21,7 @@ func Plugin() plugin.Plugin { return ociPlugin{} }
 func (ociPlugin) Name() string { return Name }
 
 // Offline contributes nothing, without clients.
-func (ociPlugin) Offline() plugin.Contribution {
+func (ociPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{}
 }
 

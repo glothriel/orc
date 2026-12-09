@@ -26,7 +26,7 @@ func Plugin() plugin.Plugin { return opPlugin{} }
 func (opPlugin) Name() string { return Name }
 
 // Offline names the store and says why it is missing.
-func (opPlugin) Offline() plugin.Contribution {
+func (opPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{HasSecretStore: true, NotBuilt: notBuilt}
 }
 

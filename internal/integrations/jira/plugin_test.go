@@ -35,7 +35,7 @@ func TestPluginContract(t *testing.T) {
 	plugin.TestPlugin(t, jira.Plugin(), built)
 	require.Contains(t, built.NodeTypes, "jira.comment")
 	require.Equal(t, 120*time.Second, built.PollInterval)
-	require.True(t, jira.Plugin().Offline().HasProjects)
+	require.True(t, jira.Plugin().Offline(nil).HasProjects)
 
 	repos, ok := built.Projects.Repos("ABC")
 	require.True(t, ok)

@@ -44,7 +44,7 @@ func Plugin() plugin.Plugin { return bwservePlugin{} }
 func (bwservePlugin) Name() string { return Name }
 
 // Offline contributes nothing but the store flag, without clients.
-func (bwservePlugin) Offline() plugin.Contribution {
+func (bwservePlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{HasSecretStore: true}
 }
 
