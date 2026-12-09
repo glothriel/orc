@@ -22,6 +22,7 @@ type Comment struct {
 	AccountID string
 	Body      any
 	Text      string
+	Created   time.Time
 }
 
 // Issue is the state of an issue; Description is plain text (served as
@@ -33,9 +34,13 @@ type Issue struct {
 	Labels      []string
 	Status      string
 	Comments    []Comment
-	// Fields are the values set through the REST API by field ID.
-	Fields  map[string]any
-	Updated time.Time
+	// Fields are the values set through the REST API by field ID (and by
+	// SetField).
+	Fields map[string]any
+	// FieldNames are the names of Fields set by SetField, served in the
+	// "names" of a read with expand=names.
+	FieldNames map[string]string
+	Updated    time.Time
 }
 
 // Jira is the fake.
@@ -83,6 +88,22 @@ func (j *Jira) SetText(key, summary, description string) {
 	j.touch(is)
 }
 
+// SetField sets an extra field of an issue by id, with its name (for
+// example "issuetype", "Issue Type"); the value is served as given.
+func (j *Jira) SetField(key, id, name string, value any) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := j.issues[key]
+	if is.Fields == nil {
+		is.Fields = map[string]any{}
+	}
+	if is.FieldNames == nil {
+		is.FieldNames = map[string]string{}
+	}
+	is.Fields[id], is.FieldNames[id] = value, name
+	j.touch(is)
+}
+
 // AddLabel adds a label.
 func (j *Jira) AddLabel(key, label string) {
 	j.mu.Lock()
@@ -125,7 +146,7 @@ func (j *Jira) AddComment(key, accountID, text string) string {
 
 func (j *Jira) addCommentLocked(is *Issue, accountID string, body any) Comment {
 	j.nextID++
-	c := Comment{ID: fmt.Sprint(j.nextID), AccountID: accountID, Body: body, Text: textOf(body)}
+	c := Comment{ID: fmt.Sprint(j.nextID), AccountID: accountID, Body: body, Text: textOf(body), Created: j.clock.Now()}
 	is.Comments = append(is.Comments, c)
 	j.touch(is)
 	return c
