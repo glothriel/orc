@@ -57,6 +57,7 @@ sandbox:
 - `env` is the only source of a sandbox's variables; the `url` it gets is the
   gateway's address in the sandbox and the `token` is the job's grant token.
 - `port` on a `sandbox.proxies` entry (firecracker driver only, 1024 to 65535, unique) fixes the port the proxy listens on inside the sandbox; entries without one get automatic ports that skip the fixed ones. Use it when a file in the sandbox must name the address, as the `hosts.toml` of [OCI registries](../integrations/oci.md).
+- A grant names the gateways its job may use, and the gateway answers 403 to a token whose grant does not name it (a proxy with `token: none` is exempt). Check, git and push jobs get the `git` gateway and the tool server; an agent or chat gets those plus the proxies listed in its `agents.<name>.proxies`. The `env` scripts of ungranted proxies do not run, so the sandbox gets no variables for them. `orc sandbox run --proxy <name>` (repeatable) limits the proxies; without it all the edge's proxies are granted.
 - Grant tokens work only on the sandbox's own gateway; the CP's keys never
   reach the edge or the sandbox. Full keys: [`../configuration.md`](../configuration.md).
 - With `host`, proxies work too, but nothing stops a command from using the
