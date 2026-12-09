@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/transport/inproc"
 )
 
 func childReq(id, run, owner string) core.JobRequest {
@@ -87,4 +89,71 @@ func TestJobCarriesImage(t *testing.T) {
 	req.Image = "big"
 	f.start(t, "w", req)
 	require.Equal(t, "big", recvJob(t, a).Image)
+}
+
+func (f *fixture) egressDisp(check func(string, map[string]any) error) {
+	f.disp = cp.NewDispatcher(cp.DispatcherDeps{Registry: f.registry, Jobs: f.jobs, Affinity: f.aff, Server: f.hub, Clock: f.clock,
+		HandWritten: []string{"corp"}, CheckEgress: check})
+}
+
+func (f *fixture) proxyEdge(t *testing.T, id string, proxies ...string) *inproc.Client {
+	t.Helper()
+	c := f.hub.Client()
+	require.NoError(t, c.Connect(f.ctx, core.EdgeInfo{ID: id, Repos: []string{"org/api"}, Proxies: proxies}))
+	return c
+}
+
+func egressReq(id string, extra map[string]any, egress map[string]any) core.JobRequest {
+	p := map[string]any{"egress": egress}
+	for k, v := range extra {
+		p[k] = v
+	}
+	b, _ := json.Marshal(p)
+	return core.JobRequest{ID: id, WorkflowRunID: "e" + id, Kind: "shell", Params: b,
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}}
+}
+
+func TestEgressHandWrittenMissingOnRequestedEdge(t *testing.T) {
+	f := newFixture(t)
+	f.egressDisp(nil)
+	f.proxyEdge(t, "a", "other")
+	f.start(t, "1", egressReq("j1", map[string]any{"edge": "a"}, map[string]any{"corp": map[string]any{}}))
+	require.ErrorContains(t, <-f.errs, `edge a has no proxy "corp"`)
+}
+
+func TestEgressChoosesEdgeWithProxy(t *testing.T) {
+	f := newFixture(t)
+	f.egressDisp(nil)
+	f.proxyEdge(t, "a", "other")
+	b := f.proxyEdge(t, "b", "corp")
+	f.start(t, "1", egressReq("j1", nil, map[string]any{"corp": map[string]any{}}))
+	require.Equal(t, "b", recvJob(t, b).Edge)
+}
+
+func TestEgressNoEdgeHasProxy(t *testing.T) {
+	f := newFixture(t)
+	f.egressDisp(nil)
+	f.proxyEdge(t, "a", "other")
+	f.start(t, "1", egressReq("j1", nil, map[string]any{"corp": map[string]any{}}))
+	require.ErrorContains(t, <-f.errs, "corp")
+}
+
+func TestEgressPluginNamesAndNoInfoNotChecked(t *testing.T) {
+	f := newFixture(t)
+	f.egressDisp(nil)
+	a := f.proxyEdge(t, "a") // no proxy info
+	f.start(t, "1", egressReq("j1", nil, map[string]any{"corp": map[string]any{}, "github": map[string]any{}}))
+	require.Equal(t, "a", recvJob(t, a).Edge)
+	f.start(t, "2", egressReq("j2", map[string]any{"edge": "a"}, map[string]any{"github": map[string]any{}}))
+	require.Equal(t, "a", recvJob(t, a).Edge)
+}
+
+func TestEgressSettingsRejected(t *testing.T) {
+	f := newFixture(t)
+	f.egressDisp(func(proxy string, s map[string]any) error {
+		return fmt.Errorf("repository %v is not in plugins.github.repos", s["repo"])
+	})
+	f.proxyEdge(t, "a")
+	f.start(t, "1", egressReq("j1", nil, map[string]any{"github": map[string]any{"repo": "x/y"}}))
+	require.ErrorContains(t, <-f.errs, "sandbox.egress.github: repository x/y is not in plugins.github.repos")
 }
