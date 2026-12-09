@@ -12,7 +12,7 @@ export function ChatTable({ list, showWorkflowRun }: { list: ChatView[]; showWor
         <tr>
           <th>Chat</th>
           {showWorkflowRun && <th>Workflow run</th>}
-          <th>Run</th>
+          <th>Node run</th>
           <th>Status</th>
           <th>Messages</th>
           <th>By</th>
@@ -57,7 +57,7 @@ export function ChatsPage() {
       {list === null ? (
         <p className="muted">Loading…</p>
       ) : list.length === 0 ? (
-        <p className="muted">No chats. Open one from an agent run of an workflowRun (node panel, “Chat”).</p>
+        <p className="muted">No chats. Open one from a node run of an agent node in a workflow run (node panel, “Chat”).</p>
       ) : (
         <ChatTable list={list} showWorkflowRun />
       )}
