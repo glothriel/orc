@@ -32,9 +32,9 @@ import (
 // headers in response headers, the body as the body.
 type echoEgress struct{ edges chan string }
 
-func (e echoEgress) Egress(_ context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
-	if service == "broken" {
-		return nil, errors.New("no such service")
+func (e echoEgress) Egress(_ context.Context, edgeID, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+	if proxy == "broken" {
+		return nil, errors.New("no such proxy")
 	}
 	e.edges <- edgeID
 	body, err := io.ReadAll(req.Body)
@@ -42,7 +42,7 @@ func (e echoEgress) Egress(_ context.Context, edgeID, service string, access cor
 		return nil, err
 	}
 	rec := httptest.NewRecorder()
-	rec.Header().Set("X-Service", service)
+	rec.Header().Set("X-Proxy", proxy)
 	rec.Header().Set("X-Method", req.Method)
 	rec.Header().Set("X-Path", req.URL.Path)
 	rec.Header().Set("X-Query", req.URL.RawQuery)
@@ -92,7 +92,7 @@ func TestEgressRoundTrip(t *testing.T) {
 
 	require.Equal(t, "e2", <-eg.edges, "the CP knows the edge from its token")
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
-	require.Equal(t, "git", resp.Header.Get("X-Service"))
+	require.Equal(t, "git", resp.Header.Get("X-Proxy"))
 	require.Equal(t, http.MethodPost, resp.Header.Get("X-Method"))
 	require.Equal(t, "/org/repo.git/git-upload-pack", resp.Header.Get("X-Path"))
 	require.Equal(t, "x=1&y=2", resp.Header.Get("X-Query"))
@@ -117,7 +117,7 @@ func TestEgressHandlerError(t *testing.T) {
 	require.NoError(t, err)
 	_, err = c.RoundTrip(context.Background(), "broken", core.SandboxAccess{}, req)
 	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "no such service"), err.Error())
+	require.True(t, strings.Contains(err.Error(), "no such proxy"), err.Error())
 }
 
 func TestEgressNotConnected(t *testing.T) {

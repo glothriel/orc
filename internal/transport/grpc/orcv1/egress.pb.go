@@ -188,11 +188,11 @@ func (*ForwardResponse_Head) isForwardResponse_Msg() {}
 
 func (*ForwardResponse_Body) isForwardResponse_Msg() {}
 
-// RequestHead is the start of a request: the service, and the request
+// RequestHead is the start of a request: the proxy, and the request
 // without scheme and host.
 type RequestHead struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
-	Service  string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`
+	Proxy    string                 `protobuf:"bytes,1,opt,name=proxy,proto3" json:"proxy,omitempty"`
 	Method   string                 `protobuf:"bytes,2,opt,name=method,proto3" json:"method,omitempty"`
 	Path     string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
 	RawQuery string                 `protobuf:"bytes,4,opt,name=raw_query,json=rawQuery,proto3" json:"raw_query,omitempty"`
@@ -237,9 +237,9 @@ func (*RequestHead) Descriptor() ([]byte, []int) {
 	return file_orc_v1_egress_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *RequestHead) GetService() string {
+func (x *RequestHead) GetProxy() string {
 	if x != nil {
-		return x.Service
+		return x.Proxy
 	}
 	return ""
 }
@@ -462,9 +462,9 @@ const file_orc_v1_egress_proto_rawDesc = "" +
 	"\x0fForwardResponse\x12*\n" +
 	"\x04head\x18\x01 \x01(\v2\x14.orc.v1.ResponseHeadH\x00R\x04head\x12\x14\n" +
 	"\x04body\x18\x02 \x01(\fH\x00R\x04bodyB\x05\n" +
-	"\x03msg\"\xf8\x01\n" +
-	"\vRequestHead\x12\x18\n" +
-	"\aservice\x18\x01 \x01(\tR\aservice\x12\x16\n" +
+	"\x03msg\"\xf4\x01\n" +
+	"\vRequestHead\x12\x14\n" +
+	"\x05proxy\x18\x01 \x01(\tR\x05proxy\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x12\n" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x12\x1b\n" +
 	"\traw_query\x18\x04 \x01(\tR\brawQuery\x12(\n" +

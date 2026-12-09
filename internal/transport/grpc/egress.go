@@ -91,9 +91,9 @@ func (e egressService) Forward(stream grpc.BidiStreamingServer[pb.ForwardRequest
 	for _, p := range head.GetPush() {
 		access.Push = append(access.Push, core.PushRef{Repo: p.GetRepo(), Branch: p.GetBranch()})
 	}
-	resp, err := h.Egress(ctx, edgeID, head.GetService(), access, req)
+	resp, err := h.Egress(ctx, edgeID, head.GetProxy(), access, req)
 	if err != nil {
-		return status.Errorf(codes.Unavailable, "egress %s: %v", head.GetService(), err)
+		return status.Errorf(codes.Unavailable, "egress %s: %v", head.GetProxy(), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if err := stream.Send(&pb.ForwardResponse{Msg: &pb.ForwardResponse_Head{Head: &pb.ResponseHead{Status: int32(resp.StatusCode), Headers: toPBHeaders(resp.Header)}}}); err != nil { //nolint:gosec // HTTP status codes fit
@@ -149,7 +149,7 @@ func (c *EgressClient) Close() error {
 }
 
 // RoundTrip carries one HTTP exchange to the CP.
-func (c *EgressClient) RoundTrip(ctx context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (c *EgressClient) RoundTrip(ctx context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	cc, err := c.conn()
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (c *EgressClient) RoundTrip(ctx context.Context, service string, access cor
 	} else if length == 0 {
 		length = -1
 	}
-	head := &pb.RequestHead{Service: service, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job}
+	head := &pb.RequestHead{Proxy: proxy, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job}
 	for _, p := range access.Push {
 		head.Push = append(head.Push, &pb.PushRef{Repo: p.Repo, Branch: p.Branch})
 	}
@@ -192,12 +192,12 @@ func (c *EgressClient) RoundTrip(ctx context.Context, service string, access cor
 	first, err := stream.Recv()
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("egress %s: %w", service, err)
+		return nil, fmt.Errorf("egress %s: %w", proxy, err)
 	}
 	rh := first.GetHead()
 	if rh == nil {
 		cancel()
-		return nil, fmt.Errorf("egress %s: the first response message is not ResponseHead", service)
+		return nil, fmt.Errorf("egress %s: the first response message is not ResponseHead", proxy)
 	}
 	body := &frameReader{next: func() ([]byte, error) {
 		m, err := stream.Recv()

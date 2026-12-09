@@ -230,8 +230,8 @@ req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
 	// credential
 	startCP := func(sc *script.Script) *grpctransport.EgressClient {
 		srv := grpctransport.NewServer("127.0.0.1:0", []string{"e1"}, func(context.Context, string) (string, error) { return "edge-token", nil }, sys.NewClock(), nil)
-		srv.HandleEgress(cp.NewEgress(map[string]cp.Upstream{
-			"registry": &cp.ScriptUpstream{Name: "registry", Base: base, Script: sc, Funcs: contrib.ScriptFunctions, Secrets: resolver},
+		srv.HandleEgress(cp.NewEgress(map[string]cp.Proxy{
+			"registry": &cp.ScriptProxy{Name: "registry", Base: base, Script: sc, Funcs: contrib.ScriptFunctions, Secrets: resolver},
 		}, nil, nil))
 		addr, err := srv.Listen(ctx)
 		require.NoError(t, err)
