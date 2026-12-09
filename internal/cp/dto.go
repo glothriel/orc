@@ -32,7 +32,11 @@ type WorkflowRunView struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 	// Attention is nil for a workflow run without state.
 	Attention *AttentionView `json:"attention,omitempty"`
-	// Links point to external systems (the subject).
+	// SubjectLink is the link of the subject, from the first subject linker
+	// that knows it; omitted when the subject has no linker. Links keeps it
+	// and adds the output and child links.
+	SubjectLink *core.Link `json:"subject_link,omitempty"`
+	// Links point to external systems (the subject, outputs, children).
 	Links []core.Link `json:"links,omitempty"`
 	// Tree mode only (GET /api/workflow-runs?tree=1): the map descendants, the
 	// descendants per attention state and whether the row matches the filter.
