@@ -23,7 +23,7 @@ const nodes: DefNode[] = [
   { id: 'plan', type: 'agent', ports: ['next', 'failed'] },
   { id: 'tasks', type: 'map', ports: ['next', 'failed'] },
   { id: 'develop', type: 'agent', ports: ['next', 'failed'] },
-  { id: 'check', type: 'check', ports: ['pass', 'fail', 'exhausted'], budget: 'rework', budget_max: 3 },
+  { id: 'check', type: 'shell', ports: ['pass', 'fail', 'exhausted'], budget: 'rework', budget_max: 3 },
   { id: 'wait_review', type: 'wait', ports: ['next'] },
   { id: 'finish', type: 'end', ports: [] },
 ]
@@ -169,7 +169,7 @@ const fixtures: Fixture[] = [
     state: st('finish', { budgets: { rework: 1 } }),
     node_runs: [
       nr('develop', 1, 'done', 360, { port: 'next', job_id: 'job-develop', edge: 'edge-1' }),
-      nr('check', 1, 'done', 340, { port: 'pass' }),
+      nr('check', 1, 'done', 340, { port: 'pass', job_id: 'job-check', edge: 'edge-1' }),
       nr('wait_review', 1, 'done', 330, { port: 'next' }),
       nr('finish', 1, 'done', 301),
     ],
@@ -318,7 +318,16 @@ export const edgeInfos: EdgeInfo[] = [
 // the events a job stream replays when it opens
 export function jobEvents(jobId: string): JobEvent[] {
   const ev = (seq: number, kind: string, data: unknown): JobEvent => ({ seq, kind, data, at: ago(10 - seq) })
+  if (jobId === 'job-check')
+    return [
+      ev(0, 'grant', { egress: {}, capabilities: [] }),
+      ev(1, 'shell_output', { output: 'ok  \tgithub.com/glothriel/orc/internal/cp\t1.2s\nok  \tgithub.com/glothriel/orc/internal/edge\t0.8s\n', exit_code: 0 }),
+    ]
   return [
+    ev(0, 'grant', {
+      egress: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-101' }] }, 'oci-ghcr': {} },
+      capabilities: ['github.ci-logs', 'jira.comment'],
+    }),
     ev(1, 'user_message', { text: `prompt of ${jobId}` }),
     ev(2, 'agent_message', { text: 'Reading the code, then ' }),
     ev(3, 'agent_message', { text: 'making the change.' }),

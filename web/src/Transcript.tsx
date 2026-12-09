@@ -22,7 +22,8 @@ type Entry =
   | { kind: 'message'; text: string }
   | { kind: 'tool'; id: string; title: string; status: string; tool: Obj; updates: Obj[] }
   | { kind: 'permission'; tool: string; option: string }
-  | { kind: 'check'; output: string; exitCode: unknown }
+  | { kind: 'shell'; output: string; exitCode: unknown }
+  | { kind: 'grant'; egress: Record<string, Obj>; capabilities: string[] }
   | { kind: 'note'; text: string }
   | { kind: 'sandbox'; text: string }
   | { kind: 'user'; text: string }
@@ -68,8 +69,13 @@ function entries(events: JobEvent[]): Entry[] {
       case 'permission':
         out.push({ kind: 'permission', tool: str(d.tool), option: str(d.option) })
         break
-      case 'check_output':
-        out.push({ kind: 'check', output: str(d.output), exitCode: d.exit_code })
+      case 'grant': {
+        const eg = obj(d.egress)
+        out.push({ kind: 'grant', egress: Object.fromEntries(Object.entries(eg).map(([k, v]) => [k, obj(v)])), capabilities: Array.isArray(d.capabilities) ? d.capabilities.map(str) : [] })
+        break
+      }
+      case 'shell_output':
+        out.push({ kind: 'shell', output: str(d.output), exitCode: d.exit_code })
         break
       case 'reminder':
         out.push({ kind: 'note', text: 'reminder sent: ' + str(d.text) })
@@ -146,10 +152,35 @@ export function Transcript({ jobId, title, bare }: { jobId: string; title: strin
                 <span className="t-tag">permission</span> {e.tool} → {e.option || 'cancelled'}
               </div>
             )
-          case 'check':
+          case 'grant': {
+            const names = Object.keys(e.egress)
             return (
-              <div key={i} className="t-check">
-                <span className="t-tag">check</span> exit code {String(e.exitCode)}
+              <div key={i} className="t-grant">
+                <span className="t-tag">grant</span>{' '}
+                {names.length === 0 && <span className="muted">no egress</span>}
+                {names.map((n) => (
+                  <span key={n} className="t-egress">
+                    <b>{n}</b>
+                    {Object.keys(e.egress[n]).length > 0 && <code>{JSON.stringify(e.egress[n])}</code>}
+                  </span>
+                ))}
+                {e.capabilities.length > 0 && (
+                  <div className="small">
+                    <span className="muted">capabilities</span>{' '}
+                    {e.capabilities.map((c) => (
+                      <span key={c} className="t-tag">
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          }
+          case 'shell':
+            return (
+              <div key={i} className="t-shell">
+                <span className="t-tag">shell</span> exit code {String(e.exitCode)}
                 <pre>{e.output}</pre>
               </div>
             )

@@ -898,7 +898,7 @@ marker .ar0 {
   color: var(--waiting);
 }
 
-.t-check .t-tag {
+.t-shell .t-tag {
   background: var(--running-bg);
   color: var(--running);
 }
@@ -1065,4 +1065,24 @@ tr.needs-you .subject { font-weight: 700; }
 }
 .pager-total {
   margin-left: auto;
+}
+
+.t-grant {
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.t-grant .t-tag {
+  margin-right: 2px;
+}
+
+.t-egress {
+  display: inline-block;
+  margin-right: 12px;
+}
+
+.t-egress code {
+  margin-left: 6px;
+  font-size: 12px;
 }
