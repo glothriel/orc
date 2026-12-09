@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"orc/internal/core"
+	"orc/internal/cp"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
 	"orc/internal/secret"
@@ -42,6 +43,7 @@ func (jiraPlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{
 		NodeTypes:   map[string]core.NodeType{"jira.comment": nodes.NewJiraComment(nil)},
 		HasProjects: true,
+		ProxyNames:  []string{ProxyName},
 		EventTypes:  eventTypes(),
 		UI:          uiEntries(),
 	}
@@ -120,14 +122,19 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 		}
 	}
 	email, token := resolve("email", j.Email), resolve("token", j.Token)
-	c := NewClientFunc(j.BaseURL, func(ctx context.Context) (string, string, error) {
+	creds := func(ctx context.Context) (string, string, error) {
 		e, err := email(ctx)
 		if err != nil {
 			return "", "", err
 		}
 		t, err := token(ctx)
 		return e, t, err
-	}, nil)
+	}
+	c := NewClientFunc(j.BaseURL, creds, nil)
+	px, err := newProxy(j.BaseURL, creds)
+	if err != nil {
+		return plugin.Contribution{}, err
+	}
 	jcfg := Config{BaseURL: j.BaseURL, BotAccountID: j.BotAccountID, JQL: j.JQL}
 	if j.WebhookToken != "" {
 		jcfg.WebhookTokenFunc = resolve("webhook_token", j.WebhookToken)
@@ -136,6 +143,7 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 		Source:       NewSource(c, jcfg, deps.Clock),
 		Differ:       NewDiffer(j.BotAccountID),
 		PollInterval: poll,
+		Proxies:      map[string]cp.Proxy{ProxyName: px},
 		EventTypes:   eventTypes(),
 		UI:           uiEntries(),
 		NodeTypes:    map[string]core.NodeType{"jira.comment": nodes.NewJiraComment(NewComments(c))},
