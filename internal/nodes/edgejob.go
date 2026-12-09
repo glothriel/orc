@@ -25,10 +25,17 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 	if named {
 		in["image"] = imageTmpl
 	}
+	egress := mergeEgress(x.Workflow.Sandbox, spec.Sandbox)
+	if kind == "agent" || kind == "shell" {
+		if len(egress) > 0 {
+			in["egress"] = egress
+		}
+	}
 	var rendered struct {
 		Workspace map[string]any `json:"workspace"`
 		Params    map[string]any `json:"params"`
 		Image     any            `json:"image"`
+		Egress    map[string]any `json:"egress"`
 	}
 	if err := x.Durable.Step(ctx, x.Prefix+"/job", func(ctx context.Context) (any, error) {
 		v, err := x.Eval.Render(ctx, x.Env, in)
@@ -53,12 +60,28 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 	for k, v := range raw {
 		rendered.Params[k] = v
 	}
+	if len(rendered.Egress) > 0 {
+		rendered.Params["egress"] = rendered.Egress
+	}
 	b, err := json.Marshal(rendered.Params)
 	if err != nil {
 		return req, fmt.Errorf("node %s: encode params: %w", spec.ID, err)
 	}
 	req.Params = b
 	return req, nil
+}
+
+// mergeEgress merges the node's sandbox.egress over the workflow's: one
+// entry per proxy name, the node's settings replacing the workflow's.
+func mergeEgress(workflow, node map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, sb := range []map[string]any{workflow, node} {
+		m, _ := sb["egress"].(map[string]any)
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // resolveImage returns the image name of a job: the rendered node or

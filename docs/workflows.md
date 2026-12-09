@@ -76,7 +76,7 @@ starts; every node must be reachable from it.
 | `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
 | `defaults` | mapping | no | Only `on` is allowed: ports every node falls back to. |
 | `workspace` | mapping | no | Default workspace of edge nodes, see [Workspace](#workspace). |
-| `sandbox` | mapping | no | Only `image` is allowed: the default [image](#sandbox-image) of the sandbox for nodes that run a job. |
+| `sandbox` | mapping | no | `image` (the default [image](#sandbox-image) of the sandbox) and `egress` (a mapping from proxy name to settings, templated; merged with the node's, the node winning per name) for nodes that run a job. |
 | `output` | mapping | no | Templates rendered when the workflow run ends; the result of the workflow run. |
 | `nodes` | mapping | yes | Non-empty mapping of node id to node. |
 
@@ -132,7 +132,7 @@ Every node has these keys; the rest depend on the `type`.
 | `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
 | `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
 | `workspace` | mapping | no | Overrides the workflow's workspace for this node (edge nodes only; other types reject it). |
-| `sandbox` | mapping | no | `{ image: <template> }`: overrides the workflow's image for this node (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](nodes/map.md). |
+| `sandbox` | mapping | no | `{ image: <template>, egress: {<proxy>: {<settings>}} }`: overrides the workflow's image and entries of egress for this node; `egress` only on `agent` and `shell` (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](nodes/map.md). |
 
 ### Ports
 

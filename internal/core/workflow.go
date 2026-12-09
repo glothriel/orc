@@ -25,7 +25,7 @@ type Workflow struct {
 	Budgets   map[string]Budget
 	Defaults  Defaults
 	Workspace map[string]any
-	// Sandbox holds the sandbox settings (image); nil when none.
+	// Sandbox holds the sandbox settings (image, egress); nil when none.
 	Sandbox map[string]any
 	Output  map[string]any
 	// Nodes keeps workflow order; the first node is the start node.
@@ -62,7 +62,7 @@ type NodeSpec struct {
 	Budget    string
 	Set       map[string]any
 	Workspace map[string]any
-	// Sandbox holds the sandbox settings (image); nil when none. A
+	// Sandbox holds the sandbox settings (image, egress); nil when none. A
 	// non-mapping value (map's own|parent) stays in Attrs.
 	Sandbox map[string]any
 	Attrs   map[string]any
