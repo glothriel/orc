@@ -19,7 +19,7 @@ const ReadCapability = "jira.read"
 // node only turns the capabilities on.
 type EdgeConfig struct{}
 
-// Capabilities are the edge capabilities of the plugin: jira.read. Every
+// Capabilities are the edge capabilities of the plugin: jira.read and jira.write. Every
 // request goes through the tunnel to the proxy jira.
 func (jiraPlugin) Capabilities(tunnel core.EgressTunnel, dec plugin.Decoder) (plugin.EdgeContribution, error) {
 	var c EdgeConfig
@@ -28,7 +28,7 @@ func (jiraPlugin) Capabilities(tunnel core.EgressTunnel, dec plugin.Decoder) (pl
 	}
 	client := newTunnelClient(tunnel)
 	return plugin.EdgeContribution{
-		Capabilities: []core.Capability{readCapability{client: client}},
+		Capabilities: []core.Capability{readCapability{client: client}, writeCapability{client: client}},
 		Proxies:      []string{ProxyName},
 	}, nil
 }
