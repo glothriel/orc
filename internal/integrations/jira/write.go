@@ -173,3 +173,19 @@ func resolveField(meta []EditableField, name string) (EditableField, error) {
 	}
 	return EditableField{}, fmt.Errorf("jira: field name %q is ambiguous, use an ID: %s", name, strings.Join(cands, ", "))
 }
+
+// Labels returns the labels of an issue.
+func (c *Client) Labels(ctx context.Context, key string) ([]string, error) {
+	var res struct {
+		Fields struct {
+			Labels []string `json:"labels"`
+		} `json:"fields"`
+	}
+	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/rest/api/3/issue/%s?fields=labels", url.PathEscape(key)), nil, &res); err != nil {
+		return nil, err
+	}
+	if res.Fields.Labels == nil {
+		return []string{}, nil
+	}
+	return res.Fields.Labels, nil
+}

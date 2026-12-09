@@ -41,7 +41,11 @@ func (jiraPlugin) Name() string { return SourceName }
 // Offline contributes the node types without clients.
 func (jiraPlugin) Offline() plugin.Contribution {
 	return plugin.Contribution{
-		NodeTypes:   map[string]core.NodeType{"jira.comment": nodes.NewJiraComment(nil)},
+		NodeTypes: map[string]core.NodeType{
+			"jira.comment": nodes.NewJiraComment(nil),
+			"jira.labels":  nodes.NewJiraLabels(nil),
+			"jira.fields":  nodes.NewJiraFields(nil),
+		},
 		HasProjects: true,
 		ProxyNames:  []string{ProxyName},
 		EventTypes:  eventTypes(),
@@ -146,8 +150,12 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 		Proxies:      map[string]cp.Proxy{ProxyName: px},
 		EventTypes:   eventTypes(),
 		UI:           uiEntries(),
-		NodeTypes:    map[string]core.NodeType{"jira.comment": nodes.NewJiraComment(NewComments(c))},
-		Linkers:      []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},
+		NodeTypes: map[string]core.NodeType{
+			"jira.comment": nodes.NewJiraComment(NewComments(c)),
+			"jira.labels":  nodes.NewJiraLabels(NewIssues(c)),
+			"jira.fields":  nodes.NewJiraFields(NewIssues(c)),
+		},
+		Linkers: []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},
 		Projects: &plugin.ProjectCatalog{
 			Repos: func(project string) ([]string, bool) {
 				repos, ok := j.Projects[project]
