@@ -293,3 +293,58 @@ func TestJobImage(t *testing.T) {
 		})
 	}
 }
+
+func TestJobEgress(t *testing.T) {
+	ctx := context.Background()
+	eg := func(m map[string]any) map[string]any { return map[string]any{"egress": m} }
+	tests := []struct {
+		name   string
+		wf     map[string]any
+		node   map[string]any
+		kind   string
+		want   any
+		absent bool
+	}{
+		{"absent", nil, nil, "shell", nil, true},
+		{"workflow only rendered", eg(map[string]any{"github": map[string]any{"read": []any{"{{input.issue}}"}}}), nil, "shell",
+			map[string]any{"github": map[string]any{"read": []any{"ABC-1"}}}, false},
+		{"node wins per name", eg(map[string]any{"github": map[string]any{"read": []any{"a/b"}}, "openai": map[string]any{}}),
+			eg(map[string]any{"github": map[string]any{"read": []any{"c/d"}}}), "agent",
+			map[string]any{"github": map[string]any{"read": []any{"c/d"}}, "openai": map[string]any{}}, false},
+		{"other kinds carry none", eg(map[string]any{"github": map[string]any{}}), nil, "git.push", nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var params map[string]any
+			jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
+			jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+					require.NoError(t, json.Unmarshal(req.Params, &params))
+					return core.JobResult{Status: core.JobOK}, nil
+				}).AnyTimes()
+			x := execCtx(t, jobs)
+			x.Workflow.Sandbox = tt.wf
+			var err error
+			switch tt.kind {
+			case "shell":
+				s := spec("shell", map[string]any{"cmd": "make"})
+				s.Sandbox = tt.node
+				_, err = nodes.NewShell().Execute(ctx, x, s)
+			case "agent":
+				s := spec("agent", map[string]any{"prompt": "x"})
+				s.Sandbox = tt.node
+				_, err = nodes.NewAgent(fixedContract{}).Execute(ctx, x, s)
+			default:
+				s := spec("git.push", map[string]any{})
+				s.Sandbox = tt.node
+				_, err = nodes.NewGitPush().Execute(ctx, x, s)
+			}
+			require.NoError(t, err)
+			if tt.absent {
+				require.NotContains(t, params, "egress")
+				return
+			}
+			require.Equal(t, tt.want, params["egress"])
+		})
+	}
+}
