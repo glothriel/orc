@@ -94,7 +94,7 @@ export function EffectList({ effects }: { effects?: { kind: string; label: strin
     <>
       {effects?.map((e, i) => (
         <span key={i} className={'effect effect-' + e.kind} title={e.kind}>
-          <span className="effect-ico">{e.kind === 'commit' ? '◉' : '⎇'}</span> {e.label}
+          <span className="effect-ico">{e.kind === 'commit' ? '◉' : e.kind === 'issue' ? '✎' : '⎇'}</span> {e.label}
         </span>
       ))}
     </>

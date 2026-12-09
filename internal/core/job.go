@@ -147,7 +147,7 @@ type CapabilityTool struct {
 // ReservedResultFields are the agent node output fields set by orc; a
 // result schema must not declare them.
 func ReservedResultFields() []string {
-	return []string{"summary", "verdict", "session_id", "chat_session_id", "prompt", "edge", "error"}
+	return []string{"summary", "verdict", "session_id", "chat_session_id", "prompt", "edge", "error", "effects"}
 }
 
 // ReservedFieldsIn returns the top-level properties of a JSON schema that
