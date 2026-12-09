@@ -442,3 +442,51 @@ func TestAgentLimitPorts(t *testing.T) {
 	limited.On = map[string]string{"limit": "rest"}
 	require.Equal(t, []string{"done", "failed", "limit"}, nodes.NewAgent(nil).Ports(limited))
 }
+
+func TestMapChildImage(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sandbox string
+		wf      map[string]any
+		run     core.RunInput
+		want    string
+	}{
+		{"own takes the workflow image", "own", map[string]any{"image": "big"}, core.RunInput{WorkflowRunID: "i", Image: "old"}, "big"},
+		{"own passes the inherited one", "own", nil, core.RunInput{WorkflowRunID: "i", Image: "old"}, "old"},
+		{"own with none", "own", nil, core.RunInput{WorkflowRunID: "i"}, ""},
+		{"parent takes none", "parent", map[string]any{"image": "big"}, core.RunInput{WorkflowRunID: "i", Image: "old"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			d := mocks.NewMockDurable(ctrl)
+			passThrough(d)
+			ev := mocks.NewMockEvaluator(ctrl)
+			ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, _ core.EvalEnv, v any) (any, error) {
+				if v == "{{items}}" {
+					return []any{"a"}, nil
+				}
+				return v, nil
+			}).AnyTimes()
+			maps := mocks.NewMockMapStore(ctrl)
+			maps.EXPECT().Get(gomock.Any(), gomock.Any(), "m").Return(core.MapExpansion{}, core.ErrNotFound)
+			maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
+			defs := mocks.NewMockWorkflowStore(ctrl)
+			defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Workflow{Hash: "h"}, nil)
+			s := spec("map", map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task", "sandbox": tc.sandbox})
+			s.ID = "m"
+			x := core.ExecContext{WorkflowRun: tc.run, Workflow: core.Workflow{Sandbox: tc.wf}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
+				Interrupted: func(context.Context) (bool, error) { return false, nil }}
+			want := core.RunInput{WorkflowRunID: "i/m/a", WorkflowHash: "h", ParentID: "i", ParentNode: "m", Key: "a", Image: tc.want}
+			if tc.sandbox == "parent" {
+				want.SandboxRunID = "i"
+			}
+			d.EXPECT().StartChild(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, in core.RunInput) error {
+				require.Equal(t, want.Image, in.Image)
+				require.Equal(t, want.SandboxRunID, in.SandboxRunID)
+				return errors.New("stop")
+			})
+			_, err := nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
+			require.ErrorContains(t, err, "stop")
+		})
+	}
+}

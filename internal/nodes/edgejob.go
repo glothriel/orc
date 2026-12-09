@@ -17,12 +17,21 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 		WorkflowRunID: x.WorkflowRun.WorkflowRunID, SandboxRunID: x.WorkflowRun.SandboxRunID, Node: x.Node, Number: x.Number, Kind: kind,
 	}
 	tmpl := mergeWorkspace(x.Workflow.Workspace, spec.Workspace)
+	imageTmpl, named := spec.Sandbox["image"]
+	if !named {
+		imageTmpl, named = x.Workflow.Sandbox["image"]
+	}
+	in := map[string]any{"workspace": tmpl, "params": params}
+	if named {
+		in["image"] = imageTmpl
+	}
 	var rendered struct {
 		Workspace map[string]any `json:"workspace"`
 		Params    map[string]any `json:"params"`
+		Image     any            `json:"image"`
 	}
 	if err := x.Durable.Step(ctx, x.Prefix+"/job", func(ctx context.Context) (any, error) {
-		v, err := x.Eval.Render(ctx, x.Env, map[string]any{"workspace": tmpl, "params": params})
+		v, err := x.Eval.Render(ctx, x.Env, in)
 		if err != nil {
 			return nil, fmt.Errorf("render job: %w", err)
 		}
@@ -35,6 +44,9 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 		return req, fmt.Errorf("node %s: %w", spec.ID, err)
 	}
 	req.Workspace = ws
+	if req.Image, err = resolveImage(x, named, rendered.Image); err != nil {
+		return req, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
 	if rendered.Params == nil {
 		rendered.Params = map[string]any{}
 	}
@@ -47,6 +59,35 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 	}
 	req.Params = b
 	return req, nil
+}
+
+// resolveImage returns the image name of a job: the rendered node or
+// workflow sandbox.image, else the inherited one, else "default". A shared
+// child (sandbox: parent) never takes the inherited image or the default: it
+// sends "" (keep the sandbox's current image) unless one is named.
+func resolveImage(x core.ExecContext, named bool, rendered any) (string, error) {
+	if named {
+		return imageName(rendered)
+	}
+	switch {
+	case x.WorkflowRun.SandboxOwner() != x.WorkflowRun.WorkflowRunID:
+		return "", nil
+	case x.WorkflowRun.Image != "":
+		return x.WorkflowRun.Image, nil
+	}
+	return core.DefaultImage, nil
+}
+
+// imageName checks a rendered sandbox.image.
+func imageName(v any) (string, error) {
+	s, _ := v.(string)
+	if s == "" {
+		return "", fmt.Errorf("sandbox.image rendered empty")
+	}
+	if !core.ValidImageName(s) {
+		return "", fmt.Errorf("sandbox.image %q is not an image name", s)
+	}
+	return s, nil
 }
 
 // mergeWorkspace merges a node's workspace over the workflow's. A node

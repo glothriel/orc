@@ -79,3 +79,12 @@ func TestSandboxAffinityOwnAndExplicit(t *testing.T) {
 	require.Equal(t, "b", recvJob(t, b).Edge)
 	_ = a
 }
+
+func TestJobCarriesImage(t *testing.T) {
+	f := newFixture(t)
+	a := f.edge(t, "a", "org/api")
+	req := childReq("r1/1", "r1", "")
+	req.Image = "big"
+	f.start(t, "w", req)
+	require.Equal(t, "big", recvJob(t, a).Image)
+}

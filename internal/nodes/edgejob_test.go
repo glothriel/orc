@@ -248,3 +248,48 @@ func TestAgentExecute(t *testing.T) {
 		})
 	}
 }
+
+func TestJobImage(t *testing.T) {
+	ctx := context.Background()
+	img := func(v any) map[string]any { return map[string]any{"image": v} }
+	tests := []struct {
+		name    string
+		wfImage map[string]any
+		node    map[string]any
+		run     core.RunInput
+		want    string
+		wantErr string
+	}{
+		{"none is default", nil, nil, core.RunInput{WorkflowRunID: "i"}, "default", ""},
+		{"inherited", nil, nil, core.RunInput{WorkflowRunID: "i", Image: "big"}, "big", ""},
+		{"workflow over inherited", img("{{input.issue.toLowerCase()}}x"), nil, core.RunInput{WorkflowRunID: "i", Image: "big"}, "abc-1x", ""},
+		{"node over workflow", img("wf"), img("node"), core.RunInput{WorkflowRunID: "i"}, "node", ""},
+		{"shared keeps", nil, nil, core.RunInput{WorkflowRunID: "c", SandboxRunID: "i", Image: "big"}, "", ""},
+		{"shared explicit", nil, img("gpu"), core.RunInput{WorkflowRunID: "c", SandboxRunID: "i"}, "gpu", ""},
+		{"empty render", img("{{''}}"), nil, core.RunInput{WorkflowRunID: "i"}, "", "sandbox.image rendered empty"},
+		{"bad name", img("Big Image"), nil, core.RunInput{WorkflowRunID: "i"}, "", "sandbox.image"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got string
+			jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
+			jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+					got = req.Image
+					return core.JobResult{Status: core.JobOK}, nil
+				}).AnyTimes()
+			x := execCtx(t, jobs)
+			x.WorkflowRun = tt.run
+			x.Workflow.Sandbox = tt.wfImage
+			s := spec("check", map[string]any{"cmd": "make"})
+			s.Sandbox = tt.node
+			_, err := nodes.NewCheck().Execute(ctx, x, s)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

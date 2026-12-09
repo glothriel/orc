@@ -122,6 +122,8 @@ message Job {
   int64 created_at_unix_nano = 7;
   // The sandbox owner; empty means workflow_run_id.
   string sandbox_run_id = 8;
+  // The sandbox image name; empty keeps the sandbox's current image.
+  string image = 9;
 }
 
 message Cancel {
