@@ -61,7 +61,7 @@ dbos: { poll_interval: 1s }
 | `plugins.slack.*` | section absent | See [Slack](integrations/slack.md) and [plugins](plugins.md): `api_url`, `bot_token`, `signing_secret`, `channels`, `users`. |
 | `plugins.opconnect.*`, `plugins.op.*`, `plugins.bwserve.*`, `plugins.bwcli.*` | section absent | Secret stores, see [secrets](integrations/secrets.md): `token` (an `env:` ref) for `opconnect` and `op`, `url` for `opconnect` (default `http://127.0.0.1:8080`) and `bwserve`, `password_file`, `client_id`, `client_secret`, `server` and `binary` for `bwcli`, and `cache_ttl` for all. `plugins.op` exists only in an orc built with `-tags op`. |
 | `plugins.oci.*` | section absent | No keys; contributes `oci.token`, see [OCI registries](integrations/oci.md). |
-| `proxies.<name>.*` | none | Outside services edges reach through the CP: `url` and `prepare`; below. |
+| `proxies.<name>.*` | none | Outside services edges reach through the CP: `url` and `prepare`; below. A plugin can provide a proxy of its own (the jira plugin provides `jira`), which needs no entry. |
 | `dbos.poll_interval` | `1s` | How often DBOS looks for messages written by another process. |
 
 `/healthz` answers `ok` without authentication.
@@ -69,6 +69,8 @@ dbos: { poll_interval: 1s }
 ### proxies
 
 `proxies` maps a name to an outside service an edge's sandbox may reach through the CP; an edge's `sandbox.proxies` lists the names it uses. Each proxy has an absolute `url` and a `prepare` script: the body of a JavaScript function that runs on every request, sets the credentials and may refuse it.
+
+A plugin can provide a proxy under its own name: the jira plugin provides `jira`, which adds the Jira credentials and allows only the requests the `jira.read` and `jira.write` capabilities use. Listing it in an edge's `sandbox.proxies` exposes those requests, `PUT` on every issue included, to the sandbox without the tools' rules; see [Jira](integrations/jira.md#5-agents-capabilities-and-the-proxy).
 
 ```yaml
 proxies:
@@ -169,7 +171,7 @@ sandbox:
 | `sandbox.sleep_mode` | `stop` | `stop` or `hibernate` (`firecracker` driver; the host driver warns when it is set). `stop` stops the VM and keeps the disk, so processes are lost. `hibernate` also keeps a memory snapshot, so processes survive the sleep; the snapshot takes the VM's memory in disk space and is deleted on wake. |
 | `sandbox.min_free_disk` | smaller of a tenth of the partition and `5GiB` | Free disk space (a size such as `5GiB`) that creating a VM, waking one and writing a hibernate snapshot must leave (`firecracker` driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. |
 | `sandbox.proxies` | none | The CP proxies a sandbox may call, each `{name, env, port, token}`: `token` (optional) is `none` to let the proxy's gateway accept requests without a token (`firecracker` driver only; other values are errors): such a request is attributed to the sandbox's only current grant, to an access without job and push rights when there are several grants, and gets 401 when there is none; the `Authorization` and `X-Api-Key` headers are still stripped. Without it the gateway requires a granted token. `port` (optional, `firecracker` driver only) fixes the port the proxy listens on inside the sandbox, between 1024 and 65535 and unique among the entries, so a file written into the sandbox (a `hosts.toml`) can name it; entries without one get automatic ports that skip the fixed ones. `env` is the body of a JavaScript function that runs at every grant with `url` (the gateway's address in the sandbox) and `token`, and returns a map of environment variables for the sandbox's commands. The same name twice, or a variable set by two entries, is an error; so is a script error or timeout (naming the proxy). It is the only source of a sandbox's variables. |
-| `plugins.<name>.*` | none | Config of the edge side of a plugin. `plugins.github.ci_logs_proxy`: the CP proxy the [`github.ci-logs`](capabilities/github.ci-logs.md) capability reads; without it the capability is not offered. |
+| `plugins.<name>.*` | none | Config of the edge side of a plugin. `plugins.github.ci_logs_proxy`: the CP proxy the [`github.ci-logs`](capabilities/github.ci-logs.md) capability reads; without it the capability is not offered. `plugins.jira: {}`: offers the [`jira.read`](capabilities/jira.read.md) and [`jira.write`](capabilities/jira.write.md) capabilities, which read through the proxy `jira` that the Jira plugin provides on the CP. |
 | `sandbox.firecracker.rootfs` | `ghcr.io/glothriel/orc/sandbox-rootfs:<version>` (`local:sandbox-rootfs` in a dev build) | Root filesystem artifact (the `sandbox` image as ext4); `local:<name>` names a cache entry. Build your own: [sandboxes](setup/sandboxes.md). |
 | `sandbox.firecracker.boot` | `ghcr.io/glothriel/orc/sandbox-boot:<version>` (`local:sandbox-boot`) | Kernel and initrd artifact. |
 | `sandbox.firecracker.runner` | `ghcr.io/glothriel/orc/sandbox-runner:<version>` (`orc-sandbox-runner`) | Runner docker image. |
@@ -225,7 +227,7 @@ Only the CP holds GitHub, Jira, Slack and provider credentials; an edge holds on
 
 **A request answers 502 naming a proxy**: its `prepare` script threw, ran too long, read a `secret(...)` that is unset or whose store failed, or a function it called failed (for example `github.token()`). The message says which.
 
-**The edge is rejected with `proxy X is not configured on the control plane`**: a name in the edge's `sandbox.proxies` (or `plugins.github.ci_logs_proxy`) is not in the CP's `proxies`. `orc dev` and `orc validate --config orc.yaml --edge edge.yaml` find it before start.
+**The edge is rejected with `proxy X is not configured on the control plane`**: a name in the edge's `sandbox.proxies` (or `plugins.github.ci_logs_proxy`) is not in the CP's `proxies`, and not a proxy of a configured plugin (`plugins.jira` on the edge needs `plugins.jira` on the CP). `orc dev` and `orc validate --config orc.yaml --edge edge.yaml` find it before start.
 
 **`/dev/kvm` missing or permission denied** (firecracker driver): the host has no KVM (a VM without nested virtualization, a container) or the edge's user is not in the `kvm` group; `ls -l /dev/kvm`. Use `driver: host` where KVM is unavailable. If the edge fails pulling the rootfs or boot artifact, run `orc sandbox pull --config edge.yaml` and check the registry credentials in the docker config; a dev build needs `images/firecracker/build.sh` first.
 

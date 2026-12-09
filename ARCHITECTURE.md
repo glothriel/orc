@@ -30,7 +30,7 @@ flowchart TB
     DUR[durable<br/>DBOS on SQLite]
     ST[(store<br/>orc.db)]
     DSP[cp dispatcher + registry<br/>jobs, edge affinity]
-    INT[integration nodes<br/>github.* (pr, comment, labels, merge), jira.comment, slack.reply, slack.create_thread, repos.catalog]
+    INT[integration nodes<br/>github.* (pr, comment, labels, merge), jira.* (comment, labels, fields, issue, search), slack.reply, slack.create_thread, repos.catalog]
   end
 
   subgraph edge[Edge: orc edge]
@@ -70,7 +70,7 @@ flowchart TB
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
 | `edge` (`handlers`, `workspace`) | job execution on the edge machine |
 | `agent/acp`, `agent/result` | ACP client for the agent, `submit_result` MCP server |
-| `edge/capabilities` | capabilities of agent nodes (`github.ci-logs`: failed job logs through the egress tunnel and a configured proxy) |
+| `edge/capabilities` | capabilities of agent nodes (`github.ci-logs`: failed job logs through the egress tunnel and a configured proxy); plugin capabilities (`jira.read`, `jira.write`) live in their plugin package and reach the plugin's proxy `jira` through the tunnel |
 | `transport/grpc`, `transport/inproc` | CP-edge protocol (`proto/orc/v1`), egress tunnel |
 | `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
 | `sys` | real clock, IDs and process execution (fakes in `sys/memory`) |
@@ -98,7 +98,7 @@ What matters for the design:
 
 - Every node leaves through a **port**, and `on` maps ports to the next node.
   Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
-  `jira.comment`, `slack.reply`, `slack.create_thread`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
+  `jira.*`, `slack.reply`, `slack.create_thread`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
   the CP.
 - `orc validate` checks a workflow statically (keys, ids, ports,
   reachability, cycles through a `wait` or a budgeted node, `nodes.X`
@@ -576,9 +576,15 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   every ref is a branch both of the access and of its list. Agents' and
   chats' grants are read only. The CP's branch delete rule is not derived
   from a proxy: it is `plugins.github.delete_branches`.
+- **Plugin proxies.** A plugin may contribute proxies (`Contribution.Proxies`,
+  `cp.Proxy`); the CP serves them next to the `proxies` entries. The jira plugin's
+  proxy `jira` allows only the requests of the `jira.read` and `jira.write`
+  capabilities and adds the Basic credentials; the capabilities enforce the scope
+  in the edge. Listing `jira` in `sandbox.proxies` exposes the allowed requests
+  to the sandbox without those rules.
 - **Unknown proxies.** An edge sends the names of its proxies (`EdgeInfo.Proxies`:
   `sandbox.proxies` and the proxies its plugin capabilities read, such as
-  `plugins.github.ci_logs_proxy`) when it connects; the CP rejects one that names
+  `plugins.github.ci_logs_proxy` and the proxy `jira` of `plugins.jira`) when it connects; the CP rejects one that names
   a proxy it has not. `orc dev` and `orc validate --config ... --edge ...` check the same.
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its
