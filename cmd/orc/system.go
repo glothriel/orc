@@ -116,7 +116,6 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	pub := cp.NewPublishing(hub, logger)
 	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), WorkflowRuns: db.WorkflowRuns(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
 	central := manifests.NewDir(cpCfg.ManifestsDir)
-	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
 	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Reader: db.WorkflowRuns(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
 	s.hub, s.registry, s.clock, s.eval = hub, registry, clock, eval
 
@@ -130,6 +129,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	registry.SetProxies(sortedKeys(upstreams))
+	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger, HandWritten: sortedKeys(cpCfg.Proxies), CheckEgress: egressChecker(cpCfg)})
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
 	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, plugins: ints.pluginTypes, files: ints.gitFiles()}

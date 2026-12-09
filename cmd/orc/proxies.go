@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"orc/internal/cp"
+	"orc/internal/plugin"
 	"orc/internal/script"
 )
 
@@ -170,4 +171,24 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// egressChecker returns the dispatcher's check of one rendered egress entry:
+// the settings go to the plugin that provides the proxy; a hand-written proxy
+// has none.
+func egressChecker(cfg cpConfig) func(proxy string, settings map[string]any) error {
+	reg := newPluginRegistry()
+	provided := pluginProxyNames(cfg.Plugins)
+	return func(proxy string, settings map[string]any) error {
+		name, ok := provided[proxy]
+		if !ok {
+			return nil
+		}
+		p, _ := reg.Get(name)
+		ep, ok := p.(plugin.EgressPlugin)
+		if !ok {
+			return nil
+		}
+		return ep.CheckEgress(nodeDecoder(name, cfg.Plugins[name]), proxy, settings)
+	}
 }
