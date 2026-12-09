@@ -416,7 +416,7 @@ schema), terminates and interrupts them. Server-sent events push changes: `workf
 | Endpoint | What |
 | --- | --- |
 | `POST /api/workflow-runs` | start a workflow run `{workflow, input, subject}` |
-| `GET /api/workflow-runs[?status=&workflow=&parent=]`, `GET /api/workflow-runs/{id}` | workflow runs (with attention, links and the title rendered from the workflow's `title`), one with state, node runs, maps, workflow |
+| `GET /api/workflow-runs[?status=&workflow=&archived=1&tree=1&page=&size=]`, `GET /api/workflow-runs/{id}` | a page of root workflow runs as `{items, total}` (with attention, links and the title rendered from the workflow's `title`; most recently updated first; `page` from 1, default 1; `size` default 15, at most 100; `total` counts all roots matching `archived`; a bad `page` or `size` gives 400, a page past the end empty `items`; `archived` applies before paging and the tree is built only for the page); `?parent=<id>` returns all its children in the same shape and ignores `page` and `size`; one workflow run with state, node runs, maps, workflow |
 | `POST /api/workflow-runs/{id}/terminate` | stop a running workflow run for good (section 3); the workflow run, 409 when it already ended |
 | `POST /api/workflow-runs/{id}/interrupt` | stop a running workflow run through its `interrupted` route (section 3); the workflow run, 409 when it already ended |
 | `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |

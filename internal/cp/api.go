@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"orc/internal/core"
@@ -347,12 +349,59 @@ func (a *API) stopWorkflowRun(what string, stop func(ctx context.Context, id str
 	}
 }
 
+// Paging of GET /api/workflow-runs: the default and the maximum page size.
+const (
+	defaultPageSize = 15
+	maxPageSize     = 100
+)
+
+// WorkflowRunList is the answer of GET /api/workflow-runs: the workflow runs
+// of the page and the number of all that match.
+type WorkflowRunList struct {
+	Items []WorkflowRunView `json:"items"`
+	Total int               `json:"total"`
+}
+
+// intParam reads a positive integer query parameter, def when absent.
+func intParam(q url.Values, name string, def int) (int, error) {
+	if !q.Has(name) {
+		return def, nil
+	}
+	n, err := strconv.Atoi(q.Get(name))
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("%s must be a number of 1 or more", name)
+	}
+	return n, nil
+}
+
 // listWorkflowRuns lists workflow runs (only roots unless parent is given),
-// most recently updated first, with their attention.
+// most recently updated first, with their attention. Roots are paged by page
+// and size; the children of parent are not.
 func (a *API) listWorkflowRuns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := core.WorkflowRunFilter{Status: core.WorkflowRunStatus(q.Get("status")), Workflow: q.Get("workflow"), ParentID: q.Get("parent")}
 	f.RootsOnly = f.ParentID == ""
+	page, err := intParam(q, "page", 1)
+	var size int
+	if err == nil {
+		size, err = intParam(q, "size", defaultPageSize)
+	}
+	if err == nil && size > maxPageSize {
+		err = fmt.Errorf("size must be at most %d", maxPageSize)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !f.RootsOnly {
+		page, size = 1, 0
+	}
+	a.writeWorkflowRuns(w, r, f, page, size)
+}
+
+// writeWorkflowRuns answers the list: size 0 means all of them.
+func (a *API) writeWorkflowRuns(w http.ResponseWriter, r *http.Request, f core.WorkflowRunFilter, page, size int) {
+	q := r.URL.Query()
 	list, err := a.d.WorkflowRuns.List(r.Context(), f)
 	if err != nil {
 		a.internal(w, "list workflow runs", err)
@@ -363,12 +412,16 @@ func (a *API) listWorkflowRuns(w http.ResponseWriter, r *http.Request) {
 		list = slices.DeleteFunc(list, func(i core.WorkflowRun) bool { return i.Archived != wantArchived })
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
+	total := len(list)
+	if size > 0 {
+		start := min((page-1)*size, total)
+		list = list[start:min(start+size, total)]
+	}
 	out := make([]WorkflowRunView, 0, len(list))
 	att := newAttentionDeriver(a.d)
 	views := a.newViewer()
 	tree := q.Get("tree") == "1" && f.RootsOnly
 	var kids map[string][]core.WorkflowRun
-	filter := q.Get("filter")
 	if tree {
 		if kids, err = a.descendants(r.Context(), list); err != nil {
 			a.internal(w, "list descendants", err)
@@ -382,14 +435,14 @@ func (a *API) listWorkflowRuns(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if tree {
-			if err = a.fillTree(r.Context(), &v, inst, kids, att, views, filter); err != nil {
+			if err = a.fillTree(r.Context(), &v, inst, kids, att, views); err != nil {
 				a.internal(w, "tree", err)
 				return
 			}
 		}
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, WorkflowRunList{Items: out, Total: total})
 }
 
 // descendants lists the map descendants of the roots with one query,
@@ -423,12 +476,9 @@ func (a *API) descendants(ctx context.Context, roots []core.WorkflowRun) (map[st
 	return kept, nil
 }
 
-// fillTree sets the children (recursively), the counts and the matches of
-// a row. A root keeps its bubbled attention; children carry their own.
+// fillTree sets the children (recursively), the counts of a row. A root keeps its bubbled attention; children carry their own.
 func (a *API) fillTree(ctx context.Context, v *WorkflowRunView, inst core.WorkflowRun, kids map[string][]core.WorkflowRun,
-	att *attentionDeriver, views *viewer, filter string) error {
-	m := matchesFilter(*v, filter)
-	v.Matches = &m
+	att *attentionDeriver, views *viewer) error {
 	if def := views.def(ctx, inst); def != nil {
 		runs, err := a.d.NodeRuns.List(ctx, inst.ID)
 		if err != nil {
@@ -444,7 +494,7 @@ func (a *API) fillTree(ctx context.Context, v *WorkflowRunView, inst core.Workfl
 		if cv.Attention, err = att.ownOf(ctx, c); err != nil {
 			return err
 		}
-		if err = a.fillTree(ctx, &cv, c, kids, att, views, filter); err != nil {
+		if err = a.fillTree(ctx, &cv, c, kids, att, views); err != nil {
 			return err
 		}
 		v.Children = append(v.Children, cv)
@@ -493,21 +543,6 @@ func attentionState(v WorkflowRunView) string {
 		return AttentionFailed
 	}
 	return AttentionDone
-}
-
-// matchesFilter is the chip filter of the UI: open (the default), all,
-// needs, or one attention state.
-func matchesFilter(v WorkflowRunView, filter string) bool {
-	s := attentionState(v)
-	switch filter {
-	case "all":
-		return true
-	case "", "open":
-		return s != AttentionDone
-	case "needs":
-		return s == AttentionBlocked || s == AttentionWaiting
-	}
-	return s == filter
 }
 
 func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
