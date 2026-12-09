@@ -174,6 +174,9 @@ func loadCPConfig(path string) (cpConfig, error) {
 	if _, err := compileProxies(c.Proxies); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
+	if err := checkProxyClashes(c); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
 	if _, err := c.dbosPollInterval(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}

@@ -67,10 +67,47 @@ func proxyEntries(cfg cpConfig, ints *integrations) (map[string]cp.Proxy, error)
 		}
 	}
 	ups := make(map[string]cp.Proxy, len(compiled))
+	for _, name := range sortedKeys(ints.built) {
+		for _, pn := range sortedKeys(ints.built[name].Proxies) {
+			if _, ok := compiled[pn]; ok {
+				return nil, fmt.Errorf("config: proxies.%s is also provided by plugin %q", pn, name)
+			}
+			ups[pn] = ints.built[name].Proxies[pn]
+		}
+	}
 	for name, p := range compiled {
 		ups[name] = &cp.ScriptProxy{Name: name, Base: p.base, Script: p.script, Funcs: funcs, Secrets: ints.secrets}
 	}
 	return ups, nil
+}
+
+// pluginProxyNames returns the proxy names the configured plugins provide,
+// each with the name of its plugin.
+func pluginProxyNames(cfg map[string]any) map[string]string {
+	reg := newPluginRegistry()
+	out := map[string]string{}
+	for _, name := range reg.Names() {
+		if _, ok := cfg[name]; !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		for _, n := range p.Offline().ProxyNames {
+			out[n] = name
+		}
+	}
+	return out
+}
+
+// checkProxyClashes fails when a proxy of the proxies section is also
+// provided by a configured plugin.
+func checkProxyClashes(cfg cpConfig) error {
+	provided := pluginProxyNames(cfg.Plugins)
+	for _, n := range sortedKeys(cfg.Proxies) {
+		if pl, ok := provided[n]; ok {
+			return fmt.Errorf("config: proxies.%s is also provided by plugin %q", n, pl)
+		}
+	}
+	return nil
 }
 
 // checkEdgeProxies fails when the edge names a proxy the CP has not: the
@@ -84,9 +121,15 @@ func checkEdgeProxies(cpCfg cpConfig, edgeCfg edgeConfig) error {
 	for _, p := range edgeCfg.Sandbox.Proxies {
 		names = append(names, p.Name)
 	}
+	provided := pluginProxyNames(cpCfg.Plugins)
+	have := sortedKeys(cpCfg.Proxies)
+	have = append(have, sortedKeys(provided)...)
+	sort.Strings(have)
 	var missing []string
 	for _, n := range names {
-		if _, ok := cpCfg.Proxies[n]; !ok {
+		_, inCfg := cpCfg.Proxies[n]
+		_, inPlugin := provided[n]
+		if !inCfg && !inPlugin {
 			missing = append(missing, n)
 		}
 	}
@@ -94,7 +137,7 @@ func checkEdgeProxies(cpCfg cpConfig, edgeCfg edgeConfig) error {
 		return nil
 	}
 	sort.Strings(missing)
-	return fmt.Errorf("edge %s: proxy %q is not configured on the control plane (proxies: %s)", edgeCfg.ID, missing[0], listOrNone(sortedKeys(cpCfg.Proxies)))
+	return fmt.Errorf("edge %s: proxy %q is not configured on the control plane (proxies: %s)", edgeCfg.ID, missing[0], listOrNone(have))
 }
 
 func listOrNone(names []string) string {

@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"orc/internal/cp"
+	"orc/internal/plugin"
 )
 
 func TestCompileProxies(t *testing.T) {
@@ -108,4 +111,14 @@ func TestEdgePluginProxies(t *testing.T) {
 	require.ErrorContains(t, checkEdgeProxies(cpCfg, edgeCfg), `proxy "gh" is not configured`)
 	cpCfg.Proxies["gh"] = proxyConfig{}
 	require.NoError(t, checkEdgeProxies(cpCfg, edgeCfg))
+}
+
+func TestProxyEntriesPluginProxies(t *testing.T) {
+	ints := &integrations{built: map[string]plugin.Contribution{"acme": {Proxies: map[string]cp.Proxy{"acme-api": &cp.ScriptProxy{}}}}}
+	got, err := proxyEntries(cpConfig{Proxies: map[string]proxyConfig{"git": {URL: "https://github.com", Prepare: "req.path = req.path;"}}}, ints)
+	require.NoError(t, err)
+	require.Equal(t, []string{"acme-api", "git"}, sortedKeys(got))
+
+	_, err = proxyEntries(cpConfig{Proxies: map[string]proxyConfig{"acme-api": {URL: "https://x.example", Prepare: "req.path = req.path;"}}}, ints)
+	require.ErrorContains(t, err, `proxies.acme-api is also provided by plugin "acme"`)
 }

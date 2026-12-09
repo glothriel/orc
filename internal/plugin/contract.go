@@ -24,7 +24,7 @@ func TestPlugin(t *testing.T, p Plugin, built ...Contribution) {
 	}
 	t.Run("offline", func(t *testing.T) {
 		c := p.Offline()
-		if c.Source != nil || c.Differ != nil || len(c.ScriptFunctions) > 0 || c.GitHost != nil || c.SecretStore != nil {
+		if c.Source != nil || c.Differ != nil || len(c.ScriptFunctions) > 0 || len(c.Proxies) > 0 || c.GitHost != nil || c.SecretStore != nil {
 			t.Errorf("plugin %q: Offline must contribute node types and UI only", name)
 		}
 		if _, err := Check(name, c); err != nil {
@@ -40,6 +40,13 @@ func TestPlugin(t *testing.T, p Plugin, built ...Contribution) {
 		}
 		if !slices.Equal(sortedCopy(c.EventTypes), sortedCopy(p.Offline().EventTypes)) {
 			t.Errorf("plugin %q: Offline and Build declare different event types", name)
+		}
+		built := make([]string, 0, len(c.Proxies))
+		for n := range c.Proxies {
+			built = append(built, n)
+		}
+		if !slices.Equal(sortedCopy(built), sortedCopy(p.Offline().ProxyNames)) {
+			t.Errorf("plugin %q: Offline ProxyNames and the proxies of Build differ", name)
 		}
 		if c.Differ != nil && len(c.EventTypes) == 0 {
 			t.Errorf("plugin %q: Build contributes a differ but declares no event types", name)
