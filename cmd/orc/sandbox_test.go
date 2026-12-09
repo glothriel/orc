@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -196,5 +197,43 @@ func TestGrantedProxies(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"b"}, one)
 	_, err = grantedProxies(proxies, []string{"c"})
-	require.ErrorContains(t, err, "--proxy c")
+	require.ErrorContains(t, err, "--egress c")
+}
+
+func TestEdgeProxiesHostDriver(t *testing.T) {
+	var buf bytes.Buffer
+	cfg, err := loadEdgeConfig(writeEdgeYAML(t, "  proxies:\n    - { name: mine }\n"))
+	require.NoError(t, err)
+	proxies, gitProxy, err := edgeProxies(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
+	require.NoError(t, err)
+	require.Equal(t, []string{"mine"}, proxyNames(proxies), "no plugin gateways")
+	require.Equal(t, "github", gitProxy)
+	require.Equal(t, 1, strings.Count(buf.String(), "not enforced by the host driver"))
+}
+
+func TestEdgeProxiesFirecracker(t *testing.T) {
+	cfg, err := loadEdgeConfig(writeEdgeYAML(t, "  driver: firecracker\n  proxies:\n    - { name: mine, port: 12000 }\n"))
+	require.NoError(t, err)
+	proxies, _, err := edgeProxies(cfg, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	require.Equal(t, []string{"anthropic", "github", "openai", "mine"}, proxyNames(proxies))
+	var gh edge.Proxy
+	for _, p := range proxies {
+		if p.Name == "github" {
+			gh = p
+		}
+	}
+	require.NotNil(t, gh.Env)
+}
+
+func TestEdgeProxiesClash(t *testing.T) {
+	_, err := loadEdgeConfig(writeEdgeYAML(t, "  proxies:\n    - { name: anthropic }\n"))
+	require.ErrorContains(t, err, `proxy "anthropic" of plugin "anthropic" clashes with a hand-written proxy`)
+}
+
+func TestEdgeSandboxPluginsConfigured(t *testing.T) {
+	pl, err := edgeSandboxPlugins(map[string]any{"github": map[string]any{}})
+	require.NoError(t, err)
+	require.Empty(t, pl.configured, "config-free proxies are not listed")
+	require.Equal(t, "github", pl.gitProxy)
 }

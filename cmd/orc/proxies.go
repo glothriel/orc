@@ -111,16 +111,31 @@ func checkProxyClashes(cfg cpConfig) error {
 	return nil
 }
 
+// edgeCPProxies are the proxy names the edge needs the CP to have: the
+// hand-written ones, the ones its capabilities read and the sandbox proxies
+// of plugins configured in edge.yaml (the config-free ones are not listed).
+func edgeCPProxies(edgeCfg edgeConfig) ([]string, error) {
+	_, names, err := edgePlugins(edgeCfg.Plugins, nil)
+	if err != nil {
+		return nil, err
+	}
+	pl, err := edgeSandboxPlugins(edgeCfg.Plugins)
+	if err != nil {
+		return nil, err
+	}
+	names = append(names, pl.configured...)
+	for _, p := range edgeCfg.Sandbox.Proxies {
+		names = append(names, p.Name)
+	}
+	return names, nil
+}
+
 // checkEdgeProxies fails when the edge names a proxy the CP has not: the
 // proxies of sandbox.proxies (and the other proxy names the edge uses).
 func checkEdgeProxies(cpCfg cpConfig, edgeCfg edgeConfig) error {
-	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, nil)
+	names, err := edgeCPProxies(edgeCfg)
 	if err != nil {
 		return err
-	}
-	names := pluginProxies
-	for _, p := range edgeCfg.Sandbox.Proxies {
-		names = append(names, p.Name)
 	}
 	provided := pluginProxyNames(cpCfg.Plugins)
 	have := sortedKeys(cpCfg.Proxies)

@@ -215,7 +215,7 @@ func gitProxy(t *testing.T) edge.Proxy {
 	t.Helper()
 	sc, err := script.Compile("git", edge.EnvParams, gitProxyEnv)
 	require.NoError(t, err)
-	return edge.Proxy{Name: "git", Env: sc}
+	return edge.Proxy{Name: "git", Env: edge.ScriptEnv(sc)}
 }
 
 // gitPrepare is the prepare script of a git proxy: git over smart HTTP of
