@@ -43,18 +43,18 @@ func (m *MockEgressTunnel) EXPECT() *MockEgressTunnelMockRecorder {
 }
 
 // RoundTrip mocks base method.
-func (m *MockEgressTunnel) RoundTrip(ctx context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (m *MockEgressTunnel) RoundTrip(ctx context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RoundTrip", ctx, service, access, req)
+	ret := m.ctrl.Call(m, "RoundTrip", ctx, proxy, access, req)
 	ret0, _ := ret[0].(*http.Response)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // RoundTrip indicates an expected call of RoundTrip.
-func (mr *MockEgressTunnelMockRecorder) RoundTrip(ctx, service, access, req any) *gomock.Call {
+func (mr *MockEgressTunnelMockRecorder) RoundTrip(ctx, proxy, access, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RoundTrip", reflect.TypeOf((*MockEgressTunnel)(nil).RoundTrip), ctx, service, access, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RoundTrip", reflect.TypeOf((*MockEgressTunnel)(nil).RoundTrip), ctx, proxy, access, req)
 }
 
 // MockEgressHandler is a mock of EgressHandler interface.
@@ -82,18 +82,18 @@ func (m *MockEgressHandler) EXPECT() *MockEgressHandlerMockRecorder {
 }
 
 // Egress mocks base method.
-func (m *MockEgressHandler) Egress(ctx context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (m *MockEgressHandler) Egress(ctx context.Context, edgeID, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Egress", ctx, edgeID, service, access, req)
+	ret := m.ctrl.Call(m, "Egress", ctx, edgeID, proxy, access, req)
 	ret0, _ := ret[0].(*http.Response)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Egress indicates an expected call of Egress.
-func (mr *MockEgressHandlerMockRecorder) Egress(ctx, edgeID, service, access, req any) *gomock.Call {
+func (mr *MockEgressHandlerMockRecorder) Egress(ctx, edgeID, proxy, access, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Egress", reflect.TypeOf((*MockEgressHandler)(nil).Egress), ctx, edgeID, service, access, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Egress", reflect.TypeOf((*MockEgressHandler)(nil).Egress), ctx, edgeID, proxy, access, req)
 }
 
 // MockEgressServer is a mock of EgressServer interface.

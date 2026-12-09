@@ -69,21 +69,21 @@ type recordingTunnel struct {
 	access chan core.SandboxAccess
 }
 
-func (t recordingTunnel) RoundTrip(_ context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (t recordingTunnel) RoundTrip(_ context.Context, gateway string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
 	b, _ := io.ReadAll(req.Body)
 	t.got <- req
 	t.access <- access
 	rec := httptest.NewRecorder()
 	rec.Header().Set("Content-Type", "text/event-stream")
 	rec.WriteHeader(http.StatusAccepted)
-	_, _ = rec.WriteString(service + ":" + string(b))
+	_, _ = rec.WriteString(gateway + ":" + string(b))
 	return rec.Result(), nil
 }
 
-// jobService answers with the job of the request's grant.
-type jobService struct{}
+// jobGateway answers with the job of the request's grant.
+type jobGateway struct{}
 
-func (jobService) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.SandboxAccess) {
+func (jobGateway) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.SandboxAccess) {
 	_, _ = io.WriteString(w, access.Job+":"+r.Header.Get("Authorization"))
 }
 
@@ -91,16 +91,16 @@ func TestSandboxGateway(t *testing.T) {
 	ctx := context.Background()
 	drv := &loopSandbox{}
 	tun := recordingTunnel{got: make(chan *http.Request, 10), access: make(chan core.SandboxAccess, 10)}
-	sbs := edge.ServiceDriver{Driver: drv, Tunnel: tun, Proxies: []edge.Proxy{proxy(t, "anthropic", anthropicEnv), proxy(t, "openai", openaiEnv), proxy(t, "git", gitEnv)}, Local: map[string]core.SandboxService{"orc": jobService{}}}
-	for _, svc := range []string{"git", "orc"} {
-		_, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb0", Services: []string{svc}})
+	sbs := edge.GatewayDriver{Driver: drv, Tunnel: tun, Proxies: []edge.Proxy{proxy(t, "anthropic", anthropicEnv), proxy(t, "openai", openaiEnv), proxy(t, "git", gitEnv)}, Local: map[string]core.LocalGateway{"orc": jobGateway{}}}
+	for _, gw := range []string{"git", "orc"} {
+		_, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb0", Gateways: []string{gw}})
 		require.ErrorContains(t, err, "is the edge's")
 	}
-	sb, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb1", Services: []string{"extra"}})
+	sb, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb1", Gateways: []string{"extra"}})
 	require.NoError(t, err)
-	require.Equal(t, core.SandboxSpec{ID: "sb1", Services: []string{"anthropic", "openai", "git", "orc", "extra"}}, drv.spec)
-	for _, svc := range []string{"git", "orc"} {
-		_, _, err = sb.Listen(svc)
+	require.Equal(t, core.SandboxSpec{ID: "sb1", Gateways: []string{"anthropic", "openai", "git", "orc", "extra"}}, drv.spec)
+	for _, gw := range []string{"git", "orc"} {
+		_, _, err = sb.Listen(gw)
 		require.ErrorContains(t, err, "edge's gateway")
 	}
 	_, _, err = sb.Listen("extra")
@@ -195,8 +195,8 @@ func TestSandboxGateway(t *testing.T) {
 
 	// a revoked token is refused everywhere
 	sb.Revoke(token)
-	for _, svc := range []string{"anthropic", "orc"} {
-		resp, _ = do(grant.URLs[svc], "/", map[string]string{"Authorization": "Bearer " + token})
+	for _, gw := range []string{"anthropic", "orc"} {
+		resp, _ = do(grant.URLs[gw], "/", map[string]string{"Authorization": "Bearer " + token})
 		require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	}
 	require.Empty(t, tun.got)
@@ -234,7 +234,7 @@ func TestGrantEnvFailures(t *testing.T) {
 		{"not a string", []edge.Proxy{proxy(t, "a", `return { X: 1 }`)}, "proxy a: env variable X is"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sb, err := edge.ServiceDriver{Driver: &loopSandbox{}, Proxies: tc.proxies}.Create(ctx, core.SandboxSpec{ID: "sb"})
+			sb, err := edge.GatewayDriver{Driver: &loopSandbox{}, Proxies: tc.proxies}.Create(ctx, core.SandboxSpec{ID: "sb"})
 			require.NoError(t, err)
 			defer func() { _ = sb.Destroy(ctx) }()
 			_, err = sb.Grant(core.SandboxAccess{})
@@ -245,7 +245,7 @@ func TestGrantEnvFailures(t *testing.T) {
 
 func TestGrantEnvMerges(t *testing.T) {
 	ctx := context.Background()
-	sb, err := edge.ServiceDriver{Driver: &loopSandbox{}, Proxies: []edge.Proxy{proxy(t, "a", `return { A: url }`), proxy(t, "b", `return { B: token }`), proxy(t, "c", ``)}}.Create(ctx, core.SandboxSpec{ID: "sb"})
+	sb, err := edge.GatewayDriver{Driver: &loopSandbox{}, Proxies: []edge.Proxy{proxy(t, "a", `return { A: url }`), proxy(t, "b", `return { B: token }`), proxy(t, "c", ``)}}.Create(ctx, core.SandboxSpec{ID: "sb"})
 	require.NoError(t, err)
 	defer func() { _ = sb.Destroy(ctx) }()
 	g, err := sb.Grant(core.SandboxAccess{})
@@ -253,11 +253,11 @@ func TestGrantEnvMerges(t *testing.T) {
 	require.Equal(t, map[string]string{"A": g.URLs["a"], "B": g.Token}, g.Env)
 }
 
-func TestServiceDriverPassesFixedPorts(t *testing.T) {
+func TestGatewayDriverPassesFixedPorts(t *testing.T) {
 	drv := &loopSandbox{}
 	a, b := proxy(t, "a", ``), proxy(t, "b", ``)
 	b.Port = 12000
-	_, err := edge.ServiceDriver{Driver: drv, Proxies: []edge.Proxy{a, b}}.Create(context.Background(), core.SandboxSpec{ID: "sb"})
+	_, err := edge.GatewayDriver{Driver: drv, Proxies: []edge.Proxy{a, b}}.Create(context.Background(), core.SandboxSpec{ID: "sb"})
 	require.NoError(t, err)
 	require.Equal(t, map[string]int{"b": 12000}, drv.spec.Ports)
 }
@@ -267,7 +267,7 @@ func TestSandboxGatewayTokenNone(t *testing.T) {
 	tun := recordingTunnel{got: make(chan *http.Request, 10), access: make(chan core.SandboxAccess, 10)}
 	open := proxy(t, "mirror", anthropicEnv)
 	open.NoToken = true
-	sbs := edge.ServiceDriver{Driver: &loopSandbox{}, Tunnel: tun, Proxies: []edge.Proxy{open, proxy(t, "closed", openaiEnv)}}
+	sbs := edge.GatewayDriver{Driver: &loopSandbox{}, Tunnel: tun, Proxies: []edge.Proxy{open, proxy(t, "closed", openaiEnv)}}
 	sb, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb"})
 	require.NoError(t, err)
 	defer func() { _ = sb.Destroy(ctx) }()

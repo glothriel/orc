@@ -11,7 +11,7 @@ import (
 )
 
 // proxyConfig is one proxy of orc.yaml's proxies section: an outside
-// service the sandboxes of edges reach through the CP.
+// system the sandboxes of edges reach through the CP.
 type proxyConfig struct {
 	// URL is the absolute URL requests go to: its path prefix first, then
 	// the request's path.

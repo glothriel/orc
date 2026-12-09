@@ -7,9 +7,9 @@ import (
 	"orc/internal/core"
 )
 
-// jobGrant grants a job the services of its workflow run's sandbox. Revoke
+// jobGrant grants a job the gateways of its workflow run's sandbox. Revoke
 // the grant when the job ends; the sandbox stays the workflow run's.
-func jobGrant(ctx context.Context, sandboxes core.WorkflowRunSandboxes, sandboxRunID, jobID string) (core.ServiceSandbox, core.SandboxGrant, error) {
+func jobGrant(ctx context.Context, sandboxes core.WorkflowRunSandboxes, sandboxRunID, jobID string) (core.GatewaySandbox, core.SandboxGrant, error) {
 	sb, err := sandboxes.Sandbox(ctx, sandboxRunID)
 	if err != nil {
 		return nil, core.SandboxGrant{}, fmt.Errorf("agent sandbox: %w", err)

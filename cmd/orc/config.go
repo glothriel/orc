@@ -37,7 +37,7 @@ type cpConfig struct {
 		// Token is a secret ref resolved when the edge connects.
 		Token string `yaml:"token"`
 	} `yaml:"edges"`
-	// Proxies are the outside services sandboxes reach through the CP, by
+	// Proxies are the outside systems sandboxes reach through the CP, by
 	// proxy name.
 	Proxies map[string]proxyConfig `yaml:"proxies"`
 	// Plugins are the configs of the bundled plugins, by plugin name.
@@ -68,7 +68,7 @@ type edgeConfig struct {
 	MaxJobs int    `yaml:"max_jobs"`
 	// GitURL is the clone URL template with {repo}, as the workflow runs'
 	// sandboxes see it (default https://github.com/{repo}.git, which the
-	// sandbox's git service carries to the CP; a file:// or local path is
+	// sandbox's git gateway carries to the CP; a file:// or local path is
 	// only for the host driver).
 	GitURL string `yaml:"git_url"`
 	// GitIdentity is the author and committer of every commit made in a

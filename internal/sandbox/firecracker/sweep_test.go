@@ -38,9 +38,9 @@ func TestRecover(t *testing.T) {
 
 	_, err = d.Attach(context.Background(), core.SandboxSpec{ID: "inst-b"})
 	require.ErrorIs(t, err, core.ErrSandboxGone)
-	sb, err := d.Attach(context.Background(), core.SandboxSpec{ID: "inst-a", Services: []string{"svc"}})
+	sb, err := d.Attach(context.Background(), core.SandboxSpec{ID: "inst-a", Gateways: []string{"gw"}})
 	require.NoError(t, err)
-	_, addr, err := sb.Listen("svc")
+	_, addr, err := sb.Listen("gw")
 	require.NoError(t, err)
 	require.NotEmpty(t, addr)
 	require.NoError(t, sb.Destroy(context.Background()))

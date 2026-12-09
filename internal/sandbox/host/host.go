@@ -1,6 +1,6 @@
 // Package host is the sandbox driver without isolation: commands run as
 // processes of the edge's user in a directory of their own, and the
-// services listen on the host's loopback. It is the local mode, and the
+// gateways listen on the host's loopback. It is the local mode, and the
 // reference for what every driver does.
 package host
 
@@ -44,20 +44,20 @@ func (d Driver) Create(_ context.Context, spec core.SandboxSpec) (core.Sandbox, 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("host sandbox: %w", err)
 	}
-	return &sandbox{dir: dir, services: spec.Services}, nil
+	return &sandbox{dir: dir, gateways: spec.Gateways}, nil
 }
 
 type sandbox struct {
 	dir      string
-	services []string
+	gateways []string
 	mu       sync.Mutex
 	lis      []net.Listener
 }
 
 // Listen listens on a free loopback port.
-func (s *sandbox) Listen(service string) (net.Listener, string, error) {
-	if !slices.Contains(s.services, service) {
-		return nil, "", fmt.Errorf("host sandbox: service %s is not in the spec", service)
+func (s *sandbox) Listen(gateway string) (net.Listener, string, error) {
+	if !slices.Contains(s.gateways, gateway) {
+		return nil, "", fmt.Errorf("host sandbox: gateway %s is not in the spec", gateway)
 	}
 	var lc net.ListenConfig
 	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")

@@ -49,7 +49,7 @@ type Identity struct{ Name, Email string }
 
 // New returns a workspace manager in the workflow runs' sandboxes; gitURL is
 // a template with {repo} (e.g. https://github.com/{repo}.git, which the
-// sandbox's git service carries to the control plane).
+// sandbox's git gateway carries to the control plane).
 func New(sandboxes core.WorkflowRunSandboxes, gitURL string, identity Identity, parse ManifestParser) *Git {
 	return &Git{sandboxes: sandboxes, gitURL: gitURL, identity: identity, parse: parse,
 		locks: map[string]chan struct{}{}, repoMu: map[string]*sync.Mutex{}, roots: map[string]string{}}

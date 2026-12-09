@@ -42,8 +42,8 @@ type Proxy struct {
 	NoToken bool
 }
 
-// ServiceDriver decorates a sandbox driver with the edge's services
-// (core.ServiceSandboxes): the proxies, each tunnelled to the CP,
+// GatewayDriver decorates a sandbox driver with the edge's gateways
+// (core.GatewaySandboxes): the proxies, each tunnelled to the CP,
 // and the tool server (Local, core.ToolServer), each served inside
 // every sandbox at its own address. They take only the tokens the
 // sandbox granted and has not revoked: random secrets the edge hands to
@@ -51,33 +51,33 @@ type Proxy struct {
 // 401, so they cannot borrow the CP's credentials. Its sandboxes are
 // core.Sandbox like any other: nothing reaches them but through that
 // interface.
-type ServiceDriver struct {
+type GatewayDriver struct {
 	Driver core.SandboxDriver
 	Tunnel core.EgressTunnel
 	// Proxies are the gateways to the CP's proxies.
 	Proxies []Proxy
-	// Local are the services the edge serves itself, by name.
-	Local  map[string]core.SandboxService
+	// Local are the gateways the edge serves itself, by name.
+	Local  map[string]core.LocalGateway
 	Logger *slog.Logger
 }
 
-var _ core.ServiceSandboxes = ServiceDriver{}
+var _ core.GatewaySandboxes = GatewayDriver{}
 
 // shutdownTimeout bounds the graceful stop of the gateway servers.
 const shutdownTimeout = 5 * time.Second
 
-// Create creates the sandbox and serves its services.
-func (d ServiceDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+// Create creates the sandbox and serves its gateways.
+func (d GatewayDriver) Create(ctx context.Context, spec core.SandboxSpec) (core.GatewaySandbox, error) {
 	return d.open(ctx, spec, d.Driver.Create)
 }
 
 // Attach re-opens the sleeping sandbox of spec.ID that the driver kept and
-// serves its services again.
-func (d ServiceDriver) Attach(ctx context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+// serves its gateways again.
+func (d GatewayDriver) Attach(ctx context.Context, spec core.SandboxSpec) (core.GatewaySandbox, error) {
 	return d.open(ctx, spec, d.Driver.Attach)
 }
 
-func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open func(context.Context, core.SandboxSpec) (core.Sandbox, error)) (core.ServiceSandbox, error) {
+func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, open func(context.Context, core.SandboxSpec) (core.Sandbox, error)) (core.GatewaySandbox, error) {
 	logger := d.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -97,28 +97,28 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 			ports[p.Name] = p.Port
 		}
 	}
-	services := append(slices.Clone(proxies), slices.Sorted(maps.Keys(d.Local))...)
-	for _, svc := range spec.Services {
-		if slices.Contains(services, svc) {
-			return nil, fmt.Errorf("sandbox %s: service %s is the edge's", spec.ID, svc)
+	gateways := append(slices.Clone(proxies), slices.Sorted(maps.Keys(d.Local))...)
+	for _, gw := range spec.Gateways {
+		if slices.Contains(gateways, gw) {
+			return nil, fmt.Errorf("sandbox %s: gateway %s is the edge's", spec.ID, gw)
 		}
 	}
-	inner, err := open(ctx, core.SandboxSpec{ID: spec.ID, Services: append(slices.Clone(services), spec.Services...), Ports: ports})
+	inner, err := open(ctx, core.SandboxSpec{ID: spec.ID, Gateways: append(slices.Clone(gateways), spec.Gateways...), Ports: ports})
 	if err != nil {
 		return nil, fmt.Errorf("sandbox %s: %w", spec.ID, err)
 	}
-	s := &serviceSandbox{inner: inner, services: services, proxies: proxies, envs: envs, urls: map[string]string{}, grants: map[string]core.SandboxAccess{}}
-	for _, svc := range services {
-		lis, addr, err := inner.Listen(svc)
+	s := &gatewaySandbox{inner: inner, gateways: gateways, proxies: proxies, envs: envs, urls: map[string]string{}, grants: map[string]core.SandboxAccess{}}
+	for _, gw := range gateways {
+		lis, addr, err := inner.Listen(gw)
 		if err != nil {
 			_ = s.Destroy(ctx)
-			return nil, fmt.Errorf("sandbox %s: service %s: %w", spec.ID, svc, err)
+			return nil, fmt.Errorf("sandbox %s: gateway %s: %w", spec.ID, gw, err)
 		}
-		g := &gateway{service: svc, grants: s.access, logger: logger.With("sandbox", spec.ID, "service", svc)}
-		if noToken[svc] {
+		g := &gateway{name: gw, grants: s.access, logger: logger.With("sandbox", spec.ID, "gateway", gw)}
+		if noToken[gw] {
 			g.anonymous = s.onlyAccess
 		}
-		if local, ok := d.Local[svc]; ok {
+		if local, ok := d.Local[gw]; ok {
 			g.local = local
 		} else {
 			g.tunnel = d.Tunnel
@@ -129,28 +129,28 @@ func (d ServiceDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 		go func() {
 			defer s.wg.Done()
 			if err := srv.Serve(lis); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				logger.Warn("sandbox gateway", "sandbox", spec.ID, "service", svc, "error", err)
+				logger.Warn("sandbox gateway", "sandbox", spec.ID, "gateway", gw, "error", err)
 			}
 		}()
-		s.urls[svc] = "http://" + addr
+		s.urls[gw] = "http://" + addr
 	}
 	if sl, ok := inner.(core.Sleeper); ok {
-		return &sleepingServiceSandbox{serviceSandbox: s, sleeper: sl}, nil
+		return &sleepingGatewaySandbox{gatewaySandbox: s, sleeper: sl}, nil
 	}
 	return s, nil
 }
 
-// sleepingServiceSandbox is a serviceSandbox over a sandbox that can sleep:
+// sleepingGatewaySandbox is a gatewaySandbox over a sandbox that can sleep:
 // the gateway servers keep running while it sleeps.
-type sleepingServiceSandbox struct {
-	*serviceSandbox
+type sleepingGatewaySandbox struct {
+	*gatewaySandbox
 	sleeper core.Sleeper
 }
 
-var _ core.Sleeper = (*sleepingServiceSandbox)(nil)
+var _ core.Sleeper = (*sleepingGatewaySandbox)(nil)
 
 // Sleep puts the sandbox to sleep.
-func (s *sleepingServiceSandbox) Sleep(ctx context.Context) error {
+func (s *sleepingGatewaySandbox) Sleep(ctx context.Context) error {
 	if err := s.sleeper.Sleep(ctx); err != nil {
 		return fmt.Errorf("sandbox sleep: %w", err)
 	}
@@ -158,18 +158,18 @@ func (s *sleepingServiceSandbox) Sleep(ctx context.Context) error {
 }
 
 // Wake starts the sandbox again.
-func (s *sleepingServiceSandbox) Wake(ctx context.Context) error {
+func (s *sleepingGatewaySandbox) Wake(ctx context.Context) error {
 	if err := s.sleeper.Wake(ctx); err != nil {
 		return fmt.Errorf("sandbox wake: %w", err)
 	}
 	return nil
 }
 
-// serviceSandbox is a sandbox with its gateway.
-type serviceSandbox struct {
+// gatewaySandbox is a sandbox with its gateway.
+type gatewaySandbox struct {
 	inner    core.Sandbox
-	services []string
-	// proxies are the names of the services that are proxies, in order.
+	gateways []string
+	// proxies are the names of the gateways that are proxies, in order.
 	proxies []string
 	envs    map[string]*script.Script
 	urls    map[string]string
@@ -180,7 +180,7 @@ type serviceSandbox struct {
 }
 
 // Grant issues a token for access.
-func (s *serviceSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
+func (s *gatewaySandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
 	token, err := newToken()
 	if err != nil {
 		return core.SandboxGrant{}, err
@@ -195,15 +195,15 @@ func (s *serviceSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, er
 	return core.SandboxGrant{Token: token, URLs: maps.Clone(s.urls), Env: env}, nil
 }
 
-// Revoke makes the services refuse token.
-func (s *serviceSandbox) Revoke(token string) {
+// Revoke makes the gateways refuse token.
+func (s *gatewaySandbox) Revoke(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.grants, token)
 }
 
 // access returns the access of a granted token.
-func (s *serviceSandbox) access(token string) (core.SandboxAccess, bool) {
+func (s *gatewaySandbox) access(token string) (core.SandboxAccess, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for t, a := range s.grants {
@@ -216,7 +216,7 @@ func (s *serviceSandbox) access(token string) (core.SandboxAccess, bool) {
 
 // onlyAccess is the access of the sandbox's only current grant; with several
 // grants it is the empty access (no job, no push); with none it is false.
-func (s *serviceSandbox) onlyAccess() (core.SandboxAccess, bool) {
+func (s *gatewaySandbox) onlyAccess() (core.SandboxAccess, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch len(s.grants) {
@@ -230,21 +230,21 @@ func (s *serviceSandbox) onlyAccess() (core.SandboxAccess, bool) {
 	return core.SandboxAccess{}, true
 }
 
-// Listen serves a service of the spec; the edge's services are the
+// Listen serves a gateway of the spec; the edge's gateways are the
 // gateway's.
-func (s *serviceSandbox) Listen(service string) (net.Listener, string, error) {
-	if slices.Contains(s.services, service) {
-		return nil, "", fmt.Errorf("service %s is served by the edge's gateway", service)
+func (s *gatewaySandbox) Listen(gateway string) (net.Listener, string, error) {
+	if slices.Contains(s.gateways, gateway) {
+		return nil, "", fmt.Errorf("gateway %s is served by the edge's gateway", gateway)
 	}
-	lis, addr, err := s.inner.Listen(service)
+	lis, addr, err := s.inner.Listen(gateway)
 	if err != nil {
-		return nil, "", fmt.Errorf("listen %s: %w", service, err)
+		return nil, "", fmt.Errorf("listen %s: %w", gateway, err)
 	}
 	return lis, addr, nil
 }
 
-// Exec runs the command; it reaches the services with a grant's Env.
-func (s *serviceSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
+// Exec runs the command; it reaches the gateways with a grant's Env.
+func (s *gatewaySandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, error) {
 	code, err := s.inner.Exec(ctx, spec)
 	if err != nil {
 		return 0, fmt.Errorf("sandbox exec: %w", err)
@@ -253,7 +253,7 @@ func (s *serviceSandbox) Exec(ctx context.Context, spec core.SandboxExec) (int, 
 }
 
 // Destroy stops the gateway and destroys the sandbox.
-func (s *serviceSandbox) Destroy(ctx context.Context) error {
+func (s *gatewaySandbox) Destroy(ctx context.Context) error {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	for _, srv := range s.servers {
@@ -276,7 +276,7 @@ func newToken() (string, error) {
 
 // grantEnv runs the env script of every proxy and merges the maps; a variable
 // set by two proxies, a script error and a timeout fail the grant.
-func (s *serviceSandbox) grantEnv(token string) (map[string]string, error) {
+func (s *gatewaySandbox) grantEnv(token string) (map[string]string, error) {
 	env := map[string]string{}
 	owner := map[string]string{}
 	for _, name := range s.proxies {
@@ -327,16 +327,16 @@ func runEnv(sc *script.Script, name, url, token string) (map[string]string, erro
 	return out, nil
 }
 
-// gateway serves one service of a sandbox: through the tunnel, or the
+// gateway serves one gateway of a sandbox: through the tunnel, or the
 // edge's own.
 type gateway struct {
-	service string
-	grants  func(token string) (core.SandboxAccess, bool)
+	name   string
+	grants func(token string) (core.SandboxAccess, bool)
 	// anonymous, set only for a proxy with token none, gives the access of a
 	// request without a granted token.
 	anonymous func() (core.SandboxAccess, bool)
 	tunnel    core.EgressTunnel
-	local     core.SandboxService
+	local     core.LocalGateway
 	logger    *slog.Logger
 }
 
@@ -368,7 +368,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, h := range dropHeaders {
 		out.Header.Del(h)
 	}
-	resp, err := g.tunnel.RoundTrip(r.Context(), g.service, access, out)
+	resp, err := g.tunnel.RoundTrip(r.Context(), g.name, access, out)
 	if err != nil {
 		g.logger.Warn("egress", "path", r.URL.Path, "error", err)
 		http.Error(w, "orc sandbox gateway: the control plane is unreachable", http.StatusBadGateway)

@@ -11,7 +11,7 @@ import (
 
 // SandboxDriver makes sandboxes: isolated places to run work (an agent
 // and its tools, Docker included) that reach the outside only through
-// the services the edge serves them. Drivers are interchangeable: a
+// the gateways the edge serves them. Drivers are interchangeable: a
 // process on the host, a microVM, a system container.
 type SandboxDriver interface {
 	Create(ctx context.Context, spec SandboxSpec) (Sandbox, error)
@@ -21,7 +21,7 @@ type SandboxDriver interface {
 	// before creating any.
 	Recover(ctx context.Context) ([]string, error)
 	// Attach returns the sleeping sandbox of spec.ID that Recover kept, or
-	// ErrSandboxGone when the driver has none (spec.Services as in Create).
+	// ErrSandboxGone when the driver has none (spec.Gateways as in Create).
 	Attach(ctx context.Context, spec SandboxSpec) (Sandbox, error)
 }
 
@@ -41,20 +41,20 @@ type Sleeper interface {
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the edge; letters, digits, -).
 	ID string
-	// Services are the names of the services (proxies and the tool server) reachable inside the
+	// Gateways are the names of the gateways (proxies and the tool server) reachable inside the
 	// sandbox, each at its own address (see Sandbox.Listen).
-	Services []string
-	// Ports fixes the sandbox port of some services (by name, 1024-65535);
+	Gateways []string
+	// Ports fixes the sandbox port of some gateways (by name, 1024-65535);
 	// the others get automatic ports. The host driver ignores it.
 	Ports map[string]int
 }
 
 // Sandbox is a created sandbox. Its methods may be called concurrently.
 type Sandbox interface {
-	// Listen returns the host side of a service of the spec: connections
+	// Listen returns the host side of a gateway of the spec: connections
 	// made inside the sandbox to the returned address ("127.0.0.1:port"
 	// as seen inside) arrive on the listener.
-	Listen(service string) (net.Listener, string, error)
+	Listen(gateway string) (net.Listener, string, error)
 	// Exec runs a command inside the sandbox and returns its exit code
 	// once the command has exited: it does not wait for Stdin to end (a
 	// read of Stdin may still be pending; the caller closes its reader).
@@ -81,18 +81,18 @@ type SandboxExec struct {
 // (submit_result, send_to_workflow).
 const ToolServer = "orc"
 
-// ServiceSandboxes creates sandboxes with the egress services and the tool server:
-// the egress services (tunnelled to the control plane) and the tool server
+// GatewaySandboxes creates sandboxes with the egress gateways and the tool server:
+// the egress gateways (tunnelled to the control plane) and the tool server
 // (core.ToolServer). Commands reach them only with a grant's token.
-type ServiceSandboxes interface {
-	Create(ctx context.Context, spec SandboxSpec) (ServiceSandbox, error)
+type GatewaySandboxes interface {
+	Create(ctx context.Context, spec SandboxSpec) (GatewaySandbox, error)
 }
 
-// ServiceSandbox is a sandbox whose services take the tokens it grants.
-type ServiceSandbox interface {
+// GatewaySandbox is a sandbox whose gateways take the tokens it grants.
+type GatewaySandbox interface {
 	Sandbox
 	// Grant issues a token for commands that work with access; the
-	// services take it until Revoke. Pass the grant's Env to those
+	// gateways take it until Revoke. Pass the grant's Env to those
 	// commands' Exec.
 	Grant(access SandboxAccess) (SandboxGrant, error)
 	Revoke(token string)
@@ -103,7 +103,7 @@ type ServiceSandbox interface {
 // it until it is released.
 type WorkflowRunSandboxes interface {
 	// Sandbox returns the owner's sandbox, created on first use.
-	Sandbox(ctx context.Context, sandboxRunID string) (ServiceSandbox, error)
+	Sandbox(ctx context.Context, sandboxRunID string) (GatewaySandbox, error)
 	// Exec runs the edge's own commands (git, checks) in the owner's
 	// sandbox with a grant of access, in the sandbox's default directory
 	// unless ExecSpec.Dir says otherwise. Call done when the commands are
@@ -152,14 +152,14 @@ func WorkflowRunSandboxID(workflowRunID string) string {
 }
 
 // SandboxAccess is what the commands of a grant may do through the
-// sandbox's services. It travels with their egress requests to the CP,
+// sandbox's gateways. It travels with their egress requests to the CP,
 // which enforces it.
 type SandboxAccess struct {
 	// Job is the job the commands work for: ToolServer serves its tools
 	// (none without a job); it labels egress requests.
 	Job string
 	// Push are the branches the commands may push to through the git
-	// service; none: git is read only.
+	// gateway; none: git is read only.
 	Push []PushRef
 }
 
@@ -172,16 +172,16 @@ type PushRef struct {
 // SandboxGrant is a token and how commands use it.
 type SandboxGrant struct {
 	Token string
-	// URLs is the base URL of each service as seen inside the sandbox.
+	// URLs is the base URL of each gateway as seen inside the sandbox.
 	URLs map[string]string
 	// Env holds the variables the env scripts of the proxies returned for this
 	// grant, merged.
 	Env map[string]string
 }
 
-// SandboxService is a service the edge itself serves in its sandboxes;
+// LocalGateway is a gateway the edge itself serves in its sandboxes;
 // each request comes with the access of the token it carried.
-type SandboxService interface {
+type LocalGateway interface {
 	ServeSandbox(w http.ResponseWriter, r *http.Request, access SandboxAccess)
 }
 
