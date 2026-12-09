@@ -39,12 +39,13 @@ type Chat struct {
 	tools     ChatTools
 	snaps     ChatSnapshots
 	feedback  FeedbackSender
+	proxies   map[string][]string
 }
 
 // NewChat returns the agent.chat handler; the agent runs in the
-// workflow run's sandbox.
-func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender) *Chat {
-	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback}
+// workflow run's sandbox; proxies maps an agent to the proxies it may use.
+func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender, proxies map[string][]string) *Chat {
+	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback, proxies: proxies}
 }
 
 // ChatParams are the parameters of an agent.chat job.
@@ -73,7 +74,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), job.ID, core.GitProxy, core.ToolServer)
+	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), job.ID, agentGateways(c.proxies, p.Agent)...)
 	if err != nil {
 		return failed(err)
 	}

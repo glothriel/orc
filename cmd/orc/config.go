@@ -54,6 +54,8 @@ type agentConfig struct {
 	Command string            `yaml:"command"`
 	Args    []string          `yaml:"args"`
 	Env     map[string]string `yaml:"env"`
+	// Proxies are the sandbox proxies the agent may use.
+	Proxies []string `yaml:"proxies"`
 }
 
 // edgeConfig is edge.yaml.

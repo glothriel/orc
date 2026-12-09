@@ -143,7 +143,7 @@ max_jobs: 4
 git_url: "https://github.com/{repo}.git"
 repos: [acme/api, acme/web]
 agents:
-  claude: { command: claude-agent-acp, args: [], env: {} }
+  claude: { command: claude-agent-acp, args: [], env: {}, proxies: [anthropic] }
 sandbox:
   driver: host
   proxies:
@@ -165,6 +165,7 @@ sandbox:
 | `repos` | none | Repositories the edge serves (`org/name` or `org/*`). |
 | `agents.<name>.command` | none | Agent command, speaking ACP; a bare name is looked up on `PATH`, a path is relative to the file. |
 | `agents.<name>.args`, `.env` | none | Arguments and extra environment of the command. |
+| `agents.<name>.proxies` | none | Names of the `sandbox.proxies` the agent may use (for example `anthropic`); an agent without the list gets no model proxy. Git and the tool server are always granted. |
 | `sandbox.driver` | `host` | `host` (a process of the edge's user, no isolation) or `firecracker` (a microVM). See [sandboxes](setup/sandboxes.md). |
 | `sandbox.max_running` | `max_jobs` (also for 0) | Sandboxes awake at once (`firecracker` driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. |
 | `sandbox.sleep_after` | `5m` | How long a sandbox stays awake after its last job; then it sleeps and keeps its workspace. A job of its workflow run wakes it. |
