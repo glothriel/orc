@@ -115,6 +115,9 @@ type EdgeInfo struct {
 	// Proxies are the names of the proxies the edge uses (set in the
 	// registration only).
 	Proxies []string
+	// Images are the image names the edge has (set in the registration
+	// only); none: the edge ignores images.
+	Images []string
 }
 
 // ResultContract is the decision contract of an agent job.

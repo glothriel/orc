@@ -231,7 +231,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: append(proxyNames(proxies), pluginProxies...)},
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: append(proxyNames(proxies), pluginProxies...), Images: edgeCfg.Sandbox.imageNames()},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)

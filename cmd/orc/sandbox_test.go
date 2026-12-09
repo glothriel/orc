@@ -158,3 +158,30 @@ func TestEdgeSandboxProxyTokenConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestSandboxImagesConfig(t *testing.T) {
+	for name, tc := range map[string]struct{ yaml, err string }{
+		"default":  {"  firecracker:\n    images: { default: 'local:x' }\n", "sandbox.firecracker.images: default is the reserved"},
+		"bad name": {"  firecracker:\n    images: { Big_One: 'local:x' }\n", `sandbox.firecracker.images: "Big_One" is not an image name`},
+		"no ref":   {"  firecracker:\n    images: { big: '' }\n", "sandbox.firecracker.images.big"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadEdgeConfig(writeEdgeYAML(t, tc.yaml))
+			require.ErrorContains(t, err, tc.err)
+		})
+	}
+	cfg, err := loadEdgeConfig(writeEdgeYAML(t, "  driver: firecracker\n  firecracker:\n    images: { big: 'local:big', gpu: 'local:gpu' }\n"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"default", "big", "gpu"}, cfg.Sandbox.imageNames())
+	cfg.Sandbox.Driver = "host"
+	require.Empty(t, cfg.Sandbox.imageNames())
+}
+
+func TestHostDriverWarnsOnImages(t *testing.T) {
+	var buf bytes.Buffer
+	l := slog.New(slog.NewTextHandler(&buf, nil))
+	cfg := edgeConfig{Sandbox: sandboxConfig{Firecracker: firecrackerConfig{Images: map[string]string{"big": "local:big"}}}}
+	_, err := sandboxDriver(context.Background(), cfg, l)
+	require.NoError(t, err)
+	require.Contains(t, buf.String(), "sandbox.firecracker.images is ignored by the host driver")
+}

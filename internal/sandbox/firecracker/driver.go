@@ -30,6 +30,9 @@ import (
 type Config struct {
 	// RootfsDir holds rootfs.ext4, the sandbox's filesystem (a sandbox-rootfs artifact).
 	RootfsDir string
+	// Images maps an image name to the directory of its rootfs.ext4, default
+	// included.
+	Images map[string]string
 	// BootDir holds vmlinux and initrd.cpio (a sandbox-boot artifact).
 	BootDir string
 	// Runner is the runner container image (one container per VM).
