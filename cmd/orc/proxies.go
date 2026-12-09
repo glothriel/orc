@@ -87,11 +87,12 @@ func pluginProxyNames(cfg map[string]any) map[string]string {
 	reg := newPluginRegistry()
 	out := map[string]string{}
 	for _, name := range reg.Names() {
-		if _, ok := cfg[name]; !ok {
+		node, ok := cfg[name]
+		if !ok {
 			continue
 		}
 		p, _ := reg.Get(name)
-		for _, n := range p.Offline().ProxyNames {
+		for _, n := range p.Offline(nodeDecoder(name, node)).ProxyNames {
 			out[n] = name
 		}
 	}

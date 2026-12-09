@@ -71,7 +71,7 @@ func newSecretChecker(reg *plugin.Registry, cfg map[string]any) *secret.Checker 
 	notBuilt := map[string]string{}
 	for _, name := range reg.Names() {
 		p, _ := reg.Get(name)
-		off := p.Offline()
+		off := p.Offline(nil)
 		if off.HasSecretStore {
 			known = append(known, name)
 		}
@@ -220,7 +220,7 @@ func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.Node
 	out := map[string]core.NodeType{}
 	for _, n := range names {
 		if p, ok := reg.Get(n); ok {
-			for t, nt := range p.Offline().NodeTypes {
+			for t, nt := range p.Offline(nil).NodeTypes {
 				out[t] = nt
 			}
 		}
@@ -237,7 +237,7 @@ func offlineEventTypes(reg *plugin.Registry, names []string) []string {
 	var out []string
 	for _, n := range names {
 		if p, ok := reg.Get(n); ok {
-			out = append(out, p.Offline().EventTypes...)
+			out = append(out, p.Offline(nil).EventTypes...)
 		}
 	}
 	return out
@@ -262,7 +262,7 @@ func offlineCatalog(reg *plugin.Registry, names []string) bool {
 	host, projects := false, false
 	for _, n := range names {
 		if p, ok := reg.Get(n); ok {
-			c := p.Offline()
+			c := p.Offline(nil)
 			host = host || c.HasGitHost
 			projects = projects || c.HasProjects
 		}
@@ -327,7 +327,7 @@ func gitHostFiles(cfg cpConfig) (nodes.RepoFiles, error) {
 	reg := newPluginRegistry()
 	var hosts []string
 	for name := range cfg.Plugins {
-		if p, ok := reg.Get(name); ok && p.Offline().HasGitHost {
+		if p, ok := reg.Get(name); ok && p.Offline(nil).HasGitHost {
 			hosts = append(hosts, name)
 		}
 	}

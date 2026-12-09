@@ -39,7 +39,7 @@ func Plugin() plugin.Plugin { return jiraPlugin{} }
 func (jiraPlugin) Name() string { return SourceName }
 
 // Offline contributes the node types without clients.
-func (jiraPlugin) Offline() plugin.Contribution {
+func (jiraPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{
 		NodeTypes: map[string]core.NodeType{
 			"jira.comment": nodes.NewJiraComment(nil),

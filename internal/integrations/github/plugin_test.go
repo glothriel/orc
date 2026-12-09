@@ -34,8 +34,8 @@ func TestPluginContract(t *testing.T) {
 	require.Equal(t, []string{"org/api"}, built.GitHost.Repos)
 	require.Contains(t, built.NodeTypes, "github.pr")
 	require.Contains(t, built.ScriptFunctions, "github.token")
-	require.Empty(t, github.Plugin().Offline().ScriptFunctions)
-	require.True(t, github.Plugin().Offline().HasGitHost)
+	require.Empty(t, github.Plugin().Offline(nil).ScriptFunctions)
+	require.True(t, github.Plugin().Offline(nil).HasGitHost)
 }
 
 func TestPluginConfigErrors(t *testing.T) {

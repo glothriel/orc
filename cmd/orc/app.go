@@ -202,7 +202,7 @@ func validateManifests(c *cli.Context, dir string, newFiles func() (nodes.RepoFi
 // hasGitHost reports whether a named plugin has a git host.
 func hasGitHost(reg *plugin.Registry, names []string) bool {
 	for _, n := range names {
-		if p, ok := reg.Get(n); ok && p.Offline().HasGitHost {
+		if p, ok := reg.Get(n); ok && p.Offline(nil).HasGitHost {
 			return true
 		}
 	}

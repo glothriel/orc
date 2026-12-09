@@ -17,7 +17,7 @@ func (nodeDecoder) Decode(any) error { return nil }
 
 func TestStubRejectsWithBuildTag(t *testing.T) {
 	plugin.TestPlugin(t, Plugin())
-	require.Contains(t, Plugin().Offline().NotBuilt, "-tags op")
+	require.Contains(t, Plugin().Offline(nil).NotBuilt, "-tags op")
 	_, err := Plugin().Build(plugin.PluginDeps{}, nodeDecoder{})
 	require.ErrorContains(t, err, "-tags op")
 	err = Plugin().Check(nodeDecoder{}, secret.NewChecker(nil, nil))

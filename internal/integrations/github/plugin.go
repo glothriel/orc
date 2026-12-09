@@ -60,7 +60,7 @@ func Plugin() plugin.Plugin { return githubPlugin{} }
 func (githubPlugin) Name() string { return SourceName }
 
 // Offline contributes the node types without clients.
-func (githubPlugin) Offline() plugin.Contribution {
+func (githubPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{
 		NodeTypes:  nodeTypes(nil, plugin.PluginDeps{}),
 		EventTypes: eventTypes(),

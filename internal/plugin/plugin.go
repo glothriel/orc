@@ -24,8 +24,10 @@ type Plugin interface {
 	// Build creates the plugin from its config node and the shared deps.
 	Build(deps PluginDeps, cfg Decoder) (Contribution, error)
 	// Offline returns the node types and UI metadata only, with no clients,
-	// for `orc validate` without a config.
-	Offline() Contribution
+	// for `orc validate` without a config. cfg is the plugin's config node,
+	// nil without one; it lets proxy names that depend on the config be
+	// known offline.
+	Offline(cfg Decoder) Contribution
 	// Check decodes and statically checks the config node, with no
 	// environment and no clients, for `orc validate --config`. refs checks
 	// the secret refs of the config.
@@ -36,7 +38,39 @@ type Plugin interface {
 // only the file reader of the git host from the config node, with no
 // webhook, no labels and no other environment.
 type GitHostPlugin interface {
+	// GitProxy is the name of the plugin's proxy for the workspace's git;
+	// the plugin's sandbox proxies must include it.
+	GitProxy() string
 	GitFiles(deps PluginDeps, cfg Decoder) (nodes.RepoFiles, error)
+}
+
+// SandboxProxy is the sandbox side of a proxy: the gateway the edge serves
+// in a sandbox and the environment the sandbox gets for it.
+type SandboxProxy struct {
+	// Name equals the plugin's name or starts with "<name>-".
+	Name string
+	// Env returns the environment variables for the gateway's url and the
+	// job's token.
+	Env func(url, token string) (map[string]string, error)
+	// Port is the fixed gateway port (0: any).
+	Port int
+	// NoToken serves the gateway without a token check.
+	NoToken bool
+}
+
+// SandboxPlugin is implemented by plugins that provide the sandbox side of
+// their proxies. SandboxProxies is called with the plugin's config node, or
+// a nil Decoder when the plugin is not in edge.yaml; it then returns the
+// config-free proxies.
+type SandboxPlugin interface {
+	SandboxProxies(cfg Decoder) ([]SandboxProxy, error)
+}
+
+// EgressPlugin is implemented by plugins that check the settings a job
+// declares under sandbox.egress.<proxy>. CheckEgress rejects settings for a
+// proxy the plugin does not provide.
+type EgressPlugin interface {
+	CheckEgress(cfg Decoder, proxy string, settings map[string]any) error
 }
 
 // EdgePlugin is implemented by plugins that add capabilities to the edge.

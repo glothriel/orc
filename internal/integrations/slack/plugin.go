@@ -28,7 +28,7 @@ func Plugin() plugin.Plugin { return slackPlugin{} }
 func (slackPlugin) Name() string { return SourceName }
 
 // Offline contributes the node types without clients.
-func (slackPlugin) Offline() plugin.Contribution {
+func (slackPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{NodeTypes: map[string]core.NodeType{
 		"slack.reply":         nodes.NewSlackReply(nil),
 		"slack.create_thread": nodes.NewSlackCreateThread(nil),
