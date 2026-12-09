@@ -264,7 +264,10 @@ func (e *Edge) execute(ctx context.Context, job core.Job) core.JobResult {
 	snk := &sink{e: e, jobID: job.ID}
 	if e.d.Sandboxes != nil {
 		var end func()
-		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner())
+		if job.SandboxOwner() != job.WorkflowRunID {
+			ctx = core.WithSharedSandboxImage(ctx)
+		}
+		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner(), job.Image)
 		defer end()
 		ctx = core.WithSandboxState(ctx, func(state, reason string) {
 			ev := map[string]any{"state": state}

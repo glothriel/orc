@@ -37,8 +37,12 @@ type PoolConfig struct {
 	// declined for lack of disk space waits before it tries again (default
 	// 30s).
 	DiskRetry time.Duration
-	Clock     core.Clock
-	Logger    *slog.Logger
+	// Images are the image names the edge has; empty: the edge ignores
+	// the images of jobs (the host driver). EdgeID names the edge in errors.
+	Images []string
+	EdgeID string
+	Clock  core.Clock
+	Logger *slog.Logger
 }
 
 // DefaultDiskRetry is the wait before a declined wake or creation is tried
@@ -82,9 +86,15 @@ type workflowRunSlot struct {
 	counted  bool // holds one of the awake counts
 	released bool
 	leases   int
-	lastUse  time.Time
-	gen      int           // of the grace timer; a change cancels it
-	stop     chan struct{} // of the running grace timer
+	// switching counts jobs waiting to switch the image; new leases queue
+	// behind them. changed is closed (and replaced) when leases or switching
+	// change.
+	switching int
+	changed   chan struct{}
+	switcher  core.ImageSwitcher
+	lastUse   time.Time
+	gen       int           // of the grace timer; a change cancels it
+	stop      chan struct{} // of the running grace timer
 }
 
 // NewWorkflowRunSandboxes returns the workflow runs' sandboxes, made by
@@ -106,7 +116,7 @@ func NewWorkflowRunSandboxes(sandboxes PoolSandboxes, cfg PoolConfig) *WorkflowR
 }
 
 func newSlot(id string) *workflowRunSlot {
-	return &workflowRunSlot{lock: make(chan struct{}, 1), done: make(chan struct{}), id: id}
+	return &workflowRunSlot{lock: make(chan struct{}, 1), done: make(chan struct{}), changed: make(chan struct{}), id: id}
 }
 
 func (s *workflowRunSlot) acquire(ctx context.Context) error {
@@ -129,17 +139,21 @@ func (s *workflowRunSlot) unlock() { <-s.lock }
 // jobLease is a job's hold on its workflow run's sandbox.
 type jobLease struct {
 	runID string
-	mu    sync.Mutex
-	slot  *workflowRunSlot
-	ended bool
+	// image is the image the job needs ("" keeps the sandbox's); shared
+	// leases (of a child sharing its parent's sandbox) never switch.
+	image  string
+	shared bool
+	mu     sync.Mutex
+	slot   *workflowRunSlot
+	ended  bool
 }
 
 type jobLeaseKey struct{}
 
 // BeginJob returns a context with a lease taken on first use and end, which
 // gives it up.
-func (s *WorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID string) (context.Context, func()) {
-	l := &jobLease{runID: sandboxRunID}
+func (s *WorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string) (context.Context, func()) {
+	l := &jobLease{runID: sandboxRunID, image: image, shared: core.SharedSandboxImage(ctx)}
 	var once sync.Once
 	return context.WithValue(ctx, jobLeaseKey{}, l), func() { once.Do(func() { s.endLease(l) }) }
 }
@@ -155,9 +169,51 @@ func (s *WorkflowRunSandboxes) endLease(l *jobLease) {
 	_ = slot.acquire(context.Background())
 	defer slot.unlock()
 	slot.leases--
+	slot.notify()
 	if slot.leases == 0 {
 		s.idle(slot)
 	}
+}
+
+// notify wakes the jobs that wait for a change of leases or switches. Call
+// with the lock held.
+func (s *workflowRunSlot) notify() {
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+// await waits for a notify and takes the lock again (also when ctx is done
+// or the slot is released: the error says so, the lock is held either way).
+// Call with the lock held.
+func (s *workflowRunSlot) await(ctx context.Context) error {
+	ch := s.changed
+	s.unlock()
+	var err error
+	select {
+	case <-ch:
+	case <-ctx.Done():
+		err = fmt.Errorf("waiting for the sandbox's image: %w", ctx.Err())
+	case <-s.done:
+		err = fmt.Errorf("waiting for the sandbox's image: %w", core.ErrReleased)
+	}
+	_ = s.acquire(context.WithoutCancel(ctx))
+	return err
+}
+
+// freshLease returns the lease of ctx when it is for this workflow run and
+// no call has taken it yet: a new job, which queues behind a pending switch.
+// A lease already held never queues. Call with the slot's lock held.
+func freshLease(ctx context.Context, runID string) *jobLease {
+	l, ok := ctx.Value(jobLeaseKey{}).(*jobLease)
+	if !ok || l.runID != runID {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ended || l.slot != nil {
+		return nil
+	}
+	return l
 }
 
 // takeLease makes the lease of ctx (if it is for this workflow run) hold
@@ -309,15 +365,54 @@ func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string)
 		return nil, err
 	}
 	defer slot.unlock()
-	if slot.released {
-		return nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, core.ErrReleased)
-	}
-	s.stopTimer(slot)
-	if err := s.ensureAwake(ctx, slot); err != nil {
-		if slot.counted && slot.leases == 0 {
-			s.idle(slot)
+	pending := false // this call counts in slot.switching
+	defer func() {
+		if pending {
+			slot.switching--
+			slot.notify()
 		}
-		return nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
+	}()
+	for {
+		if slot.released {
+			return nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, core.ErrReleased)
+		}
+		l := freshLease(ctx, sandboxRunID)
+		var image string
+		var shared bool
+		if l != nil {
+			image, shared = l.image, l.shared
+			if len(s.cfg.Images) == 0 {
+				image = ""
+			} else if image != "" && !slices.Contains(s.cfg.Images, image) {
+				return nil, fmt.Errorf("sandbox of workflow run %s: image %q is not available on edge %s", sandboxRunID, image, s.cfg.EdgeID)
+			}
+			if slot.switching > 0 && !pending {
+				// a new job queues behind a pending switch
+				if err := slot.await(ctx); err != nil {
+					return nil, err
+				}
+				continue
+			}
+		}
+		s.stopTimer(slot)
+		err := s.ensureAwake(ctx, slot, image, shared)
+		if errors.Is(err, errSwitchWait) {
+			if !pending {
+				pending = true
+				slot.switching++
+			}
+			if err := slot.await(ctx); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if err != nil {
+			if slot.counted && slot.leases == 0 {
+				s.idle(slot)
+			}
+			return nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
+		}
+		break
 	}
 	if !takeLease(ctx, sandboxRunID, slot) && slot.leases == 0 {
 		s.idle(slot)
@@ -325,9 +420,13 @@ func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string)
 	return slot.sb, nil
 }
 
-// ensureAwake makes the slot's sandbox exist and run. Call with the slot's
-// lock held.
-func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRunSlot) error {
+// errSwitchWait: the image must change but leases are held.
+var errSwitchWait = errors.New("waiting for the leases to end")
+
+// ensureAwake makes the slot's sandbox exist and run on image ("" keeps the
+// current one; shared never switches). It returns errSwitchWait when the
+// image must change but a lease is held. Call with the slot's lock held.
+func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRunSlot, image string, shared bool) error {
 	if slot.sb == nil {
 		spec := core.SandboxSpec{ID: slot.id}
 		sb, err := s.sandboxes.Attach(ctx, spec)
@@ -335,14 +434,34 @@ func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRu
 		case err == nil:
 			slot.sb = sb
 			slot.sleeper, _ = sb.(core.Sleeper)
+			slot.switcher, _ = sb.(core.ImageSwitcher)
 			slot.asleep = slot.sleeper != nil
 		case errors.Is(err, core.ErrSandboxGone):
 			if core.CreateForbidden(ctx) {
 				return err
 			}
+			spec.Image = image
 			return s.create(ctx, slot, spec)
 		default:
 			return fmt.Errorf("attach: %w", err)
+		}
+	}
+	if image != "" && slot.switcher != nil && slot.sleeper != nil {
+		if cur := slot.switcher.Image(); cur != image {
+			if shared {
+				return fmt.Errorf("the sandbox is on image %q, the job needs %q and shares the sandbox, which it cannot switch", cur, image)
+			}
+			if slot.leases > 0 {
+				return errSwitchWait
+			}
+			if err := slot.switcher.SwitchImage(ctx, image); err != nil {
+				return fmt.Errorf("switch image to %q: %w", image, err)
+			}
+			if slot.counted {
+				slot.counted = false
+				s.free()
+			}
+			slot.asleep = true
 		}
 	}
 	if !slot.asleep {
@@ -399,6 +518,7 @@ func (s *WorkflowRunSandboxes) create(ctx context.Context, slot *workflowRunSlot
 	}
 	slot.sb = sb
 	slot.sleeper, _ = sb.(core.Sleeper)
+	slot.switcher, _ = sb.(core.ImageSwitcher)
 	if slot.sleeper == nil {
 		s.free()
 		return nil
