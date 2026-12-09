@@ -79,6 +79,8 @@ func (v *validator) build(root *ynode) core.Workflow {
 			def.Defaults = v.defaults(p)
 		case "workspace":
 			def.Workspace = v.workspace(p, "workspace")
+		case "sandbox":
+			def.Sandbox = v.sandbox(p, "sandbox")
 		case "output":
 			def.Output = v.mapping(p, "output")
 		case "nodes":
@@ -314,6 +316,23 @@ func (v *validator) defaults(p ypair) core.Defaults {
 	return d
 }
 
+// sandbox checks a sandbox mapping: the key image is a template or an
+// image name.
+func (v *validator) sandbox(p ypair, what string) map[string]any {
+	m := v.mapping(p, what)
+	for _, q := range p.val.pairs {
+		if q.key != "image" {
+			v.add(q.line, "unknown key %q in sandbox", q.key)
+			continue
+		}
+		s := v.str(q, "sandbox.image")
+		if s != "" && !strings.Contains(s, "{{") && !core.ValidImageName(s) {
+			v.add(q.line, "sandbox.image %q is not an image name (%s)", s, "lowercase letters, digits and -, at most 31 characters")
+		}
+	}
+	return m
+}
+
 func (v *validator) workspace(p ypair, what string) map[string]any {
 	m := v.mapping(p, what)
 	for _, q := range p.val.pairs {
@@ -404,6 +423,12 @@ func (v *validator) node(p ypair) core.NodeSpec {
 			spec.Set = v.mapping(q, fmt.Sprintf("node %q: set", p.key))
 		case "workspace":
 			spec.Workspace = v.workspace(q, fmt.Sprintf("node %q: workspace", p.key))
+		case "sandbox":
+			if q.val.isMap {
+				spec.Sandbox = v.sandbox(q, fmt.Sprintf("node %q: sandbox", p.key))
+			} else {
+				spec.Attrs[q.key] = q.val.toAny()
+			}
 		default:
 			spec.Attrs[q.key] = q.val.toAny()
 		}
@@ -565,7 +590,9 @@ func (v *validator) checkTemplates(def *core.Workflow) {
 		}
 		v.walk(n.Lines["set"], fmt.Sprintf("node %q: set", n.ID), toAnyMap(n.Set))
 		v.walk(n.Lines["workspace"], fmt.Sprintf("node %q: workspace", n.ID), toAnyMap(n.Workspace))
+		v.walk(n.Lines["sandbox"], fmt.Sprintf("node %q: sandbox", n.ID), toAnyMap(n.Sandbox))
 	}
+	v.walk(v.top["sandbox"], "sandbox", toAnyMap(def.Sandbox))
 	v.walk(v.top["output"], "output", toAnyMap(def.Output))
 	v.checkTitle(def.Title)
 	v.walk(v.top["workspace"], "workspace", toAnyMap(def.Workspace))
@@ -736,6 +763,10 @@ func (c *vctx) File(path string) (string, bool) {
 
 func (c *vctx) WorkflowExists(name string) bool {
 	return c.v.dc.defNames[name]
+}
+
+func (c *vctx) WorkflowNamesImage(name string) bool {
+	return c.v.dc.imageNames[name]
 }
 
 func (c *vctx) Node(id string) (core.NodeSpec, bool) {

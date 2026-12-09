@@ -241,6 +241,58 @@ func (mr *MockEventDescriberMockRecorder) DescribeEvent(f any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DescribeEvent", reflect.TypeOf((*MockEventDescriber)(nil).DescribeEvent), f)
 }
 
+// MockWorkflowCatalog is a mock of WorkflowCatalog interface.
+type MockWorkflowCatalog struct {
+	ctrl     *gomock.Controller
+	recorder *MockWorkflowCatalogMockRecorder
+	isgomock struct{}
+}
+
+// MockWorkflowCatalogMockRecorder is the mock recorder for MockWorkflowCatalog.
+type MockWorkflowCatalogMockRecorder struct {
+	mock *MockWorkflowCatalog
+}
+
+// NewMockWorkflowCatalog creates a new mock instance.
+func NewMockWorkflowCatalog(ctrl *gomock.Controller) *MockWorkflowCatalog {
+	mock := &MockWorkflowCatalog{ctrl: ctrl}
+	mock.recorder = &MockWorkflowCatalogMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockWorkflowCatalog) EXPECT() *MockWorkflowCatalogMockRecorder {
+	return m.recorder
+}
+
+// WorkflowExists mocks base method.
+func (m *MockWorkflowCatalog) WorkflowExists(name string) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WorkflowExists", name)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// WorkflowExists indicates an expected call of WorkflowExists.
+func (mr *MockWorkflowCatalogMockRecorder) WorkflowExists(name any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowExists", reflect.TypeOf((*MockWorkflowCatalog)(nil).WorkflowExists), name)
+}
+
+// WorkflowNamesImage mocks base method.
+func (m *MockWorkflowCatalog) WorkflowNamesImage(name string) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WorkflowNamesImage", name)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// WorkflowNamesImage indicates an expected call of WorkflowNamesImage.
+func (mr *MockWorkflowCatalogMockRecorder) WorkflowNamesImage(name any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowNamesImage", reflect.TypeOf((*MockWorkflowCatalog)(nil).WorkflowNamesImage), name)
+}
+
 // MockValidationContext is a mock of ValidationContext interface.
 type MockValidationContext struct {
 	ctrl     *gomock.Controller
@@ -321,6 +373,20 @@ func (m *MockValidationContext) WorkflowExists(name string) bool {
 func (mr *MockValidationContextMockRecorder) WorkflowExists(name any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowExists", reflect.TypeOf((*MockValidationContext)(nil).WorkflowExists), name)
+}
+
+// WorkflowNamesImage mocks base method.
+func (m *MockValidationContext) WorkflowNamesImage(name string) bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WorkflowNamesImage", name)
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// WorkflowNamesImage indicates an expected call of WorkflowNamesImage.
+func (mr *MockValidationContextMockRecorder) WorkflowNamesImage(name any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WorkflowNamesImage", reflect.TypeOf((*MockValidationContext)(nil).WorkflowNamesImage), name)
 }
 
 // MockDurable is a mock of Durable interface.

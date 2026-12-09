@@ -21,7 +21,7 @@ func (*GitHubBranchDelete) Ports(core.NodeSpec) []string { return []string{PortD
 // Validate checks repo and branch.
 func (*GitHubBranchDelete) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "repo", kind: kindString, required: true}, {name: "branch", kind: kindString, required: true}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute deletes branch of repo (org/repo) when the CP's push branches

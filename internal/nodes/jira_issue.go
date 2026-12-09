@@ -23,7 +23,7 @@ func (*JiraIssue) Ports(core.NodeSpec) []string { return []string{PortDone, Port
 // Validate checks issue and fields.
 func (*JiraIssue) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "issue", kind: kindString}, {name: "fields", kind: kindStringList}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute reads the issue within plugins.jira.jql and outputs the fixed set,

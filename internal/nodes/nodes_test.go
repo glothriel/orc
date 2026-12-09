@@ -25,7 +25,8 @@ func vc(t *testing.T) *mocks.MockValidationContext {
 		"schemas/reserved.json": `{"type":"object","properties":{"verdict":{"type":"string"},"session_id":{"type":"string"}}}`,
 		"schemas/broken.json":   `{`}
 	m.EXPECT().File(gomock.Any()).DoAndReturn(func(p string) (string, bool) { src, ok := files[p]; return src, ok }).AnyTimes()
-	m.EXPECT().WorkflowExists(gomock.Any()).DoAndReturn(func(n string) bool { return n == "task" }).AnyTimes()
+	m.EXPECT().WorkflowExists(gomock.Any()).DoAndReturn(func(n string) bool { return n == "task" || n == "imaged" }).AnyTimes()
+	m.EXPECT().WorkflowNamesImage(gomock.Any()).DoAndReturn(func(n string) bool { return n == "imaged" }).AnyTimes()
 	m.EXPECT().Node(gomock.Any()).DoAndReturn(func(id string) (core.NodeSpec, bool) {
 		switch id {
 		case "impl":
@@ -99,6 +100,7 @@ func TestValidate(t *testing.T) {
 			`node "n": concurrency.total must be a positive integer`,
 		}},
 		{"map sandbox parent", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "sandbox": "parent"}), nil},
+		{"map parent with image", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "imaged", "sandbox": "parent"}), []string{`node "n": run: workflow "imaged" sets sandbox.image, which a child with sandbox: parent cannot switch`}},
 		{"map sandbox bad", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "sandbox": "other"}), []string{`node "n": sandbox must be "own" or "parent" (not templated), got "other"`}},
 		{"map sandbox templated", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "sandbox": "{{vars.s}}"}), []string{`node "n": sandbox must be "own" or "parent" (not templated), got "{{vars.s}}"`}},
 		{"agent ok", nodes.NewAgent(nil), spec("agent", map[string]any{"role": "dev", "verdicts": []any{"approve", "changes"}, "session": "continue(impl)",

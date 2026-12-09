@@ -66,7 +66,9 @@ type dirContext struct {
 	files    map[string]string
 	defFiles []string
 	defNames map[string]bool
-	problems []core.Problem
+	// imageNames holds the workflows that set sandbox.image.
+	imageNames map[string]bool
+	problems   []core.Problem
 }
 
 // LoadDir loads and validates every workflow in dir. Workflows with
@@ -106,7 +108,7 @@ func (l *Loader) LoadFile(path string) (core.Workflow, []core.Problem, error) {
 }
 
 func (l *Loader) loadContext(dir string) (*dirContext, error) {
-	dc := &dirContext{dir: dir, files: map[string]string{}, defNames: map[string]bool{}}
+	dc := &dirContext{dir: dir, files: map[string]string{}, defNames: map[string]bool{}, imageNames: map[string]bool{}}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read workflows dir: %w", err)
@@ -118,7 +120,13 @@ func (l *Loader) loadContext(dir string) (*dirContext, error) {
 			continue
 		}
 		dc.defFiles = append(dc.defFiles, name)
-		dc.defNames[strings.TrimSuffix(name, ext)] = true
+		def := strings.TrimSuffix(name, ext)
+		dc.defNames[def] = true
+		if src, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			if root, err := parseYAML(src); err == nil && namesImage(root) {
+				dc.imageNames[def] = true
+			}
+		}
 	}
 	for _, sub := range []string{"prompts", "schemas", "lib"} {
 		if err := dc.readTree(sub); err != nil {
@@ -253,4 +261,30 @@ func stringList(v any) ([]string, bool) {
 		out = append(out, s)
 	}
 	return out, true
+}
+
+// namesImage reports whether a workflow sets sandbox.image at the top level
+// or in any node.
+func namesImage(root *ynode) bool {
+	has := func(n *ynode) bool {
+		sb, ok := n.get("sandbox")
+		if !ok || !sb.isMap {
+			return false
+		}
+		_, ok = sb.get("image")
+		return ok
+	}
+	if has(root) {
+		return true
+	}
+	nodes, ok := root.get("nodes")
+	if !ok {
+		return false
+	}
+	for _, p := range nodes.pairs {
+		if p.val.isMap && has(p.val) {
+			return true
+		}
+	}
+	return false
 }

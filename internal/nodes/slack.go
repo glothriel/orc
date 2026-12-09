@@ -20,7 +20,7 @@ func (*SlackReply) Ports(core.NodeSpec) []string { return []string{PortDone, Por
 // Validate checks thread, as and body.
 func (*SlackReply) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "thread", kind: kindString}, {name: "as", kind: kindString}, {name: "body", kind: kindString, required: true}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute posts body into thread (<channel>:<thread ts>; default: the
@@ -54,7 +54,7 @@ func (*SlackCreateThread) Ports(core.NodeSpec) []string { return []string{PortDo
 // Validate checks channel, as and body.
 func (*SlackCreateThread) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "channel", kind: kindString, required: true}, {name: "as", kind: kindString}, {name: "body", kind: kindString, required: true}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute posts body as the first message of a new thread in channel (an

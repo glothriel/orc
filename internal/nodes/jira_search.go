@@ -39,7 +39,7 @@ func (*JiraSearch) Validate(spec core.NodeSpec, _ core.ValidationContext) []core
 	if s, ok := spec.Attrs["order"].(string); ok && !strings.Contains(s, "{{") && !validJiraOrder(s) {
 		probs = append(probs, problem(spec, "order", "attribute \"order\" must be one of updated, created, key"))
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 func validJiraOrder(s string) bool { return s == "updated" || s == "created" || s == "key" }

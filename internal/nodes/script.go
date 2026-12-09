@@ -30,7 +30,7 @@ func (Script) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Pro
 	if code, ok := spec.Attrs["code"].(string); ok {
 		probs = append(probs, vc.Script(spec, "code", code)...)
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute runs the script in a durable step.
