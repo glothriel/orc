@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +17,8 @@ func (j *Jira) handler() http.Handler {
 	mux.HandleFunc("POST /rest/api/3/search/jql", j.search)
 	mux.HandleFunc("GET /rest/api/3/issue/{key}", j.getIssue)
 	mux.HandleFunc("GET /rest/api/3/issue/{key}/comment", j.listComments)
+	mux.HandleFunc("GET /rest/api/3/issue/{key}/editmeta", j.editMeta)
+	mux.HandleFunc("PUT /rest/api/3/issue/{key}", j.updateIssue)
 	mux.HandleFunc("POST /rest/api/3/issue/{key}/comment", j.createComment)
 	mux.HandleFunc("PUT /rest/api/3/issue/{key}/comment/{id}", j.updateComment)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -244,4 +247,59 @@ func (j *Jira) updateComment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeErr(w, http.StatusNotFound, "comment not found")
+}
+
+func (j *Jira) editMeta(w http.ResponseWriter, r *http.Request) {
+	if j.issueOf(w, r) == nil {
+		return
+	}
+	fields := map[string]any{}
+	for _, f := range j.editable {
+		m := map[string]any{"name": f.Name, "schema": map[string]any{"type": f.Type}}
+		if len(f.Allowed) > 0 {
+			var vals []any
+			for _, a := range f.Allowed {
+				vals = append(vals, map[string]any{"id": a, "value": a})
+			}
+			m["allowedValues"] = vals
+		}
+		fields[f.ID] = m
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"fields": fields})
+}
+
+// updateIssue applies {"update":{"labels":[{"add"|"remove":l}]}} and
+// {"fields":{id:value}}.
+func (j *Jira) updateIssue(w http.ResponseWriter, r *http.Request) {
+	is := j.issueOf(w, r)
+	if is == nil {
+		return
+	}
+	var req struct {
+		Update struct {
+			Labels []map[string]string `json:"labels"`
+		} `json:"update"`
+		Fields map[string]any `json:"fields"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	j.updates++
+	for _, op := range req.Update.Labels {
+		if l, ok := op["add"]; ok && !slices.Contains(is.Labels, l) {
+			is.Labels = append(is.Labels, l)
+		}
+		if l, ok := op["remove"]; ok {
+			is.Labels = slices.DeleteFunc(is.Labels, func(x string) bool { return x == l })
+		}
+	}
+	for id, v := range req.Fields {
+		if is.Fields == nil {
+			is.Fields = map[string]any{}
+		}
+		is.Fields[id] = v
+	}
+	j.touch(is)
+	w.WriteHeader(http.StatusNoContent)
 }
