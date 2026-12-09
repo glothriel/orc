@@ -101,6 +101,11 @@ func TestEdgePluginProxies(t *testing.T) {
 	require.Contains(t, caps, "github.ci-logs")
 	require.Equal(t, []string{"gh"}, proxies)
 
+	caps, proxies, err = edgePlugins(map[string]any{"jira": map[string]any{}}, nil)
+	require.NoError(t, err)
+	require.Contains(t, caps, "jira.read")
+	require.Equal(t, []string{"jira"}, proxies)
+
 	_, _, err = edgePlugins(map[string]any{"nope": map[string]any{}}, nil)
 	require.ErrorContains(t, err, `unknown plugin "nope"`)
 	_, _, err = edgePlugins(map[string]any{"github": map[string]any{"bogus": 1}}, nil)
