@@ -189,7 +189,7 @@ A workflow may list events in a top-level `interrupt` (see
    `wait` on the same event: it is neither pending nor consumed.
 3. **Triggers.**
 
-Only the latest loaded definition of a workflow decides. A directed event
+Only the latest loaded version of a workflow decides. A directed event
 (`chat.feedback`) interrupts nothing, and an already ended workflow run is
 skipped. If interrupting fails, the event is routed again later.
 
