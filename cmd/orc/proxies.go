@@ -11,7 +11,7 @@ import (
 )
 
 // proxyConfig is one proxy of orc.yaml's proxies section: an outside
-// service the sandboxes of edges reach through the CP.
+// system the sandboxes of edges reach through the CP.
 type proxyConfig struct {
 	// URL is the absolute URL requests go to: its path prefix first, then
 	// the request's path.
@@ -53,9 +53,9 @@ func compileProxies(proxies map[string]proxyConfig) (map[string]compiledProxy, e
 	return out, nil
 }
 
-// proxyUpstreams builds the upstreams of the proxies section; plugins
+// proxyEntries builds the proxies of the proxies section; plugins
 // contribute the functions the scripts call.
-func proxyUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, error) {
+func proxyEntries(cfg cpConfig, ints *integrations) (map[string]cp.Proxy, error) {
 	compiled, err := compileProxies(cfg.Proxies)
 	if err != nil {
 		return nil, err
@@ -66,9 +66,9 @@ func proxyUpstreams(cfg cpConfig, ints *integrations) (map[string]cp.Upstream, e
 			funcs[k] = f
 		}
 	}
-	ups := make(map[string]cp.Upstream, len(compiled))
+	ups := make(map[string]cp.Proxy, len(compiled))
 	for name, p := range compiled {
-		ups[name] = &cp.ScriptUpstream{Name: name, Base: p.base, Script: p.script, Funcs: funcs, Secrets: ints.secrets}
+		ups[name] = &cp.ScriptProxy{Name: name, Base: p.base, Script: p.script, Funcs: funcs, Secrets: ints.secrets}
 	}
 	return ups, nil
 }

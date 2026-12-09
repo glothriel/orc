@@ -125,7 +125,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	s.secrets = ints.secrets
-	upstreams, err := proxyUpstreams(cpCfg, ints)
+	upstreams, err := proxyEntries(cpCfg, ints)
 	if err != nil {
 		return nil, err
 	}
@@ -218,8 +218,8 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	sandboxes := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
-		Local: map[string]core.SandboxService{core.ToolServer: collector}, Logger: logger},
+	sandboxes := edge.NewWorkflowRunSandboxes(edge.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
+		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger},
 		edge.PoolConfig{MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
 	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, egress)

@@ -214,7 +214,7 @@ func (f *fakeSandboxes) BeginJob(ctx context.Context, _ string) (context.Context
 
 func newFakeSandboxes() *fakeSandboxes { return &fakeSandboxes{sb: &fakeSandbox{}} }
 
-func (f *fakeSandboxes) Sandbox(_ context.Context, workflowRunID string) (core.ServiceSandbox, error) {
+func (f *fakeSandboxes) Sandbox(_ context.Context, workflowRunID string) (core.GatewaySandbox, error) {
 	if f.failErr != nil {
 		return nil, f.failErr
 	}

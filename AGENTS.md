@@ -124,8 +124,14 @@ GitHub workflow run.
 - **proxy**: an entry of the control plane's `proxies` (a `url` and a `prepare`
   script) that a sandbox may reach through the control plane's egress tunnel
   (a model provider, GitHub, Jira), and the gateway of the same name in a
-  sandbox (`sandbox.proxies`, with an `env` script). Not a service; the
-  sandbox's own `orc` MCP service is the **tool server**, not a proxy.
+  sandbox (`sandbox.proxies`, with an `env` script). Not the gateway itself and
+  not the tool server.
+- **gateway**: the edge's endpoint inside a sandbox (`127.0.0.1:<port>`): one per
+  proxy, which tunnels requests to the control plane, and one for the tool
+  server. Checks the grant's token. Not the proxy (the config entry) and not the
+  sandbox.
+- **tool server**: the sandbox's own `orc` MCP server, served by the edge through
+  a gateway (for example `submit_result`). Not a proxy.
 - **plugin**: a package that adds one integration (GitHub, Jira, Slack, 1Password, Bitwarden, OCI registries) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
   linkers, event describers, script functions, secret stores, a git host, edge capabilities and UI metadata, all
@@ -173,3 +179,5 @@ maps to:
 | GitHub workflow run | one execution of a GitHub workflow | none: always "GitHub workflow run" |
 | Firecracker guest | the microVM Firecracker runs | sandbox |
 | Firecracker runner | the container hosting the microVM | runner |
+| `EgressService` | gRPC service of the egress tunnel (`proto/orc/v1`) | egress tunnel |
+| `EdgeService` | gRPC service between the control plane and an edge | none: the protocol between control plane and edge |

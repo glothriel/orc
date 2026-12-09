@@ -105,7 +105,7 @@ type Collector struct {
 
 var (
 	_ core.ResultCollector = (*Collector)(nil)
-	_ core.SandboxService  = (*Collector)(nil)
+	_ core.LocalGateway    = (*Collector)(nil)
 )
 
 // NewCollector returns a collector.

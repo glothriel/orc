@@ -247,7 +247,7 @@ func (d *Driver) Attach(_ context.Context, spec core.SandboxSpec) (core.Sandbox,
 	return s, nil
 }
 
-// open makes the directories and the listeners of the spec's services: the
+// open makes the directories and the listeners of the spec's gateways: the
 // parts of a sandbox that last across its sleeps.
 func (d *Driver) open(spec core.SandboxSpec) (*sandbox, error) {
 	if !validID.MatchString(spec.ID) {
@@ -270,44 +270,44 @@ func (d *Driver) open(spec core.SandboxSpec) (*sandbox, error) {
 		}
 	}
 	s := &sandbox{d: d, dir: dir, socks: socks, container: "orc-sandbox-" + spec.ID, ports: map[string]uint32{}, listeners: map[string]net.Listener{}}
-	// The host side of each service: Firecracker connects a sandbox's
+	// The host side of each gateway: Firecracker connects a sandbox's
 	// connection to vsock port P to the socket <uds_path>_P.
 	assigned := assignPorts(spec)
-	for _, svc := range spec.Services {
-		p := assigned[svc]
+	for _, gw := range spec.Gateways {
+		p := assigned[gw]
 		path := filepath.Join(socks, fmt.Sprintf("%s_%d", vsockName, p))
 		_ = os.Remove(path) // a stale socket of an earlier process
 		lis, err := net.Listen("unix", path)
 		if err != nil {
 			_ = s.closeListeners()
-			return nil, fmt.Errorf("firecracker: service %s: %w", svc, err)
+			return nil, fmt.Errorf("firecracker: gateway %s: %w", gw, err)
 		}
-		s.ports[svc], s.listeners[svc] = p, lis
+		s.ports[gw], s.listeners[gw] = p, lis
 	}
 	return s, nil
 }
 
-// assignPorts gives each service of the spec its sandbox port: the fixed one
-// of spec.Ports, else the next free port from firstServicePort upward, skipping
-// the fixed ones, so that a fixed port never moves another service.
+// assignPorts gives each gateway of the spec its sandbox port: the fixed one
+// of spec.Ports, else the next free port from firstGatewayPort upward, skipping
+// the fixed ones, so that a fixed port never moves another gateway.
 func assignPorts(spec core.SandboxSpec) map[string]uint32 {
-	out := make(map[string]uint32, len(spec.Services))
+	out := make(map[string]uint32, len(spec.Gateways))
 	used := map[uint32]bool{}
-	for _, svc := range spec.Services {
-		if p, ok := spec.Ports[svc]; ok {
-			out[svc] = uint32(p)   //nolint:gosec // validated 1024-65535
+	for _, gw := range spec.Gateways {
+		if p, ok := spec.Ports[gw]; ok {
+			out[gw] = uint32(p)    //nolint:gosec // validated 1024-65535
 			used[uint32(p)] = true //nolint:gosec // validated 1024-65535
 		}
 	}
-	next := uint32(firstServicePort)
-	for _, svc := range spec.Services {
-		if _, ok := out[svc]; ok {
+	next := uint32(firstGatewayPort)
+	for _, gw := range spec.Gateways {
+		if _, ok := out[gw]; ok {
 			continue
 		}
 		for used[next] {
 			next++
 		}
-		out[svc] = next
+		out[gw] = next
 		used[next] = true
 	}
 	return out
@@ -316,9 +316,9 @@ func assignPorts(spec core.SandboxSpec) map[string]uint32 {
 // writeConfig writes Firecracker's config of the sandbox's VMs.
 func (s *sandbox) writeConfig(spec core.SandboxSpec) error {
 	d := s.d
-	ports := make([]string, 0, len(spec.Services))
-	for _, svc := range spec.Services {
-		ports = append(ports, strconv.Itoa(int(s.ports[svc])))
+	ports := make([]string, 0, len(spec.Gateways))
+	for _, gw := range spec.Gateways {
+		ports = append(ports, strconv.Itoa(int(s.ports[gw])))
 	}
 	var vc vmConfig
 	vc.BootSource.Kernel = bootMount + "/vmlinux"
@@ -505,15 +505,15 @@ type sandbox struct {
 	listeners map[string]net.Listener
 }
 
-// Listen returns the service's socket; inside it is 127.0.0.1:<port>.
-func (s *sandbox) Listen(service string) (net.Listener, string, error) {
+// Listen returns the gateway's socket; inside it is 127.0.0.1:<port>.
+func (s *sandbox) Listen(gateway string) (net.Listener, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	lis, ok := s.listeners[service]
+	lis, ok := s.listeners[gateway]
 	if !ok {
-		return nil, "", fmt.Errorf("firecracker: service %s is not in the spec", service)
+		return nil, "", fmt.Errorf("firecracker: gateway %s is not in the spec", gateway)
 	}
-	return lis, fmt.Sprintf("127.0.0.1:%d", s.ports[service]), nil
+	return lis, fmt.Sprintf("127.0.0.1:%d", s.ports[gateway]), nil
 }
 
 // dialSandbox opens a stream to the sandbox's port through Firecracker's
