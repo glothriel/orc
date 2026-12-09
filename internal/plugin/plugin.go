@@ -1,6 +1,6 @@
 // Package plugin is the abstraction GitHub, Jira and Slack sit behind: a
 // plugin is named, built from its own config node, and contributes sources,
-// differs, event types, node types, subject linkers, script functions, a git host, edge
+// differs, event types, node types, subject linkers, script functions, proxies, a git host, edge
 // capabilities and UI metadata only through Contribution. The Registry
 // enforces that everything a plugin contributes carries the plugin's name.
 package plugin
@@ -92,7 +92,13 @@ type Contribution struct {
 	// ScriptFunctions are the functions proxy scripts call, keyed by
 	// "<name>.<function>" (github.token).
 	ScriptFunctions map[string]cp.ScriptFunc
-	GitHost         *GitHost
+	// Proxies are the CP proxies the plugin provides, keyed by proxy name,
+	// which equals the plugin name or starts with "<name>-".
+	Proxies map[string]cp.Proxy
+	// ProxyNames is set by Offline: the names of Proxies, which Offline
+	// cannot build without clients.
+	ProxyNames []string
+	GitHost    *GitHost
 	// HasGitHost is set by Offline when Build contributes a GitHost, which
 	// Offline cannot build without clients.
 	HasGitHost bool

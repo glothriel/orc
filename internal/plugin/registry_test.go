@@ -73,6 +73,9 @@ func TestCheckRejectsForeignContributions(t *testing.T) {
 		"ui system":                  {UI: []core.UIEntry{{System: "other", Label: "O", Icon: []string{"M0 0"}}}},
 		"ui icon":                    {UI: []core.UIEntry{{System: "acme", Label: "O", Icon: []string{"<svg>"}}}},
 		"source only":                {Source: fakeSource{}},
+		"proxy":                      {Proxies: map[string]cp.Proxy{"other": nil}},
+		"proxy prefix without dash":  {Proxies: map[string]cp.Proxy{"acmex": nil}},
+		"proxy name offline":         {ProxyNames: []string{"other-x"}},
 		"event type":                 {EventTypes: []string{"other.changed"}},
 		"event type without prefix":  {EventTypes: []string{"changed"}},
 	}
@@ -84,6 +87,8 @@ func TestCheckRejectsForeignContributions(t *testing.T) {
 	ok := Contribution{
 		NodeTypes:       map[string]core.NodeType{"acme.do": nodeStub{}},
 		ScriptFunctions: map[string]cp.ScriptFunc{"acme.token": func(context.Context, []any) (any, error) { return nil, nil }},
+		Proxies:         map[string]cp.Proxy{"acme": nil, "acme-docs": nil},
+		ProxyNames:      []string{"acme", "acme-docs"},
 		UI:              []core.UIEntry{goodUI()},
 	}
 	if _, err := Check("acme", ok); err != nil {

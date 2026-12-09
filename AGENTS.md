@@ -123,7 +123,7 @@ GitHub workflow run.
   job. Not a credential of a user.
 - **proxy**: an entry of the control plane's `proxies` (a `url` and a `prepare`
   script) that a sandbox may reach through the control plane's egress tunnel
-  (a model provider, GitHub, Jira), and the gateway of the same name in a
+  (a model provider, GitHub, Jira); a plugin can provide one, and the gateway of the same name in a
   sandbox (`sandbox.proxies`, with an `env` script). Not the gateway itself and
   not the tool server.
 - **gateway**: the edge's endpoint inside a sandbox (`127.0.0.1:<port>`): one per
@@ -134,7 +134,7 @@ GitHub workflow run.
   a gateway (for example `submit_result`). Not a proxy.
 - **plugin**: a package that adds one integration (GitHub, Jira, Slack, 1Password, Bitwarden, OCI registries) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
-  linkers, event describers, script functions, secret stores, a git host, edge capabilities and UI metadata, all
+  linkers, event describers, script functions, proxies, secret stores, a git host, edge capabilities and UI metadata, all
   carrying its name. Not a node type, not an agent and not an edge.
 - **ref**: `<store>:<key>`, the value of a config key or of `secret(...)` that
   says where a secret is (`env:NAME`, `opconnect:vault/item/field`, `bwserve:<item>/<field>`, `bwcli:<item>/<field>`).

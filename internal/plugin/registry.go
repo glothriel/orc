@@ -92,6 +92,15 @@ func Check(name string, c Contribution) (Contribution, error) {
 			return c, fmt.Errorf("plugin %q: script function %q must start with %q", name, k, name+".")
 		}
 	}
+	proxyNames := append([]string(nil), c.ProxyNames...)
+	for n := range c.Proxies {
+		proxyNames = append(proxyNames, n)
+	}
+	for _, n := range proxyNames {
+		if n != name && !strings.HasPrefix(n, name+"-") {
+			return c, fmt.Errorf("plugin %q: proxy %q must equal %q or start with %q", name, n, name, name+"-")
+		}
+	}
 	for _, e := range c.UI {
 		if e.System != name {
 			return c, fmt.Errorf("plugin %q: ui system %q must equal the plugin name", name, e.System)
