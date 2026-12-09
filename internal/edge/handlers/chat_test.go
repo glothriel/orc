@@ -96,12 +96,12 @@ func TestChatHandler(t *testing.T) {
 		})
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewChat(agent, sbs, tools, snaps, fb, nil).Handle(ctx, chatJob(handlers.ChatParams{
+		res, err := handlers.NewChat(agent, sbs, tools, snaps, fb, handlers.Base{GitProxy: "git"}, nil).Handle(ctx, chatJob(handlers.ChatParams{
 			ChatID: "c", WorkflowRunID: "i", Agent: "claude", ForkFrom: "snap-1", Text: "Why Postgres?", Repos: repos}), core.WorkspaceDir{}, sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{"session_id": "chat-session", "reply": "Because of writers."}}, res)
 		require.Equal(t, core.WorkspaceRef{Repos: repos}, snaps.got)
-		require.Equal(t, []string{"user_message", "agent_message", "agent_message"}, sink.kinds)
+		require.Equal(t, []string{"user_message", "grant", "agent_message", "agent_message"}, sink.kinds)
 		require.Equal(t, []string{"chat/c/1: use SQLite"}, fb.sent)
 		require.Equal(t, "chat/c/1", tools.forgot)
 		require.Equal(t, []string{"i"}, sbs.ids, "the chat runs in its workflow run's sandbox")
@@ -116,7 +116,7 @@ func TestChatHandler(t *testing.T) {
 		session.EXPECT().Prompt(gomock.Any(), "And now?", gomock.Any()).Return(nil)
 		session.EXPECT().ID().Return("chat-session")
 		session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewChat(agent, sbs, &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, nil).Handle(ctx, chatJob(handlers.ChatParams{
+		res, err := handlers.NewChat(agent, sbs, &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, handlers.Base{GitProxy: "git"}, nil).Handle(ctx, chatJob(handlers.ChatParams{
 			ChatID: "c", Agent: "claude", ForkFrom: "snap-1", SessionID: "chat-session", Text: "And now?", Repos: repos}), core.WorkspaceDir{}, &recordingSink{})
 		require.NoError(t, err)
 		require.Equal(t, core.JobOK, res.Status)
@@ -127,7 +127,7 @@ func TestChatHandler(t *testing.T) {
 		agent, session := mocks.NewMockAgents(ctrl), mocks.NewMockAgentSession(ctrl)
 		sbs := newFakeSandboxes()
 		h := func(tools *chatTools, snaps *chatSnaps) *handlers.Chat {
-			return handlers.NewChat(agent, sbs, tools, snaps, &feedback{}, nil)
+			return handlers.NewChat(agent, sbs, tools, snaps, &feedback{}, handlers.Base{GitProxy: "git"}, nil)
 		}
 		job := chatJob(handlers.ChatParams{ChatID: "c", Agent: "claude", ForkFrom: "snap-1", Text: "hi", Repos: repos})
 
@@ -170,7 +170,7 @@ func TestChatWakesSleepingSandbox(t *testing.T) {
 	session.EXPECT().ID().Return("s")
 	session.EXPECT().Close().Return(nil)
 	sbs := wakingSandboxes{newFakeSandboxes()}
-	res, err := handlers.NewChat(agent, sbs, &chatTools{}, &chatSnaps{}, &feedback{}, nil).Handle(ctx,
+	res, err := handlers.NewChat(agent, sbs, &chatTools{}, &chatSnaps{}, &feedback{}, handlers.Base{GitProxy: "git"}, nil).Handle(ctx,
 		chatJob(handlers.ChatParams{ChatID: "c", WorkflowRunID: "i", Agent: "claude", SessionID: "s", Text: "hi"}), core.WorkspaceDir{}, &recordingSink{})
 	require.NoError(t, err)
 	require.Equal(t, core.JobOK, res.Status)

@@ -221,13 +221,14 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
 		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger},
 		edge.PoolConfig{Images: edgeCfg.Sandbox.imageNames(), EdgeID: edgeCfg.ID, MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
-	ws := workspace.New(sandboxes, edgeCfg.GitURL, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
+	gitProxy := gitHostProxy
+	ws := workspace.New(sandboxes, edgeCfg.GitURL, gitProxy, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
 	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, egress)
 	if err != nil {
 		return err
 	}
 	feedback := &feedbackForwarder{}
-	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, edgeCfg, logger)
+	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, gitProxy, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
@@ -281,33 +282,34 @@ func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeT
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agents.
-func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, gitProxy string, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	agentCfgs := map[string]acp.AgentConfig{}
 	for name, r := range cfg.Agents {
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
-	agentProxies := map[string][]string{}
+	agentEgress := map[string]map[string]map[string]any{}
 	for name, r := range cfg.Agents {
-		agentProxies[name] = r.Proxies
+		agentEgress[name] = r.Sandbox.Egress
 	}
+	base := handlers.Base{GitProxy: gitProxy}
 	agent := acp.NewAgent(agentCfgs, logger)
 	caps, _, err := edgePlugins(cfg.Plugins, egress)
 	if err != nil {
 		return nil, nil, err
 	}
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder, agentProxies)
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder, base, agentEgress)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
 		h    core.JobHandler
 	}{
-		{"shell", handlers.NewShell(sandboxes)},
-		{"git.sync-base", handlers.NewSyncBase(sandboxes)},
-		{"git.rebase", handlers.NewRebase(sandboxes)},
-		{"git.push", handlers.NewPush(sandboxes)},
+		{"shell", handlers.NewShell(sandboxes, base)},
+		{"git.sync-base", handlers.NewSyncBase(sandboxes, base)},
+		{"git.rebase", handlers.NewRebase(sandboxes, base)},
+		{"git.push", handlers.NewPush(sandboxes, base)},
 		{"workspace.release", handlers.NewRelease(ws, sandboxes)},
 		{"agent", agentHandler},
-		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback, agentProxies)},
+		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback, base, agentEgress)},
 	} {
 		if err := reg.Register(h.kind, h.h); err != nil {
 			return nil, nil, err
@@ -351,3 +353,7 @@ type messageSenderFunc func(ctx context.Context, id, topic string, msg any) erro
 func (f messageSenderFunc) Send(ctx context.Context, id, topic string, msg any) error {
 	return f(ctx, id, topic, msg)
 }
+
+// gitHostProxy is the name of the git host proxy until the bundled git host
+// plugin provides it.
+const gitHostProxy = "git"

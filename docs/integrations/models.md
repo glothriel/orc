@@ -35,7 +35,7 @@ sandbox:
         return { OPENAI_BASE_URL: url + "/v1", OPENAI_API_KEY: token };
 ```
 
-Inside the sandbox each proxy is served on `127.0.0.1` through the edge's gateway. At every grant the `env` script gets `url` (the gateway's address) and `token` (a per-job placeholder instead of the key) and returns the variables the sandbox's commands get, here the ones the usual clients read. `env` is the only source of a sandbox's variables. The request leaves through the CP, which runs the proxy's `prepare` and adds the real credential. An agent reaches a model proxy only when `agents.<name>.proxies` lists it: the grant of its jobs names those gateways, and the others answer 403. A proxy not listed in `sandbox.proxies` is unreachable, and the CP rejects an edge that lists one it does not have.
+Inside the sandbox each proxy is served on `127.0.0.1` through the edge's gateway. At every grant the `env` script gets `url` (the gateway's address) and `token` (a per-job placeholder instead of the key) and returns the variables the sandbox's commands get, here the ones the usual clients read. `env` is the only source of a sandbox's variables. The request leaves through the CP, which runs the proxy's `prepare` and adds the real credential. An agent reaches a model proxy only when `agents.<name>.sandbox.egress` (or the workflow or node `sandbox.egress`) names it: the grant of its jobs holds those gateways, and the others answer 403. A proxy not listed in `sandbox.proxies` is unreachable, and the CP rejects an edge that lists one it does not have.
 
 A Claude subscription token (`claude setup-token`) instead of an API key:
 

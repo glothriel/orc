@@ -31,11 +31,14 @@ const MaxOutput = 20000
 // Shell runs manifest commands (run) or one command (cmd) in the worktree.
 type Shell struct {
 	sandboxes core.WorkflowRunSandboxes
+	base      Base
 }
 
 // NewShell returns the shell handler; the commands run in the workflow run's
 // sandbox.
-func NewShell(sandboxes core.WorkflowRunSandboxes) *Shell { return &Shell{sandboxes: sandboxes} }
+func NewShell(sandboxes core.WorkflowRunSandboxes, base Base) *Shell {
+	return &Shell{sandboxes: sandboxes, base: base}
+}
 
 type shellParams struct {
 	Run      string  `json:"run"`
@@ -43,6 +46,8 @@ type shellParams struct {
 	TimeoutS float64 `json:"timeout_s"`
 	// Env is added to the environment of every command; ORC_WORKSPACE wins.
 	Env map[string]string `json:"env"`
+	// Egress is the proxies the job may reach, with settings
+	Egress map[string]map[string]any `json:"egress"`
 }
 
 // commandEnv lists the node's env sorted by name, then ORC_WORKSPACE last.
@@ -82,11 +87,12 @@ func (c *Shell) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	default:
 		return core.JobResult{}, fmt.Errorf("shell: unknown run %q", p.Run)
 	}
-	exec, done, err := jobExec(ctx, c.sandboxes, job, ws, false)
+	exec, done, err := jobExec(ctx, c.sandboxes, c.base, job, ws, false, p.Egress)
 	if err != nil {
 		return core.JobResult{}, err
 	}
 	defer done()
+	emitGrant(ctx, sink, p.Egress, nil)
 	if p.TimeoutS > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(p.TimeoutS*float64(time.Second)))
