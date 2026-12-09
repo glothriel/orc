@@ -34,7 +34,7 @@ nodes:
     prompt: "Implement task {{input.task.id}} of {{input.issue}} in {{input.task.repo}}: {{input.task.title}}"
     on: { done: check }
   check:
-    type: check
+    type: shell
     run: validate
     timeout: 2m
     on: { pass: push, fail: fix }

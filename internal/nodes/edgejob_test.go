@@ -60,13 +60,13 @@ func TestEdgeJobNodes(t *testing.T) {
 		res        core.JobResult
 		wantPort   string
 	}{
-		{"check run pass", nodes.NewCheck(), spec("check", map[string]any{"run": "validate", "timeout": "1m"}), "check",
+		{"shell run pass", nodes.NewShell(), spec("shell", map[string]any{"run": "validate", "timeout": "1m"}), "shell",
 			`{"run":"validate","timeout_s":60}`, core.JobResult{Status: core.JobOK, Port: "pass"}, "pass"},
-		{"check cmd fail", nodes.NewCheck(), spec("check", map[string]any{"cmd": "make {{input.issue}}"}), "check",
+		{"shell cmd fail", nodes.NewShell(), spec("shell", map[string]any{"cmd": "make {{input.issue}}"}), "shell",
 			`{"cmd":"make ABC-1","timeout_s":1800}`, core.JobResult{Status: core.JobFailed, Port: "fail"}, "fail"},
-		{"check env", nodes.NewCheck(), spec("check", map[string]any{"cmd": "make", "env": map[string]any{"BASE_REF": "origin/{{input.issue}}"}}), "check",
+		{"shell env", nodes.NewShell(), spec("shell", map[string]any{"cmd": "make", "env": map[string]any{"BASE_REF": "origin/{{input.issue}}"}}), "shell",
 			`{"cmd":"make","env":{"BASE_REF":"origin/ABC-1"},"timeout_s":1800}`, core.JobResult{Status: core.JobOK, Port: "pass"}, "pass"},
-		{"check error", nodes.NewCheck(), spec("check", map[string]any{"run": "setup"}), "check",
+		{"shell error", nodes.NewShell(), spec("shell", map[string]any{"run": "setup"}), "shell",
 			`{"run":"setup","timeout_s":1800}`, core.JobResult{Status: core.JobError, Error: "edge lost"}, "failed"},
 		{"sync merged", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "git.sync-base", `{}`,
 			core.JobResult{Status: core.JobOK, Port: "merged"}, "merged"},
@@ -174,7 +174,7 @@ func TestWorkspaceResolution(t *testing.T) {
 	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return(core.JobResult{}, errors.New("dispatch failed"))
 	_, err := nodes.NewGitPush().Execute(ctx, execCtx(t, jobs), spec("git.push", nil))
 	require.ErrorContains(t, err, "dispatch failed")
-	_, err = nodes.NewCheck().Execute(ctx, execCtx(t, jobs), spec("check", map[string]any{"run": "validate", "timeout": "x"}))
+	_, err = nodes.NewShell().Execute(ctx, execCtx(t, jobs), spec("shell", map[string]any{"run": "validate", "timeout": "x"}))
 	require.Error(t, err)
 }
 
@@ -281,9 +281,9 @@ func TestJobImage(t *testing.T) {
 			x := execCtx(t, jobs)
 			x.WorkflowRun = tt.run
 			x.Workflow.Sandbox = tt.wfImage
-			s := spec("check", map[string]any{"cmd": "make"})
+			s := spec("shell", map[string]any{"cmd": "make"})
 			s.Sandbox = tt.node
-			_, err := nodes.NewCheck().Execute(ctx, x, s)
+			_, err := nodes.NewShell().Execute(ctx, x, s)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return

@@ -232,12 +232,12 @@ nodes:
     prompt: "Write the spec for {{input.issue}}"
     on: { done: docs }
   docs:
-    type: check
+    type: shell
     workspace: { repos: [org/docs] }
     cmd: "test -f guide.md"
     on: { pass: check, fail: bad }
   check:
-    type: check
+    type: shell
     workspace: { repo: org/specs, branch: "spec/{{input.issue}}" }
     cmd: "test -f spec.md"
     on: { pass: done, fail: bad }

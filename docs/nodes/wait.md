@@ -55,4 +55,4 @@ An `agent` with `on: { limit: rest }` leaves through `limit` when the agent hits
 
 ## Pattern: react to a merge conflict
 
-Wait for `github.pr_merged`, `github.pr_closed` and `github.pr_conflicted` together; on a conflict run `git.sync-base`, let an `agent` resolve, `check`, `git.push` and go back to the same wait. The loop passes through the wait, so only the agent/check cycle needs a `budget`; when it runs out, the workflow run ends `failed`. An approving review is not in the list, so it does not leave the wait. See [`examples/pr-wait.yaml`](../../examples/pr-wait.yaml).
+Wait for `github.pr_merged`, `github.pr_closed` and `github.pr_conflicted` together; on a conflict run `git.sync-base`, let an `agent` resolve, `shell`, `git.push` and go back to the same wait. The loop passes through the wait, so only the agent/shell cycle needs a `budget`; when it runs out, the workflow run ends `failed`. An approving review is not in the list, so it does not leave the wait. See [`examples/pr-wait.yaml`](../../examples/pr-wait.yaml).

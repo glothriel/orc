@@ -26,7 +26,7 @@
 - [Workflows](workflows.md)
 - [Nodes](nodes/README.md)
   - [`agent`](nodes/agent.md)
-  - [`check`](nodes/check.md)
+  - [`shell`](nodes/shell.md)
   - [`end`](nodes/end.md)
   - [`git.push`](nodes/git.push.md)
   - [`git.rebase`](nodes/git.rebase.md)

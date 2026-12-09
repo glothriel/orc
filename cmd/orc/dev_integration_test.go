@@ -49,11 +49,11 @@ nodes:
     type: git.sync-base
     on: { up-to-date: write, merged: write, conflict: bad }
   write:
-    type: check
+    type: shell
     cmd: "echo hello > hello.txt"
     on: { pass: verify, fail: bad }
   verify:
-    type: check
+    type: shell
     run: validate
     timeout: 1m
     on: { pass: push, fail: bad }

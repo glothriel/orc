@@ -7,7 +7,7 @@ Where a node runs matters: **CP** nodes run in the control plane, **edge** nodes
 | Type | Runs on | Ports | What it does |
 |---|---|---|---|
 | [`agent`](agent.md) | edge | verdicts or `done`, `failed` | runs a coding agent turn |
-| [`check`](check.md) | edge | `pass`, `fail`, `failed` | runs the manifest's `validate` or `setup` commands, or one command |
+| [`shell`](shell.md) | edge | `pass`, `fail`, `failed` | runs the manifest's `validate` or `setup` commands, or one command |
 | [`end`](end.md) | CP | none | ends the workflow run |
 | [`git.push`](git.push.md) | edge | `done`, `failed` | commits what is left and pushes the branch |
 | [`git.rebase`](git.rebase.md) | edge | `up-to-date`, `rebased`, `conflict`, `failed` | squashes the branch's own work into one commit on top of a remote branch |
@@ -36,7 +36,7 @@ Where a node runs matters: **CP** nodes run in the control plane, **edge** nodes
 
 - **Keys.** `type` (required), `on` (port to node id), `set` (templated updates of `vars`, applied when the node leaves), `budget` (name of an entry of `budgets`, adds the port `exhausted`) and `workspace` (a per-node override; refused by CP nodes except `github.pr`). Details in [../workflows.md](../workflows.md).
 - **Ports.** Every port must be connected in `on` or in `defaults.on`. `failed` is a port, so a workflow decides what a failure means.
-- **`interrupted`.** Every node that has ports also has the optional port `interrupted`: after `orc interrupt <id>`, the interrupt button, or an event listed in the workflow's [`interrupt`](../workflows.md#interrupt) (such as `github.issue_closed`), the node run in progress leaves through it. Unconnected, it ends the workflow run `interrupted`. Nodes that do not wait (`script`, `github.*`, `jira.*`, `slack.reply`, `slack.create_thread`, `repos.catalog`) finish their work first; a running `agent`, `check` or `git.*` job is cancelled; a `wait` is cut short; a `map` starts no more items and waits for its children, which are interrupted too. `end` has no ports, so it has no `interrupted`.
+- **`interrupted`.** Every node that has ports also has the optional port `interrupted`: after `orc interrupt <id>`, the interrupt button, or an event listed in the workflow's [`interrupt`](../workflows.md#interrupt) (such as `github.issue_closed`), the node run in progress leaves through it. Unconnected, it ends the workflow run `interrupted`. Nodes that do not wait (`script`, `github.*`, `jira.*`, `slack.reply`, `slack.create_thread`, `repos.catalog`) finish their work first; a running `agent`, `shell` or `git.*` job is cancelled; a `wait` is cut short; a `map` starts no more items and waits for its children, which are interrupted too. `end` has no ports, so it has no `interrupted`.
 - **`orc terminate <id>`** stops the workflow run for good from the outside, whatever node it is in: no port is taken, running jobs are cancelled, the children of a `map` are terminated.
 - **Output.** What a node returns is available to later nodes as `nodes.<id>`, always the **last node run's** output.
 - **Templates.** Keys marked "templated" take `{{...}}` expressions with the scope `input`, `vars`, `nodes.<id>`, `failure`.

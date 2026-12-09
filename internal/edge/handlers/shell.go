@@ -25,19 +25,19 @@ func agentEnv(grant core.SandboxGrant, ws core.WorkspaceDir) map[string]string {
 	return env
 }
 
-// MaxOutput is the maximum length of the check output kept in the result.
+// MaxOutput is the maximum length of the shell output kept in the result.
 const MaxOutput = 20000
 
-// Check runs manifest commands (run) or one command (cmd) in the worktree.
-type Check struct {
+// Shell runs manifest commands (run) or one command (cmd) in the worktree.
+type Shell struct {
 	sandboxes core.WorkflowRunSandboxes
 }
 
-// NewCheck returns the check handler; the commands run in the workflow run's
+// NewShell returns the shell handler; the commands run in the workflow run's
 // sandbox.
-func NewCheck(sandboxes core.WorkflowRunSandboxes) *Check { return &Check{sandboxes: sandboxes} }
+func NewShell(sandboxes core.WorkflowRunSandboxes) *Shell { return &Shell{sandboxes: sandboxes} }
 
-type checkParams struct {
+type shellParams struct {
 	Run      string  `json:"run"`
 	Cmd      string  `json:"cmd"`
 	TimeoutS float64 `json:"timeout_s"`
@@ -62,8 +62,8 @@ func commandEnv(env map[string]string, ws core.WorkspaceDir) []string {
 }
 
 // Handle runs the commands until the first failure.
-func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
-	p, err := params[checkParams](job)
+func (c *Shell) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
+	p, err := params[shellParams](job)
 	if err != nil {
 		return core.JobResult{}, err
 	}
@@ -80,7 +80,7 @@ func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	case p.Run == "setup":
 		cmds = repo.Manifest.Setup
 	default:
-		return core.JobResult{}, fmt.Errorf("check: unknown run %q", p.Run)
+		return core.JobResult{}, fmt.Errorf("shell: unknown run %q", p.Run)
 	}
 	exec, done, err := jobExec(ctx, c.sandboxes, job, ws, false)
 	if err != nil {
@@ -104,7 +104,7 @@ func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 			break
 		}
 		if err != nil {
-			return core.JobResult{}, fmt.Errorf("check %q: %w", cmd, err)
+			return core.JobResult{}, fmt.Errorf("shell %q: %w", cmd, err)
 		}
 		if res.ExitCode != 0 {
 			code = res.ExitCode
@@ -112,7 +112,7 @@ func (c *Check) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		}
 	}
 	text := tail(out.String(), MaxOutput)
-	_ = sink.Emit(ctx, "check_output", map[string]any{"output": text, "exit_code": code})
+	_ = sink.Emit(ctx, "shell_output", map[string]any{"output": text, "exit_code": code})
 	output := map[string]any{"exit_code": code, "output": text}
 	if code != 0 {
 		return core.JobResult{Status: core.JobFailed, Port: "fail", Output: output}, nil

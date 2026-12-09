@@ -1,4 +1,4 @@
-# `check`
+# `shell`
 
 Runs commands on an edge, in the workspace's repository: the manifest's `validate` or `setup` list, or one command of your own. The first non-zero exit stops the run.
 
@@ -21,11 +21,11 @@ Runs commands on an edge, in the workspace's repository: the manifest's `validat
 
 ## Pitfalls
 
-- `fail` and `failed` differ: `fail` is the check's verdict (route it to an agent that fixes the cause), `failed` means the job itself broke.
+- `fail` and `failed` differ: `fail` is the verdict of the commands (route it to an agent that fixes the cause), `failed` means the job itself broke.
 - `output` keeps only the tail; a long log loses its beginning.
 - It works on the only writable repository (else the only repository); with several writable ones, narrow the node's `workspace`.
-- A repository without a manifest has empty `validate` and `setup` lists: the check passes with no output.
-- Cycles `fix -> check -> fix` need a `budget` on the fixing node, otherwise validation rejects the cycle.
+- A repository without a manifest has empty `validate` and `setup` lists: the node passes with no output.
+- Cycles `fix -> shell -> fix` need a `budget` on the fixing node, otherwise validation rejects the cycle.
 - `interrupted`/`terminate`: the job is cancelled and the commands stopped.
 
 ## Example
@@ -37,7 +37,7 @@ workspace: { repo: acme/app, branch: bot/check }
 defaults: { on: { failed: bad } }
 nodes:
   check:
-    type: check
+    type: shell
     run: validate
     timeout: 10m
     on: { pass: done, fail: bad }

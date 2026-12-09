@@ -167,7 +167,7 @@ nodes:
     type: git.sync-base
     on: { up-to-date: commit, merged: commit, conflict: bad }
   commit:
-    type: check
+    type: shell
     cmd: "echo vm > vm.txt && git add vm.txt && git commit -q -m vmcommit"
     on: { pass: push, fail: bad }
   push:

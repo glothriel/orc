@@ -32,7 +32,7 @@ func vc(t *testing.T) *mocks.MockValidationContext {
 		case "impl":
 			return core.NodeSpec{ID: "impl", Type: "agent"}, true
 		case "chk":
-			return core.NodeSpec{ID: "chk", Type: "check"}, true
+			return core.NodeSpec{ID: "chk", Type: "shell"}, true
 		}
 		return core.NodeSpec{}, false
 	}).AnyTimes()
@@ -122,7 +122,7 @@ func TestValidate(t *testing.T) {
 		{"agent result broken ref", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "result": map[string]any{"$ref": "schemas/broken.json"}}),
 			[]string{`node "n": result $ref schemas/broken.json: unexpected end of JSON input`}},
 		{"agent continue missing", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "session": "continue(ghost)"}), []string{`node "n": continue(ghost): node does not exist`}},
-		{"agent continue non agent", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "session": "continue(chk)"}), []string{`node "n": continue(chk): node is check, not agent`}},
+		{"agent continue non agent", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "session": "continue(chk)"}), []string{`node "n": continue(chk): node is shell, not agent`}},
 		{"agent continue self", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": "x", "session": "continue(n)"}), []string{`node "n": continue(n) must point to another agent node`}},
 		{"agent prompt map bad", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": map[string]any{"file": "prompts/none.md", "with": 1.0, "extra": 1.0}}), []string{
 			`node "n": unknown prompt key "extra"`,
@@ -131,13 +131,13 @@ func TestValidate(t *testing.T) {
 		}},
 		{"agent prompt map without file", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": map[string]any{}}), []string{`node "n": prompt.file must be a string`}},
 		{"agent prompt wrong type", nodes.NewAgent(nil), spec("agent", map[string]any{"prompt": 1.0}), []string{`node "n": prompt must be a string or {file, with}`}},
-		{"check run", nodes.NewCheck(), spec("check", map[string]any{"run": "validate", "timeout": "1h"}), nil},
-		{"check neither", nodes.NewCheck(), spec("check", map[string]any{}), []string{`node "n": exactly one of run and cmd is required`}},
-		{"check bad run", nodes.NewCheck(), spec("check", map[string]any{"run": "lint"}), []string{`node "n": run must be validate or setup, got "lint"`}},
-		{"check env ok", nodes.NewCheck(), spec("check", map[string]any{"cmd": "x", "env": map[string]any{"BASE_REF": "{{input.base}}"}}), nil},
-		{"check env not a mapping", nodes.NewCheck(), spec("check", map[string]any{"cmd": "x", "env": "A=1"}), []string{`node "n": attribute "env" must be a mapping`}},
-		{"check env non-string", nodes.NewCheck(), spec("check", map[string]any{"cmd": "x", "env": map[string]any{"N": 1.0}}), []string{`node "n": env value of "N" must be a string`}},
-		{"check env reserved", nodes.NewCheck(), spec("check", map[string]any{"cmd": "x", "env": map[string]any{"ORC_WORKSPACE": "/x"}}), []string{`node "n": env name "ORC_WORKSPACE" is reserved: names starting with ORC_ are not allowed`}},
+		{"shell run", nodes.NewShell(), spec("shell", map[string]any{"run": "validate", "timeout": "1h"}), nil},
+		{"shell neither", nodes.NewShell(), spec("shell", map[string]any{}), []string{`node "n": exactly one of run and cmd is required`}},
+		{"shell bad run", nodes.NewShell(), spec("shell", map[string]any{"run": "lint"}), []string{`node "n": run must be validate or setup, got "lint"`}},
+		{"shell env ok", nodes.NewShell(), spec("shell", map[string]any{"cmd": "x", "env": map[string]any{"BASE_REF": "{{input.base}}"}}), nil},
+		{"shell env not a mapping", nodes.NewShell(), spec("shell", map[string]any{"cmd": "x", "env": "A=1"}), []string{`node "n": attribute "env" must be a mapping`}},
+		{"shell env non-string", nodes.NewShell(), spec("shell", map[string]any{"cmd": "x", "env": map[string]any{"N": 1.0}}), []string{`node "n": env value of "N" must be a string`}},
+		{"shell env reserved", nodes.NewShell(), spec("shell", map[string]any{"cmd": "x", "env": map[string]any{"ORC_WORKSPACE": "/x"}}), []string{`node "n": env name "ORC_WORKSPACE" is reserved: names starting with ORC_ are not allowed`}},
 		{"declared unknown attr", nodes.NewGitPush(), spec("git.push", map[string]any{"msg": "x"}), []string{`node "n": unknown attribute "msg" for type git.push`}},
 		{"declared required", nodes.NewJiraComment(nil), spec("jira.comment", map[string]any{}), []string{`node "n": missing required attribute "body"`}},
 		{"declared list attr", nodes.NewGitHubPR(nil, nil, nil, nil), spec("github.pr", map[string]any{"labels": []any{"a"}}), nil},
@@ -193,7 +193,7 @@ func TestPorts(t *testing.T) {
 		{"map", nodes.NewMap(nil, nil), spec("map", nil), []string{"done", "failed", "invalid"}},
 		{"agent verdicts", nodes.NewAgent(nil), spec("agent", map[string]any{"verdicts": []any{"approve", "changes"}}), []string{"approve", "changes", "failed"}},
 		{"agent done", nodes.NewAgent(nil), spec("agent", nil), []string{"done", "failed"}},
-		{"check", nodes.NewCheck(), spec("check", nil), []string{"pass", "fail", "failed"}},
+		{"shell", nodes.NewShell(), spec("shell", nil), []string{"pass", "fail", "failed"}},
 		{"git.sync-base", nodes.NewGitSyncBase(), spec("x", nil), []string{"up-to-date", "merged", "conflict", "failed"}},
 		{"git.push", nodes.NewGitPush(), spec("x", nil), []string{"done", "failed"}},
 		{"git.rebase", nodes.NewGitRebase(), spec("x", nil), []string{"up-to-date", "rebased", "conflict", "failed"}},
