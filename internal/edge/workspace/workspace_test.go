@@ -348,6 +348,22 @@ func TestAcquireGrantsGitProxyOnly(t *testing.T) {
 	defer release()
 	require.NotEmpty(t, accesses)
 	for _, a := range accesses {
-		require.Equal(t, core.SandboxAccess{Gateways: []string{core.GitProxy}}, a)
+		require.Equal(t, withGateways(core.SandboxAccess{}, core.GitProxy), a)
 	}
+}
+
+// withGateways grants the access the named gateways: proxies (without
+// settings) and the tool server.
+func withGateways(a core.SandboxAccess, gateways ...string) core.SandboxAccess {
+	for _, g := range gateways {
+		if g == core.ToolServer {
+			a.Tools = true
+			continue
+		}
+		if a.Egress == nil {
+			a.Egress = map[string]map[string]any{}
+		}
+		a.Egress[g] = map[string]any{}
+	}
+	return a
 }

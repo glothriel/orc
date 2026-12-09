@@ -345,7 +345,7 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	code, err := runInSandbox(ctx, driver, tunnel, proxies, core.SandboxAccess{Gateways: granted}, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	code, err := runInSandbox(ctx, driver, tunnel, proxies, grantAccess(granted), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
 	if err != nil {
 		return err
 	}
@@ -397,4 +397,20 @@ func grantedProxies(proxies []edge.Proxy, names []string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// grantAccess is the access to the named gateways, the tool server included.
+func grantAccess(granted []string) core.SandboxAccess {
+	access := core.SandboxAccess{}
+	for _, g := range granted {
+		if g == core.ToolServer {
+			access.Tools = true
+			continue
+		}
+		if access.Egress == nil {
+			access.Egress = map[string]map[string]any{}
+		}
+		access.Egress[g] = map[string]any{}
+	}
+	return access
 }

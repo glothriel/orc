@@ -61,9 +61,9 @@ func TestAgentHandler(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
-		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Gateways: []string{core.GitProxy, core.ToolServer}}}, sbs.sb.granted)
+		require.Equal(t, []core.SandboxAccess{withGateways(core.SandboxAccess{Job: "i/n/1"}, core.GitProxy, core.ToolServer)}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
-		require.Equal(t, []string{"i {i/n/1 [] [git orc]}", "i {i/n/1 [] [git orc]}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
+		require.Equal(t, []string{"i {i/n/1 [] map[git:map[]] true []}", "i {i/n/1 [] map[git:map[]] true []}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
 		require.Equal(t, 2, sbs.done)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
@@ -85,7 +85,7 @@ func TestAgentHandler(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
-		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Gateways: []string{core.GitProxy, core.ToolServer, "anthropic"}}}, sbs.sb.granted)
+		require.Equal(t, []core.SandboxAccess{withGateways(core.SandboxAccess{Job: "i/n/1"}, core.GitProxy, core.ToolServer, "anthropic")}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
@@ -385,5 +385,21 @@ func TestJobExecGrantsGitAndToolServerOnly(t *testing.T) {
 	f := core.Job{ID: "i/c/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}
 	_, err := handlers.NewShell(sbs).Handle(context.Background(), f, core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}}}, sink)
 	require.NoError(t, err)
-	require.Equal(t, []string{"i {i/c/1 [] [git orc]}"}, sbs.execs, "no model proxy")
+	require.Equal(t, []string{"i {i/c/1 [] map[git:map[]] true []}"}, sbs.execs, "no model proxy")
+}
+
+// withGateways grants the access the named gateways: proxies (without
+// settings) and the tool server.
+func withGateways(a core.SandboxAccess, gateways ...string) core.SandboxAccess {
+	for _, g := range gateways {
+		if g == core.ToolServer {
+			a.Tools = true
+			continue
+		}
+		if a.Egress == nil {
+			a.Egress = map[string]map[string]any{}
+		}
+		a.Egress[g] = map[string]any{}
+	}
+	return a
 }

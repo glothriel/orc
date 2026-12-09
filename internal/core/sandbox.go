@@ -188,7 +188,7 @@ func WorkflowRunSandboxID(workflowRunID string) string {
 }
 
 // SandboxAccess is what the commands of a grant may do through the
-// sandbox's gateways. A gateway enforces Gateways; the rest travels with
+// sandbox's gateways. A gateway enforces Grants; the rest travels with
 // the egress requests to the CP.
 type SandboxAccess struct {
 	// Job is the job the commands work for: ToolServer serves its tools
@@ -197,10 +197,23 @@ type SandboxAccess struct {
 	// Push are the branches the commands may push to through the git
 	// gateway; none: git is read only.
 	Push []PushRef
-	// Gateways are the names of the gateways the grant may use (proxies and
-	// ToolServer); the others answer 403, except proxies with token none.
-	// Empty: none.
-	Gateways []string
+	// Egress are the proxies the grant may use, each with the settings of
+	// its sandbox.egress entry (nil: none). The other proxies answer 403.
+	Egress map[string]map[string]any
+	// Tools grants the tool server.
+	Tools bool
+	// Repos are the repositories (owner/name) of the workspace.
+	Repos []string
+}
+
+// Grants reports whether the grant includes the gateway: a proxy in Egress,
+// or the tool server with Tools.
+func (a SandboxAccess) Grants(gateway string) bool {
+	if gateway == ToolServer {
+		return a.Tools
+	}
+	_, ok := a.Egress[gateway]
+	return ok
 }
 
 // PushRef is a branch of a repository (owner/name).

@@ -203,8 +203,11 @@ type RequestHead struct {
 	// and the branches it may push to (none: git read only).
 	Job  string     `protobuf:"bytes,7,opt,name=job,proto3" json:"job,omitempty"`
 	Push []*PushRef `protobuf:"bytes,8,rep,name=push,proto3" json:"push,omitempty"`
-	// The gateways the access may use (the CP does not enforce it).
-	Gateways      []string `protobuf:"bytes,9,rep,name=gateways,proto3" json:"gateways,omitempty"`
+	// The settings of the called proxy from the job's sandbox.egress, as a
+	// JSON object (empty: none).
+	Egress []byte `protobuf:"bytes,10,opt,name=egress,proto3" json:"egress,omitempty"`
+	// The repositories (owner/name) of the job's workspace.
+	Repos         []string `protobuf:"bytes,11,rep,name=repos,proto3" json:"repos,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -295,9 +298,16 @@ func (x *RequestHead) GetPush() []*PushRef {
 	return nil
 }
 
-func (x *RequestHead) GetGateways() []string {
+func (x *RequestHead) GetEgress() []byte {
 	if x != nil {
-		return x.Gateways
+		return x.Egress
+	}
+	return nil
+}
+
+func (x *RequestHead) GetRepos() []string {
+	if x != nil {
+		return x.Repos
 	}
 	return nil
 }
@@ -471,7 +481,7 @@ const file_orc_v1_egress_proto_rawDesc = "" +
 	"\x0fForwardResponse\x12*\n" +
 	"\x04head\x18\x01 \x01(\v2\x14.orc.v1.ResponseHeadH\x00R\x04head\x12\x14\n" +
 	"\x04body\x18\x02 \x01(\fH\x00R\x04bodyB\x05\n" +
-	"\x03msg\"\x90\x02\n" +
+	"\x03msg\"\xb2\x02\n" +
 	"\vRequestHead\x12\x14\n" +
 	"\x05proxy\x18\x01 \x01(\tR\x05proxy\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x12\n" +
@@ -480,8 +490,11 @@ const file_orc_v1_egress_proto_rawDesc = "" +
 	"\aheaders\x18\x05 \x03(\v2\x0e.orc.v1.HeaderR\aheaders\x12%\n" +
 	"\x0econtent_length\x18\x06 \x01(\x03R\rcontentLength\x12\x10\n" +
 	"\x03job\x18\a \x01(\tR\x03job\x12#\n" +
-	"\x04push\x18\b \x03(\v2\x0f.orc.v1.PushRefR\x04push\x12\x1a\n" +
-	"\bgateways\x18\t \x03(\tR\bgateways\"5\n" +
+	"\x04push\x18\b \x03(\v2\x0f.orc.v1.PushRefR\x04push\x12\x16\n" +
+	"\x06egress\x18\n" +
+	" \x01(\fR\x06egress\x12\x14\n" +
+	"\x05repos\x18\v \x03(\tR\x05reposJ\x04\b\t\x10\n" +
+	"R\bgateways\"5\n" +
 	"\aPushRef\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\"P\n" +
