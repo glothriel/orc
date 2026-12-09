@@ -55,6 +55,18 @@ type IssueLabels interface {
 	Remove(ctx context.Context, repo string, number int, labels []string) error
 }
 
+// JiraIssues reads and writes the labels and fields of a Jira issue
+// (jira.labels, jira.fields).
+type JiraIssues interface {
+	// Labels returns the labels of the issue; an unknown issue is an error.
+	Labels(ctx context.Context, key string) ([]string, error)
+	// UpdateLabels removes and adds labels in one change; an empty change
+	// sends nothing.
+	UpdateLabels(ctx context.Context, key string, add, remove []string) error
+	// SetFields sets fields by ID or unique name, with no allow-list.
+	SetFields(ctx context.Context, key string, fields map[string]any) error
+}
+
 // RepoFiles reads repositories and their files (manifests).
 type RepoFiles interface {
 	// Repo returns the repository's default branch and description; an
