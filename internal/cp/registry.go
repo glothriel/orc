@@ -302,6 +302,25 @@ func edgeHasAgent(info core.EdgeInfo, agent string) bool {
 	return agent == "" || slices.Contains(info.Agents, agent)
 }
 
+// edgeHasImage reports whether an edge has the image: "" and the default
+// image are always had, and an edge registering no images (host driver)
+// accepts every image.
+func edgeHasImage(info core.EdgeInfo, image string) bool {
+	return image == "" || image == core.DefaultImage || len(info.Images) == 0 || slices.Contains(info.Images, image)
+}
+
+// hasImage reports whether the edge is connected and whether it has the
+// image. Edges that are not connected are unknown: known is false.
+func (r *Registry) hasImage(edgeID, image string) (has, known bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.edges[edgeID]
+	if !ok || !st.connected {
+		return false, false
+	}
+	return edgeHasImage(st.info, image), true
+}
+
 // hasAgent reports whether the edge is connected and whether it has the
 // agent. Edges that are not connected are unknown: known is false.
 func (r *Registry) hasAgent(edgeID, agent string) (has, known bool) {
@@ -315,9 +334,9 @@ func (r *Registry) hasAgent(edgeID, agent string) (has, known bool) {
 }
 
 // choose picks a connected edge serving the workspace and having the
-// agent ("": any) with the fewest active jobs (ties: first by ID), or ""
+// agent and the image ("": any) with the fewest active jobs (ties: first by ID), or ""
 // when none is connected.
-func (r *Registry) choose(ws core.WorkspaceRef, agent string) string {
+func (r *Registry) choose(ws core.WorkspaceRef, agent, image string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	best := ""
@@ -329,7 +348,7 @@ func (r *Registry) choose(ws core.WorkspaceRef, agent string) string {
 	sort.Strings(ids)
 	for _, id := range ids {
 		st := r.edges[id]
-		if !st.connected || !serves(st.info, ws) || !edgeHasAgent(st.info, agent) {
+		if !st.connected || !serves(st.info, ws) || !edgeHasAgent(st.info, agent) || !edgeHasImage(st.info, image) {
 			continue
 		}
 		if best == "" || st.info.ActiveJobs < bestActive {

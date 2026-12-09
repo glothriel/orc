@@ -221,12 +221,12 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		agent = params.Agent
 	}
 	if params.Edge != "" {
-		return params.Edge, s.checkAgent(params.Edge, agent)
+		return params.Edge, s.checkEdge(params.Edge, agent, req.Image)
 	}
 	if owner := req.SandboxOwner(); owner != req.WorkflowRunID {
 		edge, err := s.d.Affinity.Get(ctx, owner, sandboxAffinityKey)
 		if err == nil {
-			return edge, s.checkAgent(edge, agent)
+			return edge, s.checkEdge(edge, agent, req.Image)
 		}
 		if !errors.Is(err, core.ErrNotFound) {
 			return "", fmt.Errorf("load sandbox affinity: %w", err)
@@ -251,9 +251,29 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		found = edge
 	}
 	if found != "" {
-		return found, s.checkAgent(found, agent)
+		return found, s.checkEdge(found, agent, req.Image)
 	}
-	return s.d.Registry.choose(req.Workspace, agent), nil
+	edge := s.d.Registry.choose(req.Workspace, agent, req.Image)
+	if edge == "" && s.d.Registry.choose(req.Workspace, agent, "") != "" {
+		return "", fmt.Errorf("no edge has image %q", req.Image)
+	}
+	return edge, nil
+}
+
+// checkEdge runs checkAgent and checkImage.
+func (s *Dispatcher) checkEdge(edge, agent, image string) error {
+	if err := s.checkAgent(edge, agent); err != nil {
+		return err
+	}
+	return s.checkImage(edge, image)
+}
+
+// checkImage fails when the edge is connected and lacks the image.
+func (s *Dispatcher) checkImage(edge, image string) error {
+	if has, known := s.d.Registry.hasImage(edge, image); known && !has {
+		return fmt.Errorf("edge %s has no image %q", edge, image)
+	}
+	return nil
 }
 
 // checkAgent fails when the edge is connected and lacks the agent; an
