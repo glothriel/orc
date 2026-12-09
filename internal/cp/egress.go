@@ -14,10 +14,10 @@ import (
 	"orc/internal/core"
 )
 
-// Upstream is an outside service edges reach through the CP's egress.
-type Upstream interface {
+// Proxy is an outside service edges reach through the CP's egress.
+type Proxy interface {
 	// Prepare checks a request of the edge, made within access, and
-	// points it at the service with the CP's credentials. An error refuses
+	// points it at the upstream with the CP's credentials. An error refuses
 	// the request (403).
 	Prepare(ctx context.Context, edgeID string, access core.SandboxAccess, req *http.Request) error
 }
@@ -26,18 +26,18 @@ type Upstream interface {
 var ErrRefused = errors.New("refused")
 
 // Egress is the CP's core.EgressHandler: it sends edge requests on to the
-// upstream named by the service.
+// upstream named by the proxy.
 type Egress struct {
-	upstreams map[string]Upstream
-	client    *http.Client
-	logger    *slog.Logger
+	proxies map[string]Proxy
+	client  *http.Client
+	logger  *slog.Logger
 }
 
 var _ core.EgressHandler = (*Egress)(nil)
 
-// NewEgress returns the handler of the upstreams; client nil means a
+// NewEgress returns the handler of the proxies; client nil means a
 // client that leaves compression and redirects to the edge's caller.
-func NewEgress(upstreams map[string]Upstream, client *http.Client, logger *slog.Logger) *Egress {
+func NewEgress(proxies map[string]Proxy, client *http.Client, logger *slog.Logger) *Egress {
 	if client == nil {
 		client = &http.Client{
 			Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, DisableCompression: true, ForceAttemptHTTP2: true},
@@ -47,7 +47,7 @@ func NewEgress(upstreams map[string]Upstream, client *http.Client, logger *slog.
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Egress{upstreams: upstreams, client: client, logger: logger}
+	return &Egress{proxies: proxies, client: client, logger: logger}
 }
 
 // hopHeaders are the headers of one connection, never forwarded; the
@@ -59,12 +59,12 @@ var hopHeaders = []string{ //nolint:gochecknoglobals // constant list
 	"Authorization", "X-Api-Key",
 }
 
-// Egress sends the request to the service's upstream. Refusals and
+// Egress sends the request to the proxy's upstream. Refusals and
 // upstream failures are responses (403, 404, 502) so the caller sees why.
-func (e *Egress) Egress(ctx context.Context, edgeID, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
-	up, ok := e.upstreams[service]
+func (e *Egress) Egress(ctx context.Context, edgeID, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+	up, ok := e.proxies[proxy]
 	if !ok {
-		return textResponse(http.StatusNotFound, fmt.Sprintf("orc egress: no proxy %q\n", service)), nil
+		return textResponse(http.StatusNotFound, fmt.Sprintf("orc egress: no proxy %q\n", proxy)), nil
 	}
 	for _, h := range hopHeaders {
 		req.Header.Del(h)
@@ -72,18 +72,18 @@ func (e *Egress) Egress(ctx context.Context, edgeID, service string, access core
 	req.RequestURI = ""
 	if err := up.Prepare(ctx, edgeID, access, req); err != nil {
 		if errors.Is(err, ErrScript) && !errors.Is(err, ErrRefused) {
-			e.logger.Warn("egress script failed", "edge", edgeID, "job", access.Job, "service", service, "method", req.Method, "path", req.URL.Path, "error", err)
+			e.logger.Warn("egress script failed", "edge", edgeID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 			return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %v\n", err)), nil
 		}
-		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "service", service, "method", req.Method, "path", req.URL.Path, "error", err)
+		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
 	}
 	resp, err := e.client.Do(req.WithContext(ctx))
 	if err != nil {
-		e.logger.Warn("egress upstream", "edge", edgeID, "service", service, "error", err)
-		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream failed\n", service)), nil
+		e.logger.Warn("egress upstream", "edge", edgeID, "proxy", proxy, "error", err)
+		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream failed\n", proxy)), nil
 	}
-	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "service", service, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
+	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
 	return resp, nil
 }
 

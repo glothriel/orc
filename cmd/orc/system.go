@@ -125,7 +125,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	s.secrets = ints.secrets
-	upstreams, err := proxyUpstreams(cpCfg, ints)
+	upstreams, err := proxyEntries(cpCfg, ints)
 	if err != nil {
 		return nil, err
 	}

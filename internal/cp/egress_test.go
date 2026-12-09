@@ -63,14 +63,14 @@ const (
 )
 
 func TestEgressUnknownProxy(t *testing.T) {
-	e := cp.NewEgress(map[string]cp.Upstream{}, nil, nil)
+	e := cp.NewEgress(map[string]cp.Proxy{}, nil, nil)
 	code, body := call(t, e, "nope", "GET", "/x", "", nil)
 	require.Equal(t, http.StatusNotFound, code)
 	require.Contains(t, body, `no proxy "nope"`)
 }
 
 func TestEgressUpstreamDown(t *testing.T) {
-	e := cp.NewEgress(map[string]cp.Upstream{
+	e := cp.NewEgress(map[string]cp.Proxy{
 		"x": scriptProxyAt(t, "x", `req.headers["X-Api-Key"] = "k";`, nil, &url.URL{Scheme: "http", Host: "127.0.0.1:1"}),
 	}, nil, nil)
 	code, body := call(t, e, "x", "GET", "/v1", "", nil)

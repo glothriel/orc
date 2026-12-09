@@ -73,8 +73,8 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	srv := grpctransport.NewServer("127.0.0.1:0", []string{"e1"}, func(context.Context, string) (string, error) { return "edge-token", nil }, sys.NewClock(), nil)
 	gitScript, err := script.Compile("git", cp.ScriptParams, gitPrepare([]string{"acme/app"}, []string{"orc/"}))
 	require.NoError(t, err)
-	srv.HandleEgress(cp.NewEgress(map[string]cp.Upstream{
-		"git": &cp.ScriptUpstream{Name: "git", Base: gh, Script: gitScript,
+	srv.HandleEgress(cp.NewEgress(map[string]cp.Proxy{
+		"git": &cp.ScriptProxy{Name: "git", Base: gh, Script: gitScript,
 			Funcs: map[string]cp.ScriptFunc{"github.token": func(context.Context, []any) (any, error) { return "gh-token", nil }}},
 	}, nil, nil))
 	addr, err := srv.Listen(ctx)

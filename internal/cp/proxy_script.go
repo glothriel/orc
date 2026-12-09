@@ -42,10 +42,10 @@ var ScriptParams = []string{"req", "access", "secret", "refuse", "git"} //nolint
 // script's arguments as Go values.
 type ScriptFunc func(ctx context.Context, args []any) (any, error)
 
-// ScriptUpstream prepares requests with a script: the script sees the
+// ScriptProxy prepares requests with a script: the script sees the
 // request and the access, may change the path and headers, and refuses
 // or fails. After it the request goes to Base.
-type ScriptUpstream struct {
+type ScriptProxy struct {
 	// Name is the proxy's name, in errors.
 	Name string
 	// Base is the proxy's url: the request goes there, its path prefix
@@ -63,11 +63,11 @@ type ScriptUpstream struct {
 	HelperTimeout time.Duration
 }
 
-var _ Upstream = (*ScriptUpstream)(nil)
+var _ Proxy = (*ScriptProxy)(nil)
 
 // call is the state of one Prepare.
 type call struct {
-	u      *ScriptUpstream
+	u      *ScriptProxy
 	ctx    context.Context //nolint:containedctx // the request's ctx, for the helpers of one call
 	req    *http.Request
 	mu     sync.Mutex
@@ -83,7 +83,7 @@ func (c *call) fail(err error) {
 }
 
 // Prepare runs the script and points req at Base.
-func (u *ScriptUpstream) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
+func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
 	c := &call{u: u, ctx: ctx, req: req}
 	var reqObj *goja.Object
 	var hdrs *headerObject
@@ -198,7 +198,7 @@ func mapKeys[K comparable, V any](m map[K]V) func(yield func(K) bool) {
 
 // apply reads the changed path and headers back from the script's req and
 // points req at Base.
-func (u *ScriptUpstream) apply(obj *goja.Object, hdrs *headerObject, orig map[string]string, req *http.Request) error {
+func (u *ScriptProxy) apply(obj *goja.Object, hdrs *headerObject, orig map[string]string, req *http.Request) error {
 	fail := func(format string, a ...any) error {
 		return fmt.Errorf("proxy %s: %w: %s", u.Name, ErrScript, fmt.Sprintf(format, a...))
 	}

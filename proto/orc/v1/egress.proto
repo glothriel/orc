@@ -29,10 +29,10 @@ message ForwardResponse {
   }
 }
 
-// RequestHead is the start of a request: the service, and the request
+// RequestHead is the start of a request: the proxy, and the request
 // without scheme and host.
 message RequestHead {
-  string service = 1;
+  string proxy = 1;
   string method = 2;
   string path = 3;
   string raw_query = 4;

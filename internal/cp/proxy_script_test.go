@@ -48,17 +48,17 @@ req.path = "/" + repo + ".git/" + m[3];
 req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + secret("env:TEST_GH_TOKEN"));
 `
 
-func scriptProxyAt(t *testing.T, name, body string, funcs map[string]cp.ScriptFunc, base *url.URL) *cp.ScriptUpstream {
+func scriptProxyAt(t *testing.T, name, body string, funcs map[string]cp.ScriptFunc, base *url.URL) *cp.ScriptProxy {
 	t.Helper()
 	s, err := script.Compile(name, cp.ScriptParams, body)
 	require.NoError(t, err)
-	return &cp.ScriptUpstream{Name: name, Base: base, Script: s, Funcs: funcs, Secrets: secret.NewResolver(nil)}
+	return &cp.ScriptProxy{Name: name, Base: base, Script: s, Funcs: funcs, Secrets: secret.NewResolver(nil)}
 }
 
 func TestScriptGitPush(t *testing.T) {
 	t.Setenv("TEST_GH_TOKEN", "gh-token")
 	base, got := upstream(t)
-	e := cp.NewEgress(map[string]cp.Upstream{"git": scriptProxyAt(t, "git", gitScript, nil, base)}, nil, nil)
+	e := cp.NewEgress(map[string]cp.Proxy{"git": scriptProxyAt(t, "git", gitScript, nil, base)}, nil, nil)
 	pusher := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}, {Repo: "acme/app", Branch: "main"}}}
 	update := func(ref string) string { return zero + " " + oid + " " + ref }
 	push := pkt(update("refs/heads/bot/1")+"\x00report-status\n") + "0000" + "PACKDATA"
@@ -118,7 +118,7 @@ func TestScriptGitReposCase(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			base, got := upstream(t)
 			body := strings.Replace(gitScript, `["acme/app", "acme/lib"]`, `["`+c.list+`"]`, 1)
-			e := cp.NewEgress(map[string]cp.Upstream{"git": scriptProxyAt(t, "git", body, nil, base)}, nil, nil)
+			e := cp.NewEgress(map[string]cp.Proxy{"git": scriptProxyAt(t, "git", body, nil, base)}, nil, nil)
 			code, out := call(t, e, "git", http.MethodGet, "/"+c.repo+"/info/refs?service=git-upload-pack", "", nil)
 			require.Equal(t, c.want, code, out)
 			if c.want == http.StatusOK {
@@ -134,14 +134,14 @@ func TestScriptGitReposCase(t *testing.T) {
 func TestScriptFailures(t *testing.T) {
 	base, got := upstream(t)
 	hang := func(ctx context.Context, _ []any) (any, error) { <-ctx.Done(); return nil, ctx.Err() }
-	mk := func(name, body string) *cp.ScriptUpstream {
+	mk := func(name, body string) *cp.ScriptProxy {
 		return scriptProxyAt(t, name, body, map[string]cp.ScriptFunc{"p.hang": hang}, base)
 	}
 	timeout := mk("loop", `for(;;){}`)
 	timeout.ScriptTimeout = 50 * time.Millisecond
 	slow := mk("slow", `p.hang()`)
 	slow.HelperTimeout = 50 * time.Millisecond
-	e := cp.NewEgress(map[string]cp.Upstream{
+	e := cp.NewEgress(map[string]cp.Proxy{
 		"refuse":  mk("refuse", `refuse("no way")`),
 		"throw":   mk("throw", `throw new Error("boom")`),
 		"loop":    timeout,
@@ -191,7 +191,7 @@ func TestScriptSlowHelpers(t *testing.T) {
 req.headers["Authorization"] = "Bearer " + p.token("a");
 if (git.pushRefs(req).length !== 1) refuse("refs");`, map[string]cp.ScriptFunc{"p.token": slow}, base)
 	u.ScriptTimeout = 50 * time.Millisecond
-	e := cp.NewEgress(map[string]cp.Upstream{"slow": u}, nil, nil)
+	e := cp.NewEgress(map[string]cp.Proxy{"slow": u}, nil, nil)
 	push := pkt(zero+" "+oid+" refs/heads/x") + "0000"
 	code, body := call(t, e, "slow", http.MethodPost, "/git-receive-pack", push, map[string]string{"Authorization": "Bearer sandbox"})
 	require.Equal(t, http.StatusOK, code, body)
@@ -201,7 +201,7 @@ if (git.pushRefs(req).length !== 1) refuse("refs");`, map[string]cp.ScriptFunc{"
 
 func TestScriptHeaderCase(t *testing.T) {
 	base, got := upstream(t)
-	e := cp.NewEgress(map[string]cp.Upstream{
+	e := cp.NewEgress(map[string]cp.Proxy{
 		"h": scriptProxyAt(t, "h", `
 req.headers["X-GitHub-Api-Version"] = "2022-11-28";
 delete req.headers["accept-encoding"];
@@ -220,7 +220,7 @@ req.headers["ANTHROPIC-BETA"] = req.headers["anthropic-beta"] + ",oauth";
 
 func TestScriptRepeatedQuery(t *testing.T) {
 	base, got := upstream(t)
-	e := cp.NewEgress(map[string]cp.Upstream{"q": scriptProxyAt(t, "q", `req.query.service;`, nil, base)}, nil, nil)
+	e := cp.NewEgress(map[string]cp.Proxy{"q": scriptProxyAt(t, "q", `req.query.service;`, nil, base)}, nil, nil)
 	code, body := call(t, e, "q", http.MethodGet, "/x?service=a&service=b", "", nil)
 	require.Equal(t, http.StatusForbidden, code)
 	require.Contains(t, body, "repeated")
