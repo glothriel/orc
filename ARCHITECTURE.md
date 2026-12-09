@@ -504,7 +504,7 @@ to the CP, which runs the proxy's `prepare` script and adds its own credentials.
 sandbox ── 127.0.0.1:port ──▶ driver (vsock / loopback) ──▶ edge gateway
                                          sandbox token checked, dropped
 edge ── gRPC EgressService.Forward (edge bearer token) ──▶ CP egress
-CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, github.com, ...
+CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, github.com, ...
 ```
 
 - **Drivers** (`core.SandboxDriver`) are interchangeable: `host` (a
@@ -513,8 +513,8 @@ CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, gi
   runner container; the host reaches it only over vsock, `orc-sandboxd`
   inside forwards the proxy ports and runs commands). A driver moves
   connections and runs commands; it knows nothing of HTTP or tokens.
-- **Proxies are a decorator.** `edge.ServiceDriver`
-  (`core.ServiceSandboxes`) wraps any driver: the sandboxes it creates
+- **Gateways are a decorator.** `edge.GatewayDriver`
+  (`core.GatewaySandboxes`) wraps any driver: the sandboxes it creates
   serve the proxies of `sandbox.proxies` (tunnelled to the CP) and the edge's own
   tool server (`orc`: the MCP server of the result collector, not a proxy), one gateway server per
   proxy; they are `core.Sandbox` like any other, and nothing reaches
@@ -560,7 +560,7 @@ CP: script upstream per proxy (orc.yaml proxies) ──▶ api.anthropic.com, gi
 - **Access travels with each request.** A grant's access (its job and
   the branches it may push to) goes with every egress request through
   the tunnel; the edge vouches for it, sandbox tokens never reach the CP.
-- **Proxies** (`cp.ScriptUpstream`, a `cp.Upstream`): a `proxies.<name>` entry has
+- **Proxies** (`cp.ScriptProxy`, a `cp.Proxy`): a `proxies.<name>` entry has
   a `url` and a `prepare` script, compiled at start (`internal/script`, goja) into
   one runtime per proxy behind a mutex. For each request the script sees `req`
   (method, path, query, headers; path and headers settable, no body), the
