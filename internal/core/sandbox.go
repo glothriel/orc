@@ -37,10 +37,24 @@ type Sleeper interface {
 	Wake(ctx context.Context) error
 }
 
+// ImageSwitcher is a sandbox that boots on a named image and can change it.
+// Not every sandbox is one (the host driver's is not).
+type ImageSwitcher interface {
+	// Image returns the name of the sandbox's current image.
+	Image() string
+	// SwitchImage stops the sandbox without a snapshot, drops a snapshot and
+	// records the image; the sandbox sleeps until Wake, which boots it cold
+	// on the new image. Files in the home and Docker data survive.
+	SwitchImage(ctx context.Context, image string) error
+}
+
 // SandboxSpec describes a sandbox to create.
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the edge; letters, digits, -).
 	ID string
+	// Image names the image the sandbox boots on ("" is "default"); drivers
+	// without images ignore it. Attach uses the image the sandbox recorded.
+	Image string
 	// Gateways are the names of the gateways (proxies and the tool server) reachable inside the
 	// sandbox, each at its own address (see Sandbox.Listen).
 	Gateways []string

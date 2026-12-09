@@ -10,6 +10,18 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null
 
 mount -o ro /dev/vda /ro || fail "cannot mount /dev/vda"
 mount /dev/vdb /data || fail "cannot mount /dev/vdb"
+# An image change makes the old overlay layer meaningless: clear it, keep
+# /data/home and /data/docker. A missing marker is the default image.
+image=default
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in orc.image=*) image="${arg#orc.image=}" ;; esac
+done
+old=default
+[ -f /data/image ] && read -r old < /data/image
+if [ "$old" != "$image" ]; then
+  rm -rf /data/upper /data/work
+fi
+echo "$image" > /data/image
 mkdir -p /data/upper /data/work /data/docker
 # The home is seeded only when /data/home is new: a later boot must neither
 # overwrite the user's changes nor chown a large tree again.
