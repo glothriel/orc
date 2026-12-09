@@ -34,6 +34,7 @@ type ManifestParser func(src []byte) (core.RepoManifest, error)
 type Git struct {
 	sandboxes core.WorkflowRunSandboxes
 	gitURL    string
+	gitProxy  string
 	identity  Identity
 	parse     ManifestParser
 	mu        sync.Mutex
@@ -49,9 +50,10 @@ type Identity struct{ Name, Email string }
 
 // New returns a workspace manager in the workflow runs' sandboxes; gitURL is
 // a template with {repo} (e.g. https://github.com/{repo}.git, which the
-// sandbox's git gateway carries to the control plane).
-func New(sandboxes core.WorkflowRunSandboxes, gitURL string, identity Identity, parse ManifestParser) *Git {
-	return &Git{sandboxes: sandboxes, gitURL: gitURL, identity: identity, parse: parse,
+// sandbox's git gateway carries to the control plane); gitProxy is the name of
+// the git host proxy the commands are granted.
+func New(sandboxes core.WorkflowRunSandboxes, gitURL, gitProxy string, identity Identity, parse ManifestParser) *Git {
+	return &Git{sandboxes: sandboxes, gitURL: gitURL, gitProxy: gitProxy, identity: identity, parse: parse,
 		locks: map[string]chan struct{}{}, repoMu: map[string]*sync.Mutex{}, roots: map[string]string{}}
 }
 
@@ -71,7 +73,7 @@ type inst struct {
 // open returns the workflow run's workspace; call done at the end of the
 // call.
 func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string) (*inst, func(), error) {
-	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{Egress: map[string]map[string]any{core.GitProxy: {}}})
+	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{Egress: map[string]map[string]any{g.gitProxy: {}}})
 	if err != nil {
 		return nil, nil, fmt.Errorf("workspace: %w", err)
 	}

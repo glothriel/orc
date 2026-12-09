@@ -95,10 +95,6 @@ type SandboxExec struct {
 // (submit_result, send_to_workflow).
 const ToolServer = "orc"
 
-// GitProxy is the name of the git proxy, the gateway through which git
-// reaches the repositories' hosts.
-const GitProxy = "git"
-
 // GatewaySandboxes creates sandboxes with the egress gateways and the tool server:
 // the egress gateways (tunnelled to the control plane) and the tool server
 // (core.ToolServer). Commands reach them only with a grant's token.
