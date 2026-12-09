@@ -71,20 +71,24 @@ func validateAction(c *cli.Context) error {
 	eventTypes := offlineEventTypes(newPluginRegistry(), nil)
 	manifestsName := "manifests"
 	var files func() (nodes.RepoFiles, error)
+	var checks dsl.Checks
 	if path := c.String("config"); path != "" {
 		cfg, err := loadCPConfig(path)
 		if err != nil {
 			return err
 		}
+		var edgeCfg *edgeConfig
 		if ep := c.String("edge"); ep != "" {
-			edgeCfg, err := loadEdgeConfig(ep)
+			ec, err := loadEdgeConfig(ep)
 			if err != nil {
 				return err
 			}
-			if err := checkEdgeProxies(cfg, edgeCfg); err != nil {
+			if err := checkEdgeProxies(cfg, ec); err != nil {
 				return fmt.Errorf("validate: %w", err)
 			}
+			edgeCfg = &ec
 		}
+		checks = egressChecks(cfg, edgeCfg)
 		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel
 		}
@@ -104,7 +108,7 @@ func validateAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	loader := dsl.NewLoader(types, expr.New(0)).WithUnknownTypeHint(hint).WithEventTypes(eventTypes)
+	loader := dsl.NewLoader(types, expr.New(0)).WithUnknownTypeHint(hint).WithEventTypes(eventTypes).WithChecks(checks)
 	var defs []core.Workflow
 	var probs []core.Problem
 	if info.IsDir() {

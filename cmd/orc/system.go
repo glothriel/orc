@@ -143,7 +143,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	s.types, s.linkers, s.ui = types, ints.linkers, pluginUI(ints.built)
 	s.describers = ints.describers
 	hint := unknownTypeHint(newPluginRegistry(), cpCfg.Plugins)
-	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, builtEventTypes(ints.built), eval, db.Workflows())
+	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, builtEventTypes(ints.built), egressChecks(cpCfg, nil), eval, db.Workflows())
 	if err != nil {
 		return nil, err
 	}
@@ -259,8 +259,8 @@ func (s *system) close() {
 
 // loadWorkflows validates the workflows directory and stores every
 // workflow.
-func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], hint func(string) string, eventTypes []string, eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
-	defs, probs, err := dsl.NewLoader(types, eval).WithUnknownTypeHint(hint).WithEventTypes(eventTypes).LoadDir(dir)
+func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], hint func(string) string, eventTypes []string, checks dsl.Checks, eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
+	defs, probs, err := dsl.NewLoader(types, eval).WithUnknownTypeHint(hint).WithEventTypes(eventTypes).WithChecks(checks).LoadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("workflows: %w", err)
 	}
