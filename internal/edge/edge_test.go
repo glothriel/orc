@@ -337,7 +337,7 @@ func testLeaseAndSandboxEvent(t *testing.T, tr transport) {
 	e := newEnv(t, tr)
 	sbs := mocks.NewMockWorkflowRunSandboxes(gomock.NewController(t))
 	ended := make(chan struct{})
-	sbs.EXPECT().BeginJob(gomock.Any(), "i").DoAndReturn(func(ctx context.Context, _ string) (context.Context, func()) {
+	sbs.EXPECT().BeginJob(gomock.Any(), "i", gomock.Any()).DoAndReturn(func(ctx context.Context, _, _ string) (context.Context, func()) {
 		return ctx, func() { close(ended) }
 	})
 	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).

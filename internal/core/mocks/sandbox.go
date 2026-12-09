@@ -421,18 +421,18 @@ func (m *MockWorkflowRunSandboxes) EXPECT() *MockWorkflowRunSandboxesMockRecorde
 }
 
 // BeginJob mocks base method.
-func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID string) (context.Context, func()) {
+func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string) (context.Context, func()) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BeginJob", ctx, sandboxRunID)
+	ret := m.ctrl.Call(m, "BeginJob", ctx, sandboxRunID, image)
 	ret0, _ := ret[0].(context.Context)
 	ret1, _ := ret[1].(func())
 	return ret0, ret1
 }
 
 // BeginJob indicates an expected call of BeginJob.
-func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID, image any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, sandboxRunID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, sandboxRunID, image)
 }
 
 // Exec mocks base method.

@@ -131,7 +131,25 @@ type WorkflowRunSandboxes interface {
 	// with it takes (waking the sandbox, waiting for a slot when the edge
 	// runs too many), and the sandbox stays awake until end is called.
 	// A sandbox sleeps only some time after its last lease ended.
-	BeginJob(ctx context.Context, sandboxRunID string) (jobCtx context.Context, end func())
+	// image is the image the job needs: a job whose image differs from the
+	// sandbox's waits until no lease is held, switches the sandbox and runs;
+	// "" keeps the current image, and so does a ctx marked SharedSandbox,
+	// which fails instead when the image differs.
+	BeginJob(ctx context.Context, sandboxRunID, image string) (jobCtx context.Context, end func())
+}
+
+type sharedImageKey struct{}
+
+// WithSharedSandboxImage marks the jobs begun with ctx as sharing the sandbox
+// of a parent workflow run: they never switch its image.
+func WithSharedSandboxImage(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sharedImageKey{}, true)
+}
+
+// SharedSandboxImage reports whether ctx was marked by WithSharedSandboxImage.
+func SharedSandboxImage(ctx context.Context) bool {
+	v, _ := ctx.Value(sharedImageKey{}).(bool)
+	return v
 }
 
 // SandboxStateWaiting and SandboxStateWaking are the states a job's sandbox

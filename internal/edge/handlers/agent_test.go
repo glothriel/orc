@@ -208,7 +208,7 @@ func (f *fakeSandbox) Destroy(context.Context) error {
 	return nil
 }
 
-func (f *fakeSandboxes) BeginJob(ctx context.Context, _ string) (context.Context, func()) {
+func (f *fakeSandboxes) BeginJob(ctx context.Context, _, _ string) (context.Context, func()) {
 	return ctx, func() {}
 }
 
