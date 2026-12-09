@@ -8,7 +8,7 @@ const get = (path: string, search = '', sc = none) => route('GET', path, search,
 test('the list has a workflow run of every attention state, two levels of children', () => {
   const r = get('/api/workflow-runs', '?tree=1')
   assert.notEqual(r, 'pending')
-  const list = (r as { body: { attention: { state: string }; children?: unknown[] }[] }).body
+  const list = (r as { body: { items: { attention: { state: string }; children?: unknown[] }[] } }).body.items
   const states = new Set(list.map((x) => x.attention.state))
   for (const s of ['working', 'waiting', 'blocked', 'failed', 'done']) assert.ok(states.has(s), s)
   const root = list[0] as { children: { children: unknown[] }[] }
@@ -17,10 +17,27 @@ test('the list has a workflow run of every attention state, two levels of childr
 
 test('scenarios of the list', () => {
   assert.equal(get('/api/workflow-runs', '?tree=1', parseScenarios('loading')), 'pending')
-  assert.deepEqual(get('/api/workflow-runs', '', parseScenarios('empty')), { status: 200, body: [] })
+  assert.deepEqual(get('/api/workflow-runs', '', parseScenarios('empty')), { status: 200, body: { items: [], total: 0 } })
   const e = get('/api/workflow-runs', '', parseScenarios('error'))
   assert.equal((e as { status: number }).status, 500)
   assert.equal(parseScenarios('empty, bogus,error').size, 2)
+})
+
+test('the list is paged: more than one page of roots, size and page, bad values, shrink', () => {
+  type Page = { items: { id: string }[]; total: number }
+  const page = (search: string, sc = none) => (get('/api/workflow-runs', search, sc) as { body: Page }).body
+  const first = page('?tree=1')
+  assert.equal(first.items.length, 15)
+  assert.ok(first.total > 30)
+  assert.equal(page('?tree=1&page=2').items.length, 15)
+  assert.equal(page('?tree=1&size=100').items.length, first.total)
+  assert.deepEqual(page(`?tree=1&page=${first.total}`).items, [])
+  for (const bad of ['page=0', 'page=x', 'size=0', 'size=101']) {
+    assert.equal((get('/api/workflow-runs', `?${bad}`) as { status: number }).status, 400, bad)
+  }
+  const shrink = parseScenarios('shrink')
+  assert.equal(page('?page=2', shrink).total, first.total)
+  assert.deepEqual(page('?page=3', shrink), { items: [], total: 20 })
 })
 
 test('nochats empties the chats and the chat targets', () => {
@@ -54,7 +71,7 @@ test('a chat, a message and a missing chat', () => {
 
 test('subject links: github, jira, slack, none, extra output links and a child with its own icon', () => {
   type R = { id: string; subject_link?: { system: string }; links?: unknown[]; children?: R[] }
-  const list = (get('/api/workflow-runs', '?tree=1') as { body: R[] }).body
+  const list = (get('/api/workflow-runs', '?tree=1') as { body: { items: R[] } }).body.items
   const systems = new Set(list.map((x) => x.subject_link?.system))
   for (const s of ['github', 'jira', 'slack', undefined]) assert.ok(systems.has(s), String(s))
   const done = list.find((x) => x.id === 'wr-done')!
