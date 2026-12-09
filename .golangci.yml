@@ -107,6 +107,7 @@ linters:
             - "**/internal/sys/**/*.go"
             - "!$test"
             - "!**/internal/integrations/*/plugin.go"
+            - "!**/internal/integrations/*/proxy.go"
             - "!**/internal/integrations/*/edge.go"
           allow:
             # code generated from proto/ for the gRPC transport (its own package)
@@ -146,11 +147,13 @@ linters:
               desc: contract batteries are for tests only
         plugin-files:
           # integrations/*/plugin.go is the plugin: it builds node types
-          # (nodes) and implements plugin.Plugin (plugin, cp); other
+          # (nodes) and implements plugin.Plugin (plugin, cp);
+          # integrations/*/proxy.go is the proxy it contributes (cp); other
           # implementations stay off limits.
           list-mode: lax
           files:
             - "**/internal/integrations/*/plugin.go"
+            - "**/internal/integrations/*/proxy.go"
           deny:
             - pkg: orc/internal/engine
               desc: a plugin does not depend on the engine
