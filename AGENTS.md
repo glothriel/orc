@@ -98,6 +98,10 @@ GitHub workflow run.
   durably, watches GitHub and Jira, and serves the API and UI. Not an edge.
 - **sandbox**: an isolated environment (a Firecracker microVM or similar) in
   which the commands and agents of a job run. Not a workspace.
+- **image**: the named root filesystem a sandbox boots from, chosen by
+  `sandbox.image` and defined by the edge's `sandbox.firecracker.images`
+  (`default` is `sandbox.firecracker.rootfs`). Not a docker image, not an
+  artifact and not the runner.
 - **sandbox owner**: the workflow run whose ID names a sandbox
   (`SandboxRunID`, `SandboxOwner()`): the run itself, or for a child with
   `sandbox: parent` the owner of its parent. Not the parent in general.
