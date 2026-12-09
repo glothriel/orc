@@ -43,6 +43,8 @@ message RequestHead {
   // and the branches it may push to (none: git read only).
   string job = 7;
   repeated PushRef push = 8;
+  // The gateways the access may use (the CP does not enforce it).
+  repeated string gateways = 9;
 }
 
 message PushRef {

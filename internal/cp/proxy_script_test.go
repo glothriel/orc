@@ -226,3 +226,17 @@ func TestScriptRepeatedQuery(t *testing.T) {
 	require.Contains(t, body, "repeated")
 	require.Empty(t, got)
 }
+
+func TestScriptSeesGateways(t *testing.T) {
+	base, _ := upstream(t)
+	body := `if (!access.gateways.includes("orc")) refuse("no orc gateway: " + access.gateways.join(","));`
+	e := cp.NewEgress(map[string]cp.Proxy{"p": scriptProxyAt(t, "p", body, nil, base)}, nil, nil)
+
+	code, _ := callAs(t, e, core.SandboxAccess{Gateways: []string{"git", "orc"}}, "p", http.MethodGet, "/x", "", nil)
+	require.Equal(t, http.StatusOK, code)
+	code, msg := callAs(t, e, core.SandboxAccess{Gateways: []string{"git"}}, "p", http.MethodGet, "/x", "", nil)
+	require.Equal(t, http.StatusForbidden, code)
+	require.Contains(t, msg, "no orc gateway: git")
+	code, _ = call(t, e, "p", http.MethodGet, "/x", "", nil)
+	require.Equal(t, http.StatusForbidden, code, "an empty list is an empty array")
+}
