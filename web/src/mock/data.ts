@@ -82,6 +82,7 @@ const fixtures: Fixture[] = [
   {
     run: run('wr-working', 'glothriel/orc#101', 'running', { state: 'working', reason: 'agent develop#1 is running', node: 'develop', since: ago(6) }, {
       links: [{ label: 'glothriel/orc#101', url: 'https://github.com/glothriel/orc/issues/101', system: 'github', kind: 'issue' }],
+      subject_link: { label: 'glothriel/orc#101', url: 'https://github.com/glothriel/orc/issues/101', system: 'github', kind: 'issue' },
     }),
     state: st('develop'),
     node_runs: [

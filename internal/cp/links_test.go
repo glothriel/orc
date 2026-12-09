@@ -42,6 +42,7 @@ func TestAPILinks(t *testing.T) {
 	}
 	mk("d/1", "github:org/repo#7")
 	mk("d/2", "ABC-1")
+	require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: "d/3", ParentID: "d/1", WorkflowName: "d", WorkflowHash: "h", Subject: "github:org/repo#8", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0}))
 	run := func(node string, out map[string]any) {
 		require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "d/1", NodeID: node, Number: 1, Status: core.NodeRunDone, Output: out, StartedAt: t0.Add(time.Second)}))
 	}
@@ -67,11 +68,27 @@ func TestAPILinks(t *testing.T) {
 
 	var list []cp.WorkflowRunView
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs", &list))
+	subjectLink := core.Link{Label: "org/repo#7", URL: "https://github.com/org/repo/issues/7", System: "github", Kind: core.LinkKindIssue}
+	require.Equal(t, &subjectLink, d.WorkflowRun.SubjectLink)
 	for _, v := range list {
 		if v.ID == "d/2" {
 			require.Empty(t, v.Links, "unknown subject")
+			require.Nil(t, v.SubjectLink, "unknown subject")
 		} else {
 			require.Len(t, v.Links, 1)
+			require.Equal(t, &subjectLink, v.SubjectLink)
 		}
+	}
+
+	var tree []cp.WorkflowRunView
+	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs?tree=1", &tree))
+	for _, v := range tree {
+		if v.ID != "d/1" {
+			continue
+		}
+		require.Equal(t, &subjectLink, v.SubjectLink, "parent keeps its own subject link")
+		require.Len(t, v.Children, 1)
+		require.Equal(t, "org/repo#8", v.Children[0].SubjectLink.Label)
+		require.Greater(t, len(v.Links), 1, "output and child links stay in links")
 	}
 }
