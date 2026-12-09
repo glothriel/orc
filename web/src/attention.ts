@@ -1,36 +1,12 @@
 // Client-side helpers for the derived attention of a workflow run.
 import type { Attention, AttentionState, Failure, WorkflowRun, WorkflowRunDetail, MapItem, NodeRun } from './api'
 
-export type AttentionFilter = 'all' | 'needs' | 'blocked' | 'waiting' | 'working' | 'done' | 'failed'
-
-export const attentionFilters: { value: AttentionFilter; label: string }[] = [
-  { value: 'all', label: 'all' },
-  { value: 'needs', label: 'needs you' },
-  { value: 'blocked', label: 'blocked' },
-  { value: 'waiting', label: 'waiting' },
-  { value: 'working', label: 'working' },
-  { value: 'done', label: 'done' },
-  { value: 'failed', label: 'failed' },
-]
-
 // attentionOf is the workflow run's attention, or one made from its status when
 // the CP sent none (a workflow run without state yet).
 export function attentionOf(i: WorkflowRun): Attention {
   if (i.attention) return i.attention
   const state: AttentionState = i.status === 'running' ? 'working' : i.status === 'failed' ? 'failed' : 'done'
   return { state, reason: i.status === 'failed' ? i.error : undefined, since: i.updated_at }
-}
-
-export function matchesFilter(i: WorkflowRun, f: AttentionFilter): boolean {
-  const s = attentionOf(i).state
-  switch (f) {
-    case 'all':
-      return true
-    case 'needs':
-      return s === 'blocked' || s === 'waiting'
-    default:
-      return s === f
-  }
 }
 
 // itemState is the badge of a map item: its child's attention while it

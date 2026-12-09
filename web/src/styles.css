@@ -325,19 +325,6 @@ button {
   margin: 10px 0;
 }
 
-.chip {
-  padding: 3px 10px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--bg);
-  color: var(--fg);
-}
-
-.chip.on {
-  background: var(--fg);
-  color: var(--bg);
-}
-
 tr.row-link {
   cursor: pointer;
 }
@@ -1063,3 +1050,19 @@ tr.needs-you .subject { font-weight: 700; }
 .step-error { color: var(--failed); font-size: 12px; font-weight: 600; }
 .step-wait { color: var(--waiting); font-size: 12px; }
 .item-ico { color: var(--muted); }
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.pager button.on {
+  font-weight: 600;
+  background: var(--accent, #2563eb);
+  color: #fff;
+}
+.pager-total {
+  margin-left: auto;
+}

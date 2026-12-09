@@ -34,10 +34,10 @@ func TestAPITitle(t *testing.T) {
 	mk("gone", "missing", nil)
 	want := map[string]string{"titled": "T1: Link icons", "broken": "", "plain": "", "gone": ""}
 
-	var list []cp.WorkflowRunView
+	var list cp.WorkflowRunList
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs", &list))
 	got := map[string]string{}
-	for _, v := range list {
+	for _, v := range list.Items {
 		got[v.ID] = v.Title
 	}
 	require.Equal(t, want, got)

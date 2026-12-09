@@ -242,22 +242,22 @@ func TestAPIListWorkflowRuns(t *testing.T) {
 		{"none", "?status=success", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var list []cp.WorkflowRunView
+			var list cp.WorkflowRunList
 			require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs"+tc.query, &list))
 			ids := []string{}
-			for _, i := range list {
+			for _, i := range list.Items {
 				ids = append(ids, i.ID)
 			}
 			require.Equal(t, tc.ids, ids)
 		})
 	}
-	var list []cp.WorkflowRunView
+	var list cp.WorkflowRunList
 	f.get(t, "/api/workflow-runs?status=running", &list)
-	require.Equal(t, cp.AttentionWorking, list[0].Attention.State)
-	require.Equal(t, "fan", list[0].Attention.Node)
-	require.Equal(t, t0.Add(2*time.Second), list[0].Attention.Since, "since the current node run started")
-	require.Equal(t, "ABC-1", list[0].Subject)
-	require.Equal(t, "running", list[0].Status)
+	require.Equal(t, cp.AttentionWorking, list.Items[0].Attention.State)
+	require.Equal(t, "fan", list.Items[0].Attention.Node)
+	require.Equal(t, t0.Add(2*time.Second), list.Items[0].Attention.Since, "since the current node run started")
+	require.Equal(t, "ABC-1", list.Items[0].Subject)
+	require.Equal(t, "running", list.Items[0].Status)
 }
 
 func TestAPIGetWorkflowRun(t *testing.T) {
@@ -747,12 +747,12 @@ func TestAPIAttention(t *testing.T) {
 	require.NoError(t, f.maps.Upsert(context.Background(), core.MapExpansion{WorkflowRunID: "r/1", NodeID: "fan", Run: "kid", Items: []core.MapItem{
 		{Key: "w", ChildID: "r/1/fan/w", Status: core.MapItemRunning}, {Key: "x", ChildID: "r/1/fan/x", Status: core.MapItemRunning},
 		{Key: "y", ChildID: "r/1/fan/y", Status: core.MapItemDone}}}))
-	var list []cp.WorkflowRunView
+	var list cp.WorkflowRunList
 	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs", &list))
-	require.Len(t, list, 1, "roots only")
-	require.Equal(t, cp.AttentionWaiting, list[0].Attention.State)
-	require.Equal(t, []string{"github.pr_merged"}, list[0].Attention.WaitingFor)
-	require.Equal(t, "r/1/fan/x", list[0].Attention.Path[0].WorkflowRun)
+	require.Len(t, list.Items, 1, "roots only")
+	require.Equal(t, cp.AttentionWaiting, list.Items[0].Attention.State)
+	require.Equal(t, []string{"github.pr_merged"}, list.Items[0].Attention.WaitingFor)
+	require.Equal(t, "r/1/fan/x", list.Items[0].Attention.Path[0].WorkflowRun)
 }
 
 // TestAPIAttentionEnded: ended workflow runs take their attention from the
@@ -760,11 +760,11 @@ func TestAPIAttention(t *testing.T) {
 func TestAPIAttentionEnded(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	f.seed(t)
-	var list []cp.WorkflowRunView
+	var list cp.WorkflowRunList
 	f.get(t, "/api/workflow-runs?status=failed", &list)
-	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "boom", Since: t0.Add(2 * time.Minute)}, list[0].Attention)
+	require.Equal(t, &cp.AttentionView{State: cp.AttentionFailed, Reason: "boom", Since: t0.Add(2 * time.Minute)}, list.Items[0].Attention)
 	f.get(t, "/api/workflow-runs?parent=demo%2F1", &list)
-	require.Equal(t, cp.AttentionDone, list[0].Attention.State)
+	require.Equal(t, cp.AttentionDone, list.Items[0].Attention.State)
 }
 
 // TestAPIAttentionFailed: a failed workflow run says why from its last failed
@@ -854,10 +854,10 @@ func TestAPIArchive(t *testing.T) {
 		return rr.Code
 	}
 	ids := func(query string) []string {
-		var list []cp.WorkflowRunView
+		var list cp.WorkflowRunList
 		require.Equal(t, http.StatusOK, call(api, http.MethodGet, "/api/workflow-runs"+query, &list))
 		out := []string{}
-		for _, i := range list {
+		for _, i := range list.Items {
 			out = append(out, i.ID)
 		}
 		return out
@@ -958,4 +958,38 @@ func TestPluginUI(t *testing.T) {
 	require.JSONEq(t, `{"version":1,"links":[]}`, rr.Body.String())
 
 	require.Equal(t, 401, get(cp.NewAPI(cp.APIDeps{}, cfg), false).Code)
+}
+
+// TestAPIListPaging: page and size select roots, total counts all of them,
+// ?parent= is not paged and bad values give 400.
+func TestAPIListPaging(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	ids := func(l cp.WorkflowRunList) []string {
+		out := []string{}
+		for _, v := range l.Items {
+			out = append(out, v.ID)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		query string
+		ids   []string
+		total int
+	}{
+		{"?size=1", []string{"other/2"}, 2},
+		{"?size=1&page=2", []string{"demo/1"}, 2},
+		{"?size=1&page=3", []string{}, 2},
+		{"?page=1&size=100", []string{"other/2", "demo/1"}, 2},
+		{"?archived=1", []string{}, 0},
+		{"?parent=demo/1&page=5&size=1", []string{"demo/1/fan/T1"}, 1},
+	} {
+		var l cp.WorkflowRunList
+		require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs"+tc.query, &l), tc.query)
+		require.Equal(t, tc.ids, ids(l), tc.query)
+		require.Equal(t, tc.total, l.Total, tc.query)
+	}
+	for _, q := range []string{"?page=0", "?page=x", "?size=0", "?size=101", "?size=-1", "?page="} {
+		require.Equal(t, http.StatusBadRequest, f.get(t, "/api/workflow-runs"+q, nil), q)
+	}
 }
