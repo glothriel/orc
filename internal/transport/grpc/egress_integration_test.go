@@ -97,7 +97,9 @@ func TestEgressRoundTrip(t *testing.T) {
 	require.Equal(t, "/org/repo.git/git-upload-pack", resp.Header.Get("X-Path"))
 	require.Equal(t, "x=1&y=2", resp.Header.Get("X-Query"))
 	require.Equal(t, []string{"a", "b"}, resp.Header["X-Multi"])
-	require.Equal(t, fmt.Sprint(access), resp.Header.Get("X-Access"), "the access reaches the CP")
+	// the CP sees the job, the pushes, the repos and the called proxy's settings only
+	seen := core.SandboxAccess{Job: access.Job, Push: access.Push, Egress: map[string]map[string]any{"git": access.Egress["git"]}, Repos: access.Repos}
+	require.Equal(t, fmt.Sprint(seen), resp.Header.Get("X-Access"), "the access reaches the CP")
 	require.True(t, bytes.Equal(big, got), "the body survives both ways")
 
 	// no body
