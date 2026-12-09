@@ -1,7 +1,7 @@
 //go:build linux
 
 // Command orc-sandboxd runs inside a Firecracker sandbox (started by the
-// sandbox's init): it forwards the services to the host over vsock and runs
+// sandbox's init): it forwards the gateways to the host over vsock and runs
 // the host's commands. See internal/sandbox/firecracker.
 package main
 

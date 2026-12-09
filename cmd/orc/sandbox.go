@@ -310,7 +310,7 @@ func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.Eg
 		return 0, fmt.Errorf("sandbox id: %w", err)
 	}
 	id := "run-" + hex.EncodeToString(b)
-	sb, err := edge.ServiceDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
+	sb, err := edge.GatewayDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
 	if err != nil {
 		return 0, err
 	}

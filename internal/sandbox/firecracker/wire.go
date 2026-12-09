@@ -1,7 +1,7 @@
 // Package firecracker is the sandbox driver on Firecracker microVMs: a
 // VM per sandbox, booted from a root filesystem with dockerd, wrapped in
 // a container of its own (its network namespace, /dev/kvm), and reached
-// over vsock only. Inside, orc-sandboxd (ServeSandboxd) forwards each service's
+// over vsock only. Inside, orc-sandboxd (ServeSandboxd) forwards each gateway's
 // 127.0.0.1 port to the host over vsock and runs the host's commands.
 package firecracker
 
@@ -22,9 +22,9 @@ const (
 	execPort = 1000
 	// hostCID is the vsock address of the host as seen by the sandbox.
 	hostCID = 2
-	// firstServicePort is the sandbox TCP port (and host vsock port) of the
-	// first service; the next ones follow.
-	firstServicePort = 10001
+	// firstGatewayPort is the sandbox TCP port (and host vsock port) of the
+	// first gateway; the next ones follow.
+	firstGatewayPort = 10001
 	// maxFrame bounds one frame's payload.
 	maxFrame = 1 << 20
 )
@@ -76,7 +76,7 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 }
 
 // bootParams are the kernel command line parameters the driver passes to
-// orc-sandboxd: the service ports to forward, and the time.
+// orc-sandboxd: the gateway ports to forward, and the time.
 const (
 	paramForward = "orc.forward"
 	paramNow     = "orc.now"

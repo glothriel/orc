@@ -26,7 +26,7 @@ func TestHostSandbox(t *testing.T) {
 	_, err := host.Driver{Root: root}.Create(ctx, core.SandboxSpec{ID: "../x"})
 	require.Error(t, err)
 
-	sb, err := host.Driver{Root: root}.Create(ctx, core.SandboxSpec{ID: "sb1", Services: []string{"git"}})
+	sb, err := host.Driver{Root: root}.Create(ctx, core.SandboxSpec{ID: "sb1", Gateways: []string{"git"}})
 	require.NoError(t, err)
 	dir := filepath.Join(root, "sb1")
 	require.DirExists(t, dir)

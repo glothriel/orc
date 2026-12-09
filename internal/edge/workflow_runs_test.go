@@ -22,7 +22,7 @@ type countingSandboxes struct {
 }
 
 type countedSandbox struct {
-	core.ServiceSandbox
+	core.GatewaySandbox
 	destroyed int
 	granted   []core.SandboxAccess
 	revoked   []string
@@ -53,11 +53,11 @@ func (c *countedSandbox) Destroy(context.Context) error {
 	return nil
 }
 
-func (c *countingSandboxes) Attach(context.Context, core.SandboxSpec) (core.ServiceSandbox, error) {
+func (c *countingSandboxes) Attach(context.Context, core.SandboxSpec) (core.GatewaySandbox, error) {
 	return nil, core.ErrSandboxGone
 }
 
-func (c *countingSandboxes) Create(_ context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+func (c *countingSandboxes) Create(_ context.Context, spec core.SandboxSpec) (core.GatewaySandbox, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.created = append(c.created, spec.ID)
@@ -73,7 +73,7 @@ func TestWorkflowRunSandboxes(t *testing.T) {
 
 	// the workflow run's jobs share one sandbox, also when they start at once
 	var wg sync.WaitGroup
-	got := make([]core.ServiceSandbox, 8)
+	got := make([]core.GatewaySandbox, 8)
 	for i := range got {
 		wg.Go(func() {
 			sb, err := is.Sandbox(ctx, "demo/1")
@@ -154,7 +154,7 @@ type sleepySandboxes struct {
 }
 
 type sleepySandbox struct {
-	core.ServiceSandbox
+	core.GatewaySandbox
 	mu        sync.Mutex
 	asleep    bool
 	sleeps    int
@@ -197,9 +197,9 @@ func (s *sleepySandbox) state() (asleep bool, sleeps, wakes int) {
 }
 
 // plainSandbox cannot sleep.
-type plainSandbox struct{ core.ServiceSandbox }
+type plainSandbox struct{ core.GatewaySandbox }
 
-func (d *sleepySandboxes) Create(_ context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+func (d *sleepySandboxes) Create(_ context.Context, spec core.SandboxSpec) (core.GatewaySandbox, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.created = append(d.created, spec.ID)
@@ -214,7 +214,7 @@ func (d *sleepySandboxes) Create(_ context.Context, spec core.SandboxSpec) (core
 	return sb, nil
 }
 
-func (d *sleepySandboxes) Attach(_ context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error) {
+func (d *sleepySandboxes) Attach(_ context.Context, spec core.SandboxSpec) (core.GatewaySandbox, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	sb, ok := d.kept[spec.ID]

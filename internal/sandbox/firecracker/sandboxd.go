@@ -67,7 +67,7 @@ func lookupExecUser(uid int) (*execUser, error) {
 }
 
 // ServeSandboxd is orc-sandboxd, run by the sandbox's init once dockerd is up:
-// it forwards the services of the kernel command line and runs the
+// it forwards the gateways of the kernel command line and runs the
 // host's commands until ctx is done.
 func ServeSandboxd(ctx context.Context, cmdline string, logger *slog.Logger) error {
 	eu, err := lookupExecUser(sandboxUID)

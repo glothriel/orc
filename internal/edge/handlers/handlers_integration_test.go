@@ -106,7 +106,7 @@ func newFixtureAs(t *testing.T, id workspace.Identity) *fixture {
 	// the workflow runs' sandboxes on the host driver: their files are on the
 	// host, where the test looks at them
 	root := filepath.Join(t.TempDir(), "root")
-	sbs := edge.NewWorkflowRunSandboxes(edge.ServiceDriver{Driver: host.Driver{Root: root}}, edge.PoolConfig{})
+	sbs := edge.NewWorkflowRunSandboxes(edge.GatewayDriver{Driver: host.Driver{Root: root}}, edge.PoolConfig{})
 	return &fixture{ctx: context.Background(), remotes: remotes, root: root, sbs: sbs, sink: sink,
 		ws: workspace.New(sbs, "file://"+remotes+"/{repo}.git", id, dsl.ParseManifest)}
 }

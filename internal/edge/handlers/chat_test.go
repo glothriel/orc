@@ -155,7 +155,7 @@ func TestChatHandler(t *testing.T) {
 // chat's sandbox sleeps.
 type wakingSandboxes struct{ *fakeSandboxes }
 
-func (w wakingSandboxes) Sandbox(ctx context.Context, id string) (core.ServiceSandbox, error) {
+func (w wakingSandboxes) Sandbox(ctx context.Context, id string) (core.GatewaySandbox, error) {
 	core.SandboxState(ctx, core.SandboxStateWaking, "")
 	return w.fakeSandboxes.Sandbox(ctx, id)
 }

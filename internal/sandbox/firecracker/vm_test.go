@@ -33,7 +33,7 @@ func TestVM(t *testing.T) {
 	root := t.TempDir()
 	d := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: root})
 	start := time.Now()
-	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmtest", Services: []string{"echo"}})
+	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmtest", Gateways: []string{"echo"}})
 	require.NoError(t, err)
 	t.Logf("booted in %s", time.Since(start))
 	// Real bytes on the host per sandbox: on master this is the template copy,
@@ -51,7 +51,7 @@ func TestVM(t *testing.T) {
 	t.Logf("sandbox dir allocated %d MiB", alloc>>20)
 	defer func() { require.NoError(t, sb.Destroy(context.Background())) }()
 
-	// a service: an HTTP server on the host side, reached from inside
+	// a gateway: an HTTP server on the host side, reached from inside
 	lis, addr, err := sb.Listen("echo")
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1:10001", addr)
@@ -93,7 +93,7 @@ sudo -n true; docker info >/dev/null 2>&1; touch /home/orc/w; echo seeded-owner:
 }
 
 // TestVMHibernate: a process started before a hibernate still runs after the
-// wake, the snapshot is gone, and a service is reachable again.
+// wake, the snapshot is gone, and a gateway is reachable again.
 func TestVMHibernate(t *testing.T) {
 	rootfs, boot := os.Getenv("ORC_FC_ROOTFS"), os.Getenv("ORC_FC_BOOT")
 	if rootfs == "" || boot == "" {
@@ -103,7 +103,7 @@ func TestVMHibernate(t *testing.T) {
 	defer cancel()
 	root := t.TempDir()
 	d := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: root, SleepMode: firecracker.SleepHibernate})
-	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmhib", Services: []string{"echo"}})
+	sb, err := d.Create(ctx, core.SandboxSpec{ID: "vmhib", Gateways: []string{"echo"}})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, sb.Destroy(context.Background())) }()
 	run := func(script string) string {

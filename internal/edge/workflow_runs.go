@@ -17,12 +17,12 @@ import (
 )
 
 // PoolSandboxes makes and re-opens the sandboxes of the pool: the
-// ServiceDriver.
+// GatewayDriver.
 type PoolSandboxes interface {
-	core.ServiceSandboxes
+	core.GatewaySandboxes
 	// Attach returns the sleeping sandbox of spec.ID that the driver kept
 	// across a restart, or core.ErrSandboxGone.
-	Attach(ctx context.Context, spec core.SandboxSpec) (core.ServiceSandbox, error)
+	Attach(ctx context.Context, spec core.SandboxSpec) (core.GatewaySandbox, error)
 }
 
 // PoolConfig bounds the awake sandboxes.
@@ -76,7 +76,7 @@ type workflowRunSlot struct {
 
 	// below: guarded by lock
 	id       string
-	sb       core.ServiceSandbox
+	sb       core.GatewaySandbox
 	sleeper  core.Sleeper
 	asleep   bool
 	counted  bool // holds one of the awake counts
@@ -303,7 +303,7 @@ func (s *WorkflowRunSandboxes) slotFor(sandboxRunID string) *workflowRunSlot {
 // attached again after a restart and woken) on first use, waiting for a
 // slot when too many are awake. With a lease in ctx (BeginJob) the sandbox
 // stays awake until the lease ends, else for the grace period.
-func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string) (core.ServiceSandbox, error) {
+func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string) (core.GatewaySandbox, error) {
 	slot := s.slotFor(sandboxRunID)
 	if err := slot.acquire(ctx); err != nil {
 		return nil, err
@@ -380,7 +380,7 @@ func (s *WorkflowRunSandboxes) create(ctx context.Context, slot *workflowRunSlot
 	if err := s.reserve(ctx, slot); err != nil {
 		return err
 	}
-	var sb core.ServiceSandbox
+	var sb core.GatewaySandbox
 	for {
 		var err error
 		sb, err = s.sandboxes.Create(ctx, spec)
