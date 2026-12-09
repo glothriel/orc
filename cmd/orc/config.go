@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,7 +215,7 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 	if err := c.Sandbox.Firecracker.checkImages(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
-	if _, err := c.Sandbox.compileProxies(); err != nil {
+	if _, _, err := edgeProxies(c, slog.New(slog.DiscardHandler)); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
 	if _, _, err := edgePlugins(c.Plugins, nil); err != nil {

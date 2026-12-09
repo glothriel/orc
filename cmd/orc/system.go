@@ -214,16 +214,15 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	}
 	logger.Info("sandbox pool", "max_jobs", maxJobs, "max_running", maxRunning, "sleep_after", sleepAfter)
 	clock := sys.NewClock()
-	proxies, err := edgeCfg.Sandbox.compileProxies()
+	proxies, gitProxy, err := edgeProxies(edgeCfg, logger)
 	if err != nil {
 		return err
 	}
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
 		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger},
 		edge.PoolConfig{Images: edgeCfg.Sandbox.imageNames(), EdgeID: edgeCfg.ID, MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
-	gitProxy := gitHostProxy
 	ws := workspace.New(sandboxes, edgeCfg.GitURL, gitProxy, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
-	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, egress)
+	cpProxies, err := edgeCPProxies(edgeCfg)
 	if err != nil {
 		return err
 	}
@@ -232,7 +231,7 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: append(proxyNames(proxies), pluginProxies...), Images: edgeCfg.Sandbox.imageNames()},
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: cpProxies, Images: edgeCfg.Sandbox.imageNames()},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
@@ -353,7 +352,3 @@ type messageSenderFunc func(ctx context.Context, id, topic string, msg any) erro
 func (f messageSenderFunc) Send(ctx context.Context, id, topic string, msg any) error {
 	return f(ctx, id, topic, msg)
 }
-
-// gitHostProxy is the name of the git host proxy until the bundled git host
-// plugin provides it.
-const gitHostProxy = "git"

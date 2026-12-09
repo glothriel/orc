@@ -217,7 +217,7 @@ func proxy(t *testing.T, name, env string) edge.Proxy {
 	t.Helper()
 	sc, err := script.Compile(name, edge.EnvParams, env)
 	require.NoError(t, err)
-	return edge.Proxy{Name: name, Env: sc}
+	return edge.Proxy{Name: name, Env: edge.ScriptEnv(sc)}
 }
 
 func TestGrantEnvFailures(t *testing.T) {

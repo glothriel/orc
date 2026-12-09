@@ -20,6 +20,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/edge"
+	"orc/internal/plugin"
 	"orc/internal/sandbox/firecracker"
 	"orc/internal/sandbox/firecracker/artifact"
 	"orc/internal/sandbox/host"
@@ -108,9 +109,52 @@ func (c sandboxConfig) compileProxies() ([]edge.Proxy, error) {
 		if err != nil {
 			return nil, fmt.Errorf("sandbox.proxies: %w", err)
 		}
-		out = append(out, edge.Proxy{Name: p.Name, Env: sc, Port: p.Port, NoToken: p.Token == "none"})
+		out = append(out, edge.Proxy{Name: p.Name, Env: edge.ScriptEnv(sc), Port: p.Port, NoToken: p.Token == "none"})
 	}
 	return out, nil
+}
+
+// edgeProxies are the gateways the edge serves in every sandbox: the sandbox
+// side of the plugins' proxies and the hand-written ones of sandbox.proxies,
+// and the git proxy name. A hand-written proxy named like a plugin's is an
+// error. The host driver has no gateways for the plugins' proxies; the edge
+// logs that once.
+func edgeProxies(cfg edgeConfig, logger *slog.Logger) ([]edge.Proxy, string, error) {
+	hand, err := cfg.Sandbox.compileProxies()
+	if err != nil {
+		return nil, "", err
+	}
+	pl, err := edgeSandboxPlugins(cfg.Plugins)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := plugin.CheckProxyClashes(pl.byPlugin, proxyNames(hand)); err != nil {
+		return nil, "", fmt.Errorf("sandbox.proxies: %w", err)
+	}
+	if cfg.Sandbox.Driver != "firecracker" {
+		logger.Info("sandbox.egress is not enforced by the host driver: the plugins' proxies get no gateway")
+		return hand, pl.gitProxy, nil
+	}
+	ports := map[int]string{}
+	for _, p := range hand {
+		if p.Port != 0 {
+			ports[p.Port] = p.Name
+		}
+	}
+	out := make([]edge.Proxy, 0, len(pl.proxies)+len(hand))
+	for _, px := range pl.proxies {
+		if px.Port != 0 {
+			if px.Port < 1024 || px.Port > 65535 {
+				return nil, "", fmt.Errorf("proxy %s: port %d is not in 1024-65535", px.Name, px.Port)
+			}
+			if other, dup := ports[px.Port]; dup {
+				return nil, "", fmt.Errorf("proxy %s: port %d is also the port of %s", px.Name, px.Port, other)
+			}
+			ports[px.Port] = px.Name
+		}
+		out = append(out, edge.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken})
+	}
+	return append(out, hand...), pl.gitProxy, nil
 }
 
 // proxyNames are the names of the proxies, in order.
@@ -285,7 +329,7 @@ func sandboxCommand() *cli.Command {
 			ArgsUsage: "-- <command> [args...]",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "config", Value: "edge.yaml"},
-				&cli.StringSliceFlag{Name: "proxy", Usage: "proxy to grant the command (repeatable); default: all the edge's proxies"},
+				&cli.StringSliceFlag{Name: "egress", Usage: "proxy to grant the command (repeatable); default: all the edge's proxies"},
 				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
 			},
 			Action: sandboxRunAction,
@@ -337,11 +381,11 @@ func sandboxRunAction(c *cli.Context) error {
 	defer stop()
 	tunnel := grpctransport.NewEgressClient(cfg.CP.Addr, token)
 	defer func() { _ = tunnel.Close() }()
-	proxies, err := cfg.Sandbox.compileProxies()
+	proxies, _, err := edgeProxies(cfg, newLogger(c))
 	if err != nil {
 		return err
 	}
-	granted, err := grantedProxies(proxies, c.StringSlice("proxy"))
+	granted, err := grantedProxies(proxies, c.StringSlice("egress"))
 	if err != nil {
 		return err
 	}
@@ -393,7 +437,7 @@ func grantedProxies(proxies []edge.Proxy, names []string) ([]string, error) {
 	}
 	for _, n := range names {
 		if !slices.Contains(all, n) {
-			return nil, fmt.Errorf("sandbox run: --proxy %s is not a proxy of the edge", n)
+			return nil, fmt.Errorf("sandbox run: --egress %s is not a proxy of the edge", n)
 		}
 	}
 	return names, nil

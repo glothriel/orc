@@ -34,8 +34,9 @@ var EnvParams = []string{"url", "token"} //nolint:gochecknoglobals // constant l
 // name; its Env script declares the variables a grant gives the commands.
 type Proxy struct {
 	Name string
-	// Env runs at each grant with url and token and returns a string map.
-	Env *script.Script
+	// Env runs at each grant with url and token and returns the variables
+	// the commands get; nil: none.
+	Env func(url, token string) (map[string]string, error)
 	// Port is the fixed port of the gateway inside the sandbox; 0: automatic.
 	Port int
 	// NoToken makes the gateway accept requests without a token.
@@ -83,7 +84,7 @@ func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 		logger = slog.New(slog.DiscardHandler)
 	}
 	proxies := make([]string, len(d.Proxies))
-	envs := make(map[string]*script.Script, len(d.Proxies))
+	envs := make(map[string]func(url, token string) (map[string]string, error), len(d.Proxies))
 	noToken := map[string]bool{}
 	var ports map[string]int
 	for i, p := range d.Proxies {
@@ -196,7 +197,7 @@ type gatewaySandbox struct {
 	gateways []string
 	// proxies are the names of the gateways that are proxies, in order.
 	proxies []string
-	envs    map[string]*script.Script
+	envs    map[string]func(url, token string) (map[string]string, error)
 	urls    map[string]string
 	servers []*http.Server
 	wg      sync.WaitGroup
@@ -324,9 +325,12 @@ func (s *gatewaySandbox) grantEnv(token string, access core.SandboxAccess) (map[
 		if !access.Grants(name) {
 			continue
 		}
-		vars, err := runEnv(s.envs[name], name, s.urls[name], token)
-		if err != nil {
-			return nil, err
+		var vars map[string]string
+		if fn := s.envs[name]; fn != nil {
+			var err error
+			if vars, err = fn(s.urls[name], token); err != nil {
+				return nil, fmt.Errorf("proxy %s: %w", name, err)
+			}
 		}
 		for k, v := range vars {
 			if prev, dup := owner[k]; dup {
@@ -339,11 +343,16 @@ func (s *gatewaySandbox) grantEnv(token string, access core.SandboxAccess) (map[
 	return env, nil
 }
 
-// runEnv runs one env script and checks it returned a map of strings.
-func runEnv(sc *script.Script, name, url, token string) (map[string]string, error) {
+// ScriptEnv wraps an env script (parameters EnvParams) into a Proxy.Env.
+func ScriptEnv(sc *script.Script) func(url, token string) (map[string]string, error) {
 	if sc == nil {
-		return nil, nil
+		return nil
 	}
+	return func(url, token string) (map[string]string, error) { return runEnv(sc, url, token) }
+}
+
+// runEnv runs one env script and checks it returned a map of strings.
+func runEnv(sc *script.Script, url, token string) (map[string]string, error) {
 	res, err := sc.Run(context.Background(), EnvTimeout, func(rt *goja.Runtime) error {
 		if err := rt.Set("url", url); err != nil {
 			return err //nolint:wrapcheck // wrapped by Run
@@ -351,20 +360,20 @@ func runEnv(sc *script.Script, name, url, token string) (map[string]string, erro
 		return rt.Set("token", token) //nolint:wrapcheck // wrapped by Run
 	})
 	if err != nil {
-		return nil, fmt.Errorf("proxy %s: env: %w", name, err)
+		return nil, fmt.Errorf("env: %w", err)
 	}
 	if res == nil {
 		return nil, nil
 	}
 	m, ok := res.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("proxy %s: env returned %T, not an object", name, res)
+		return nil, fmt.Errorf("env returned %T, not an object", res)
 	}
 	out := make(map[string]string, len(m))
 	for k, v := range m {
 		str, ok := v.(string)
 		if !ok {
-			return nil, fmt.Errorf("proxy %s: env variable %s is %T, not a string", name, k, v)
+			return nil, fmt.Errorf("env variable %s is %T, not a string", k, v)
 		}
 		out[k] = str
 	}
