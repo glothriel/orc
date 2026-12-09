@@ -49,7 +49,7 @@ orc edge --config edge.yaml       # on the build machine
 ```
 
 The edge `git_url` defaults to `https://github.com/{repo}.git`, which a
-sandbox reaches through the CP's `git` proxy; see
+sandbox reaches through the github plugin's `github` proxy on the CP; see
 [`sandboxes.md`](sandboxes.md).
 
 ## Host requirements

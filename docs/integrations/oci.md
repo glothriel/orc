@@ -27,7 +27,7 @@ plugins:
 
 The proxy answers `GET` and `HEAD` only; the token realm and service come from the registry's `401` challenge. A job reaches it with `sandbox.egress: { oci-acr: {} }`; settings are rejected. A pull of a registry the job was not granted gets `403` naming `sandbox.egress.oci-acr`.
 
-On the edge, `plugins.oci.registries` lists the names (`registries: [acr]`). The gateway has no variables, no token check, and the port `30000 + fnv32a(name) % 10000` (firecracker driver only), which the `hosts.toml` below uses. Two registries whose ports are equal fail at start, naming both; adding a registry can clash with an existing one, and renaming one resolves it.
+On the edge, `plugins.oci.registries` lists the names (`registries: [acr]`). The gateway has no variables, no token check, and the port `30000 + fnv32a(name) % 10000` (firecracker driver only), which the `hosts.toml` below uses. The edge logs each registry's address (`127.0.0.1:<port>`) at start; that is the mirror address for the `hosts.toml` of the step below, so with the plugin's proxies you can skip step 2 and the `sandbox.proxies` entry of step 3. Two registries whose ports are equal fail at start, naming both; adding a registry can clash with an existing one, and renaming one resolves it.
 
 ## 2. The proxy on the CP (hand-written)
 

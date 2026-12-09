@@ -73,7 +73,23 @@ plugins:
       permission: write               # default
 ```
 
-The github plugin contributes the script function `github.token()` (see [configuration](../configuration.md#proxies)) and the capability `github.ci-logs`.
+The github plugin contributes the script function `github.token()` (see [configuration](../configuration.md#proxies)), the capability `github.ci-logs` and the proxies `github` and `github-actions` ([below](#sandbox-egress)).
+
+### Sandbox egress
+
+Every job gets the proxy `github` for the workspace's own repositories: git fetch, and orc's push after an agent turn, with no `sandbox.egress` entry. The sandbox side rewrites `https://github.com/` and ssh remotes to the gateway and sets `CARGO_NET_GIT_FETCH_WITH_CLI`. The CP side accepts only the git smart HTTP paths (`info/refs`, `git-upload-pack`, `git-receive-pack`), refuses a repository outside `repos` unless it is the workspace's own, and pushes only `refs/heads/<branch>` of a granted pair. The credential is the plugin's token as `x-access-token`; the job's token never reaches GitHub. The upstream is `github.com`.
+
+More than the workspace's repositories is granted by `sandbox.egress`, with repositories inside `repos`:
+
+```yaml
+sandbox:
+  egress:
+    github:
+      read: [acme/shared]                       # fetch
+      push: [{ repo: acme/api, branch: docs-bot }]   # push of this branch
+```
+
+`github-actions` takes `repo` (inside `repos`) and allows only the read-only requests for the job logs of that repository; the capability `github.ci-logs` uses it, and `plugins.github: {}` in edge.yaml turns the capability on. `orc validate` rejects a literal repository outside `repos`; a templated one is checked when the job is dispatched.
 
 Keys:
 

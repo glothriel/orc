@@ -294,6 +294,29 @@ expressions. They are part of the hash.
 A node run is durable: after a crash or restart the workflow run continues at
 the node it was in.
 
+## Sandbox egress
+
+`sandbox.egress` grants a job's sandbox the proxies it may reach, a mapping from proxy name to settings. It is accepted on the workflow, on `agent` and `shell` nodes and, in edge.yaml, on `agents.<name>.sandbox.egress`; `map` and the other node types reject it. Values are templates, rendered when the node runs.
+
+```yaml
+sandbox:
+  egress:
+    github: { read: ["{{input.event.data.shared_repo}}"] }   # whole workflow
+nodes:
+  docs:
+    type: agent
+    sandbox:
+      egress:
+        github: { push: [{ repo: acme/api, branch: docs-bot }] }   # this node only
+        oci-acr: {}
+```
+
+- A job's grant is the union of the agent's, the workflow's and the node's egress. For one name the most specific settings win: node, workflow, agent. A `shell` node has no agent part.
+- Without egress a job gets only the git host's proxy (`github`) for the workspace's own repositories and the tool server. Grants are per job and end with it, and a job gets the environment of its granted proxies only.
+- Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.egress` entry.
+- `orc validate` and start-up reject an unknown name, settings the plugin rejects, a plugin that is not configured, and (with `--edge`) a hand-written proxy missing from `sandbox.proxies`. Templated values are checked when the job is dispatched; the dispatcher also fails a job whose edge lacks a hand-written proxy.
+- The workflow run page shows each job's egress and capabilities in its transcript. The host driver accepts `egress` but does not enforce it.
+
 ## Sandbox image
 
 `sandbox.image` names the image the sandbox boots from, on the workflow and on

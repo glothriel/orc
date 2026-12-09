@@ -13,7 +13,7 @@ images/firecracker/build.sh   # dev build only: runner image + sandbox-rootfs an
 export ORC_EDGE_TOKEN=$(head -c16 /dev/urandom | xxd -p) ORC_UI_PASSWORD=x
 GITHUB_TOKEN=$(gh auth token) ANTHROPIC_API_KEY=... OPENAI_API_KEY=... \
   bin/orc cp --config examples/sandbox/orc.yaml &
-bin/orc sandbox run --config examples/sandbox/edge.yaml -- bash -s PiwikPRO/orc < examples/sandbox/accept.sh
+bin/orc sandbox run --config examples/sandbox/edge.yaml --repo PiwikPRO/orc -- bash -s PiwikPRO/orc < examples/sandbox/accept.sh
 ```
 
 `accept.sh` clones a private repository over `https://github.com/...`
@@ -22,17 +22,11 @@ hello-world` and calls both APIs. Without keys the APIs answer 401 for
 the CP's placeholder key, which still shows the whole path works.
 
 A Claude subscription token (`claude setup-token`) instead of an API key:
+`plugins.anthropic: { oauth_token: "env:CLAUDE_CODE_OAUTH_TOKEN" }` in `orc.yaml`.
 
-```yaml
-proxies:
-  anthropic:
-    url: https://api.anthropic.com
-    prepare: |
-      req.headers["Authorization"] = "Bearer " + secret("env:CLAUDE_CODE_OAUTH_TOKEN");
-      const beta = (req.headers["anthropic-beta"] || "").split(",").map(f => f.trim()).filter(Boolean);
-      if (!beta.includes("oauth-2025-04-20")) beta.push("oauth-2025-04-20");
-      req.headers["anthropic-beta"] = beta.join(",");
-```
+The proxies `anthropic`, `openai` and `github` are provided by the plugins;
+`sandbox.egress` (here on the agent in `edge.yaml`) grants them per job,
+`orc sandbox run --egress <name>` limits the grant.
 
 The VM has NAT to the internet (for `docker pull`): public repositories
 and other hosts are reachable directly, private ones and the model APIs

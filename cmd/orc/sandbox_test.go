@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"orc/internal/core"
 	"orc/internal/edge"
 	"orc/internal/sandbox/host"
 )
@@ -236,4 +237,11 @@ func TestEdgeSandboxPluginsConfigured(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, pl.configured, "config-free proxies are not listed")
 	require.Equal(t, "github", pl.gitProxy)
+}
+
+func TestGrantAccessRepos(t *testing.T) {
+	a := grantAccess([]string{"github", core.ToolServer}, []string{"acme/api"})
+	require.Equal(t, []string{"acme/api"}, a.Repos)
+	require.True(t, a.Tools)
+	require.True(t, a.Grants("github"))
 }
