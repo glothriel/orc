@@ -2,6 +2,9 @@
 id: local
 cp: { addr: "127.0.0.1:9095", token: "env:ORC_EDGE_TOKEN" }
 root: ../.work/sandbox/edge
+# An agent reaches a model proxy only when listed here; `orc sandbox run --proxy <name>` limits the grant.
+agents:
+  claude: { command: claude-agent-acp, proxies: [anthropic] }
 sandbox:
   driver: firecracker   # or host (no isolation, the local mode)
   proxies:

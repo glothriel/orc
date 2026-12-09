@@ -25,13 +25,15 @@ type Agent struct {
 	results   core.ResultCollector
 	caps      map[string]core.Capability
 	reminder  string
+	proxies   map[string][]string
 }
 
 // NewAgent returns the agent handler: the agent runs in its workflow run's
 // sandbox; capabilities are the registry a node's capabilities are looked up
-// in; reminder is sent when the first turn ends without a valid result.
-func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities map[string]core.Capability, reminder string) *Agent {
-	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder}
+// in; reminder is sent when the first turn ends without a valid result;
+// proxies maps an agent to the proxies it may use (agents.<name>.proxies).
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities map[string]core.Capability, reminder string, proxies map[string][]string) *Agent {
+	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder, proxies: proxies}
 }
 
 type agentParams struct {
@@ -94,7 +96,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	sb, grant, err := jobGrant(ctx, a.sandboxes, job.SandboxOwner(), job.ID)
+	sb, grant, err := jobGrant(ctx, a.sandboxes, job.SandboxOwner(), job.ID, agentGateways(a.proxies, p.Agent)...)
 	if err != nil {
 		return failed(err)
 	}

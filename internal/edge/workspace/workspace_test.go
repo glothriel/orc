@@ -46,9 +46,14 @@ func (h hostExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult,
 type sandboxes struct {
 	core.WorkflowRunSandboxes
 	exec core.Exec
+	// accesses, when set, records the access of every Exec.
+	accesses *[]core.SandboxAccess
 }
 
-func (s sandboxes) Exec(context.Context, string, core.SandboxAccess) (core.Exec, func(), error) {
+func (s sandboxes) Exec(_ context.Context, _ string, access core.SandboxAccess) (core.Exec, func(), error) {
+	if s.accesses != nil {
+		*s.accesses = append(*s.accesses, access)
+	}
 	return s.exec, func() {}, nil
 }
 
@@ -331,4 +336,18 @@ func TestCancelledAcquireKeepsSibling(t *testing.T) {
 	_, relB, err = g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}})
 	require.NoError(t, err)
 	relB()
+}
+
+func TestAcquireGrantsGitProxyOnly(t *testing.T) {
+	root := t.TempDir()
+	remote(t, root)
+	var accesses []core.SandboxAccess
+	g := workspace.New(sandboxes{exec: hostExec{dir: root}, accesses: &accesses}, "file://"+root+"/remotes/{repo}", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
+	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	require.NoError(t, err)
+	defer release()
+	require.NotEmpty(t, accesses)
+	for _, a := range accesses {
+		require.Equal(t, core.SandboxAccess{Gateways: []string{core.GitProxy}}, a)
+	}
 }
