@@ -19,3 +19,5 @@ nodes:
 ## Available capabilities
 
 - [`github.ci-logs`](github.ci-logs.md): the logs of the failed jobs of failed GitHub workflow runs.
+- [`jira.read`](jira.read.md): search and read Jira issues within a granted JQL scope.
+- [`jira.write`](jira.write.md): comment on, label and edit fields of granted Jira issues.

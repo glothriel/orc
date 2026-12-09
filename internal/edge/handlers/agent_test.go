@@ -256,6 +256,8 @@ func (f *fakeSandboxes) Release(_ context.Context, workflowRunID string) error {
 
 type fakeCapability struct {
 	err error
+	// effect is recorded by the tool
+	effect *core.Effect
 }
 
 func (fakeCapability) Name() string { return "fake" }
@@ -263,7 +265,12 @@ func (f fakeCapability) Tools(json.RawMessage) ([]core.CapabilityTool, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	return []core.CapabilityTool{{Name: "fake_tool"}}, nil
+	return []core.CapabilityTool{{Name: "fake_tool", Call: func(ctx context.Context, _ json.RawMessage) (string, error) {
+		if f.effect != nil {
+			core.RecordEffect(ctx, *f.effect)
+		}
+		return "ok", nil
+	}}}, nil
 }
 
 func TestAgentHandlerCapabilities(t *testing.T) {
@@ -296,6 +303,25 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R").Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, "failed", res.Port)
+	})
+	t.Run("tool effects reach the output", func(t *testing.T) {
+		m := newAgentMocks(t)
+		eff := core.Effect{Kind: core.EffectKindIssue, Label: "Comment added to jira:K-1"}
+		caps := map[string]core.Capability{"fake": fakeCapability{effect: &eff}}
+		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", gomock.Any()).DoAndReturn(func(ctx context.Context, _ string, c core.ResultContract) error {
+			_, err := c.Tools[0].Call(ctx, nil)
+			return err
+		})
+		m.results.EXPECT().Forget(gomock.Any())
+		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
+		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(2)
+		m.results.EXPECT().Take(gomock.Any()).Return(core.AgentResult{}, false).Times(2)
+		m.session.EXPECT().ID().Return("s-1")
+		m.session.EXPECT().Snapshot(gomock.Any()).Return("", nil)
+		m.session.EXPECT().Close().Return(nil)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R").Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, []core.Effect{eff}, res.Output["effects"])
 	})
 	t.Run("tools reach the contract", func(t *testing.T) {
 		m := newAgentMocks(t)

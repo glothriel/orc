@@ -31,3 +31,10 @@ func TestOutputEffects(t *testing.T) {
 		nodes.NewGitHubBranchDelete(nil).OutputEffects(map[string]any{"repo": "org/api", "branch": "orc/x"}))
 	require.Empty(t, nodes.NewGitHubBranchDelete(nil).OutputEffects(map[string]any{}))
 }
+
+func TestAgentOutputEffects(t *testing.T) {
+	a := nodes.NewAgent(nil)
+	require.Empty(t, a.OutputEffects(map[string]any{}))
+	require.Equal(t, []core.Effect{{Kind: core.EffectKindIssue, Label: "Comment added to jira:K-1"}},
+		a.OutputEffects(map[string]any{"effects": []any{map[string]any{"kind": "issue", "label": "Comment added to jira:K-1"}}}))
+}

@@ -22,6 +22,7 @@ type Comment struct {
 	AccountID string
 	Body      any
 	Text      string
+	Created   time.Time
 }
 
 // Issue is the state of an issue; Description is plain text (served as
@@ -33,18 +34,27 @@ type Issue struct {
 	Labels      []string
 	Status      string
 	Comments    []Comment
-	Updated     time.Time
+	// Fields are the values set through the REST API by field ID (and by
+	// SetField).
+	Fields map[string]any
+	// FieldNames are the names of Fields set by SetField, served in the
+	// "names" of a read with expand=names.
+	FieldNames map[string]string
+	Updated    time.Time
 }
 
 // Jira is the fake.
 type Jira struct {
-	mu      sync.Mutex
-	clock   core.Clock
-	email   string
-	token   string
-	bot     string
-	nextID  int
-	issues  map[string]*Issue
+	mu       sync.Mutex
+	clock    core.Clock
+	email    string
+	token    string
+	bot      string
+	nextID   int
+	issues   map[string]*Issue
+	editable []EditField
+	// Updates counts the PUT requests that changed an issue.
+	updates int
 	srv     *httptest.Server
 	baseURL string
 	// webhook delivery (SetWebhook)
@@ -75,6 +85,22 @@ func (j *Jira) SetText(key, summary, description string) {
 	defer j.mu.Unlock()
 	is := j.issues[key]
 	is.Summary, is.Description = summary, description
+	j.touch(is)
+}
+
+// SetField sets an extra field of an issue by id, with its name (for
+// example "issuetype", "Issue Type"); the value is served as given.
+func (j *Jira) SetField(key, id, name string, value any) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := j.issues[key]
+	if is.Fields == nil {
+		is.Fields = map[string]any{}
+	}
+	if is.FieldNames == nil {
+		is.FieldNames = map[string]string{}
+	}
+	is.Fields[id], is.FieldNames[id] = value, name
 	j.touch(is)
 }
 
@@ -120,10 +146,31 @@ func (j *Jira) AddComment(key, accountID, text string) string {
 
 func (j *Jira) addCommentLocked(is *Issue, accountID string, body any) Comment {
 	j.nextID++
-	c := Comment{ID: fmt.Sprint(j.nextID), AccountID: accountID, Body: body, Text: textOf(body)}
+	c := Comment{ID: fmt.Sprint(j.nextID), AccountID: accountID, Body: body, Text: textOf(body), Created: j.clock.Now()}
 	is.Comments = append(is.Comments, c)
 	j.touch(is)
 	return c
+}
+
+// EditField is a field the fake lists in editmeta; Allowed are the names
+// of its allowed values.
+type EditField struct {
+	ID, Name, Type string
+	Allowed        []string
+}
+
+// AddEditField makes a field editable on every issue.
+func (j *Jira) AddEditField(f EditField) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.editable = append(j.editable, f)
+}
+
+// Updates is the number of issue updates (PUT /issue/{key}) received.
+func (j *Jira) Updates() int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.updates
 }
 
 // Issue returns a copy of an issue.
@@ -137,6 +184,10 @@ func (j *Jira) Issue(key string) (Issue, bool) {
 	c := *is
 	c.Labels = append([]string(nil), is.Labels...)
 	c.Comments = append([]Comment(nil), is.Comments...)
+	c.Fields = map[string]any{}
+	for k, v := range is.Fields {
+		c.Fields[k] = v
+	}
 	return c, true
 }
 

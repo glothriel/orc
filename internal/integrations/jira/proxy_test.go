@@ -1,0 +1,90 @@
+package jira_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+	"orc/internal/cp"
+	"orc/internal/integrations/jira"
+	"orc/internal/plugin"
+)
+
+func buildProxy(t *testing.T, email string) cp.Proxy {
+	t.Helper()
+	t.Setenv("JIRA_EMAIL", "me@x")
+	t.Setenv("JIRA_TOKEN", "tok")
+	e := newEnv(t)
+	built, err := jira.Plugin().Build(plugin.PluginDeps{Clock: e.clock, Secrets: newResolver(t, e)},
+		yamlDecoder("{base_url: 'https://j.example/sub/', email: '"+email+"', token: 'env:JIRA_TOKEN'}"))
+	require.NoError(t, err)
+	require.Equal(t, []string{jira.ProxyName}, jira.Plugin().Offline().ProxyNames)
+	px := built.Proxies[jira.ProxyName]
+	require.NotNil(t, px)
+	return px
+}
+
+func prepare(px cp.Proxy, method, target string) (*http.Request, error) {
+	req := httptest.NewRequest(method, target, nil)
+	return req, px.Prepare(context.Background(), "edge", core.SandboxAccess{}, req)
+}
+
+func TestProxyAllowed(t *testing.T) {
+	px := buildProxy(t, "env:JIRA_EMAIL")
+	for _, tc := range []struct{ method, target string }{
+		{"POST", "/rest/api/3/search/jql"},
+		{"GET", "/rest/api/3/issue/PROJ-1"},
+		{"PUT", "/rest/api/3/issue/PROJ-1"},
+		{"GET", "/rest/api/3/issue/PROJ-1/comment?startAt=0"},
+		{"POST", "/rest/api/3/issue/AB_C2-123/comment"},
+		{"GET", "/rest/api/3/issue/PROJ-1/editmeta"},
+	} {
+		req, err := prepare(px, tc.method, tc.target)
+		require.NoError(t, err, tc.method+" "+tc.target)
+		require.Equal(t, "j.example", req.URL.Host)
+		require.Equal(t, "https", req.URL.Scheme)
+		require.Equal(t, "j.example", req.Host)
+		u, p, ok := req.BasicAuth()
+		require.True(t, ok)
+		require.Equal(t, "me@x", u)
+		require.Equal(t, "tok", p)
+	}
+	req, err := prepare(px, "GET", "/rest/api/3/issue/PROJ-1")
+	require.NoError(t, err)
+	require.Equal(t, "/sub/rest/api/3/issue/PROJ-1", req.URL.Path)
+}
+
+func TestProxyRefused(t *testing.T) {
+	px := buildProxy(t, "env:JIRA_EMAIL")
+	for _, tc := range []struct{ method, target string }{
+		{"DELETE", "/rest/api/3/issue/PROJ-1"},
+		{"GET", "/rest/api/3/field"},
+		{"GET", "/rest/api/3/issue/bulk"},
+		{"GET", "/rest/api/3/issue/X/transitions"},
+		{"GET", "/rest/api/3/issue/PROJ-1/transitions"},
+		{"GET", "/rest/api/3/issue/../field"},
+		{"GET", "/rest/api/3/issue/PROJ-1/../../field"},
+		{"GET", "/rest/api/3/issue/PROJ-1%2Fcomment"},
+		{"GET", "/rest/api/3/issue/PROJ-1/"},
+		{"GET", "/rest/api/3/search/jql"},
+		{"PUT", "/rest/api/3/issue/PROJ-1/comment"},
+		{"GET", "/rest/api/2/issue/PROJ-1"},
+		{"GET", "/other"},
+	} {
+		_, err := prepare(px, tc.method, tc.target)
+		require.ErrorIs(t, err, cp.ErrRefused, tc.method+" "+tc.target)
+	}
+}
+
+func TestProxyUnresolvedSecretIsScriptFailure(t *testing.T) {
+	px := buildProxy(t, "env:JIRA_NOT_SET_ANYWHERE")
+	_, err := prepare(px, "GET", "/rest/api/3/issue/PROJ-1")
+	require.Error(t, err)
+	require.ErrorIs(t, err, cp.ErrScript)
+	require.False(t, errors.Is(err, cp.ErrRefused))
+}
