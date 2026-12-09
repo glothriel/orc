@@ -28,11 +28,13 @@ func gitEnv(gateway, token string) (map[string]string, error) {
 	u.User = url.UserPassword("x-access-token", token)
 	base := u.String() + "/"
 	return map[string]string{
-		"GIT_CONFIG_COUNT":             "2",
+		"GIT_CONFIG_COUNT":             "3",
 		"GIT_CONFIG_KEY_0":             "url." + base + ".insteadOf",
 		"GIT_CONFIG_VALUE_0":           "https://github.com/",
 		"GIT_CONFIG_KEY_1":             "url." + base + ".insteadOf",
 		"GIT_CONFIG_VALUE_1":           "git@github.com:",
+		"GIT_CONFIG_KEY_2":             "url." + base + ".insteadOf",
+		"GIT_CONFIG_VALUE_2":           "ssh://git@github.com/",
 		"CARGO_NET_GIT_FETCH_WITH_CLI": "true",
 	}, nil
 }
