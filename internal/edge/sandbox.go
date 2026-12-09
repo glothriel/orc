@@ -116,7 +116,7 @@ func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 		}
 		g := &gateway{name: gw, grants: s.access, logger: logger.With("sandbox", spec.ID, "gateway", gw)}
 		if noToken[gw] {
-			g.anonymous = s.onlyAccess
+			g.anonymous = s.anonymousAccess
 		}
 		if local, ok := d.Local[gw]; ok {
 			g.local = local
@@ -216,7 +216,7 @@ func (s *gatewaySandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, er
 	}
 	urls := map[string]string{}
 	for gw, u := range s.urls {
-		if slices.Contains(access.Gateways, gw) {
+		if access.Grants(gw) {
 			urls[gw] = u
 		}
 	}
@@ -245,20 +245,30 @@ func (s *gatewaySandbox) access(token string) (core.SandboxAccess, bool) {
 	return core.SandboxAccess{}, false
 }
 
-// onlyAccess is the access of the sandbox's only current grant; with several
-// grants it is the empty access (no job, no push); with none it is false.
-func (s *gatewaySandbox) onlyAccess() (core.SandboxAccess, bool) {
+// anonymousAccess is the access of a request without a granted token to
+// the gateway name: it is attributed to the jobs running in the sandbox. With
+// no grant it is 401; with none that includes the gateway, 403; with one that
+// does, that grant's access; with several, an empty access (no job, no push,
+// no settings).
+func (s *gatewaySandbox) anonymousAccess(name string) (core.SandboxAccess, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch len(s.grants) {
-	case 0:
-		return core.SandboxAccess{}, false
-	case 1:
-		for _, a := range s.grants {
-			return a, true
+	if len(s.grants) == 0 {
+		return core.SandboxAccess{}, http.StatusUnauthorized
+	}
+	var granting []core.SandboxAccess
+	for _, a := range s.grants {
+		if a.Grants(name) {
+			granting = append(granting, a)
 		}
 	}
-	return core.SandboxAccess{}, true
+	switch len(granting) {
+	case 0:
+		return core.SandboxAccess{}, http.StatusForbidden
+	case 1:
+		return granting[0], http.StatusOK
+	}
+	return core.SandboxAccess{}, http.StatusOK
 }
 
 // Listen serves a gateway of the spec; the edge's gateways are the
@@ -311,7 +321,7 @@ func (s *gatewaySandbox) grantEnv(token string, access core.SandboxAccess) (map[
 	env := map[string]string{}
 	owner := map[string]string{}
 	for _, name := range s.proxies {
-		if !slices.Contains(access.Gateways, name) {
+		if !access.Grants(name) {
 			continue
 		}
 		vars, err := runEnv(s.envs[name], name, s.urls[name], token)
@@ -367,8 +377,8 @@ type gateway struct {
 	name   string
 	grants func(token string) (core.SandboxAccess, bool)
 	// anonymous, set only for a proxy with token none, gives the access of a
-	// request without a granted token.
-	anonymous func() (core.SandboxAccess, bool)
+	// request without a granted token, or the status to refuse it with.
+	anonymous func(name string) (core.SandboxAccess, int)
 	tunnel    core.EgressTunnel
 	local     core.LocalGateway
 	logger    *slog.Logger
@@ -383,18 +393,24 @@ var dropHeaders = []string{ //nolint:gochecknoglobals // constant list
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	access, ok := g.authorized(r)
+	// a tokenless request was checked against the grants already
+	checked := false
 	if !ok && g.anonymous != nil {
-		access, ok = g.anonymous()
+		var code int
+		access, code = g.anonymous(g.name)
+		ok, checked = code == http.StatusOK, true
+		if code == http.StatusForbidden {
+			http.Error(w, "orc sandbox gateway: no job granted "+egressEntry(g.name), http.StatusForbidden)
+			return
+		}
 	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Basic realm="orc"`)
 		http.Error(w, "orc sandbox gateway: missing or wrong token", http.StatusUnauthorized)
 		return
 	}
-	// a proxy with token none has no per-job identity: it is open to the
-	// whole sandbox
-	if g.anonymous == nil && !slices.Contains(access.Gateways, g.name) {
-		http.Error(w, "orc sandbox gateway: the grant does not include gateway "+g.name, http.StatusForbidden)
+	if !checked && !access.Grants(g.name) {
+		http.Error(w, "orc sandbox gateway: the grant does not include "+egressEntry(g.name), http.StatusForbidden)
 		return
 	}
 	if g.local != nil {
@@ -402,6 +418,12 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("X-Api-Key")
 		g.local.ServeSandbox(w, r, access)
 		return
+	}
+	// the CP sees the settings of the called proxy only
+	if settings, ok := access.Egress[g.name]; ok {
+		access.Egress = map[string]map[string]any{g.name: settings}
+	} else {
+		access.Egress = nil
 	}
 	out := r.Clone(r.Context())
 	out.URL.Scheme, out.URL.Host, out.Host, out.RequestURI = "", "", "", ""
@@ -463,4 +485,13 @@ func (g *gateway) authorized(r *http.Request) (core.SandboxAccess, bool) {
 		}
 	}
 	return core.SandboxAccess{}, false
+}
+
+// egressEntry names what a grant lacks for the gateway: the sandbox.egress
+// entry of a proxy, or the tool server.
+func egressEntry(gateway string) string {
+	if gateway == core.ToolServer {
+		return "the tool server"
+	}
+	return "sandbox.egress." + gateway
 }

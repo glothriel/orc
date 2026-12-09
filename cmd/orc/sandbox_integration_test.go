@@ -83,7 +83,7 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	tunnel := grpctransport.NewEgressClient(addr, "edge-token")
 	defer func() { _ = tunnel.Close() }()
 
-	pusher := core.SandboxAccess{Gateways: []string{core.GitProxy}, Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}
+	pusher := withGateways(core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}, core.GitProxy)
 	runAs := func(access core.SandboxAccess, script string) (int, string) {
 		var out bytes.Buffer
 		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []edge.Proxy{gitProxy(t)}, access, core.SandboxExec{
@@ -129,10 +129,10 @@ env | grep -ci github_token || true`)
 		ref    string
 		want   string
 	}{
-		{"read-only grant", core.SandboxAccess{Gateways: []string{core.GitProxy}, Job: "i/n/1"}, "orc/test", "read only"},
+		{"read-only grant", withGateways(core.SandboxAccess{Job: "i/n/1"}, core.GitProxy), "orc/test", "read only"},
 		// git shows no body of a refused POST: the CP's reason is in its log
 		{"other branch", pusher, "orc/other", ""},
-		{"granted, but not a CP push branch", core.SandboxAccess{Gateways: []string{core.GitProxy}, Push: []core.PushRef{{Repo: "acme/app", Branch: "main"}}}, "main", ""},
+		{"granted, but not a CP push branch", withGateways(core.SandboxAccess{Push: []core.PushRef{{Repo: "acme/app", Branch: "main"}}}, core.GitProxy), "main", ""},
 	} {
 		code, out := runAs(c.access, commit+"git push -q origin HEAD:refs/heads/"+c.ref)
 		require.NotEqual(t, 0, code, c.name)
@@ -261,3 +261,19 @@ if (m[3] === "info/refs") {
 req.path = "/" + repo + ".git/" + m[3];
 req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());
 `
+
+// withGateways grants the access the named gateways: proxies (without
+// settings) and the tool server.
+func withGateways(a core.SandboxAccess, gateways ...string) core.SandboxAccess {
+	for _, g := range gateways {
+		if g == core.ToolServer {
+			a.Tools = true
+			continue
+		}
+		if a.Egress == nil {
+			a.Egress = map[string]map[string]any{}
+		}
+		a.Egress[g] = map[string]any{}
+	}
+	return a
+}

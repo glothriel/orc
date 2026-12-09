@@ -14,7 +14,7 @@ func jobGrant(ctx context.Context, sandboxes core.WorkflowRunSandboxes, sandboxR
 	if err != nil {
 		return nil, core.SandboxGrant{}, fmt.Errorf("agent sandbox: %w", err)
 	}
-	grant, err := sb.Grant(core.SandboxAccess{Job: jobID, Gateways: gateways})
+	grant, err := sb.Grant(gatewayAccess(jobID, gateways...))
 	if err != nil {
 		return nil, core.SandboxGrant{}, fmt.Errorf("agent sandbox: %w", err)
 	}
@@ -31,4 +31,21 @@ func orcMCP(grant core.SandboxGrant) core.MCPServer {
 // proxies gets no model proxy.
 func agentGateways(proxies map[string][]string, agent string) []string {
 	return append([]string{core.GitProxy, core.ToolServer}, proxies[agent]...)
+}
+
+// gatewayAccess is the access of a job to the named gateways: proxies
+// (without settings) and the tool server.
+func gatewayAccess(jobID string, gateways ...string) core.SandboxAccess {
+	access := core.SandboxAccess{Job: jobID}
+	for _, g := range gateways {
+		if g == core.ToolServer {
+			access.Tools = true
+			continue
+		}
+		if access.Egress == nil {
+			access.Egress = map[string]map[string]any{}
+		}
+		access.Egress[g] = map[string]any{}
+	}
+	return access
 }

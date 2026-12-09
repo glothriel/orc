@@ -120,7 +120,7 @@ func params[T any](job core.Job) (T, error) {
 // sandbox; with push they may push the branches of the workspace's
 // writable repositories, else git is read only. Call done at the end.
 func jobExec(ctx context.Context, sandboxes core.WorkflowRunSandboxes, job core.Job, ws core.WorkspaceDir, push bool) (core.Exec, func(), error) {
-	access := core.SandboxAccess{Job: job.ID, Gateways: []string{core.GitProxy, core.ToolServer}}
+	access := gatewayAccess(job.ID, core.GitProxy, core.ToolServer)
 	if push {
 		for _, r := range ws.Repos {
 			if r.Branch != "" && !r.ReadOnly {

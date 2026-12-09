@@ -249,7 +249,7 @@ req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
 	driver := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: t.TempDir()})
 	runIn := func(tunnel *grpctransport.EgressClient, body string) (int, string) {
 		var out bytes.Buffer
-		code, err := runInSandbox(ctx, driver, tunnel, proxies, core.SandboxAccess{Job: "i/n/1", Gateways: []string{"registry"}}, core.SandboxExec{Args: []string{"bash", "-c", body}, Stdout: &out, Stderr: &out}, slog.New(slog.DiscardHandler))
+		code, err := runInSandbox(ctx, driver, tunnel, proxies, withGateways(core.SandboxAccess{Job: "i/n/1"}, "registry"), core.SandboxExec{Args: []string{"bash", "-c", body}, Stdout: &out, Stderr: &out}, slog.New(slog.DiscardHandler))
 		require.NoError(t, err, out.String())
 		return code, out.String()
 	}

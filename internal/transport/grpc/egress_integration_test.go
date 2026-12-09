@@ -83,7 +83,7 @@ func TestEgressRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Add("X-Multi", "a")
 	req.Header.Add("X-Multi", "b")
-	access := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "org/repo", Branch: "bot/1"}}, Gateways: []string{"git", "orc"}}
+	access := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "org/repo", Branch: "bot/1"}}, Egress: map[string]map[string]any{"git": {"read": []any{"a/b"}}, "other": {"x": "y"}}, Tools: true, Repos: []string{"org/repo"}}
 	resp, err := c.RoundTrip(ctx, "git", access, req)
 	require.NoError(t, err)
 	got, err := io.ReadAll(resp.Body)

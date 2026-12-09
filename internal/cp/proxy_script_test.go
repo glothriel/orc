@@ -227,16 +227,19 @@ func TestScriptRepeatedQuery(t *testing.T) {
 	require.Empty(t, got)
 }
 
-func TestScriptSeesGateways(t *testing.T) {
+func TestScriptSeesEgressAndRepos(t *testing.T) {
 	base, _ := upstream(t)
-	body := `if (!access.gateways.includes("orc")) refuse("no orc gateway: " + access.gateways.join(","));`
+	body := `if (access.egress.git === undefined) refuse("no git egress: " + Object.keys(access.egress).join(","));
+if (access.egress.git.read[0] !== "a/b") refuse("settings: " + JSON.stringify(access.egress.git));
+if (access.repos.join(",") !== "o/r,o/s") refuse("repos: " + access.repos.join(","));`
 	e := cp.NewEgress(map[string]cp.Proxy{"p": scriptProxyAt(t, "p", body, nil, base)}, nil, nil)
 
-	code, _ := callAs(t, e, core.SandboxAccess{Gateways: []string{"git", "orc"}}, "p", http.MethodGet, "/x", "", nil)
-	require.Equal(t, http.StatusOK, code)
-	code, msg := callAs(t, e, core.SandboxAccess{Gateways: []string{"git"}}, "p", http.MethodGet, "/x", "", nil)
+	granted := core.SandboxAccess{Egress: map[string]map[string]any{"git": {"read": []any{"a/b"}}}, Repos: []string{"o/r", "o/s"}}
+	code, msg := callAs(t, e, granted, "p", http.MethodGet, "/x", "", nil)
+	require.Equal(t, http.StatusOK, code, msg)
+	code, msg = callAs(t, e, core.SandboxAccess{Repos: []string{"o/r", "o/s"}}, "p", http.MethodGet, "/x", "", nil)
 	require.Equal(t, http.StatusForbidden, code)
-	require.Contains(t, msg, "no orc gateway: git")
+	require.Contains(t, msg, "no git egress")
 	code, _ = call(t, e, "p", http.MethodGet, "/x", "", nil)
-	require.Equal(t, http.StatusForbidden, code, "an empty list is an empty array")
+	require.Equal(t, http.StatusForbidden, code, "empty egress and repos are an empty object and array")
 }
