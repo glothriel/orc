@@ -60,9 +60,10 @@ var relative = regexp.MustCompile(`updated >= -(\d+)m`)
 // sends) and pages of maxResults with nextPageToken = offset.
 func (j *Jira) search(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		JQL           string `json:"jql"`
-		MaxResults    int    `json:"maxResults"`
-		NextPageToken string `json:"nextPageToken"`
+		JQL           string   `json:"jql"`
+		MaxResults    int      `json:"maxResults"`
+		NextPageToken string   `json:"nextPageToken"`
+		Fields        []string `json:"fields"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request")
@@ -75,7 +76,7 @@ func (j *Jira) search(w http.ResponseWriter, r *http.Request) {
 	}
 	keys := make([]string, 0, len(j.issues))
 	for k, is := range j.issues {
-		if !is.Updated.Before(since) {
+		if !is.Updated.Before(since) && matches(req.JQL, is) {
 			keys = append(keys, k)
 		}
 	}
@@ -87,13 +88,70 @@ func (j *Jira) search(w http.ResponseWriter, r *http.Request) {
 	}
 	issues := []any{}
 	for _, k := range keys[min(from, len(keys)):min(from+per, len(keys))] {
-		issues = append(issues, map[string]any{"key": k})
+		issues = append(issues, map[string]any{"key": k, "fields": issueFields(j.issues[k], req.Fields)})
 	}
 	res := map[string]any{"issues": issues}
 	if from+per < len(keys) {
 		res["nextPageToken"] = strconv.Itoa(from + per)
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+var (
+	keyClause     = regexp.MustCompile(`\bkey = ([A-Za-z0-9_-]+)`)
+	projectClause = regexp.MustCompile(`\bproject = ([A-Za-z0-9_]+)`)
+	labelClause   = regexp.MustCompile(`\blabels = ([A-Za-z0-9_:.-]+)`)
+	statusClause  = regexp.MustCompile(`\bstatus = "?([A-Za-z0-9 ]+?)"?(?: AND|\)|$)`)
+)
+
+// matches applies the clauses `key = K`, `project = P`, `labels = L` and
+// `status = S` found anywhere in jql as AND conditions (parentheses and
+// other clauses are ignored).
+func matches(jql string, is *Issue) bool {
+	if m := keyClause.FindStringSubmatch(jql); m != nil && m[1] != is.Key {
+		return false
+	}
+	if m := projectClause.FindStringSubmatch(jql); m != nil && !strings.HasPrefix(is.Key, m[1]+"-") {
+		return false
+	}
+	if m := labelClause.FindStringSubmatch(jql); m != nil && !slices.Contains(is.Labels, m[1]) {
+		return false
+	}
+	if m := statusClause.FindStringSubmatch(jql); m != nil && is.Status != m[1] {
+		return false
+	}
+	return true
+}
+
+const timeFormat = "2006-01-02T15:04:05.000-0700"
+
+// issueFields returns the base fields of an issue and its extra fields;
+// only is given (all when want is empty or has "*all").
+func issueFields(is *Issue, want []string) map[string]any {
+	all := len(want) == 0 || slices.Contains(want, "*all")
+	out := map[string]any{}
+	add := func(id string, v any) {
+		if all || slices.Contains(want, id) {
+			out[id] = v
+		}
+	}
+	add("summary", is.Summary)
+	add("labels", is.Labels)
+	add("status", map[string]any{"name": is.Status})
+	add("updated", is.Updated.Format(timeFormat))
+	for id, v := range is.Fields {
+		add(id, v)
+	}
+	return out
+}
+
+func fieldNames(is *Issue) map[string]string {
+	names := map[string]string{"summary": "Summary", "description": "Description", "labels": "Labels",
+		"status": "Status", "updated": "Updated", "comment": "Comment"}
+	for id, n := range is.FieldNames {
+		names[id] = n
+	}
+	return names
 }
 
 func doc(text string) map[string]any {
@@ -174,7 +232,7 @@ func textOf(n any) string {
 }
 
 func commentJSON(c Comment) map[string]any {
-	return map[string]any{"id": c.ID, "author": map[string]any{"accountId": c.AccountID, "displayName": c.AccountID}, "body": c.Body}
+	return map[string]any{"id": c.ID, "created": c.Created.Format(timeFormat), "author": map[string]any{"accountId": c.AccountID, "displayName": c.AccountID}, "body": c.Body}
 }
 
 // commentPage returns comments[start:start+max] in the Jira page format;
@@ -196,9 +254,14 @@ func (j *Jira) getIssue(w http.ResponseWriter, r *http.Request) {
 	if is.Description != "" {
 		description = doc(is.Description)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"key": is.Key, "fields": map[string]any{
-		"summary": is.Summary, "description": description,
-		"labels": is.Labels, "status": map[string]any{"name": is.Status}, "comment": commentPage(is, 0, 2)}})
+	fields := issueFields(is, nil)
+	fields["description"] = description
+	fields["comment"] = commentPage(is, 0, 2)
+	res := map[string]any{"key": is.Key, "fields": fields}
+	if r.URL.Query().Get("expand") == "names" {
+		res["names"] = fieldNames(is)
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (j *Jira) listComments(w http.ResponseWriter, r *http.Request) {
