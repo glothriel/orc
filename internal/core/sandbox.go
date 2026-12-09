@@ -95,6 +95,10 @@ type SandboxExec struct {
 // (submit_result, send_to_workflow).
 const ToolServer = "orc"
 
+// GitProxy is the name of the git proxy, the gateway through which git
+// reaches the repositories' hosts.
+const GitProxy = "git"
+
 // GatewaySandboxes creates sandboxes with the egress gateways and the tool server:
 // the egress gateways (tunnelled to the control plane) and the tool server
 // (core.ToolServer). Commands reach them only with a grant's token.
@@ -184,8 +188,8 @@ func WorkflowRunSandboxID(workflowRunID string) string {
 }
 
 // SandboxAccess is what the commands of a grant may do through the
-// sandbox's gateways. It travels with their egress requests to the CP,
-// which enforces it.
+// sandbox's gateways. A gateway enforces Gateways; the rest travels with
+// the egress requests to the CP.
 type SandboxAccess struct {
 	// Job is the job the commands work for: ToolServer serves its tools
 	// (none without a job); it labels egress requests.
@@ -193,6 +197,10 @@ type SandboxAccess struct {
 	// Push are the branches the commands may push to through the git
 	// gateway; none: git is read only.
 	Push []PushRef
+	// Gateways are the names of the gateways the grant may use (proxies and
+	// ToolServer); the others answer 403, except proxies with token none.
+	// Empty: none.
+	Gateways []string
 }
 
 // PushRef is a branch of a repository (owner/name).

@@ -71,7 +71,7 @@ type inst struct {
 // open returns the workflow run's workspace; call done at the end of the
 // call.
 func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string) (*inst, func(), error) {
-	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{})
+	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{Gateways: []string{core.GitProxy}})
 	if err != nil {
 		return nil, nil, fmt.Errorf("workspace: %w", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"syscall"
 	"time"
 
@@ -284,6 +285,7 @@ func sandboxCommand() *cli.Command {
 			ArgsUsage: "-- <command> [args...]",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "config", Value: "edge.yaml"},
+				&cli.StringSliceFlag{Name: "proxy", Usage: "proxy to grant the command (repeatable); default: all the edge's proxies"},
 				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
 			},
 			Action: sandboxRunAction,
@@ -339,7 +341,11 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	code, err := runInSandbox(ctx, driver, tunnel, proxies, core.SandboxAccess{}, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	granted, err := grantedProxies(proxies, c.StringSlice("proxy"))
+	if err != nil {
+		return err
+	}
+	code, err := runInSandbox(ctx, driver, tunnel, proxies, core.SandboxAccess{Gateways: granted}, core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
 	if err != nil {
 		return err
 	}
@@ -376,4 +382,19 @@ func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.Eg
 		return 0, fmt.Errorf("sandbox run: %w", err)
 	}
 	return code, nil
+}
+
+// grantedProxies are the proxies `orc sandbox run` grants: the named ones, or
+// all without names.
+func grantedProxies(proxies []edge.Proxy, names []string) ([]string, error) {
+	all := proxyNames(proxies)
+	if len(names) == 0 {
+		return all, nil
+	}
+	for _, n := range names {
+		if !slices.Contains(all, n) {
+			return nil, fmt.Errorf("sandbox run: --proxy %s is not a proxy of the edge", n)
+		}
+	}
+	return names, nil
 }

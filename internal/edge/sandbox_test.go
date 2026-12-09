@@ -113,9 +113,9 @@ func TestSandboxGateway(t *testing.T) {
 	require.Equal(t, map[string]string{"X": "1"}, drv.env)
 
 	pushes := []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}}
-	grant, err := sb.Grant(core.SandboxAccess{Job: "job/1", Push: pushes})
+	grant, err := sb.Grant(core.SandboxAccess{Job: "job/1", Push: pushes, Gateways: []string{"anthropic", "openai", "git", "orc"}})
 	require.NoError(t, err)
-	other, err := sb.Grant(core.SandboxAccess{Job: "job/2"})
+	other, err := sb.Grant(core.SandboxAccess{Job: "job/2", Gateways: []string{"anthropic", "openai", "git", "orc"}})
 	require.NoError(t, err)
 	require.NotEqual(t, grant.Token, other.Token)
 	env, token := grant.Env, grant.Token
@@ -164,7 +164,7 @@ func TestSandboxGateway(t *testing.T) {
 	require.Equal(t, "beta=true", r.URL.RawQuery)
 	require.Empty(t, r.Header.Get("X-Api-Key"), "the token stays in the sandbox")
 	require.Equal(t, "2023-06-01", r.Header.Get("Anthropic-Version"))
-	require.Equal(t, core.SandboxAccess{Job: "job/1", Push: pushes}, <-tun.access, "the grant's access goes with the request")
+	require.Equal(t, core.SandboxAccess{Job: "job/1", Push: pushes, Gateways: []string{"anthropic", "openai", "git", "orc"}}, <-tun.access, "the grant's access goes with the request")
 
 	// bearer (openai)
 	resp, body = do(env["OPENAI_BASE_URL"], "/models", map[string]string{"Authorization": "Bearer " + token})
@@ -237,7 +237,7 @@ func TestGrantEnvFailures(t *testing.T) {
 			sb, err := edge.GatewayDriver{Driver: &loopSandbox{}, Proxies: tc.proxies}.Create(ctx, core.SandboxSpec{ID: "sb"})
 			require.NoError(t, err)
 			defer func() { _ = sb.Destroy(ctx) }()
-			_, err = sb.Grant(core.SandboxAccess{})
+			_, err = sb.Grant(core.SandboxAccess{Gateways: []string{"a", "b", "slow"}})
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
@@ -248,9 +248,62 @@ func TestGrantEnvMerges(t *testing.T) {
 	sb, err := edge.GatewayDriver{Driver: &loopSandbox{}, Proxies: []edge.Proxy{proxy(t, "a", `return { A: url }`), proxy(t, "b", `return { B: token }`), proxy(t, "c", ``)}}.Create(ctx, core.SandboxSpec{ID: "sb"})
 	require.NoError(t, err)
 	defer func() { _ = sb.Destroy(ctx) }()
-	g, err := sb.Grant(core.SandboxAccess{})
+	g, err := sb.Grant(core.SandboxAccess{Gateways: []string{"a", "b", "c"}})
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"A": g.URLs["a"], "B": g.Token}, g.Env)
+	require.Len(t, g.URLs, 3)
+}
+
+func TestGrantScopesURLsAndEnv(t *testing.T) {
+	ctx := context.Background()
+	// both proxies set Y: only a grant of both fails
+	sb, err := edge.GatewayDriver{Driver: &loopSandbox{}, Proxies: []edge.Proxy{proxy(t, "a", `return { Y: "1" }`), proxy(t, "b", `return { Y: "2" }`)}}.Create(ctx, core.SandboxSpec{ID: "sb"})
+	require.NoError(t, err)
+	defer func() { _ = sb.Destroy(ctx) }()
+	g, err := sb.Grant(core.SandboxAccess{Gateways: []string{"a"}})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"Y": "1"}, g.Env)
+	require.Len(t, g.URLs, 1)
+	require.Contains(t, g.URLs, "a")
+	g, err = sb.Grant(core.SandboxAccess{})
+	require.NoError(t, err)
+	require.Empty(t, g.Env)
+	require.Empty(t, g.URLs)
+	_, err = sb.Grant(core.SandboxAccess{Gateways: []string{"a", "b"}})
+	require.ErrorContains(t, err, "also set by")
+}
+
+func TestGatewayRefusesUngranted(t *testing.T) {
+	ctx := context.Background()
+	tun := recordingTunnel{got: make(chan *http.Request, 10), access: make(chan core.SandboxAccess, 10)}
+	sbs := edge.GatewayDriver{Driver: &loopSandbox{}, Tunnel: tun, Proxies: []edge.Proxy{proxy(t, "anthropic", anthropicEnv), proxy(t, "git", gitEnv)}, Local: map[string]core.LocalGateway{"orc": jobGateway{}}}
+	sb, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb"})
+	require.NoError(t, err)
+	defer func() { _ = sb.Destroy(ctx) }()
+	gitOnly, err := sb.Grant(core.SandboxAccess{Gateways: []string{"git"}})
+	require.NoError(t, err)
+	none, err := sb.Grant(core.SandboxAccess{})
+	require.NoError(t, err)
+	// the URLs of a grant name only its gateways; the others are found by listing the sandbox's
+	all, err := sb.Grant(core.SandboxAccess{Gateways: []string{"anthropic", "git", "orc"}})
+	require.NoError(t, err)
+	status := func(base, token string) int {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/", nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	require.Equal(t, http.StatusForbidden, status(all.URLs["anthropic"], gitOnly.Token))
+	require.Equal(t, http.StatusForbidden, status(all.URLs["orc"], gitOnly.Token))
+	require.Equal(t, http.StatusAccepted, status(all.URLs["git"], gitOnly.Token))
+	for _, gw := range []string{"anthropic", "git", "orc"} {
+		require.Equal(t, http.StatusForbidden, status(all.URLs[gw], none.Token), gw)
+	}
+	require.Equal(t, http.StatusAccepted, status(all.URLs["anthropic"], all.Token))
+	require.Len(t, tun.got, 2, "only the granted requests reach the tunnel")
 }
 
 func TestGatewayDriverPassesFixedPorts(t *testing.T) {
@@ -284,7 +337,7 @@ func TestSandboxGatewayTokenNone(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	g1, err := sb.Grant(core.SandboxAccess{Job: "job/1", Push: []core.PushRef{{Repo: "a/b", Branch: "x"}}})
+	g1, err := sb.Grant(core.SandboxAccess{Job: "job/1", Push: []core.PushRef{{Repo: "a/b", Branch: "x"}}, Gateways: []string{"mirror", "closed"}})
 	require.NoError(t, err)
 	mirror, closed := g1.URLs["mirror"], g1.URLs["closed"]
 	require.Equal(t, http.StatusAccepted, get(mirror, map[string]string{"Authorization": "Basic Zm9vOmJhcg=="}))
@@ -300,7 +353,7 @@ func TestSandboxGatewayTokenNone(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, get(closed, nil))
 
 	// several grants: no job, no push
-	g2, err := sb.Grant(core.SandboxAccess{Job: "job/2"})
+	g2, err := sb.Grant(core.SandboxAccess{Job: "job/2", Gateways: []string{"closed"}})
 	require.NoError(t, err)
 	require.Equal(t, http.StatusAccepted, get(mirror, nil))
 	<-tun.got

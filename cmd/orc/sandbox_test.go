@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"orc/internal/edge"
 	"orc/internal/sandbox/host"
 )
 
@@ -184,4 +185,16 @@ func TestHostDriverWarnsOnImages(t *testing.T) {
 	_, err := sandboxDriver(context.Background(), cfg, l)
 	require.NoError(t, err)
 	require.Contains(t, buf.String(), "sandbox.firecracker.images is ignored by the host driver")
+}
+
+func TestGrantedProxies(t *testing.T) {
+	proxies := []edge.Proxy{{Name: "a"}, {Name: "b"}}
+	all, err := grantedProxies(proxies, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b"}, all)
+	one, err := grantedProxies(proxies, []string{"b"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"b"}, one)
+	_, err = grantedProxies(proxies, []string{"c"})
+	require.ErrorContains(t, err, "--proxy c")
 }
