@@ -133,6 +133,13 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 	}, &with); err != nil {
 		return fmt.Errorf("item %s: %w", it.Key, err)
 	}
+	var image string
+	if v, _ := s.spec.Attrs["sandbox"].(string); v != SandboxParent {
+		var err error
+		if image, err = s.inheritedImage(ctx, it.Key); err != nil {
+			return fmt.Errorf("item %s: %w", it.Key, err)
+		}
+	}
 	it.Attempt++
 	it.ChildID = fmt.Sprintf("%s/%s/%s", s.x.WorkflowRun.WorkflowRunID, s.spec.ID, it.Key)
 	if it.Attempt > 1 {
@@ -144,6 +151,8 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 	}
 	if v, _ := s.spec.Attrs["sandbox"].(string); v == SandboxParent {
 		child.SandboxRunID = s.x.WorkflowRun.SandboxOwner()
+	} else {
+		child.Image = image
 	}
 	if err := s.x.Durable.StartChild(ctx, child); err != nil {
 		return fmt.Errorf("start child %s: %w", it.ChildID, err)
@@ -152,6 +161,27 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 	s.running++
 	s.groups[it.Group]++
 	return s.project(ctx, "running:"+it.Key)
+}
+
+// inheritedImage renders the parent's effective workflow-level image (its own
+// sandbox.image, else the one it inherited) for a child with its own sandbox;
+// empty when there is none.
+func (s *scheduler) inheritedImage(ctx context.Context, key string) (string, error) {
+	tmpl, ok := s.x.Workflow.Sandbox["image"]
+	if !ok {
+		return s.x.WorkflowRun.Image, nil
+	}
+	var image any
+	if err := s.x.Durable.Step(ctx, s.x.Prefix+"/image:"+key, func(ctx context.Context) (any, error) {
+		v, err := s.x.Eval.Render(ctx, s.x.Env, tmpl)
+		if err != nil {
+			return nil, fmt.Errorf("render sandbox.image: %w", err)
+		}
+		return v, nil
+	}, &image); err != nil {
+		return "", err
+	}
+	return imageName(image)
 }
 
 // recvChild waits for the result of a running child of this map. An

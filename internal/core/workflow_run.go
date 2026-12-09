@@ -18,6 +18,9 @@ type RunInput struct {
 	// SandboxRunID is the sandbox owner: the workflow run whose ID names the
 	// sandbox this workflow run's jobs run in. Empty means the run itself.
 	SandboxRunID string `json:",omitempty"`
+	// Image is the image inherited from the parent workflow run (the
+	// parent's workflow-level sandbox.image); empty means none.
+	Image string `json:",omitempty"`
 }
 
 // SandboxOwner returns the ID of the workflow run that owns the sandbox of

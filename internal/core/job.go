@@ -66,6 +66,9 @@ type JobRequest struct {
 	Kind         string
 	Workspace    WorkspaceRef
 	Params       json.RawMessage
+	// Image is the sandbox image name the job runs on; empty keeps the
+	// sandbox's current image.
+	Image string
 }
 
 // Job is a unit of work on an edge (CP record).
@@ -76,10 +79,13 @@ type Job struct {
 	SandboxRunID string
 	Kind         string
 	Edge         string
-	Workspace    WorkspaceRef
-	Params       json.RawMessage
-	Result       *JobResult
-	CreatedAt    time.Time
+	// Image is the sandbox image name the job runs on; empty keeps the
+	// sandbox's current image.
+	Image     string
+	Workspace WorkspaceRef
+	Params    json.RawMessage
+	Result    *JobResult
+	CreatedAt time.Time
 }
 
 // JobResult is the outcome of a job.

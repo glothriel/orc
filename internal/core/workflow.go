@@ -83,6 +83,9 @@ func (p Problem) String() string {
 	return fmt.Sprintf("%s:%d: %s", p.File, p.Line, p.Message)
 }
 
+// DefaultImage is the reserved name of the edge's default sandbox image.
+const DefaultImage = "default"
+
 var imageNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 
 // ValidImageName reports whether s is a sandbox image name.
