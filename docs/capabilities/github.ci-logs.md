@@ -31,26 +31,14 @@ nodes:
 
 ## Proxy
 
-The tool reads through the edge's tunnel to the CP, so it works with the `host` and `firecracker` sandbox drivers and the agent never holds a token. Name the proxy in the edge's config; without the key the capability is not offered and granting it fails as an unknown capability:
+The tool reads through the edge's tunnel to the CP, so it works with the `host` and `firecracker` sandbox drivers and the agent never holds a token. `plugins.github: {}` in edge.yaml offers the capability; without the key granting it fails as an unknown capability:
 
 ```yaml
 # edge.yaml
 plugins:
-  github:
-    ci_logs_proxy: github-actions
+  github: {}
 ```
 
-The control plane needs a [proxy](../configuration.md#proxies) of that name whose `prepare` script allows the reads of a run's jobs and a job's logs of the repository and sets a GitHub token that has `actions: read`:
+The reads go through the proxy `github-actions`, which the github plugin provides on the control plane (it needs `plugins.github` there, with a token that has `actions: read`). The edge sends each call with the capability's `repo`; the proxy allows only `GET` of a run's jobs and a job's logs of that repository, and only when it is inside `plugins.github.repos`. No hand-written proxy is needed.
 
-```yaml
-# orc.yaml
-proxies:
-  github-actions:
-    url: https://api.github.com
-    prepare: |
-      const m = /^\/repos\/(acme\/api)\/actions\/(runs\/[0-9]+\/jobs|jobs\/[0-9]+\/logs)$/.exec(req.path);
-      if (req.method !== "GET" || !m) refuse(req.method + " " + req.path);
-      req.headers["Authorization"] = "Bearer " + github.token();
-```
-
-An edge that names a proxy the control plane does not have is rejected when it connects. A 404 answer says the proxy is not configured on the control plane.
+An edge whose control plane lacks `plugins.github` is rejected when it connects. A 404 answer says the proxy is not configured on the control plane.

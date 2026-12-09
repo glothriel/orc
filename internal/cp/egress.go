@@ -99,9 +99,9 @@ func textResponse(code int, msg string) *http.Response {
 	}
 }
 
-// target points req at base: base's scheme and host, base's path
+// Target points req at base: base's scheme and host, base's path
 // followed by the request's.
-func target(base *url.URL, req *http.Request) {
+func Target(base *url.URL, req *http.Request) {
 	req.URL.Scheme, req.URL.Host = base.Scheme, base.Host
 	req.URL.Path = strings.TrimSuffix(base.Path, "/") + req.URL.Path
 	req.URL.RawPath = ""

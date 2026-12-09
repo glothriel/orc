@@ -15,9 +15,11 @@ import (
 type fakeTunnel struct {
 	handler  func(path string) (int, string, http.Header)
 	requests []string
+	accesses []core.SandboxAccess
 }
 
-func (f *fakeTunnel) RoundTrip(_ context.Context, service string, _ core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+	f.accesses = append(f.accesses, access)
 	f.requests = append(f.requests, service+" "+req.URL.RequestURI())
 	code, body, h := f.handler(req.URL.Path)
 	if h == nil {
@@ -61,6 +63,11 @@ func TestCILogsFailedJobsOnly(t *testing.T) {
 	for _, r := range ft.requests {
 		if !strings.HasPrefix(r, "gh-logs ") || strings.Contains(r, "jobs/1/") {
 			t.Fatalf("request %s", r)
+		}
+	}
+	for _, a := range ft.accesses {
+		if a.Egress["gh-logs"]["repo"] != "o/r" || len(a.Egress) != 1 {
+			t.Fatalf("access %+v names the proxy and the repo", a)
 		}
 	}
 }
