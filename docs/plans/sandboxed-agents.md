@@ -18,13 +18,13 @@ green, verified before the next. ARCHITECTURE.md §8 describes what exists.
 
 ## Done
 
-1. Egress tunnel (gRPC `EgressService`), CP upstreams (HTTP APIs, git),
+1. Egress tunnel (gRPC `EgressService`), CP proxies (HTTP APIs, git),
    edge gateway with a per-sandbox token, `host` and `firecracker`
    drivers, `orc sandbox run`, examples/sandbox.
 2. Agents start through `Sandbox.Exec` (ACP over its stdio); egress is a
-   driver decorator (now `edge.ServiceDriver`); per-job sandbox for
+   driver decorator (now `edge.GatewayDriver`); per-job sandbox for
    agent/chat jobs.
-3. `submit_result` through the sandbox's `orc` service (interim: per-job
+3. `submit_result` through the sandbox's `orc` tool server (interim: per-job
    listener and key, replaced by step A).
 4. Real `claude-agent-acp` on the `host` driver with a subscription token
    through egress: works end to end.
@@ -36,10 +36,10 @@ green, verified before the next. ARCHITECTURE.md §8 describes what exists.
 
 Done (A1):
 
-- `edge.ServiceDriver` (`core.ServiceSandboxes`) replaces `EgressDriver`:
+- `edge.GatewayDriver` (`core.GatewaySandboxes`) replaces `EgressDriver`:
   one gateway per sandbox serves the proxies and the edge's own
-  `orc` service with the same tokens.
-- Tokens are grants: `ServiceSandbox.Grant(access)` returns a token, the
+  `orc` tool server with the same tokens.
+- Tokens are grants: `GatewaySandbox.Grant(access)` returns a token, the
   proxies' URLs and the environment for the commands that use it;
   `Revoke` ends it. Access carries the job. Nothing is added to `Exec`
   behind the caller's back; the agent handler grants per job and passes
@@ -102,7 +102,7 @@ Done (A2):
   `git.push` and the agent's commit get a push grant (the workspace's
   writable branches).
 - `git_url` defaults to `https://github.com/{repo}.git`: clone, fetch and
-  push go through the sandbox's git service and the CP
+  push go through the sandbox's git proxy and the CP
   (`TestDevGitThroughEgress`, push refused outside `push_branches`). The
   edge holds no git credentials.
 - Chat snapshots are worktrees in the workflow run's sandbox.
@@ -118,7 +118,7 @@ Done (A2):
   No orc binary inside.
 - The real-agent test on `firecracker` (2026-12-04): the workflow run's
   microVM booted (about 3.4 s), the edge cloned `acme/demo` inside it
-  through the git service, the CP and a local smart-HTTP server standing
+  through the git proxy, the CP and a local smart-HTTP server standing
   in for GitHub; Claude (subscription token through egress) wrote the
   file in `/root/work/acme__demo`; the edge committed and pushed
   `orc/hello` (receive-pack with the push grant, `push_branches:
