@@ -121,6 +121,14 @@ func stringOrList(v any) ([]string, bool) {
 	return stringList(v)
 }
 
+// noSandbox reports a sandbox setting on a type that does not run a job.
+func noSandbox(spec core.NodeSpec) []core.Problem {
+	if spec.Sandbox == nil {
+		return nil
+	}
+	return []core.Problem{problem(spec, "sandbox", "type %s does not accept sandbox", spec.Type)}
+}
+
 // noWorkspace reports a workspace override on a type that does not run
 // on an edge.
 func noWorkspace(spec core.NodeSpec) []core.Problem {

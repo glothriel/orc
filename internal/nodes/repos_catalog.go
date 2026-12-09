@@ -36,7 +36,7 @@ func (*ReposCatalog) Ports(core.NodeSpec) []string { return []string{PortDone, P
 
 // Validate checks project.
 func (*ReposCatalog) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
-	return append(checkAttrs(spec, []attr{{name: "project", kind: kindString}}), noWorkspace(spec)...)
+	return append(append(checkAttrs(spec, []attr{{name: "project", kind: kindString}}), noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute reads the manifests of the project repositories; project

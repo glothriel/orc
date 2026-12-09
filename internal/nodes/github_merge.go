@@ -26,7 +26,7 @@ func (*GitHubMerge) Ports(core.NodeSpec) []string { return []string{PortDone, Po
 // Validate checks pr and method.
 func (*GitHubMerge) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "pr", kind: kindAny, required: true}, {name: "method", kind: kindString}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute merges pr (org/repo#N, or a number in the workspace repo) with

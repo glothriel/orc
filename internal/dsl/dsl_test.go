@@ -60,7 +60,7 @@ func TestValidTestdata(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"child", "parent"}, names)
+	require.Equal(t, []string{"child", "parent", "sandbox-image"}, names)
 }
 
 // TestInterruptedRoutes: every node leaving through a port has

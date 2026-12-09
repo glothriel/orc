@@ -25,7 +25,7 @@ func (*GitHubClose) Ports(core.NodeSpec) []string { return []string{PortDone, Po
 // Validate checks pr, comment and reason.
 func (*GitHubClose) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, []attr{{name: "pr", kind: kindAny, required: true}, {name: "comment", kind: kindString}, {name: "reason", kind: kindString}})
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute closes pr (org/repo#N, or a number in the workspace repo) after

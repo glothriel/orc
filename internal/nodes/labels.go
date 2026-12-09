@@ -53,7 +53,7 @@ func (*GitHubLabels) Validate(spec core.NodeSpec, _ core.ValidationContext) []co
 			}
 		}
 	}
-	return append(probs, noWorkspace(spec)...)
+	return append(append(probs, noWorkspace(spec)...), noSandbox(spec)...)
 }
 
 // Execute removes, then adds, the labels and outputs the final label set.

@@ -123,6 +123,24 @@ nodes:
 			},
 		},
 		{
+			name: "sandbox image",
+			files: map[string]string{
+				"ok2.yaml":  "version: 1\nname: ok2\nsandbox: { image: big-1 }\nnodes:\n  a: { type: end }\n  b: 1\n",
+				"bad.yaml":  "version: 1\nname: bad\nsandbox: { image: Big_1, size: 1 }\nnodes:\n  a: { type: end, sandbox: { image: x } }\n",
+				"bad2.yaml": "version: 1\nname: bad2\nsandbox: 3\nnodes:\n  a: { type: agent, prompt: x, sandbox: big, on: { done: a, failed: a } }\n",
+				"par.yaml":  "version: 1\nname: par\nnodes:\n  m: { type: map, items: \"{{[]}}\", key: \"{{item}}\", run: ok2, sandbox: parent, on: { done: n, failed: n, invalid: n } }\n  n: { type: map, items: \"{{[]}}\", key: \"{{item}}\", run: ok2, sandbox: own, on: { done: m, failed: m, invalid: m } }\n",
+			},
+			want: []string{
+				"ok2.yaml:6: node \"b\" must be a mapping",
+				"bad.yaml:3: sandbox.image \"Big_1\" is not an image name (lowercase letters, digits and -, at most 31 characters)",
+				"bad.yaml:3: unknown key \"size\" in sandbox",
+				"bad.yaml:5: node \"a\": type end does not accept sandbox",
+				"bad2.yaml:3: sandbox must be a mapping",
+				"bad2.yaml:5: node \"a\": unknown attribute \"sandbox\" for type agent",
+				"par.yaml:4: node \"m\": run: workflow \"ok2\" sets sandbox.image, which a child with sandbox: parent cannot switch",
+			},
+		},
+		{
 			name: "interrupt problems",
 			files: map[string]string{
 				"i1.yaml": "version: 1\nname: i1\ninterrupt: { x: 1 }\nnodes:\n  done: { type: end }\n",

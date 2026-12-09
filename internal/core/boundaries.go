@@ -129,13 +129,22 @@ type EventDescriber interface {
 	DescribeEvent(f EventFilter) (EventDescription, bool)
 }
 
+// WorkflowCatalog answers questions about the other workflows of the
+// workflows dir.
+type WorkflowCatalog interface {
+	// WorkflowExists reports whether a workflow with this name exists.
+	WorkflowExists(name string) bool
+	// WorkflowNamesImage reports whether the workflow with this name sets
+	// sandbox.image in itself or in any of its nodes.
+	WorkflowNamesImage(name string) bool
+}
+
 // ValidationContext gives node types access to the workflow being
 // validated and its surroundings.
 type ValidationContext interface {
 	// File returns a file of the workflows dir (path relative to it).
 	File(path string) (string, bool)
-	// WorkflowExists reports whether a workflow with this name exists.
-	WorkflowExists(name string) bool
+	WorkflowCatalog
 	// Node returns another node of the same workflow.
 	Node(id string) (NodeSpec, bool)
 	// Script compiles a script attribute and checks its node references.
