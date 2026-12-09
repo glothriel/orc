@@ -25,3 +25,10 @@ func jobGrant(ctx context.Context, sandboxes core.WorkflowRunSandboxes, sandboxR
 func orcMCP(grant core.SandboxGrant) core.MCPServer {
 	return core.MCPServer{Name: "orc", URL: grant.URLs[core.ToolServer], Headers: map[string]string{"Authorization": "Bearer " + grant.Token}}
 }
+
+// agentGateways are the gateways an agent's job is granted: git, the tool
+// server and the agent's proxies (agents.<name>.proxies); an agent without
+// proxies gets no model proxy.
+func agentGateways(proxies map[string][]string, agent string) []string {
+	return append([]string{core.GitProxy, core.ToolServer}, proxies[agent]...)
+}

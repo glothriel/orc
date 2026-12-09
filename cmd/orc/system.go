@@ -286,12 +286,16 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 	for name, r := range cfg.Agents {
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
+	agentProxies := map[string][]string{}
+	for name, r := range cfg.Agents {
+		agentProxies[name] = r.Proxies
+	}
 	agent := acp.NewAgent(agentCfgs, logger)
 	caps, _, err := edgePlugins(cfg.Plugins, egress)
 	if err != nil {
 		return nil, nil, err
 	}
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder)
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder, agentProxies)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
@@ -303,7 +307,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 		{"git.push", handlers.NewPush(sandboxes)},
 		{"workspace.release", handlers.NewRelease(ws, sandboxes)},
 		{"agent", agentHandler},
-		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback)},
+		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback, agentProxies)},
 	} {
 		if err := reg.Register(h.kind, h.h); err != nil {
 			return nil, nil, err
