@@ -25,7 +25,7 @@ func registry(t *testing.T) *core.Registry[core.NodeType] {
 		"map": nodes.NewMap(memory.NewMaps(), memory.NewWorkflows()), "agent": nodes.NewAgent(nil),
 		"check": nodes.NewCheck(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(),
 		"github.pr": nodes.NewGitHubPR(nil, nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil), "github.labels": nodes.NewGitHubLabels(nil),
-		"github.merge": nodes.NewGitHubMerge(nil, nil, nil, nil), "github.close": nodes.NewGitHubClose(nil), "github.branch.delete": nodes.NewGitHubBranchDelete(nil), "jira.comment": nodes.NewJiraComment(nil), "jira.labels": nodes.NewJiraLabels(nil), "jira.fields": nodes.NewJiraFields(nil),
+		"github.merge": nodes.NewGitHubMerge(nil, nil, nil, nil), "github.close": nodes.NewGitHubClose(nil), "github.branch.delete": nodes.NewGitHubBranchDelete(nil), "jira.comment": nodes.NewJiraComment(nil), "jira.labels": nodes.NewJiraLabels(nil), "jira.fields": nodes.NewJiraFields(nil), "jira.issue": nodes.NewJiraIssue(nil), "jira.search": nodes.NewJiraSearch(nil),
 		"repos.catalog": nodes.NewReposCatalog(nil, nil, nil, nil, nil),
 	} {
 		require.NoError(t, reg.Register(name, typ))

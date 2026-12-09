@@ -17,6 +17,9 @@ type stubIssues struct {
 	labels  map[string][]string
 	fields  map[string]map[string]any
 	updates int
+
+	lastJQL   string
+	lastLimit int
 }
 
 func newStubIssues() *stubIssues {

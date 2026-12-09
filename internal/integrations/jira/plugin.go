@@ -45,6 +45,8 @@ func (jiraPlugin) Offline() plugin.Contribution {
 			"jira.comment": nodes.NewJiraComment(nil),
 			"jira.labels":  nodes.NewJiraLabels(nil),
 			"jira.fields":  nodes.NewJiraFields(nil),
+			"jira.issue":   nodes.NewJiraIssue(nil),
+			"jira.search":  nodes.NewJiraSearch(nil),
 		},
 		HasProjects: true,
 		ProxyNames:  []string{ProxyName},
@@ -152,8 +154,10 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 		UI:           uiEntries(),
 		NodeTypes: map[string]core.NodeType{
 			"jira.comment": nodes.NewJiraComment(NewComments(c)),
-			"jira.labels":  nodes.NewJiraLabels(NewIssues(c)),
-			"jira.fields":  nodes.NewJiraFields(NewIssues(c)),
+			"jira.labels":  nodes.NewJiraLabels(NewIssues(c, j.JQL)),
+			"jira.fields":  nodes.NewJiraFields(NewIssues(c, j.JQL)),
+			"jira.issue":   nodes.NewJiraIssue(NewIssues(c, j.JQL)),
+			"jira.search":  nodes.NewJiraSearch(NewIssues(c, j.JQL)),
 		},
 		Linkers: []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},
 		Projects: &plugin.ProjectCatalog{

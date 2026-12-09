@@ -67,6 +67,21 @@ type JiraIssues interface {
 	SetFields(ctx context.Context, key string, fields map[string]any) error
 }
 
+// JiraReader reads Jira issues within the scope plugins.jira.jql
+// (jira.issue, jira.search).
+type JiraReader interface {
+	// Issue reads an issue with the requested fields (names or ids); an
+	// unknown issue, or one outside the configured scope, wraps
+	// core.ErrNotFound.
+	Issue(ctx context.Context, key string, fields []string) (core.JiraIssueDetail, error)
+	// Comments returns up to limit comments of an issue (oldest first) and
+	// their total count.
+	Comments(ctx context.Context, key string, limit int) ([]core.JiraIssueComment, int, error)
+	// Search runs jql within the configured scope; order is "" or one of
+	// updated, created, key; fields are field ids.
+	Search(ctx context.Context, jql, order string, fields []string, limit int) (core.JiraSearchPage, error)
+}
+
 // RepoFiles reads repositories and their files (manifests).
 type RepoFiles interface {
 	// Repo returns the repository's default branch and description; an

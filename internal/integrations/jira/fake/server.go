@@ -111,8 +111,10 @@ func matches(jql string, is *Issue) bool {
 	if m := keyClause.FindStringSubmatch(jql); m != nil && m[1] != is.Key {
 		return false
 	}
-	if m := projectClause.FindStringSubmatch(jql); m != nil && !strings.HasPrefix(is.Key, m[1]+"-") {
-		return false
+	for _, m := range projectClause.FindAllStringSubmatch(jql, -1) {
+		if !strings.HasPrefix(is.Key, m[1]+"-") {
+			return false
+		}
 	}
 	if m := labelClause.FindStringSubmatch(jql); m != nil && !slices.Contains(is.Labels, m[1]) {
 		return false

@@ -319,6 +319,76 @@ func (mr *MockJiraIssuesMockRecorder) UpdateLabels(ctx, key, add, remove any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateLabels", reflect.TypeOf((*MockJiraIssues)(nil).UpdateLabels), ctx, key, add, remove)
 }
 
+// MockJiraReader is a mock of JiraReader interface.
+type MockJiraReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockJiraReaderMockRecorder
+	isgomock struct{}
+}
+
+// MockJiraReaderMockRecorder is the mock recorder for MockJiraReader.
+type MockJiraReaderMockRecorder struct {
+	mock *MockJiraReader
+}
+
+// NewMockJiraReader creates a new mock instance.
+func NewMockJiraReader(ctrl *gomock.Controller) *MockJiraReader {
+	mock := &MockJiraReader{ctrl: ctrl}
+	mock.recorder = &MockJiraReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockJiraReader) EXPECT() *MockJiraReaderMockRecorder {
+	return m.recorder
+}
+
+// Comments mocks base method.
+func (m *MockJiraReader) Comments(ctx context.Context, key string, limit int) ([]core.JiraIssueComment, int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Comments", ctx, key, limit)
+	ret0, _ := ret[0].([]core.JiraIssueComment)
+	ret1, _ := ret[1].(int)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Comments indicates an expected call of Comments.
+func (mr *MockJiraReaderMockRecorder) Comments(ctx, key, limit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Comments", reflect.TypeOf((*MockJiraReader)(nil).Comments), ctx, key, limit)
+}
+
+// Issue mocks base method.
+func (m *MockJiraReader) Issue(ctx context.Context, key string, fields []string) (core.JiraIssueDetail, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Issue", ctx, key, fields)
+	ret0, _ := ret[0].(core.JiraIssueDetail)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Issue indicates an expected call of Issue.
+func (mr *MockJiraReaderMockRecorder) Issue(ctx, key, fields any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Issue", reflect.TypeOf((*MockJiraReader)(nil).Issue), ctx, key, fields)
+}
+
+// Search mocks base method.
+func (m *MockJiraReader) Search(ctx context.Context, jql, order string, fields []string, limit int) (core.JiraSearchPage, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Search", ctx, jql, order, fields, limit)
+	ret0, _ := ret[0].(core.JiraSearchPage)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Search indicates an expected call of Search.
+func (mr *MockJiraReaderMockRecorder) Search(ctx, jql, order, fields, limit any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Search", reflect.TypeOf((*MockJiraReader)(nil).Search), ctx, jql, order, fields, limit)
+}
+
 // MockRepoFiles is a mock of RepoFiles interface.
 type MockRepoFiles struct {
 	ctrl     *gomock.Controller
