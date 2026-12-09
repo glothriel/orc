@@ -9,17 +9,17 @@ places. All keys are optional; an absent one gets its default.
 | `base` | string | Branch work is based on and merged into; default: the repository's default branch. |
 | `merge` | string | Method of `github.merge` when the node sets no `method`: `merge`, `squash` or `rebase`; default `squash`. Not checked when the manifest is parsed; GitHub rejects other values at merge time. |
 | `rules` | string | Path of a rules file inside the repository (for example `AGENTS.md`) read from the branch and given to the `agent` node. |
-| `setup` | list of strings | Commands run in a new worktree before work (for example `go mod download`); also what `check` runs with `run: setup`. |
-| `validate` | list of strings | Commands the `check` node runs with `run: validate` (when it has no `cmd`). |
+| `setup` | list of strings | Commands run in a new worktree before work (for example `go mod download`); also what `shell` runs with `run: setup`. |
+| `validate` | list of strings | Commands the `shell` node runs with `run: validate` (when it has no `cmd`). |
 | `interfaces` | list of strings | Files or paths describing the repository's interfaces, listed by `repos.catalog`. |
 | `edge` | any | Reserved: accepted so a file can carry edge hints, but ignored (the value is not read). |
 
 Any other key is an error. See [workflows](workflows.md) and the
-[nodes](nodes/README.md) that read it (`repos.catalog`, `check`, `github.merge`).
+[nodes](nodes/README.md) that read it (`repos.catalog`, `shell`, `github.merge`).
 
 ## ORC_WORKSPACE
 
-Commands of `setup`, `validate` and a `check` node's `cmd`, and the agent
+Commands of `setup`, `validate` and a `shell` node's `cmd`, and the agent
 process with the commands it runs, have the environment variable
 `ORC_WORKSPACE`: a directory holding **every** repository of the node's
 workspace as `<org>__<repo>`, whether or not the repository has a branch. The
@@ -35,13 +35,13 @@ validate:
 A workspace of one repository has the variable too, with that one repository
 inside.
 
-A `check` node's `env` adds more variables to every command it runs (`setup`,
+A `shell` node's `env` adds more variables to every command it runs (`setup`,
 `validate`, `cmd`); the values are templated. `ORC_*` names are rejected, so
 `ORC_WORKSPACE` is never overridden. A manifest command can use one with a
 default for runs without it:
 
 ```yaml
-# workflow: check node with env: { BASE_REF: "{{ vars.base }}" }
+# workflow: shell node with env: { BASE_REF: "{{ vars.base }}" }
 validate:
   - git diff --stat "${BASE_REF:-origin/main}"
 ```

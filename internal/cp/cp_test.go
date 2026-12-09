@@ -121,7 +121,7 @@ func TestDispatchAndResult(t *testing.T) {
 	free := f.edge(t, "b-free", "org/api", "org/web")
 	f.edge(t, "c-web", "org/web")
 
-	req := core.JobRequest{ID: "i/check/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}, Params: json.RawMessage(`{"cmd":"true"}`)}
+	req := core.JobRequest{ID: "i/check/1", WorkflowRunID: "i", Kind: "shell", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "x"}}}, Params: json.RawMessage(`{"cmd":"true"}`)}
 	f.start(t, "i", req)
 	job := recvJob(t, free)
 	require.Equal(t, "i/check/1", job.ID)
@@ -129,7 +129,7 @@ func TestDispatchAndResult(t *testing.T) {
 	require.JSONEq(t, `{"cmd":"true"}`, string(job.Params))
 
 	require.NoError(t, free.Send(f.ctx, core.EdgeMessage{Accepted: job.ID}))
-	ev := core.JobEvent{JobID: job.ID, Seq: 1, Kind: "check_output", Data: json.RawMessage(`{}`)}
+	ev := core.JobEvent{JobID: job.ID, Seq: 1, Kind: "shell_output", Data: json.RawMessage(`{}`)}
 	require.NoError(t, free.Send(f.ctx, core.EdgeMessage{Event: &ev}))
 	require.NoError(t, free.Send(f.ctx, core.EdgeMessage{Event: &ev}), "duplicate events are ignored")
 	require.NoError(t, result(free, job.ID, core.JobResult{Status: core.JobOK, Port: "pass"}))
@@ -195,7 +195,7 @@ func TestMultiRepoAffinity(t *testing.T) {
 // org, not of another organization.
 func TestEdgeRepoPattern(t *testing.T) {
 	f := newFixture(t)
-	f.start(t, "1", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check",
+	f.start(t, "1", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "shell",
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/new", Branch: "b"}, {Repo: "other/x", ReadOnly: true}}}})
 	require.NoError(t, f.host.WaitIdle(f.ctx))
 	f.edge(t, "org-only", "org/*")
@@ -205,7 +205,7 @@ func TestEdgeRepoPattern(t *testing.T) {
 
 func TestUnassignedJobWaitsForEdge(t *testing.T) {
 	f := newFixture(t)
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "shell", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}, {Repo: "org/web", ReadOnly: true}}}})
 	require.NoError(t, f.host.WaitIdle(f.ctx))
 	unassigned, err := f.jobs.Unfinished(f.ctx, "")
 	require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestUnassignedJobWaitsForEdge(t *testing.T) {
 func TestReconnectResendsUnfinished(t *testing.T) {
 	f := newFixture(t)
 	e := f.edge(t, "e", "org/api")
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "shell", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
 	first := recvJob(t, e)
 	require.NoError(t, e.Close())
 	e = f.edge(t, "e", "org/api")
@@ -307,7 +307,7 @@ func TestRunInterrupted(t *testing.T) {
 func TestLostEdge(t *testing.T) {
 	f := newFixture(t)
 	e := f.edge(t, "e", "org/api")
-	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
+	f.start(t, "i", core.JobRequest{ID: "i/a/1", WorkflowRunID: "i", Kind: "shell", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}})
 	recvJob(t, e)
 	// still connected: a Recv timeout only checks
 	require.NoError(t, f.host.WaitIdle(f.ctx))
@@ -530,7 +530,7 @@ func TestAgentIgnoredForOtherKinds(t *testing.T) {
 	f := newFixture(t)
 	e := f.agentEdge(t, "e", "claude")
 	req := agentReq("c1", "codex", nil)
-	req.Kind = "check"
+	req.Kind = "shell"
 	f.start(t, "1", req)
 	require.Equal(t, "e", recvJob(t, e).Edge)
 }
@@ -544,7 +544,7 @@ func (f *fixture) imageEdge(t *testing.T, id string, images ...string) *inproc.C
 
 func imageReq(id, image string, extra map[string]any) core.JobRequest {
 	req := agentReq(id, "", extra)
-	req.Kind = "check"
+	req.Kind = "shell"
 	req.Image = image
 	return req
 }

@@ -16,7 +16,7 @@ nodes:
     prompt: "Implement {{input.task.id}}"
     on: { done: check }
   check:
-    type: check
+    type: shell
     run: validate
     on: { pass: push, fail: fix }
   fix:

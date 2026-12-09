@@ -3,12 +3,14 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/goccy/go-yaml"
 
 	"orc/internal/core"
+	"orc/internal/integrations/anthropic"
 	"orc/internal/integrations/bwcli"
 	"orc/internal/integrations/bwserve"
 	"orc/internal/integrations/github"
@@ -16,6 +18,7 @@ import (
 	"orc/internal/integrations/oci"
 	"orc/internal/integrations/op"
 	"orc/internal/integrations/opconnect"
+	"orc/internal/integrations/openai"
 	"orc/internal/integrations/slack"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
@@ -34,6 +37,8 @@ func bundledPlugins() []plugin.Plugin {
 		bwserve.Plugin(),
 		bwcli.Plugin(),
 		oci.Plugin(),
+		anthropic.Plugin(),
+		openai.Plugin(),
 	}
 }
 
@@ -71,7 +76,7 @@ func newSecretChecker(reg *plugin.Registry, cfg map[string]any) *secret.Checker 
 	notBuilt := map[string]string{}
 	for _, name := range reg.Names() {
 		p, _ := reg.Get(name)
-		off := p.Offline()
+		off := p.Offline(nil)
 		if off.HasSecretStore {
 			known = append(known, name)
 		}
@@ -177,6 +182,9 @@ func edgePlugins(cfg map[string]any, tunnel core.EgressTunnel) (map[string]core.
 		p, _ := reg.Get(name)
 		ep, ok := p.(plugin.EdgePlugin)
 		if !ok {
+			if _, sandboxOnly := p.(plugin.SandboxPlugin); sandboxOnly {
+				continue
+			}
 			return nil, nil, fmt.Errorf("config: plugin %q has nothing to configure on the edge (plugins.%s)", name, name)
 		}
 		c, err := ep.Capabilities(tunnel, nodeDecoder(name, node))
@@ -220,7 +228,7 @@ func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.Node
 	out := map[string]core.NodeType{}
 	for _, n := range names {
 		if p, ok := reg.Get(n); ok {
-			for t, nt := range p.Offline().NodeTypes {
+			for t, nt := range p.Offline(nil).NodeTypes {
 				out[t] = nt
 			}
 		}
@@ -237,7 +245,7 @@ func offlineEventTypes(reg *plugin.Registry, names []string) []string {
 	var out []string
 	for _, n := range names {
 		if p, ok := reg.Get(n); ok {
-			out = append(out, p.Offline().EventTypes...)
+			out = append(out, p.Offline(nil).EventTypes...)
 		}
 	}
 	return out
@@ -262,7 +270,7 @@ func offlineCatalog(reg *plugin.Registry, names []string) bool {
 	host, projects := false, false
 	for _, n := range names {
 		if p, ok := reg.Get(n); ok {
-			c := p.Offline()
+			c := p.Offline(nil)
 			host = host || c.HasGitHost
 			projects = projects || c.HasProjects
 		}
@@ -327,7 +335,7 @@ func gitHostFiles(cfg cpConfig) (nodes.RepoFiles, error) {
 	reg := newPluginRegistry()
 	var hosts []string
 	for name := range cfg.Plugins {
-		if p, ok := reg.Get(name); ok && p.Offline().HasGitHost {
+		if p, ok := reg.Get(name); ok && p.Offline(nil).HasGitHost {
 			hosts = append(hosts, name)
 		}
 	}
@@ -340,4 +348,72 @@ func gitHostFiles(cfg cpConfig) (nodes.RepoFiles, error) {
 		return nil, fmt.Errorf("config: plugin %q has no file reader", hosts[0])
 	}
 	return gp.GitFiles(plugin.PluginDeps{Clock: sys.NewClock(), Logger: slog.Default()}, nodeDecoder(hosts[0], cfg.Plugins[hosts[0]]))
+}
+
+// sandboxPlugins is the sandbox side the plugins contribute to an edge.
+type sandboxPlugins struct {
+	// proxies are the sandbox proxies of every plugin, in plugin name order.
+	proxies []plugin.SandboxProxy
+	// byPlugin maps a plugin to its proxy names.
+	byPlugin map[string][]string
+	// configured are the proxy names of plugins that have a node in
+	// edge.yaml and depend on it; the config-free ones are not listed.
+	configured []string
+	// gitProxy is the proxy name of the one bundled git host plugin.
+	gitProxy string
+}
+
+// edgeSandboxPlugins collects the sandbox proxies of every bundled plugin
+// (a plugin without a node in cfg gets a nil Decoder and returns its
+// config-free proxies) and the git proxy name of the git host plugin. Not
+// exactly one git host plugin, or a git proxy it does not serve, is an
+// error.
+func edgeSandboxPlugins(cfg map[string]any) (sandboxPlugins, error) {
+	reg := newPluginRegistry()
+	if err := checkPluginNames(reg, cfg); err != nil {
+		return sandboxPlugins{}, err
+	}
+	out := sandboxPlugins{byPlugin: map[string][]string{}}
+	var gitHosts []string
+	for _, name := range reg.Names() {
+		p, _ := reg.Get(name)
+		node, configured := cfg[name]
+		var proxies []plugin.SandboxProxy
+		if sp, ok := p.(plugin.SandboxPlugin); ok {
+			var dec plugin.Decoder
+			if configured {
+				dec = nodeDecoder(name, node)
+			}
+			var err error
+			if proxies, err = sp.SandboxProxies(dec); err != nil {
+				return sandboxPlugins{}, fmt.Errorf("plugin %q: %w", name, err)
+			}
+		}
+		for _, px := range proxies {
+			out.proxies = append(out.proxies, px)
+			out.byPlugin[name] = append(out.byPlugin[name], px.Name)
+		}
+		if sp, ok := p.(plugin.SandboxPlugin); ok && configured {
+			free, err := sp.SandboxProxies(nil)
+			if err != nil {
+				return sandboxPlugins{}, fmt.Errorf("plugin %q: %w", name, err)
+			}
+			for _, px := range proxies {
+				if !slices.ContainsFunc(free, func(f plugin.SandboxProxy) bool { return f.Name == px.Name }) {
+					out.configured = append(out.configured, px.Name)
+				}
+			}
+		}
+		if gh, ok := p.(plugin.GitHostPlugin); ok {
+			gitHosts = append(gitHosts, name)
+			out.gitProxy = gh.GitProxy()
+			if !slices.Contains(out.byPlugin[name], out.gitProxy) {
+				return sandboxPlugins{}, fmt.Errorf("plugin %q: git proxy %q is not among its sandbox proxies", name, out.gitProxy)
+			}
+		}
+	}
+	if len(gitHosts) != 1 {
+		return sandboxPlugins{}, fmt.Errorf("the build must bundle exactly one git host plugin, it has %d (%s)", len(gitHosts), listOrNone(gitHosts))
+	}
+	return out, nil
 }

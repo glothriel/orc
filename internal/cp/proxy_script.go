@@ -111,9 +111,13 @@ func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.Sandbox
 		for _, p := range access.Push {
 			push = append(push, map[string]any{"repo": p.Repo, "branch": p.Branch})
 		}
-		gateways := make([]any, 0, len(access.Gateways))
-		for _, g := range access.Gateways {
-			gateways = append(gateways, g)
+		egress := make(map[string]any, len(access.Egress))
+		for name, settings := range access.Egress {
+			egress[name] = settings
+		}
+		repos := make([]any, 0, len(access.Repos))
+		for _, r := range access.Repos {
+			repos = append(repos, r)
 		}
 		for k, v := range map[string]any{"method": req.Method, "path": req.URL.Path, "query": query, "headers": rt.NewDynamicObject(hdrs)} {
 			if err := reqObj.Set(k, v); err != nil {
@@ -124,7 +128,7 @@ func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.Sandbox
 		if err := set("req", reqObj); err != nil {
 			return err
 		}
-		if err := set("access", map[string]any{"job": access.Job, "push": push, "gateways": gateways}); err != nil {
+		if err := set("access", map[string]any{"job": access.Job, "push": push, "egress": egress, "repos": repos}); err != nil {
 			return err
 		}
 		if err := set("secret", c.native(rt, "secret", false, func(ctx context.Context, args []any) (any, error) {
@@ -232,7 +236,7 @@ func (u *ScriptProxy) apply(obj *goja.Object, hdrs *headerObject, orig map[strin
 		}
 	}
 	req.URL.Path = p
-	target(u.Base, req)
+	Target(u.Base, req)
 	return nil
 }
 
@@ -286,7 +290,21 @@ func (c *call) native(rt *goja.Runtime, name string, helper bool, fn ScriptFunc)
 // pushRefs is git.pushRefs(req): the refs the request updates. The body
 // stays readable by the upstream.
 func (c *call) pushRefs(ctx context.Context, _ []any) (any, error) {
-	req := c.req
+	refs, err := PushRefs(ctx, c.req)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]any, len(refs))
+	for i, ref := range refs {
+		out[i] = ref
+	}
+	return out, nil
+}
+
+// PushRefs returns the refs a git-receive-pack request updates; the body
+// stays readable by the upstream. A request it cannot read is refused
+// (ErrRefused).
+func PushRefs(ctx context.Context, req *http.Request) ([]string, error) {
 	if enc := req.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
 		return nil, fmt.Errorf("%w: Content-Encoding %s", ErrRefused, enc)
 	}
@@ -313,11 +331,7 @@ func (c *call) pushRefs(ctx context.Context, _ []any) (any, error) {
 			io.Reader
 			io.Closer
 		}{io.MultiReader(&head, body), body}
-		out := make([]any, len(r.refs))
-		for i, ref := range r.refs {
-			out[i] = ref
-		}
-		return out, nil
+		return r.refs, nil
 	case <-ctx.Done():
 		return nil, fmt.Errorf("git.pushRefs: %w", ctx.Err())
 	}

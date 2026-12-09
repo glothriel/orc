@@ -83,16 +83,20 @@ GitHub workflow run.
   parent by `ParentID`. Not a node run of the `map` node.
 - **workflow**: the YAML graph of nodes and edges that orc runs (`core.Workflow`,
   `workflows_dir`). Not a "definition"; not a GitHub workflow.
-- **node**: one step of the graph of a workflow, with a type (`agent`, `check`,
+- **node**: one step of the graph of a workflow, with a type (`agent`, `shell`,
   `map`, and so on) and parameters. Not an execution of it (that is a node run).
 - **node run**: one execution of a node within a workflow run (`NodeRun`,
   `node_runs`), numbered per node by `number` (node run #N of that node). Not a
   "visit", a "node execution" or a "durable step".
-- **job**: what the control plane sends an edge to do (a command, a check, an
+- **job**: what the control plane sends an edge to do (a `shell` command, an
   agent turn). Not a task and not a node.
+- **shell**: the node type (`shell`) and job kind that run the manifest's
+  `validate` or `setup` commands, or one command, in the workspace of a workflow
+  run; its command output is the job event `shell_output`. Not a sandbox, not a
+  shell of the user and not a "check".
 - **task**: a planned unit of work of an issue (T1, T2, ...). Not a job.
 - **edge**: the process on a machine that does the work needing one (git
-  worktrees, checks, agents, sandboxes), connected to the control plane. Not a
+  worktrees, shell commands, agents, sandboxes), connected to the control plane. Not a
   machine in general and not a sandbox.
 - **control plane**: the service that keeps state, interprets workflows
   durably, watches GitHub and Jira, and serves the API and UI. Not an edge.
@@ -123,20 +127,28 @@ GitHub workflow run.
   an agent. Not a session.
 - **turn**: one prompt sent to an agent and the agent's complete answer. Not a
   node run (a node run may use several turns).
-- **grant**: a token (`SandboxGrant`) a sandbox issues for the commands of one
-  job. Not a credential of a user.
-- **proxy**: an entry of the control plane's `proxies` (a `url` and a `prepare`
-  script) that a sandbox may reach through the control plane's egress tunnel
-  (a model provider, GitHub, Jira); a plugin can provide one, and the gateway of the same name in a
-  sandbox (`sandbox.proxies`, with an `env` script). Not the gateway itself and
-  not the tool server.
+- **grant**: what one job may reach in its sandbox (`SandboxGrant`,
+  `core.SandboxAccess`): a token for the job's commands, the proxies of its
+  egress with their settings and the tool server. Revoked when the job ends. Not
+  a credential of a user.
+- **egress**: what a job's sandbox may reach, granted by proxy name with
+  settings in `sandbox.egress` on an agent (edge.yaml), a workflow or a node;
+  the grant is the union, the most specific settings of a name win. Not the
+  egress tunnel (the transport) and not a proxy.
+- **proxy**: a named outside service (a model provider, GitHub, Jira, an OCI
+  registry) that a sandbox may reach through the control plane's egress tunnel,
+  with a control plane side and a sandbox side. Plugins provide them (`anthropic`,
+  `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`); a deployment can write one
+  in the control plane's `proxies` (a `url` and a `prepare` script, reading
+  `access.egress`) and in the edge's `sandbox.proxies` (an `env` script). Not the
+  gateway itself and not the tool server.
 - **gateway**: the edge's endpoint inside a sandbox (`127.0.0.1:<port>`): one per
   proxy, which tunnels requests to the control plane, and one for the tool
   server. Checks the grant's token. Not the proxy (the config entry) and not the
   sandbox.
 - **tool server**: the sandbox's own `orc` MCP server, served by the edge through
   a gateway (for example `submit_result`). Not a proxy.
-- **plugin**: a package that adds one integration (GitHub, Jira, Slack, 1Password, Bitwarden, OCI registries) to orc
+- **plugin**: a package that adds one integration (GitHub, Jira, Slack, Anthropic, OpenAI, 1Password, Bitwarden, OCI registries) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
   linkers, event describers, script functions, proxies, secret stores, a git host, edge capabilities and UI metadata, all
   carrying its name. Not a node type, not an agent and not an edge.
@@ -146,11 +158,15 @@ GitHub workflow run.
 - **secret store**: what a ref's `<store>` names: `env` (built in) or a plugin
   that contributes a store (`opconnect`, `op`, `bwserve`, `bwcli`); the control plane resolves refs through
   it lazily and caches values for `cache_ttl`. Not a vault or a workspace file.
+- **`anthropic`, `openai`**: the plugins for the model providers; each provides
+  the proxy of its name and holds the API key (`api_key`, for anthropic also
+  `oauth_token`) on the control plane.
 - **`opconnect`, `op`, `bwserve`, `bwcli`, `oci`**: the plugins for 1Password through a
   Connect server (`opconnect:` refs), 1Password through the SDK (`op:` refs,
   only in a build with `-tags op`), Bitwarden
   through `bw serve` (`bwserve:` refs), Bitwarden through `bw` run with a
-  password file (`bwcli:` refs) and OCI registry tokens (`oci.token` in `prepare`
+  password file (`bwcli:` refs) and OCI registries (the read-only proxy
+  `oci-<name>` per entry of `plugins.oci.registries`, and `oci.token` in `prepare`
   scripts). "1Password" and "Bitwarden" are display titles; the names are the
   store prefixes.
 - **subject**: the thing a workflow run is about (an issue, a pull request, a

@@ -45,7 +45,7 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 		{"wait", nodes.NewWait()},
 		{"map", nodes.NewMap(d.maps, d.defs)},
 		{"agent", nodes.NewAgent(d.contract)},
-		{"check", nodes.NewCheck()},
+		{"shell", nodes.NewShell()},
 		{"git.sync-base", nodes.NewGitSyncBase()},
 		{"git.rebase", nodes.NewGitRebase()},
 		{"git.push", nodes.NewGitPush()},

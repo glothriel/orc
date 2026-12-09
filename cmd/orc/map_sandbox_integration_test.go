@@ -37,7 +37,7 @@ input: { type: object, required: [n, id] }
 workspace: { repo: org/api, branch: "mapsb/{{input.id}}", from: main }
 nodes:
   where:
-    type: check
+    type: shell
     cmd: "pwd >> %s; sleep 1"
     timeout: 1m
     on: { pass: done, fail: bad, failed: bad }

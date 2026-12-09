@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +39,13 @@ type DispatcherDeps struct {
 	Server    core.EdgeServer
 	Clock     core.Clock
 	Logger    *slog.Logger
+	// HandWritten are the names of the control plane's hand-written proxies
+	// (the `proxies` section): an edge must have them to run a job that
+	// grants them. Plugin proxy names are not in it.
+	HandWritten []string
+	// CheckEgress validates the rendered settings of one egress entry
+	// (optional); the dispatcher fails the node run with its error.
+	CheckEgress func(proxy string, settings map[string]any) error
 }
 
 // Dispatcher runs jobs on edges from a workflow (core.JobDispatcher).
@@ -208,25 +218,30 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 // repository.
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
 	var params struct {
-		Edge  string `json:"edge"`
-		Agent string `json:"agent"`
+		Edge   string                    `json:"edge"`
+		Agent  string                    `json:"agent"`
+		Egress map[string]map[string]any `json:"egress"`
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return "", fmt.Errorf("job params: %w", err)
 		}
 	}
+	proxies, err := s.checkEgress(params.Egress)
+	if err != nil {
+		return "", err
+	}
 	agent := ""
 	if req.Kind == "agent" {
 		agent = params.Agent
 	}
 	if params.Edge != "" {
-		return params.Edge, s.checkEdge(params.Edge, agent, req.Image)
+		return params.Edge, s.checkEdge(params.Edge, agent, req.Image, proxies)
 	}
 	if owner := req.SandboxOwner(); owner != req.WorkflowRunID {
 		edge, err := s.d.Affinity.Get(ctx, owner, sandboxAffinityKey)
 		if err == nil {
-			return edge, s.checkEdge(edge, agent, req.Image)
+			return edge, s.checkEdge(edge, agent, req.Image, proxies)
 		}
 		if !errors.Is(err, core.ErrNotFound) {
 			return "", fmt.Errorf("load sandbox affinity: %w", err)
@@ -251,21 +266,48 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		found = edge
 	}
 	if found != "" {
-		return found, s.checkEdge(found, agent, req.Image)
+		return found, s.checkEdge(found, agent, req.Image, proxies)
 	}
-	edge := s.d.Registry.choose(req.Workspace, agent, req.Image)
-	if edge == "" && s.d.Registry.choose(req.Workspace, agent, "") != "" {
+	edge := s.d.Registry.choose(req.Workspace, agent, req.Image, proxies)
+	if edge == "" && s.d.Registry.choose(req.Workspace, agent, req.Image, nil) != "" {
+		return "", fmt.Errorf("no edge has the hand-written proxies %s", strings.Join(proxies, ", "))
+	}
+	if edge == "" && s.d.Registry.choose(req.Workspace, agent, "", proxies) != "" {
 		return "", fmt.Errorf("no edge has image %q", req.Image)
 	}
 	return edge, nil
 }
 
 // checkEdge runs checkAgent and checkImage.
-func (s *Dispatcher) checkEdge(edge, agent, image string) error {
+func (s *Dispatcher) checkEdge(edge, agent, image string, proxies []string) error {
 	if err := s.checkAgent(edge, agent); err != nil {
 		return err
 	}
-	return s.checkImage(edge, image)
+	if err := s.checkImage(edge, image); err != nil {
+		return err
+	}
+	if m, known := s.d.Registry.hasProxies(edge, proxies); known && m != "" {
+		return fmt.Errorf("edge %s has no proxy %q", edge, m)
+	}
+	return nil
+}
+
+// checkEgress validates the rendered settings of the job's egress entries
+// and returns the sorted names of the hand-written proxies among them.
+func (s *Dispatcher) checkEgress(egress map[string]map[string]any) ([]string, error) {
+	var hand []string
+	for name, settings := range egress {
+		if s.d.CheckEgress != nil {
+			if err := s.d.CheckEgress(name, settings); err != nil {
+				return nil, fmt.Errorf("sandbox.egress.%s: %w", name, err)
+			}
+		}
+		if slices.Contains(s.d.HandWritten, name) {
+			hand = append(hand, name)
+		}
+	}
+	sort.Strings(hand)
+	return hand, nil
 }
 
 // checkImage fails when the edge is connected and lacks the image.

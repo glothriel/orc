@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { jobEvents } from './data.ts'
 import { parseScenarios, route } from './routes.ts'
 
 const none = parseScenarios(null)
@@ -84,4 +85,14 @@ test('plugin UI: entries by default, none with nometa', () => {
   const links = (sc = none) => ((get('/api/plugins/ui', '', sc) as { body: { links: { system: string }[] } }).body.links)
   assert.deepEqual(new Set(links().map((l) => l.system)), new Set(['github', 'jira', 'slack']))
   assert.deepEqual(links(parseScenarios('nometa')), [])
+})
+
+test('every job stream starts with a grant event; a shell job has no egress', () => {
+  const first = (id: string) => jobEvents(id)[0] as { kind: string; data: { egress: Record<string, unknown>; capabilities: string[] } }
+  assert.equal(first('job-develop').kind, 'grant')
+  assert.ok(Object.keys(first('job-develop').data.egress).length > 0)
+  assert.ok(first('job-develop').data.capabilities.length > 0)
+  assert.equal(first('job-check').kind, 'grant')
+  assert.deepEqual(first('job-check').data.egress, {})
+  assert.equal(jobEvents('job-check')[1].kind, 'shell_output')
 })

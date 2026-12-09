@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,8 +55,10 @@ type agentConfig struct {
 	Command string            `yaml:"command"`
 	Args    []string          `yaml:"args"`
 	Env     map[string]string `yaml:"env"`
-	// Proxies are the sandbox proxies the agent may use.
-	Proxies []string `yaml:"proxies"`
+	Sandbox struct {
+		// Egress is the proxies the agent's jobs may reach, with settings.
+		Egress map[string]map[string]any `yaml:"egress"`
+	} `yaml:"sandbox"`
 }
 
 // edgeConfig is edge.yaml.
@@ -212,7 +215,7 @@ func loadEdgeConfig(path string) (edgeConfig, error) {
 	if err := c.Sandbox.Firecracker.checkImages(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
-	if _, err := c.Sandbox.compileProxies(); err != nil {
+	if _, _, err := edgeProxies(c, slog.New(slog.DiscardHandler)); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
 	if _, _, err := edgePlugins(c.Plugins, nil); err != nil {

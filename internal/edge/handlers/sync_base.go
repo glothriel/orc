@@ -14,11 +14,12 @@ const ConflictsFile = ".orc/conflicts.md"
 // SyncBase merges origin/<manifest base> into the current branch.
 type SyncBase struct {
 	sandboxes core.WorkflowRunSandboxes
+	base      Base
 }
 
 // NewSyncBase returns the git.sync-base handler.
-func NewSyncBase(sandboxes core.WorkflowRunSandboxes) *SyncBase {
-	return &SyncBase{sandboxes: sandboxes}
+func NewSyncBase(sandboxes core.WorkflowRunSandboxes, base Base) *SyncBase {
+	return &SyncBase{sandboxes: sandboxes, base: base}
 }
 
 // Handle merges the base: up-to-date, merged (committed) or conflict (left
@@ -28,7 +29,7 @@ func (s *SyncBase) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDi
 	if err != nil {
 		return core.JobResult{}, err
 	}
-	exec, done, err := jobExec(ctx, s.sandboxes, job, ws, false)
+	exec, done, err := jobExec(ctx, s.sandboxes, s.base, job, ws, false, nil)
 	if err != nil {
 		return core.JobResult{}, err
 	}

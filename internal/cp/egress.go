@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -72,10 +74,10 @@ func (e *Egress) Egress(ctx context.Context, edgeID, proxy string, access core.S
 	req.RequestURI = ""
 	if err := up.Prepare(ctx, edgeID, access, req); err != nil {
 		if errors.Is(err, ErrScript) && !errors.Is(err, ErrRefused) {
-			e.logger.Warn("egress script failed", "edge", edgeID, "job", access.Job, "gateways", access.Gateways, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+			e.logger.Warn("egress script failed", "edge", edgeID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 			return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %v\n", err)), nil
 		}
-		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "gateways", access.Gateways, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
 	}
 	resp, err := e.client.Do(req.WithContext(ctx))
@@ -83,7 +85,7 @@ func (e *Egress) Egress(ctx context.Context, edgeID, proxy string, access core.S
 		e.logger.Warn("egress upstream", "edge", edgeID, "proxy", proxy, "error", err)
 		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream failed\n", proxy)), nil
 	}
-	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "gateways", access.Gateways, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
+	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
 	return resp, nil
 }
 
@@ -97,9 +99,9 @@ func textResponse(code int, msg string) *http.Response {
 	}
 }
 
-// target points req at base: base's scheme and host, base's path
+// Target points req at base: base's scheme and host, base's path
 // followed by the request's.
-func target(base *url.URL, req *http.Request) {
+func Target(base *url.URL, req *http.Request) {
 	req.URL.Scheme, req.URL.Host = base.Scheme, base.Host
 	req.URL.Path = strings.TrimSuffix(base.Path, "/") + req.URL.Path
 	req.URL.RawPath = ""

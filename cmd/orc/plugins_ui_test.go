@@ -8,7 +8,7 @@ import (
 func TestBundledPluginsContributeLinkIcons(t *testing.T) {
 	var got []string
 	for _, p := range bundledPlugins() {
-		for _, e := range p.Offline().UI {
+		for _, e := range p.Offline(nil).UI {
 			got = append(got, e.System+"/"+e.Kind)
 		}
 	}

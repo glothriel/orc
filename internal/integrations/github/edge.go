@@ -8,25 +8,16 @@ import (
 
 var _ plugin.EdgePlugin = githubPlugin{}
 
-// EdgeConfig is the plugins.github section of edge.yaml.
-type EdgeConfig struct {
-	// CILogsProxy names the CP's proxy github.ci-logs reads the GitHub API
-	// through. Empty: the capability is not offered.
-	CILogsProxy string `yaml:"ci_logs_proxy"`
-}
-
 // Capabilities are the edge capabilities of the plugin: github.ci-logs,
-// offered only with plugins.github.ci_logs_proxy.
+// offered with plugins.github in edge.yaml. It reads through the proxy
+// github-actions of the plugin on the control plane.
 func (githubPlugin) Capabilities(tunnel core.EgressTunnel, dec plugin.Decoder) (plugin.EdgeContribution, error) {
-	var c EdgeConfig
+	var c struct{}
 	if err := dec.Decode(&c); err != nil {
 		return plugin.EdgeContribution{}, err
 	}
-	if c.CILogsProxy == "" {
-		return plugin.EdgeContribution{}, nil
-	}
 	return plugin.EdgeContribution{
-		Capabilities: []core.Capability{capabilities.CILogs{Tunnel: tunnel, Proxy: c.CILogsProxy}},
-		Proxies:      []string{c.CILogsProxy},
+		Capabilities: []core.Capability{capabilities.CILogs{Tunnel: tunnel, Proxy: ActionsProxy}},
+		Proxies:      []string{ActionsProxy},
 	}, nil
 }

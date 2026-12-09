@@ -97,8 +97,8 @@ func Check(name string, c Contribution) (Contribution, error) {
 		proxyNames = append(proxyNames, n)
 	}
 	for _, n := range proxyNames {
-		if n != name && !strings.HasPrefix(n, name+"-") {
-			return c, fmt.Errorf("plugin %q: proxy %q must equal %q or start with %q", name, n, name, name+"-")
+		if err := checkProxyName(name, n); err != nil {
+			return c, err
 		}
 	}
 	for _, e := range c.UI {
@@ -117,6 +117,42 @@ func Check(name string, c Contribution) (Contribution, error) {
 		c.Differ = &namedDiffer{name: name, inner: c.Differ, declared: declared}
 	}
 	return c, nil
+}
+
+// checkProxyName reports a proxy name that is neither the plugin's name nor
+// starts with "<name>-".
+func checkProxyName(plugin, proxy string) error {
+	if proxy != plugin && !strings.HasPrefix(proxy, plugin+"-") {
+		return fmt.Errorf("plugin %q: proxy %q must equal %q or start with %q", plugin, proxy, plugin, plugin+"-")
+	}
+	return nil
+}
+
+// CheckProxyClashes reports a proxy name provided by two plugins, or by a
+// plugin and the hand-written proxies. byPlugin maps a plugin to its proxy
+// names; handWritten are the names of the hand-written proxies.
+func CheckProxyClashes(byPlugin map[string][]string, handWritten []string) error {
+	owner := map[string]string{}
+	for _, n := range handWritten {
+		owner[n] = "a hand-written proxy"
+	}
+	plugins := make([]string, 0, len(byPlugin))
+	for p := range byPlugin {
+		plugins = append(plugins, p)
+	}
+	sort.Strings(plugins)
+	for _, p := range plugins {
+		names := append([]string(nil), byPlugin[p]...)
+		sort.Strings(names)
+		for _, n := range names {
+			who := fmt.Sprintf("plugin %q", p)
+			if prev, ok := owner[n]; ok {
+				return fmt.Errorf("proxy %q of %s clashes with %s", n, who, prev)
+			}
+			owner[n] = who
+		}
+	}
+	return nil
 }
 
 // Build builds the named plugin and checks its contribution (see Check);

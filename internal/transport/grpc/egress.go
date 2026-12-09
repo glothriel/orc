@@ -2,6 +2,7 @@ package grpctransport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -87,9 +88,16 @@ func (e egressService) Forward(stream grpc.BidiStreamingServer[pb.ForwardRequest
 	}
 	req.Header = fromPBHeaders(head.GetHeaders())
 	req.ContentLength = head.GetContentLength()
-	access := core.SandboxAccess{Job: head.GetJob(), Gateways: head.GetGateways()}
+	access := core.SandboxAccess{Job: head.GetJob(), Repos: head.GetRepos()}
 	for _, p := range head.GetPush() {
 		access.Push = append(access.Push, core.PushRef{Repo: p.GetRepo(), Branch: p.GetBranch()})
+	}
+	if raw := head.GetEgress(); len(raw) > 0 {
+		var settings map[string]any
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			return status.Errorf(codes.InvalidArgument, "egress settings: %v", err)
+		}
+		access.Egress = map[string]map[string]any{head.GetProxy(): settings}
 	}
 	resp, err := h.Egress(ctx, edgeID, head.GetProxy(), access, req)
 	if err != nil {
@@ -166,7 +174,15 @@ func (c *EgressClient) RoundTrip(ctx context.Context, proxy string, access core.
 	} else if length == 0 {
 		length = -1
 	}
-	head := &pb.RequestHead{Proxy: proxy, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job, Gateways: access.Gateways}
+	head := &pb.RequestHead{Proxy: proxy, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job, Repos: access.Repos}
+	if settings, ok := access.Egress[proxy]; ok {
+		raw, err := json.Marshal(settings)
+		if err != nil {
+			cancel()
+			return nil, fmt.Errorf("egress settings: %w", err)
+		}
+		head.Egress = raw
+	}
 	for _, p := range access.Push {
 		head.Push = append(head.Push, &pb.PushRef{Repo: p.Repo, Branch: p.Branch})
 	}

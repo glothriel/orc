@@ -57,13 +57,13 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", nil).Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
-		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Gateways: []string{core.GitProxy, core.ToolServer}}}, sbs.sb.granted)
+		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Egress: map[string]map[string]any{"git": {}}}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
-		require.Equal(t, []string{"i {i/n/1 [] [git orc]}", "i {i/n/1 [] [git orc]}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
+		require.Equal(t, []string{"i {i/n/1 [] map[git:map[]] true [org/api]}", "i {i/n/1 [] map[git:map[]] true [org/api]}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
 		require.Equal(t, 2, sbs.done)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
@@ -81,11 +81,14 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", map[string][]string{"claude": {"anthropic"}, "other": {"x"}}).Handle(ctx, job, ws, m.sink)
+		withEgress := job
+		withEgress.Params = json.RawMessage(`{"agent":"claude","prompt_parts":{"role":"ROLE","node":"NODE","contract":"CONTRACT"},"verdicts":["approve"],"session_id":"s-1","commit_message":"n#1","egress":{"anthropic":{"n":"node"},"oci-x":{"k":"v"}},"capabilities":{}}`)
+		agentEgress := map[string]map[string]map[string]any{"claude": {"anthropic": {"a": 1.0}}, "other": {"x": {}}}
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, agentEgress).Handle(ctx, withEgress, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
-		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Gateways: []string{core.GitProxy, core.ToolServer, "anthropic"}}}, sbs.sb.granted)
+		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Egress: map[string]map[string]any{"git": {}, "anthropic": {"n": "node"}, "oci-x": {"k": "v"}}}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
@@ -106,7 +109,7 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
-		_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", nil).Handle(ctx, withModel, ws, m.sink)
+		_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, withModel, ws, m.sink)
 		require.NoError(t, err)
 	})
 	t.Run("no result", func(t *testing.T) {
@@ -119,7 +122,7 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("", errors.New("fork failed"))
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "REMIND", nil).Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no submit_result")
@@ -131,7 +134,7 @@ func TestAgentHandler(t *testing.T) {
 		m.results.EXPECT().Forget(gomock.Any())
 		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(nil, core.ErrAffinityLost)
 		sbs := newFakeSandboxes()
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", nil).Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "affinity lost")
@@ -140,7 +143,7 @@ func TestAgentHandler(t *testing.T) {
 	t.Run("sandbox fails", func(t *testing.T) {
 		m := newAgentMocks(t)
 		sbs := &fakeSandboxes{failErr: errors.New("no kvm")}
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", nil).Handle(ctx, job, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, job, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Contains(t, res.Error, "no kvm")
@@ -156,7 +159,7 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().Close().Return(nil)
 		limited := job
 		limited.Params = json.RawMessage(strings.Replace(agentJobParams, `"commit_message"`, `"on_limit":true,"commit_message"`, 1))
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", nil).Handle(ctx, limited, ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, limited, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobOK, res.Status)
 		require.Equal(t, "limit", res.Port)
@@ -171,23 +174,23 @@ func TestAgentHandler(t *testing.T) {
 		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(&core.RateLimitError{Type: "five_hour"})
 		m.session.EXPECT().Close().Return(nil)
-		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", nil).Handle(ctx, job, ws, m.sink)
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, job, ws, m.sink)
 		var limit *core.RateLimitError
 		require.ErrorAs(t, err, &limit)
 	})
 	t.Run("errors", func(t *testing.T) {
 		m := newAgentMocks(t)
-		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", nil).Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, core.Job{Params: json.RawMessage(`[`)}, ws, m.sink)
 		require.Error(t, err)
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("bad schema"))
-		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", nil).Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "bad schema")
 		m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 		m.results.EXPECT().Forget(gomock.Any())
 		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("agent died"))
 		m.session.EXPECT().Close().Return(nil)
-		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", nil).Handle(ctx, job, ws, m.sink)
+		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, job, ws, m.sink)
 		require.ErrorContains(t, err, "agent died")
 	})
 }
@@ -304,7 +307,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 	t.Run("unknown capability", func(t *testing.T) {
 		m := newAgentMocks(t)
 		sbs := newFakeSandboxes()
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, map[string]core.Capability{}, "R", nil).Handle(ctx, withCaps(`{"ghost":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, map[string]core.Capability{}, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, withCaps(`{"ghost":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Equal(t, "failed", res.Port)
@@ -313,7 +316,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 	t.Run("rejected parameters", func(t *testing.T) {
 		m := newAgentMocks(t)
 		caps := map[string]core.Capability{"fake": fakeCapability{err: errors.New("bad repo")}}
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, "failed", res.Port)
 		require.Contains(t, res.Error, "bad repo")
@@ -322,7 +325,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 		m := newAgentMocks(t)
 		caps := map[string]core.Capability{"fake": fakeCapability{}}
 		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", gomock.Any()).Return(core.ErrInvalidTools)
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, "failed", res.Port)
 	})
@@ -341,7 +344,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("", nil)
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []core.Effect{eff}, res.Output["effects"])
 	})
@@ -353,7 +356,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 			require.Equal(t, "fake_tool", c.Tools[0].Name)
 			return core.ErrInvalidTools
 		})
-		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 	})
 }
@@ -383,7 +386,74 @@ func TestJobExecGrantsGitAndToolServerOnly(t *testing.T) {
 	sbs := newFakeSandboxes()
 	sink := newAgentMocks(t).sink
 	f := core.Job{ID: "i/c/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}
-	_, err := handlers.NewCheck(sbs).Handle(context.Background(), f, core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}}}, sink)
+	_, err := handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(context.Background(), f, core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}}}, sink)
 	require.NoError(t, err)
-	require.Equal(t, []string{"i {i/c/1 [] [git orc]}"}, sbs.execs, "no model proxy")
+	require.Equal(t, []string{"i {i/c/1 [] map[git:map[]] true [org/api]}"}, sbs.execs, "no model proxy")
+}
+
+// eventSink collects the job events of a handler.
+type eventSink struct{ events []recordedEvent }
+
+type recordedEvent struct {
+	kind string
+	data any
+}
+
+func (s *eventSink) Emit(_ context.Context, kind string, data any) error {
+	s.events = append(s.events, recordedEvent{kind, data})
+	return nil
+}
+
+func TestShellGrantsParamsEgressOnlyAndEmitsGrant(t *testing.T) {
+	sbs := newFakeSandboxes()
+	sink := &eventSink{}
+	ws := core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}, {Repo: "org/lib", Path: t.TempDir(), ReadOnly: true}}}
+	run := func(id, params string) {
+		f := core.Job{ID: id, WorkflowRunID: "i", Params: json.RawMessage(params)}
+		_, err := handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(context.Background(), f, ws, sink)
+		require.NoError(t, err)
+	}
+	// the agent's egress is not a shell job's: it has none but the params'
+	run("i/a/1", `{"cmd":"true","egress":{"oci-x":{"k":"v"}}}`)
+	run("i/b/1", `{"cmd":"true"}`)
+	require.Equal(t, []string{
+		"i {i/a/1 [] map[git:map[] oci-x:map[k:v]] true [org/api org/lib]}",
+		"i {i/b/1 [] map[git:map[]] true [org/api org/lib]}",
+	}, sbs.execs, "no inheritance between jobs")
+	var grants []any
+	for _, e := range sink.events {
+		if e.kind == "grant" {
+			grants = append(grants, e.data)
+		}
+	}
+	require.Equal(t, []any{
+		map[string]any{"egress": map[string]map[string]any{"oci-x": {"k": "v"}}, "capabilities": []string{}},
+		map[string]any{"egress": map[string]map[string]any{}, "capabilities": []string{}},
+	}, grants)
+}
+
+func TestAgentGrantEventAndNoInheritance(t *testing.T) {
+	ctx := context.Background()
+	sbs := newFakeSandboxes()
+	ws := core.WorkspaceDir{Path: t.TempDir(), Root: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Path: t.TempDir(), ReadOnly: true}}}
+	m := newAgentMocks(t)
+	sink := &eventSink{}
+	m.results.EXPECT().Expect(gomock.Any(), "i/n/1", gomock.Any()).Return(nil)
+	m.results.EXPECT().Forget("i/n/1")
+	m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
+	m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), sink).Return(nil)
+	m.results.EXPECT().Take("i/n/1").Return(core.AgentResult{Summary: "ok"}, true)
+	m.session.EXPECT().ID().Return("s")
+	m.session.EXPECT().Snapshot(gomock.Any()).Return("", nil)
+	m.session.EXPECT().Close().Return(nil)
+	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Params: json.RawMessage(`{"agent":"claude","prompt_parts":{"node":"N"},"egress":{"oci-x":{}}}`)}
+	_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "R", handlers.Base{GitProxy: "git"}, map[string]map[string]map[string]any{"claude": {"anthropic": {}}}).Handle(ctx, job, ws, sink)
+	require.NoError(t, err)
+	require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Egress: map[string]map[string]any{"git": {}, "anthropic": {}, "oci-x": {}}}}, sbs.sb.granted)
+	require.Contains(t, sink.events, recordedEvent{"grant", map[string]any{
+		"egress": map[string]map[string]any{"anthropic": {}, "oci-x": {}}, "capabilities": []string{}}})
+	// the next job in the sandbox does not inherit it
+	_, err = handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(ctx, core.Job{ID: "i/s/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}, ws, sink)
+	require.NoError(t, err)
+	require.Equal(t, "i {i/s/1 [] map[git:map[]] true [org/api]}", sbs.execs[len(sbs.execs)-1])
 }

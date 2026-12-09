@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"orc/internal/cp"
+	"orc/internal/plugin"
 	"orc/internal/script"
 )
 
@@ -87,11 +88,12 @@ func pluginProxyNames(cfg map[string]any) map[string]string {
 	reg := newPluginRegistry()
 	out := map[string]string{}
 	for _, name := range reg.Names() {
-		if _, ok := cfg[name]; !ok {
+		node, ok := cfg[name]
+		if !ok {
 			continue
 		}
 		p, _ := reg.Get(name)
-		for _, n := range p.Offline().ProxyNames {
+		for _, n := range p.Offline(nodeDecoder(name, node)).ProxyNames {
 			out[n] = name
 		}
 	}
@@ -110,16 +112,31 @@ func checkProxyClashes(cfg cpConfig) error {
 	return nil
 }
 
+// edgeCPProxies are the proxy names the edge needs the CP to have: the
+// hand-written ones, the ones its capabilities read and the sandbox proxies
+// of plugins configured in edge.yaml (the config-free ones are not listed).
+func edgeCPProxies(edgeCfg edgeConfig) ([]string, error) {
+	_, names, err := edgePlugins(edgeCfg.Plugins, nil)
+	if err != nil {
+		return nil, err
+	}
+	pl, err := edgeSandboxPlugins(edgeCfg.Plugins)
+	if err != nil {
+		return nil, err
+	}
+	names = append(names, pl.configured...)
+	for _, p := range edgeCfg.Sandbox.Proxies {
+		names = append(names, p.Name)
+	}
+	return names, nil
+}
+
 // checkEdgeProxies fails when the edge names a proxy the CP has not: the
 // proxies of sandbox.proxies (and the other proxy names the edge uses).
 func checkEdgeProxies(cpCfg cpConfig, edgeCfg edgeConfig) error {
-	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, nil)
+	names, err := edgeCPProxies(edgeCfg)
 	if err != nil {
 		return err
-	}
-	names := pluginProxies
-	for _, p := range edgeCfg.Sandbox.Proxies {
-		names = append(names, p.Name)
 	}
 	provided := pluginProxyNames(cpCfg.Plugins)
 	have := sortedKeys(cpCfg.Proxies)
@@ -154,4 +171,24 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// egressChecker returns the dispatcher's check of one rendered egress entry:
+// the settings go to the plugin that provides the proxy; a hand-written proxy
+// has none.
+func egressChecker(cfg cpConfig) func(proxy string, settings map[string]any) error {
+	reg := newPluginRegistry()
+	provided := pluginProxyNames(cfg.Plugins)
+	return func(proxy string, settings map[string]any) error {
+		name, ok := provided[proxy]
+		if !ok {
+			return nil
+		}
+		p, _ := reg.Get(name)
+		ep, ok := p.(plugin.EgressPlugin)
+		if !ok {
+			return nil
+		}
+		return ep.CheckEgress(nodeDecoder(name, cfg.Plugins[name]), proxy, settings)
+	}
 }

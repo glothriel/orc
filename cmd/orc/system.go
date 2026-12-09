@@ -116,7 +116,6 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	pub := cp.NewPublishing(hub, logger)
 	registry := cp.NewRegistry(cp.RegistryDeps{Jobs: db.Jobs(), WorkflowRuns: db.WorkflowRuns(), Events: pub.JobEvents(db.JobEvents()), Results: results, Server: server, Clock: clock, Logger: logger})
 	central := manifests.NewDir(cpCfg.ManifestsDir)
-	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger})
 	workflowRuns := pub.WorkflowRuns(cp.NewReleasingWorkflowRuns(db.WorkflowRuns(), cp.ReleaseDeps{Affinity: db.Affinity(), Reader: db.WorkflowRuns(), Server: server, Clock: clock, Logger: logger}), db.WorkflowRuns())
 	s.hub, s.registry, s.clock, s.eval = hub, registry, clock, eval
 
@@ -130,6 +129,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	registry.SetProxies(sortedKeys(upstreams))
+	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger, HandWritten: sortedKeys(cpCfg.Proxies), CheckEgress: egressChecker(cpCfg)})
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	maps := pub.Maps(db.Maps())
 	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), manifests: central, plugins: ints.pluginTypes, files: ints.gitFiles()}
@@ -143,7 +143,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	s.types, s.linkers, s.ui = types, ints.linkers, pluginUI(ints.built)
 	s.describers = ints.describers
 	hint := unknownTypeHint(newPluginRegistry(), cpCfg.Plugins)
-	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, builtEventTypes(ints.built), eval, db.Workflows())
+	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, builtEventTypes(ints.built), egressChecks(cpCfg, nil), eval, db.Workflows())
 	if err != nil {
 		return nil, err
 	}
@@ -214,24 +214,24 @@ func (s *system) addEdge(ctx context.Context, edgeCfg edgeConfig, client core.CP
 	}
 	logger.Info("sandbox pool", "max_jobs", maxJobs, "max_running", maxRunning, "sleep_after", sleepAfter)
 	clock := sys.NewClock()
-	proxies, err := edgeCfg.Sandbox.compileProxies()
+	proxies, gitProxy, err := edgeProxies(edgeCfg, logger)
 	if err != nil {
 		return err
 	}
 	sandboxes := edge.NewWorkflowRunSandboxes(edge.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
 		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger},
 		edge.PoolConfig{Images: edgeCfg.Sandbox.imageNames(), EdgeID: edgeCfg.ID, MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
-	ws := workspace.New(sandboxes, edgeCfg.GitURL, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
-	_, pluginProxies, err := edgePlugins(edgeCfg.Plugins, egress)
+	ws := workspace.New(sandboxes, edgeCfg.GitURL, gitProxy, workspace.Identity{Name: edgeCfg.GitIdentity.Name, Email: edgeCfg.GitIdentity.Email}, dsl.ParseManifest)
+	cpProxies, err := edgeCPProxies(edgeCfg)
 	if err != nil {
 		return err
 	}
 	feedback := &feedbackForwarder{}
-	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, edgeCfg, logger)
+	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, gitProxy, edgeCfg, logger)
 	if err != nil {
 		return err
 	}
-	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: append(proxyNames(proxies), pluginProxies...), Images: edgeCfg.Sandbox.imageNames()},
+	e := edge.New(edge.Config{ID: edgeCfg.ID, Version: version, Repos: edgeCfg.Repos, Agents: agents, Root: edgeCfg.Root, MaxJobs: edgeCfg.MaxJobs, Sandboxes: recovered, Proxies: cpProxies, Images: edgeCfg.Sandbox.imageNames()},
 		edge.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.edge = e
 	s.background(e.Run)
@@ -259,8 +259,8 @@ func (s *system) close() {
 
 // loadWorkflows validates the workflows directory and stores every
 // workflow.
-func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], hint func(string) string, eventTypes []string, eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
-	defs, probs, err := dsl.NewLoader(types, eval).WithUnknownTypeHint(hint).WithEventTypes(eventTypes).LoadDir(dir)
+func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeType], hint func(string) string, eventTypes []string, checks dsl.Checks, eval *expr.Evaluator, store core.WorkflowStore) ([]core.Workflow, error) {
+	defs, probs, err := dsl.NewLoader(types, eval).WithUnknownTypeHint(hint).WithEventTypes(eventTypes).WithChecks(checks).LoadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("workflows: %w", err)
 	}
@@ -281,33 +281,34 @@ func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeT
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agents.
-func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, gitProxy string, cfg edgeConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	agentCfgs := map[string]acp.AgentConfig{}
 	for name, r := range cfg.Agents {
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
 	}
-	agentProxies := map[string][]string{}
+	agentEgress := map[string]map[string]map[string]any{}
 	for name, r := range cfg.Agents {
-		agentProxies[name] = r.Proxies
+		agentEgress[name] = r.Sandbox.Egress
 	}
+	base := handlers.Base{GitProxy: gitProxy}
 	agent := acp.NewAgent(agentCfgs, logger)
 	caps, _, err := edgePlugins(cfg.Plugins, egress)
 	if err != nil {
 		return nil, nil, err
 	}
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder, agentProxies)
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder, base, agentEgress)
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string
 		h    core.JobHandler
 	}{
-		{"check", handlers.NewCheck(sandboxes)},
-		{"git.sync-base", handlers.NewSyncBase(sandboxes)},
-		{"git.rebase", handlers.NewRebase(sandboxes)},
-		{"git.push", handlers.NewPush(sandboxes)},
+		{"shell", handlers.NewShell(sandboxes, base)},
+		{"git.sync-base", handlers.NewSyncBase(sandboxes, base)},
+		{"git.rebase", handlers.NewRebase(sandboxes, base)},
+		{"git.push", handlers.NewPush(sandboxes, base)},
 		{"workspace.release", handlers.NewRelease(ws, sandboxes)},
 		{"agent", agentHandler},
-		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback, agentProxies)},
+		{cp.ChatJobKind, handlers.NewChat(agent, sandboxes, collector, ws, feedback, base, agentEgress)},
 	} {
 		if err := reg.Register(h.kind, h.h); err != nil {
 			return nil, nil, err

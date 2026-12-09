@@ -54,7 +54,7 @@ nodes:
       - { type: github.issue_label_added, match: { issue: "org/api#{{input.n}}", label: "orc:resume" } }
     on: { github.issue_label_added: park }
   park:
-    type: check
+    type: shell
     cmd: "sleep 120"
     timeout: 5m
     on: { pass: done, fail: bad, failed: bad }

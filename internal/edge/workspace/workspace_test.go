@@ -95,7 +95,7 @@ func remote(t *testing.T, root string) {
 func newGit(t *testing.T) *workspace.Git {
 	root := t.TempDir()
 	remote(t, root)
-	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
+	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", "git", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
 }
 
 func TestShippedManifest(t *testing.T) {
@@ -154,7 +154,7 @@ func newGit2(t *testing.T) *workspace.Git {
 	remote(t, root)
 	out, err := exec.Command("cp", "-r", filepath.Join(root, "remotes", "org", "repo.git"), filepath.Join(root, "remotes", "org", "other.git")).CombinedOutput()
 	require.NoError(t, err, string(out))
-	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
+	return workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", "git", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
 }
 
 func TestRootSingleRepository(t *testing.T) {
@@ -220,7 +220,7 @@ func TestGitIdentity(t *testing.T) {
 	remote(t, root)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat"}}}
 	for _, id := range []workspace.Identity{{Name: "a", Email: "a@x"}, {Name: "b", Email: "b@x"}} {
-		g := workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", id, parse)
+		g := workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", "git", id, parse)
 		ws, release, err := g.Acquire(ctx, "i1", "i1", ref)
 		require.NoError(t, err)
 		for k, want := range map[string]string{"user.name": id.Name, "user.email": id.Email} {
@@ -315,7 +315,7 @@ func TestReleaseNonOwner(t *testing.T) {
 }
 
 func TestReleaseSandboxGone(t *testing.T) {
-	g := workspace.New(goneSandboxes{}, "file:///nowhere/{repo}", workspace.Identity{}, parse)
+	g := workspace.New(goneSandboxes{}, "file:///nowhere/{repo}", "git", workspace.Identity{}, parse)
 	require.NoError(t, g.Release(context.Background(), "owner", "child"))
 	require.NoError(t, g.Release(context.Background(), "owner", "owner"))
 }
@@ -338,16 +338,16 @@ func TestCancelledAcquireKeepsSibling(t *testing.T) {
 	relB()
 }
 
-func TestAcquireGrantsGitProxyOnly(t *testing.T) {
+func TestAcquireGrantsTheGitProxyOnly(t *testing.T) {
 	root := t.TempDir()
 	remote(t, root)
 	var accesses []core.SandboxAccess
-	g := workspace.New(sandboxes{exec: hostExec{dir: root}, accesses: &accesses}, "file://"+root+"/remotes/{repo}", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
+	g := workspace.New(sandboxes{exec: hostExec{dir: root}, accesses: &accesses}, "file://"+root+"/remotes/{repo}", "mirror", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
 	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
 	require.NoError(t, err)
 	defer release()
 	require.NotEmpty(t, accesses)
 	for _, a := range accesses {
-		require.Equal(t, core.SandboxAccess{Gateways: []string{core.GitProxy}}, a)
+		require.Equal(t, core.SandboxAccess{Egress: map[string]map[string]any{"mirror": {}}}, a)
 	}
 }

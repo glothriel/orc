@@ -39,13 +39,14 @@ type Chat struct {
 	tools     ChatTools
 	snaps     ChatSnapshots
 	feedback  FeedbackSender
-	proxies   map[string][]string
+	base      Base
+	egress    map[string]map[string]map[string]any
 }
 
 // NewChat returns the agent.chat handler; the agent runs in the
-// workflow run's sandbox; proxies maps an agent to the proxies it may use.
-func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender, proxies map[string][]string) *Chat {
-	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback, proxies: proxies}
+// workflow run's sandbox; egress maps an agent to the proxies it may reach, with settings.
+func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender, base Base, egress map[string]map[string]map[string]any) *Chat {
+	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback, base: base, egress: egress}
 }
 
 // ChatParams are the parameters of an agent.chat job.
@@ -74,11 +75,13 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), job.ID, agentGateways(c.proxies, p.Agent)...)
+	egress := c.egress[p.Agent]
+	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), c.base.access(job.ID, ws, egress))
 	if err != nil {
 		return failed(err)
 	}
 	defer sb.Revoke(grant.Token)
+	emitGrant(ctx, sink, mergeEgress(egress), nil)
 	if err := c.tools.ExpectChat(ctx, job.ID, func(ctx context.Context, text string) (string, error) {
 		return c.feedback.SendFeedback(ctx, job.ID, text)
 	}); err != nil {

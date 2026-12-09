@@ -1,0 +1,3 @@
+sandbox-egress.yaml:4: sandbox.egress must be a mapping of proxy names to settings
+sandbox-egress.yaml:9: sandbox.egress.github must be a mapping of settings
+sandbox-egress.yaml:13: node "e": type end does not accept sandbox

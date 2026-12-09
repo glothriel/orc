@@ -25,15 +25,17 @@ type Agent struct {
 	results   core.ResultCollector
 	caps      map[string]core.Capability
 	reminder  string
-	proxies   map[string][]string
+	base      Base
+	egress    map[string]map[string]map[string]any
 }
 
 // NewAgent returns the agent handler: the agent runs in its workflow run's
 // sandbox; capabilities are the registry a node's capabilities are looked up
 // in; reminder is sent when the first turn ends without a valid result;
-// proxies maps an agent to the proxies it may use (agents.<name>.proxies).
-func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities map[string]core.Capability, reminder string, proxies map[string][]string) *Agent {
-	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder, proxies: proxies}
+// base is what every job is granted; egress maps an agent to the proxies it
+// may reach, with settings (agents.<name>.sandbox.egress).
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities map[string]core.Capability, reminder string, base Base, egress map[string]map[string]map[string]any) *Agent {
+	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder, base: base, egress: egress}
 }
 
 type agentParams struct {
@@ -53,6 +55,8 @@ type agentParams struct {
 	OnLimit bool `json:"on_limit"`
 	// Capabilities maps a granted capability's name to its parameters
 	Capabilities map[string]json.RawMessage `json:"capabilities"`
+	// Egress is the node's and workflow's proxies with settings, over the agent's
+	Egress map[string]map[string]any `json:"egress"`
 }
 
 // capabilityTools builds the tools of the granted capabilities, in the
@@ -96,11 +100,13 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	sb, grant, err := jobGrant(ctx, a.sandboxes, job.SandboxOwner(), job.ID, agentGateways(a.proxies, p.Agent)...)
+	egress := mergeEgress(a.egress[p.Agent], p.Egress)
+	sb, grant, err := jobGrant(ctx, a.sandboxes, job.SandboxOwner(), a.base.access(job.ID, ws, egress))
 	if err != nil {
 		return failed(err)
 	}
 	defer sb.Revoke(grant.Token)
+	emitGrant(ctx, sink, egress, sortedNames(p.Capabilities))
 	tools, err := a.capabilityTools(p.Capabilities)
 	if err != nil {
 		return failed(err)
@@ -197,7 +203,7 @@ func (a *Agent) promptError(ctx context.Context, err error, p agentParams, sessi
 // repositories (the edge's own commands, allowed to push their
 // branches).
 func (a *Agent) commit(ctx context.Context, job core.Job, ws core.WorkspaceDir, message string) error {
-	exec, done, err := jobExec(ctx, a.sandboxes, job, ws, true)
+	exec, done, err := jobExec(ctx, a.sandboxes, a.base, job, ws, true, nil)
 	if err != nil {
 		return err
 	}
@@ -242,7 +248,7 @@ func (a *Agent) repoRules(ctx context.Context, job core.Job, ws core.WorkspaceDi
 	if onBranch == 0 {
 		return "", nil
 	}
-	exec, done, err := jobExec(ctx, a.sandboxes, job, ws, false)
+	exec, done, err := jobExec(ctx, a.sandboxes, a.base, job, ws, false, nil)
 	if err != nil {
 		return "", err
 	}

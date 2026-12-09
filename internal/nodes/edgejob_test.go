@@ -60,13 +60,13 @@ func TestEdgeJobNodes(t *testing.T) {
 		res        core.JobResult
 		wantPort   string
 	}{
-		{"check run pass", nodes.NewCheck(), spec("check", map[string]any{"run": "validate", "timeout": "1m"}), "check",
+		{"shell run pass", nodes.NewShell(), spec("shell", map[string]any{"run": "validate", "timeout": "1m"}), "shell",
 			`{"run":"validate","timeout_s":60}`, core.JobResult{Status: core.JobOK, Port: "pass"}, "pass"},
-		{"check cmd fail", nodes.NewCheck(), spec("check", map[string]any{"cmd": "make {{input.issue}}"}), "check",
+		{"shell cmd fail", nodes.NewShell(), spec("shell", map[string]any{"cmd": "make {{input.issue}}"}), "shell",
 			`{"cmd":"make ABC-1","timeout_s":1800}`, core.JobResult{Status: core.JobFailed, Port: "fail"}, "fail"},
-		{"check env", nodes.NewCheck(), spec("check", map[string]any{"cmd": "make", "env": map[string]any{"BASE_REF": "origin/{{input.issue}}"}}), "check",
+		{"shell env", nodes.NewShell(), spec("shell", map[string]any{"cmd": "make", "env": map[string]any{"BASE_REF": "origin/{{input.issue}}"}}), "shell",
 			`{"cmd":"make","env":{"BASE_REF":"origin/ABC-1"},"timeout_s":1800}`, core.JobResult{Status: core.JobOK, Port: "pass"}, "pass"},
-		{"check error", nodes.NewCheck(), spec("check", map[string]any{"run": "setup"}), "check",
+		{"shell error", nodes.NewShell(), spec("shell", map[string]any{"run": "setup"}), "shell",
 			`{"run":"setup","timeout_s":1800}`, core.JobResult{Status: core.JobError, Error: "edge lost"}, "failed"},
 		{"sync merged", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "git.sync-base", `{}`,
 			core.JobResult{Status: core.JobOK, Port: "merged"}, "merged"},
@@ -174,7 +174,7 @@ func TestWorkspaceResolution(t *testing.T) {
 	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return(core.JobResult{}, errors.New("dispatch failed"))
 	_, err := nodes.NewGitPush().Execute(ctx, execCtx(t, jobs), spec("git.push", nil))
 	require.ErrorContains(t, err, "dispatch failed")
-	_, err = nodes.NewCheck().Execute(ctx, execCtx(t, jobs), spec("check", map[string]any{"run": "validate", "timeout": "x"}))
+	_, err = nodes.NewShell().Execute(ctx, execCtx(t, jobs), spec("shell", map[string]any{"run": "validate", "timeout": "x"}))
 	require.Error(t, err)
 }
 
@@ -281,15 +281,70 @@ func TestJobImage(t *testing.T) {
 			x := execCtx(t, jobs)
 			x.WorkflowRun = tt.run
 			x.Workflow.Sandbox = tt.wfImage
-			s := spec("check", map[string]any{"cmd": "make"})
+			s := spec("shell", map[string]any{"cmd": "make"})
 			s.Sandbox = tt.node
-			_, err := nodes.NewCheck().Execute(ctx, x, s)
+			_, err := nodes.NewShell().Execute(ctx, x, s)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestJobEgress(t *testing.T) {
+	ctx := context.Background()
+	eg := func(m map[string]any) map[string]any { return map[string]any{"egress": m} }
+	tests := []struct {
+		name   string
+		wf     map[string]any
+		node   map[string]any
+		kind   string
+		want   any
+		absent bool
+	}{
+		{"absent", nil, nil, "shell", nil, true},
+		{"workflow only rendered", eg(map[string]any{"github": map[string]any{"read": []any{"{{input.issue}}"}}}), nil, "shell",
+			map[string]any{"github": map[string]any{"read": []any{"ABC-1"}}}, false},
+		{"node wins per name", eg(map[string]any{"github": map[string]any{"read": []any{"a/b"}}, "openai": map[string]any{}}),
+			eg(map[string]any{"github": map[string]any{"read": []any{"c/d"}}}), "agent",
+			map[string]any{"github": map[string]any{"read": []any{"c/d"}}, "openai": map[string]any{}}, false},
+		{"other kinds carry none", eg(map[string]any{"github": map[string]any{}}), nil, "git.push", nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var params map[string]any
+			jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
+			jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+					require.NoError(t, json.Unmarshal(req.Params, &params))
+					return core.JobResult{Status: core.JobOK}, nil
+				}).AnyTimes()
+			x := execCtx(t, jobs)
+			x.Workflow.Sandbox = tt.wf
+			var err error
+			switch tt.kind {
+			case "shell":
+				s := spec("shell", map[string]any{"cmd": "make"})
+				s.Sandbox = tt.node
+				_, err = nodes.NewShell().Execute(ctx, x, s)
+			case "agent":
+				s := spec("agent", map[string]any{"prompt": "x"})
+				s.Sandbox = tt.node
+				_, err = nodes.NewAgent(fixedContract{}).Execute(ctx, x, s)
+			default:
+				s := spec("git.push", map[string]any{})
+				s.Sandbox = tt.node
+				_, err = nodes.NewGitPush().Execute(ctx, x, s)
+			}
+			require.NoError(t, err)
+			if tt.absent {
+				require.NotContains(t, params, "egress")
+				return
+			}
+			require.Equal(t, tt.want, params["egress"])
 		})
 	}
 }

@@ -37,7 +37,7 @@ func Plugin() plugin.Plugin { return connectPlugin{} }
 func (connectPlugin) Name() string { return Name }
 
 // Offline contributes nothing but the store flag, without clients.
-func (connectPlugin) Offline() plugin.Contribution {
+func (connectPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{HasSecretStore: true}
 }
 

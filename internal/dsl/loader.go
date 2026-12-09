@@ -25,6 +25,7 @@ type Loader struct {
 	analyzer    core.ExprAnalyzer
 	unknownHint func(nodeType string) string
 	eventTypes  map[string]bool
+	checks      Checks
 }
 
 // NewLoader returns a loader validating node types against types and
@@ -49,6 +50,25 @@ func (l *Loader) WithEventTypes(types []string) *Loader {
 	for _, t := range types {
 		l.eventTypes[t] = true
 	}
+	return l
+}
+
+// Checks are the checks that need the configuration of the control plane.
+// A nil function checks nothing.
+type Checks struct {
+	// Egress returns why the settings of the proxy named in sandbox.egress
+	// are wrong, nil when they are fine. Settings holding a template are not
+	// passed: they are checked when the job is rendered.
+	Egress func(proxy string, settings map[string]any) error
+	// Capability returns why the capability name granted by an agent node
+	// is wrong, nil when it is fine.
+	Capability func(name string) error
+}
+
+// WithChecks returns the loader running checks on sandbox.egress and on the
+// capabilities of agent nodes.
+func (l *Loader) WithChecks(c Checks) *Loader {
+	l.checks = c
 	return l
 }
 

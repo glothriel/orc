@@ -35,7 +35,7 @@ flowchart TB
 
   subgraph edge[Edge: orc edge]
     WS[workspace in the workflow run's sandbox<br/>bare clones, worktrees]
-    HD[handlers<br/>check, git, agent]
+    HD[handlers<br/>shell, git, agent]
     AG[agent over ACP<br/>in a sandbox]
   end
 
@@ -61,7 +61,7 @@ flowchart TB
 | `dsl` | loads and statically validates workflows, parses `.orc/repo.yaml` |
 | `expr` | `{{ }}` templates and `script` code on goja |
 | `engine` | the interpreter: runs nodes, ports, `set`, budgets, failures |
-| `nodes` | node types (`agent`, `check`, `map`, `wait`, `git.*`, `github.*`, ...) |
+| `nodes` | node types (`agent`, `shell`, `map`, `wait`, `git.*`, `github.*`, ...) |
 | `durable/dbos`, `durable/memory` | durable execution (production / tests) |
 | `store/sqlite`, `store/memory` | workflow runs, node runs, maps, jobs, events |
 | `manifests` | central manifests read from the workflows directory |
@@ -97,7 +97,7 @@ The reference lives in the docs, not here:
 What matters for the design:
 
 - Every node leaves through a **port**, and `on` maps ports to the next node.
-  Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
+  Nodes of the `agent`, `shell` and `git.*` types run on an edge; `github.*`,
   `jira.*`, `slack.reply`, `slack.create_thread`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
   the CP.
 - `orc validate` checks a workflow statically (keys, ids, ports,
@@ -158,7 +158,7 @@ sequenceDiagram
     E->>N: Execute(node) as a node run
     alt CP node (script, github.*, wait, map)
       N-->>E: outcome (port, output)
-    else edge node (agent, check, git.*)
+    else edge node (agent, shell, git.*)
       N->>D: job (render, then dispatch)
       D->>G: job over the stream
       G-->>D: result (cached on the edge)
@@ -255,7 +255,7 @@ sequenceDiagram
   through the port `interrupted`. Nodes that do not wait (`script`,
   `jira.comment`, `github.*`, ...) finish their work first. A node already
   waiting is cut short by the API: its job is cancelled like on terminate
-  (`agent`, `check`, `git.*`: the cancellation is delivered as the job's
+  (`agent`, `shell`, `git.*`: the cancellation is delivered as the job's
   result), its subscription is cancelled (`wait`: the cancellation is
   sent on its topic; pending events are kept), and the running children
   are interrupted, each through its own route, while the `map` starts no
@@ -303,7 +303,7 @@ sequenceDiagram
   the workspace's branches for `git.push` and the agent's commit). In the
   sandbox's work directory: per repository one bare clone in `repos/`
   (made on first use from `git_url`, by default
-  `https://github.com/{repo}.git` through the sandbox's git proxy;
+  `https://github.com/{repo}.git` through the sandbox's `github` proxy;
   recording the remote's default branch as `origin/HEAD`); in `work/<run>/` (`<run>` the first 12 hex digits of the SHA-256 of
   the workflow run ID, so runs in one sandbox never collide), a
   worktree per repository on a branch (`<org__repo>`) and a detached
@@ -496,9 +496,9 @@ sequenceDiagram
 
 Sandboxed work (the goal: an agent with its tools, Docker included)
 holds no credentials. It reaches named **proxies** (`anthropic`,
-`openai`, `git`, ...) at `127.0.0.1:<port>` inside the sandbox; the
+`openai`, `github`, ...) at `127.0.0.1:<port>` inside the sandbox; the
 edge serves them and sends every request through the **egress tunnel**
-to the CP, which runs the proxy's `prepare` script and adds its own credentials.
+to the CP, which runs the proxy (a plugin's Go proxy or a `prepare` script) and adds its own credentials.
 
 ```
 sandbox ── 127.0.0.1:port ──▶ driver (vsock / loopback) ──▶ edge gateway
@@ -565,9 +565,31 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   processes cannot use the CP's credentials (with `firecracker` the
   gateway listens only on sockets in a private directory anyway), and a
   job's token never reaches another job's tools.
-- **Access travels with each request.** A grant's access (its job and
-  the branches it may push to) goes with every egress request through
-  the tunnel; the edge vouches for it, sandbox tokens never reach the CP.
+- **Egress.** What a job may reach is its `sandbox.egress`: a map from proxy
+  name to settings on the agent (edge.yaml), the workflow and the node. The CP
+  renders the workflow's and node's part into the job's `params.egress`; the
+  edge merges the agent's under it (node over workflow over agent per name) and
+  grants the result as `core.SandboxAccess{Egress, Tools, Push, Repos}`;
+  `Grants(gateway)` answers the gateway check. Without egress a job gets the
+  git host plugin's proxy (`GitHostPlugin.GitProxy()`, never named in core) and
+  the tool server. A tokenless request (a `token: none` gateway) is attributed
+  to the jobs in the sandbox: no grant is 401, a grant without that proxy 403
+  naming the missing entry, several jobs pass if one was granted (and then carry
+  no job, push or settings). The sandbox side of a proxy (env, rewrites, fixed
+  port, no-token) comes from `SandboxPlugin.SandboxProxies` or the `env` script
+  of a `sandbox.proxies` entry; a clash of names is a config error. The host
+  driver gives plugin proxies no gateway and logs once that it does not enforce
+  egress.
+- **Access travels with each request.** A grant's access (its job, the
+  branches it may push to, the workspace's repositories and only the called
+  proxy's settings) goes with every egress request through the tunnel; the edge
+  vouches for it, sandbox tokens never reach the CP. A hand-written proxy reads
+  the settings as `access.egress`.
+- **Checks.** `orc validate` and start-up reject an unknown egress name,
+  settings a plugin's `EgressPlugin.CheckEgress` rejects (templated values are
+  skipped), a plugin that is not configured and, with `--edge`, a hand-written
+  proxy without a `sandbox.proxies` entry. The dispatcher checks the rendered
+  settings and that the chosen edge has the hand-written proxies.
 - **Proxies** (`cp.ScriptProxy`, a `cp.Proxy`): a `proxies.<name>` entry has
   a `url` and a `prepare` script, compiled at start (`internal/script`, goja) into
   one runtime per proxy behind a mutex. For each request the script sees `req`
@@ -585,14 +607,14 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   chats' grants are read only. The CP's branch delete rule is not derived
   from a proxy: it is `plugins.github.delete_branches`.
 - **Plugin proxies.** A plugin may contribute proxies (`Contribution.Proxies`,
-  `cp.Proxy`); the CP serves them next to the `proxies` entries. The jira plugin's
+  `cp.Proxy`); the CP serves them next to the `proxies` entries (a hand-written name equal to a plugin's is a config error). `anthropic` and `openai` add the key and rewrite the target, `github` enforces the git smart HTTP rules and the grant (`github.read`, `github.push`), `github-actions` allows the read-only job log paths, `oci-<registry>` is read-only with a token from the registry's 401 challenge (its gateway port is `30000 + fnv32a(name) % 10000`). The jira plugin's
   proxy `jira` allows only the requests of the `jira.read` and `jira.write`
   capabilities and adds the Basic credentials; the capabilities enforce the scope
   in the edge. Listing `jira` in `sandbox.proxies` exposes the allowed requests
   to the sandbox without those rules.
 - **Unknown proxies.** An edge sends the names of its proxies (`EdgeInfo.Proxies`:
   `sandbox.proxies` and the proxies its plugin capabilities read, such as
-  `plugins.github.ci_logs_proxy` and the proxy `jira` of `plugins.jira`) when it connects; the CP rejects one that names
+  the proxy `github-actions` of `plugins.github` and the proxy `jira` of `plugins.jira`) when it connects; the CP rejects one that names
   a proxy it has not. `orc dev` and `orc validate --config ... --edge ...` check the same.
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its

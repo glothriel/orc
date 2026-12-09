@@ -240,13 +240,13 @@ func TestExecContext(t *testing.T) {
 			require.Equal(t, "i", x.WorkflowRun.WorkflowRunID)
 			require.Equal(t, []string{"function lib() {}"}, x.Env.Lib)
 			require.Equal(t, map[string]any{"k": "v"}, x.Env.Scope["input"])
-			res, err := x.Jobs.Run(ctx, x.Durable, core.JobRequest{ID: "i/a/1", Kind: "check"})
+			res, err := x.Jobs.Run(ctx, x.Durable, core.JobRequest{ID: "i/a/1", Kind: "shell"})
 			if err != nil {
 				return core.Outcome{}, err
 			}
 			return core.Outcome{Port: res.Port, Output: res.Output}, nil
 		})
-	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), core.JobRequest{ID: "i/a/1", Kind: "check"}).
+	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), core.JobRequest{ID: "i/a/1", Kind: "shell"}).
 		Return(core.JobResult{Status: core.JobOK, Port: "pass", Output: map[string]any{"exit_code": 0.0}}, nil)
 	h := newHarness(t, func(d *engine.Deps) { d.Jobs = jobs })
 	require.NoError(t, h.types.Register("job", typ))

@@ -26,7 +26,7 @@
 - [Workflows](workflows.md)
 - [Nodes](nodes/README.md)
   - [`agent`](nodes/agent.md)
-  - [`check`](nodes/check.md)
+  - [`shell`](nodes/shell.md)
   - [`end`](nodes/end.md)
   - [`git.push`](nodes/git.push.md)
   - [`git.rebase`](nodes/git.rebase.md)
@@ -61,6 +61,9 @@
 - [v0.9.0: proxies](migrations/v0.9.0.md)
 - [v0.10.0: secret refs](migrations/v0.10.0.md)
 - [v0.11.0: event names](migrations/v0.11.0.md)
+- [v0.12.0: per-run workspace directory](migrations/v0.12.0.md)
+- [v0.13.0: agent proxies](migrations/v0.13.0.md)
+- [v0.14.0: sandbox egress](migrations/v0.14.0.md)
 
 # Reference
 

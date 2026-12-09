@@ -8,6 +8,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/cp"
+	"orc/internal/nodes"
 	"orc/internal/secret"
 )
 
@@ -19,7 +20,7 @@ type fakePlugin struct {
 func (f fakePlugin) Name() string                                    { return f.name }
 func (f fakePlugin) Build(PluginDeps, Decoder) (Contribution, error) { return f.c, nil }
 func (f fakePlugin) Check(Decoder, *secret.Checker) error            { return nil }
-func (f fakePlugin) Offline() Contribution {
+func (f fakePlugin) Offline(Decoder) Contribution {
 	return Contribution{NodeTypes: f.c.NodeTypes, EventTypes: f.c.EventTypes, UI: f.c.UI, HasSecretStore: f.c.SecretStore != nil}
 }
 
@@ -148,7 +149,7 @@ func (fakeStore) Get(context.Context, string) (string, error) { return "v", nil 
 func TestSecretStoreContribution(t *testing.T) {
 	p := fakePlugin{name: "acme", c: Contribution{SecretStore: fakeStore{}}}
 	TestPlugin(t, p, p.c)
-	if !p.Offline().HasSecretStore {
+	if !p.Offline(nil).HasSecretStore {
 		t.Error("Offline must set HasSecretStore")
 	}
 	if _, err := Check("acme", p.c); err != nil {
@@ -175,5 +176,55 @@ func TestCheckDropsForeignDescription(t *testing.T) {
 	}
 	if _, ok := c.Describers[0].DescribeEvent(core.EventFilter{Type: "mine.x"}); ok {
 		t.Error("a description linking to another system must be dropped")
+	}
+}
+
+type sandboxFake struct {
+	fakePlugin
+	proxies []SandboxProxy
+	git     string
+}
+
+func (s sandboxFake) SandboxProxies(Decoder) ([]SandboxProxy, error) { return s.proxies, nil }
+func (s sandboxFake) GitProxy() string                               { return s.git }
+func (s sandboxFake) GitFiles(PluginDeps, Decoder) (nodes.RepoFiles, error) {
+	return nil, nil
+}
+
+func TestCheckProxyName(t *testing.T) {
+	for _, n := range []string{"acme", "acme-x"} {
+		if err := checkProxyName("acme", n); err != nil {
+			t.Errorf("%q: %v", n, err)
+		}
+	}
+	for _, n := range []string{"acmex", "other", ""} {
+		if err := checkProxyName("acme", n); err == nil {
+			t.Errorf("%q accepted", n)
+		}
+	}
+}
+
+func TestSandboxProxyNamesAndGitProxy(t *testing.T) {
+	good := sandboxFake{fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme"}}, git: "acme"}
+	TestPlugin(t, good)
+	for name, p := range map[string]sandboxFake{
+		"foreign name": {fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "other"}}},
+		"no git proxy": {fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme-x"}}, git: "acme"},
+	} {
+		if len(sandboxProblems(p, nil)) == 0 {
+			t.Errorf("%s: no problem reported", name)
+		}
+	}
+}
+
+func TestCheckProxyClashes(t *testing.T) {
+	if err := CheckProxyClashes(map[string][]string{"a": {"a"}, "b": {"b", "b-x"}}, []string{"corp"}); err != nil {
+		t.Error(err)
+	}
+	if err := CheckProxyClashes(map[string][]string{"a": {"a", "a"}}, nil); err == nil {
+		t.Error("duplicate within plugin not reported")
+	}
+	if err := CheckProxyClashes(map[string][]string{"a": {"a"}}, []string{"a"}); err == nil {
+		t.Error("clash with hand-written not reported")
 	}
 }

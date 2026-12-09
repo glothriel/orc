@@ -76,7 +76,7 @@ starts; every node must be reachable from it.
 | `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
 | `defaults` | mapping | no | Only `on` is allowed: ports every node falls back to. |
 | `workspace` | mapping | no | Default workspace of edge nodes, see [Workspace](#workspace). |
-| `sandbox` | mapping | no | Only `image` is allowed: the default [image](#sandbox-image) of the sandbox for nodes that run a job. |
+| `sandbox` | mapping | no | `image` (the default [image](#sandbox-image) of the sandbox) and `egress` (a mapping from proxy name to settings, templated; merged with the node's, the node winning per name) for nodes that run a job. |
 | `output` | mapping | no | Templates rendered when the workflow run ends; the result of the workflow run. |
 | `nodes` | mapping | yes | Non-empty mapping of node id to node. |
 
@@ -132,7 +132,7 @@ Every node has these keys; the rest depend on the `type`.
 | `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
 | `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
 | `workspace` | mapping | no | Overrides the workflow's workspace for this node (edge nodes only; other types reject it). |
-| `sandbox` | mapping | no | `{ image: <template> }`: overrides the workflow's image for this node (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](nodes/map.md). |
+| `sandbox` | mapping | no | `{ image: <template>, egress: {<proxy>: {<settings>}} }`: overrides the workflow's image and entries of egress for this node; `egress` only on `agent` and `shell` (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](nodes/map.md). |
 
 ### Ports
 
@@ -178,7 +178,7 @@ may share one budget.
 
 ```yaml
 check:
-  type: check
+  type: shell
   run: validate
   set: { last_check: "{{nodes.check.output}}" }
   on: { pass: done, fail: fix }
@@ -286,13 +286,36 @@ expressions. They are part of the hash.
 - **Control plane (CP):** templates and scripts are always evaluated on the
   CP, and the `script`, `wait`, `map`, `end`, `github.*`, `jira.comment` and
   `repos.catalog` nodes run there. The CP holds the integration credentials.
-- **Edge:** `agent`, `check`, `git.sync-base`, `git.rebase` and `git.push`
+- **Edge:** `agent`, `shell`, `git.sync-base`, `git.rebase` and `git.push`
   run on an edge, in the workspace. The CP renders their templates first and
   sends the finished values, so an edge never sees your expressions or
   `lib/`.
 
 A node run is durable: after a crash or restart the workflow run continues at
 the node it was in.
+
+## Sandbox egress
+
+`sandbox.egress` grants a job's sandbox the proxies it may reach, a mapping from proxy name to settings. It is accepted on the workflow, on `agent` and `shell` nodes and, in edge.yaml, on `agents.<name>.sandbox.egress`; `map` and the other node types reject it. Values are templates, rendered when the node runs.
+
+```yaml
+sandbox:
+  egress:
+    github: { read: ["{{input.event.data.shared_repo}}"] }   # whole workflow
+nodes:
+  docs:
+    type: agent
+    sandbox:
+      egress:
+        github: { push: [{ repo: acme/api, branch: docs-bot }] }   # this node only
+        oci-acr: {}
+```
+
+- A job's grant is the union of the agent's, the workflow's and the node's egress. For one name the most specific settings win: node, workflow, agent. A `shell` node has no agent part.
+- Without egress a job gets only the git host's proxy (`github`) for the workspace's own repositories and the tool server. Grants are per job and end with it, and a job gets the environment of its granted proxies only.
+- Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.egress` entry.
+- `orc validate` and start-up reject an unknown name, settings the plugin rejects, a plugin that is not configured, and (with `--edge`) a hand-written proxy missing from `sandbox.proxies`. Templated values are checked when the job is dispatched; the dispatcher also fails a job whose edge lacks a hand-written proxy.
+- The workflow run page shows each job's egress and capabilities in its transcript. The host driver accepts `egress` but does not enforce it.
 
 ## Sandbox image
 
@@ -303,7 +326,7 @@ a node that runs a job:
 sandbox: { image: "{{input.event.data.stack}}" }   # workflow default
 nodes:
   build:
-    type: check
+    type: shell
     sandbox: { image: rust }                         # this node only
 ```
 
@@ -378,11 +401,11 @@ Rules:
 - With one repository the agent works in the worktree itself; with several, in
   a directory holding each as `<org>__<repo>`. In both cases `ORC_WORKSPACE`
   names a directory with every repository as `<org>__<repo>`, for the agent
-  and for `check` commands (see [manifest](manifest.md#orc_workspace)).
+  and for `shell` commands (see [manifest](manifest.md#orc_workspace)).
 - After an agent turn with a valid result, every writable repository with
   changes is committed and pushed. The rules file of each repository on a
   branch (`rules` of its [manifest](manifest.md)) goes into the prompt.
-- `check`, `git.push`, `git.sync-base` and `git.rebase` work on **one**
+- `shell`, `git.push`, `git.sync-base` and `git.rebase` work on **one**
   repository: the only writable one (or the only one). With several writable
   repositories, give such a node its own `workspace` naming one.
 - A branch worktree is shared by every node of the workflow run, whatever
@@ -452,7 +475,7 @@ nodes:
       {{input.event.data.description}}
     on: { done: check }
   check:
-    type: check
+    type: shell
     run: validate
     on: { pass: push, fail: fix }
   fix:

@@ -23,7 +23,7 @@ func registry(t *testing.T) *core.Registry[core.NodeType] {
 	for name, typ := range map[string]core.NodeType{
 		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
 		"map": nodes.NewMap(memory.NewMaps(), memory.NewWorkflows()), "agent": nodes.NewAgent(nil),
-		"check": nodes.NewCheck(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(),
+		"shell": nodes.NewShell(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(),
 		"github.pr": nodes.NewGitHubPR(nil, nil, nil, nil), "github.comment": nodes.NewGitHubComment(nil), "github.labels": nodes.NewGitHubLabels(nil),
 		"github.merge": nodes.NewGitHubMerge(nil, nil, nil, nil), "github.close": nodes.NewGitHubClose(nil), "github.branch.delete": nodes.NewGitHubBranchDelete(nil), "jira.comment": nodes.NewJiraComment(nil), "jira.labels": nodes.NewJiraLabels(nil), "jira.fields": nodes.NewJiraFields(nil), "jira.issue": nodes.NewJiraIssue(nil), "jira.search": nodes.NewJiraSearch(nil),
 		"repos.catalog": nodes.NewReposCatalog(nil, nil, nil, nil, nil),
@@ -60,7 +60,7 @@ func TestValidTestdata(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"child", "parent", "sandbox-image"}, names)
+	require.Equal(t, []string{"child", "parent", "sandbox-egress", "sandbox-image"}, names)
 }
 
 // TestInterruptedRoutes: every node leaving through a port has

@@ -22,7 +22,7 @@ func (f *apiFixture) seedTree(t *testing.T) {
 		Subscriptions: f.subs, NodeTypes: types, Broadcaster: f.hub}, cp.APIConfig{Username: "admin", Password: "pw"})
 	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
 	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{
-		{ID: "human", Type: "wait"}, {ID: "build", Type: "check"}, {ID: "pr", Type: "github.pr"}, {ID: "fan", Type: "map"}}}))
+		{ID: "human", Type: "wait"}, {ID: "build", Type: "shell"}, {ID: "pr", Type: "github.pr"}, {ID: "fan", Type: "map"}}}))
 	mk := func(id, parent, hash string, status core.WorkflowRunStatus, upd time.Duration) {
 		require.NoError(t, f.writer.Create(ctx, core.WorkflowRun{ID: id, WorkflowName: "kid", WorkflowHash: hash, ParentID: parent,
 			Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0.Add(upd)}))

@@ -333,10 +333,38 @@ func (r *Registry) hasAgent(edgeID, agent string) (has, known bool) {
 	return edgeHasAgent(st.info, agent), true
 }
 
+// hasProxies reports whether the edge is connected and has every proxy of
+// names. An edge that is not connected, or sent no proxy info, is unknown:
+// known is false. missing is the first name the edge lacks.
+func (r *Registry) hasProxies(edgeID string, names []string) (missing string, known bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.edges[edgeID]
+	if !ok || !st.connected {
+		return "", false
+	}
+	m, known := missingProxy(st.info, names)
+	return m, known
+}
+
+// missingProxy returns the first of names the edge does not list; known is
+// false when the edge sent no proxy info.
+func missingProxy(info core.EdgeInfo, names []string) (string, bool) {
+	if len(info.Proxies) == 0 {
+		return "", false
+	}
+	for _, n := range names {
+		if !slices.Contains(info.Proxies, n) {
+			return n, true
+		}
+	}
+	return "", true
+}
+
 // choose picks a connected edge serving the workspace and having the
-// agent and the image ("": any) with the fewest active jobs (ties: first by ID), or ""
-// when none is connected.
-func (r *Registry) choose(ws core.WorkspaceRef, agent, image string) string {
+// agent, the image ("": any) and the hand-written proxies with the fewest
+// active jobs (ties: first by ID), or "" when none is connected.
+func (r *Registry) choose(ws core.WorkspaceRef, agent, image string, proxies []string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	best := ""
@@ -349,6 +377,9 @@ func (r *Registry) choose(ws core.WorkspaceRef, agent, image string) string {
 	for _, id := range ids {
 		st := r.edges[id]
 		if !st.connected || !serves(st.info, ws) || !edgeHasAgent(st.info, agent) || !edgeHasImage(st.info, image) {
+			continue
+		}
+		if m, _ := missingProxy(st.info, proxies); m != "" {
 			continue
 		}
 		if best == "" || st.info.ActiveJobs < bestActive {

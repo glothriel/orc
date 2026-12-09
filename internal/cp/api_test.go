@@ -686,7 +686,7 @@ func (f *apiFixture) seedAttention(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 	wait := core.NodeSpec{ID: "human", Type: "wait"}
-	work := core.NodeSpec{ID: "build", Type: "check"}
+	work := core.NodeSpec{ID: "build", Type: "shell"}
 	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "root", Hash: "hr", Nodes: []core.NodeSpec{{ID: "fan", Type: "map"}}}))
 	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "kid", Hash: "hk", Nodes: []core.NodeSpec{wait, work}}))
 	running := func(id, parent, key string) {

@@ -321,6 +321,10 @@ func (v *validator) defaults(p ypair) core.Defaults {
 func (v *validator) sandbox(p ypair, what string) map[string]any {
 	m := v.mapping(p, what)
 	for _, q := range p.val.pairs {
+		if q.key == "egress" {
+			v.egress(q)
+			continue
+		}
 		if q.key != "image" {
 			v.add(q.line, "unknown key %q in sandbox", q.key)
 			continue
@@ -331,6 +335,51 @@ func (v *validator) sandbox(p ypair, what string) map[string]any {
 		}
 	}
 	return m
+}
+
+// egress checks sandbox.egress: a mapping from a proxy name to a mapping of
+// settings (possibly empty).
+func (v *validator) egress(p ypair) {
+	if !p.val.isMap {
+		v.add(p.line, "sandbox.egress must be a mapping of proxy names to settings")
+		return
+	}
+	for _, q := range p.val.pairs {
+		if q.key == "" {
+			v.add(q.line, "sandbox.egress has an empty proxy name")
+			continue
+		}
+		if q.val.isMap {
+			if settings, _ := q.val.toAny().(map[string]any); v.l.checks.Egress != nil && !hasTemplate(settings) {
+				if err := v.l.checks.Egress(q.key, settings); err != nil {
+					v.add(q.line, "sandbox.egress.%s: %v", q.key, err)
+				}
+			}
+			continue
+		}
+		v.add(q.line, "sandbox.egress.%s must be a mapping of settings", q.key)
+	}
+}
+
+// hasTemplate reports whether a string inside val holds a template.
+func hasTemplate(val any) bool {
+	switch t := val.(type) {
+	case string:
+		return strings.Contains(t, "{{")
+	case []any:
+		for _, e := range t {
+			if hasTemplate(e) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, e := range t {
+			if hasTemplate(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (v *validator) workspace(p ypair, what string) map[string]any {
@@ -500,6 +549,13 @@ func (v *validator) checkNode(def *core.Workflow, n core.NodeSpec) core.NodeSpec
 		for _, e := range eventEntries(n.Attrs["event"]) {
 			t, _ := e["type"].(string)
 			v.checkEventType(n.Lines["event"], fmt.Sprintf("node %q: event", n.ID), t)
+		}
+	}
+	if caps, ok := n.Attrs["capabilities"].(map[string]any); ok && v.l.checks.Capability != nil {
+		for _, name := range sortedKeys(caps) {
+			if err := v.l.checks.Capability(name); err != nil {
+				v.add(n.Lines["capabilities"], "node %q: capability %q: %v", n.ID, name, err)
+			}
 		}
 	}
 	own := v.ownOn[n.ID]

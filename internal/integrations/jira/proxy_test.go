@@ -23,7 +23,7 @@ func buildProxy(t *testing.T, email string) cp.Proxy {
 	built, err := jira.Plugin().Build(plugin.PluginDeps{Clock: e.clock, Secrets: newResolver(t, e)},
 		yamlDecoder("{base_url: 'https://j.example/sub/', email: '"+email+"', token: 'env:JIRA_TOKEN'}"))
 	require.NoError(t, err)
-	require.Equal(t, []string{jira.ProxyName}, jira.Plugin().Offline().ProxyNames)
+	require.Equal(t, []string{jira.ProxyName}, jira.Plugin().Offline(nil).ProxyNames)
 	px := built.Proxies[jira.ProxyName]
 	require.NotNil(t, px)
 	return px

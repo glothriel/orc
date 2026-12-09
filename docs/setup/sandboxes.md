@@ -15,52 +15,47 @@ created at its first agent or chat job and destroyed when the workflow run ends.
 
 A sandbox does not hold credentials. Its git and model API traffic goes
 sandbox → edge gateway (a per-job token) → gRPC egress tunnel → CP (real
-credentials) → GitHub / Anthropic / OpenAI. The CP's `proxies:` section defines
-the proxies and their `prepare` scripts; the edge's `sandbox.proxies` lists the ones its sandboxes may use, each with an `env` script that declares the variables the sandbox gets:
+credentials) → GitHub / Anthropic / OpenAI. The plugins provide the proxies
+(`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`), each with a CP side and a
+sandbox side, so a deployment writes no script for them; a job is granted the ones it needs
+with `sandbox.egress` ([workflows](../workflows.md#sandbox-egress)):
 
 ```yaml
 # orc.yaml (CP)
-proxies:
-  anthropic:
-    url: https://api.anthropic.com
-    prepare: |
-      req.headers["x-api-key"] = secret("env:ANTHROPIC_API_KEY");
-  git:
-    url: https://github.com
-    prepare: |
-      // repositories and push branches: examples/sandbox/orc.yaml
-      req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());
+plugins:
+  github: { token: "env:GITHUB_TOKEN", repos: [acme/*] }
+  anthropic: { api_key: "env:ANTHROPIC_API_KEY" }
 ```
 
 ```yaml
 # edge.yaml
 git_url: "https://github.com/{repo}.git"    # the default; the sandbox's git sends it to the gateway
+agents:
+  claude: { command: claude-agent-acp, sandbox: { egress: { anthropic: {} } } }
 sandbox:
   driver: firecracker
-  proxies:
-    - name: anthropic
-      env: |
-        return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token };
-    - name: git
-      env: |
-        return {
-          GIT_CONFIG_COUNT: "1",
-          GIT_CONFIG_KEY_0: "url.http://orc:" + token + "@" + url.replace("http://", "") + "/.insteadOf",
-          GIT_CONFIG_VALUE_0: "https://github.com/",
-        };
 ```
 
-- A `prepare` script decides what a proxy allows. The git proxy of the example allows
-  only some repositories, is read only unless the branch is one of its push
-  branches, and uses `github.token()`. Agents and chats never get push rights;
-  `git.push` does.
+The plugins' sandbox sides are built in (base URL and key variables, git `insteadOf` rewrites). For a service no plugin covers, write a hand-written proxy: an entry of the CP's `proxies:` (`url`, a `prepare` script that reads `access.egress`) and of the edge's `sandbox.proxies` (an `env` script that declares the variables the sandbox gets). Its name must not be a plugin's:
+
+```yaml
+# edge.yaml
+sandbox:
+  proxies:
+    - name: mistral
+      env: |
+        return { MISTRAL_API_URL: url, MISTRAL_API_KEY: token };
+```
+
+- Without `sandbox.egress` a job gets only the `github` proxy for the workspace's own repositories (fetch, and orc's push after an agent turn) and the tool server. The git proxy enforces the rules itself: smart HTTP paths only, pushes only to granted branches. Agents and chats never get push rights; `git.push` does.
+- A hand-written proxy's `prepare` script decides what it allows.
 - `env` is the only source of a sandbox's variables; the `url` it gets is the
   gateway's address in the sandbox and the `token` is the job's grant token.
 - `port` on a `sandbox.proxies` entry (firecracker driver only, 1024 to 65535, unique) fixes the port the proxy listens on inside the sandbox; entries without one get automatic ports that skip the fixed ones. Use it when a file in the sandbox must name the address, as the `hosts.toml` of [OCI registries](../integrations/oci.md).
-- A grant names the gateways its job may use, and the gateway answers 403 to a token whose grant does not name it (a proxy with `token: none` is exempt). Check, git and push jobs get the `git` gateway and the tool server; an agent or chat gets those plus the proxies listed in its `agents.<name>.proxies`. The `env` scripts of ungranted proxies do not run, so the sandbox gets no variables for them. `orc sandbox run --proxy <name>` (repeatable) limits the proxies; without it all the edge's proxies are granted.
+- A grant names the gateways its job may use, and the gateway answers 403 to a token whose grant does not name it (a proxy with `token: none` is exempt). Every job gets the git host proxy and the tool server; a `shell` job also gets the `sandbox.egress` of its workflow and node, an agent or chat the `agents.<name>.sandbox.egress` too. Nothing is inherited from an earlier job. The `env` scripts of ungranted proxies do not run, so the sandbox gets no variables for them. `orc sandbox run --egress <name>` (repeatable) limits the proxies; without it all the edge's proxies are granted. `--repo <owner/name>` (repeatable) gives the command the workspace's repositories of a job, which the git host proxy serves without a `github.read` entry.
 - Grant tokens work only on the sandbox's own gateway; the CP's keys never
   reach the edge or the sandbox. Full keys: [`../configuration.md`](../configuration.md).
-- With `host`, proxies work too, but nothing stops a command from using the
+- With `host`, the plugins' proxies get no gateway and no sandbox side, `sandbox.egress` is accepted but not enforced (the edge logs that once at start), and nothing stops a command from using the
   user's own git credentials or network.
 
 ## `host`
@@ -78,10 +73,6 @@ Host requirements: as [`dev.md`](dev.md): `git`, the agent; no Docker,
 ```yaml
 sandbox:
   driver: firecracker
-  proxies:
-    - name: anthropic
-      env: |
-        return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: token };
   firecracker:
     rootfs: ghcr.io/glothriel/orc/sandbox-rootfs:v1.2.3   # default: the release's own
     boot: ghcr.io/glothriel/orc/sandbox-boot:v1.2.3       # default: the release's own

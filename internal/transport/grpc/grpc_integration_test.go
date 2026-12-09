@@ -133,7 +133,7 @@ func TestMessagesBothWays(t *testing.T) {
 	rec := newRecorder()
 	clock := sysmem.NewClock(time.Unix(0, 0))
 	srv, addr := serve(t, clock, rec)
-	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Kind: "check", Edge: "e1", Params: json.RawMessage(`{"cmd":"true"}`),
+	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Kind: "shell", Edge: "e1", Params: json.RawMessage(`{"cmd":"true"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", From: "main", Manifest: "base: x"}}}, CreatedAt: time.Unix(5, 0).UTC()}
 	rec.onConnect = func(ctx context.Context, info core.EdgeInfo) error {
 		return srv.SendTo(ctx, info.ID, core.CPMessage{Job: &job})
@@ -162,7 +162,7 @@ func TestMessagesBothWays(t *testing.T) {
 	at := time.Unix(7, 0).UTC()
 	sent := []core.EdgeMessage{
 		{Accepted: job.ID},
-		{Event: &core.JobEvent{JobID: job.ID, Seq: 1, Kind: "check_output", Data: json.RawMessage(`{"line":"x"}`), At: at}},
+		{Event: &core.JobEvent{JobID: job.ID, Seq: 1, Kind: "shell_output", Data: json.RawMessage(`{"line":"x"}`), At: at}},
 		{Result: &core.JobMessageResult{JobID: job.ID, Result: core.JobResult{Status: core.JobOK, Port: "pass", Output: map[string]any{"exit_code": 0.0}}}},
 		{Result: &core.JobMessageResult{JobID: job.ID, Result: core.JobResult{Status: core.JobError, Error: "boom"}}},
 		{Heartbeat: &core.Heartbeat{ActiveJobs: 2}},
