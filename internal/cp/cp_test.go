@@ -534,3 +534,57 @@ func TestAgentIgnoredForOtherKinds(t *testing.T) {
 	f.start(t, "1", req)
 	require.Equal(t, "e", recvJob(t, e).Edge)
 }
+
+func (f *fixture) imageEdge(t *testing.T, id string, images ...string) *inproc.Client {
+	t.Helper()
+	c := f.hub.Client()
+	require.NoError(t, c.Connect(f.ctx, core.EdgeInfo{ID: id, Repos: []string{"org/api"}, Images: images}))
+	return c
+}
+
+func imageReq(id, image string, extra map[string]any) core.JobRequest {
+	req := agentReq(id, "", extra)
+	req.Kind = "check"
+	req.Image = image
+	return req
+}
+
+func TestImageChoice(t *testing.T) {
+	f := newFixture(t)
+	plain := f.imageEdge(t, "a-default", "default")
+	gpu := f.imageEdge(t, "b-gpu", "default", "gpu")
+	f.start(t, "1", imageReq("c1", "gpu", nil))
+	require.Equal(t, "b-gpu", recvJob(t, gpu).Edge)
+	f.start(t, "2", imageReq("c2", "default", nil))
+	require.Equal(t, "a-default", recvJob(t, plain).Edge)
+}
+
+func TestImageHostEdgeAcceptsAll(t *testing.T) {
+	f := newFixture(t)
+	host := f.imageEdge(t, "host")
+	f.start(t, "1", imageReq("c1", "gpu", nil))
+	require.Equal(t, "host", recvJob(t, host).Edge)
+}
+
+func TestImageNoEdgeHasIt(t *testing.T) {
+	f := newFixture(t)
+	f.imageEdge(t, "e", "default")
+	f.start(t, "1", imageReq("c1", "gpu", nil))
+	require.ErrorContains(t, <-f.errs, `no edge has image "gpu"`)
+}
+
+func TestImageUnknownEdgesWait(t *testing.T) {
+	f := newFixture(t)
+	f.start(t, "1", imageReq("c1", "gpu", nil))
+	require.NoError(t, f.host.WaitIdle(f.ctx))
+	unassigned, err := f.jobs.Unfinished(f.ctx, "")
+	require.NoError(t, err)
+	require.Len(t, unassigned, 1)
+}
+
+func TestImageRequestedEdgeLacksImage(t *testing.T) {
+	f := newFixture(t)
+	f.imageEdge(t, "e", "default")
+	f.start(t, "1", imageReq("c1", "gpu", map[string]any{"edge": "e"}))
+	require.ErrorContains(t, <-f.errs, `edge e has no image "gpu"`)
+}
