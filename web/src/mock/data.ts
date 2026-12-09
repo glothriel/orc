@@ -318,7 +318,10 @@ export const edgeInfos: EdgeInfo[] = [
 // the events a job stream replays when it opens
 export function jobEvents(jobId: string): JobEvent[] {
   const ev = (seq: number, kind: string, data: unknown): JobEvent => ({ seq, kind, data, at: ago(10 - seq) })
+  // older jobs (job-plan) have no grant event
+  const grant = jobId === 'job-plan' ? [] : [ev(0, 'grant', { gateways: ['git', 'orc', 'acr'] })]
   return [
+    ...grant,
     ev(1, 'user_message', { text: `prompt of ${jobId}` }),
     ev(2, 'agent_message', { text: 'Reading the code, then ' }),
     ev(3, 'agent_message', { text: 'making the change.' }),

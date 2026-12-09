@@ -80,6 +80,9 @@ function entries(events: JobEvent[]): Entry[] {
       case 'sandbox':
         out.push({ kind: 'sandbox', text: sandboxLabel(str(d.state)) })
         break
+      case 'grant':
+        out.push({ kind: 'note', text: 'granted gateways: ' + (Array.isArray(d.gateways) ? d.gateways.join(', ') : '') })
+        break
       case 'snapshot_error':
         out.push({ kind: 'note', text: 'no chat snapshot: ' + str(d.error) })
         break
