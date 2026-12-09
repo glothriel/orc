@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { type WorkflowRun, getJSON } from '../api'
 import { type AttentionFilter, attentionFilters, attentionOf, matchesFilter } from '../attention'
 import { OneLine } from '../AttentionLine'
-import { Link, Status, Time } from '../components'
+import { Link, LinkIcon, Status, Time } from '../components'
 import { duration, useNow } from '../time'
 import { workflowRunPath, navigate } from '../router'
 
@@ -86,6 +86,7 @@ export function WorkflowRunsPage() {
             <Link to={workflowRunPath(i.id)} className="subject" title={i.id}>
               {i.subject || i.id}
             </Link>
+            {i.subject_link && <LinkIcon link={i.subject_link} stopPropagation />}
             {i.archived && <span className="tag archived">archived</span>}
             {c && <span className="counts">{c}</span>}
           </span>
