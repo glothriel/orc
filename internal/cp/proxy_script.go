@@ -111,6 +111,10 @@ func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.Sandbox
 		for _, p := range access.Push {
 			push = append(push, map[string]any{"repo": p.Repo, "branch": p.Branch})
 		}
+		gateways := make([]any, 0, len(access.Gateways))
+		for _, g := range access.Gateways {
+			gateways = append(gateways, g)
+		}
 		for k, v := range map[string]any{"method": req.Method, "path": req.URL.Path, "query": query, "headers": rt.NewDynamicObject(hdrs)} {
 			if err := reqObj.Set(k, v); err != nil {
 				return fmt.Errorf("req.%s: %w", k, err)
@@ -120,7 +124,7 @@ func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.Sandbox
 		if err := set("req", reqObj); err != nil {
 			return err
 		}
-		if err := set("access", map[string]any{"job": access.Job, "push": push}); err != nil {
+		if err := set("access", map[string]any{"job": access.Job, "push": push, "gateways": gateways}); err != nil {
 			return err
 		}
 		if err := set("secret", c.native(rt, "secret", false, func(ctx context.Context, args []any) (any, error) {

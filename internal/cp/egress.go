@@ -72,10 +72,10 @@ func (e *Egress) Egress(ctx context.Context, edgeID, proxy string, access core.S
 	req.RequestURI = ""
 	if err := up.Prepare(ctx, edgeID, access, req); err != nil {
 		if errors.Is(err, ErrScript) && !errors.Is(err, ErrRefused) {
-			e.logger.Warn("egress script failed", "edge", edgeID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+			e.logger.Warn("egress script failed", "edge", edgeID, "job", access.Job, "gateways", access.Gateways, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 			return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %v\n", err)), nil
 		}
-		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "gateways", access.Gateways, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
 	}
 	resp, err := e.client.Do(req.WithContext(ctx))
@@ -83,7 +83,7 @@ func (e *Egress) Egress(ctx context.Context, edgeID, proxy string, access core.S
 		e.logger.Warn("egress upstream", "edge", edgeID, "proxy", proxy, "error", err)
 		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream failed\n", proxy)), nil
 	}
-	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
+	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "gateways", access.Gateways, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
 	return resp, nil
 }
 
