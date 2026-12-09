@@ -301,7 +301,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 		kind string
 		h    core.JobHandler
 	}{
-		{"check", handlers.NewCheck(sandboxes)},
+		{"shell", handlers.NewShell(sandboxes)},
 		{"git.sync-base", handlers.NewSyncBase(sandboxes)},
 		{"git.rebase", handlers.NewRebase(sandboxes)},
 		{"git.push", handlers.NewPush(sandboxes)},

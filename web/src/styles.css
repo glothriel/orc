@@ -898,7 +898,7 @@ marker .ar0 {
   color: var(--waiting);
 }
 
-.t-check .t-tag {
+.t-shell .t-tag {
   background: var(--running-bg);
   color: var(--running);
 }

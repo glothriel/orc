@@ -178,7 +178,7 @@ may share one budget.
 
 ```yaml
 check:
-  type: check
+  type: shell
   run: validate
   set: { last_check: "{{nodes.check.output}}" }
   on: { pass: done, fail: fix }
@@ -286,7 +286,7 @@ expressions. They are part of the hash.
 - **Control plane (CP):** templates and scripts are always evaluated on the
   CP, and the `script`, `wait`, `map`, `end`, `github.*`, `jira.comment` and
   `repos.catalog` nodes run there. The CP holds the integration credentials.
-- **Edge:** `agent`, `check`, `git.sync-base`, `git.rebase` and `git.push`
+- **Edge:** `agent`, `shell`, `git.sync-base`, `git.rebase` and `git.push`
   run on an edge, in the workspace. The CP renders their templates first and
   sends the finished values, so an edge never sees your expressions or
   `lib/`.
@@ -303,7 +303,7 @@ a node that runs a job:
 sandbox: { image: "{{input.event.data.stack}}" }   # workflow default
 nodes:
   build:
-    type: check
+    type: shell
     sandbox: { image: rust }                         # this node only
 ```
 
@@ -378,11 +378,11 @@ Rules:
 - With one repository the agent works in the worktree itself; with several, in
   a directory holding each as `<org>__<repo>`. In both cases `ORC_WORKSPACE`
   names a directory with every repository as `<org>__<repo>`, for the agent
-  and for `check` commands (see [manifest](manifest.md#orc_workspace)).
+  and for `shell` commands (see [manifest](manifest.md#orc_workspace)).
 - After an agent turn with a valid result, every writable repository with
   changes is committed and pushed. The rules file of each repository on a
   branch (`rules` of its [manifest](manifest.md)) goes into the prompt.
-- `check`, `git.push`, `git.sync-base` and `git.rebase` work on **one**
+- `shell`, `git.push`, `git.sync-base` and `git.rebase` work on **one**
   repository: the only writable one (or the only one). With several writable
   repositories, give such a node its own `workspace` naming one.
 - A branch worktree is shared by every node of the workflow run, whatever
@@ -452,7 +452,7 @@ nodes:
       {{input.event.data.description}}
     on: { done: check }
   check:
-    type: check
+    type: shell
     run: validate
     on: { pass: push, fail: fix }
   fix:

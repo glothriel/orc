@@ -1,5 +1,5 @@
 // Live transcript of a job: agent messages as text, tool calls as
-// collapsible rows, permission events, check output.
+// collapsible rows, permission events, shell output.
 import { useEffect, useState } from 'react'
 import { type JobEvent, enc } from './api'
 import { JSONView } from './components'
@@ -22,7 +22,7 @@ type Entry =
   | { kind: 'message'; text: string }
   | { kind: 'tool'; id: string; title: string; status: string; tool: Obj; updates: Obj[] }
   | { kind: 'permission'; tool: string; option: string }
-  | { kind: 'check'; output: string; exitCode: unknown }
+  | { kind: 'shell'; output: string; exitCode: unknown }
   | { kind: 'note'; text: string }
   | { kind: 'sandbox'; text: string }
   | { kind: 'user'; text: string }
@@ -68,8 +68,8 @@ function entries(events: JobEvent[]): Entry[] {
       case 'permission':
         out.push({ kind: 'permission', tool: str(d.tool), option: str(d.option) })
         break
-      case 'check_output':
-        out.push({ kind: 'check', output: str(d.output), exitCode: d.exit_code })
+      case 'shell_output':
+        out.push({ kind: 'shell', output: str(d.output), exitCode: d.exit_code })
         break
       case 'reminder':
         out.push({ kind: 'note', text: 'reminder sent: ' + str(d.text) })
@@ -146,10 +146,10 @@ export function Transcript({ jobId, title, bare }: { jobId: string; title: strin
                 <span className="t-tag">permission</span> {e.tool} → {e.option || 'cancelled'}
               </div>
             )
-          case 'check':
+          case 'shell':
             return (
-              <div key={i} className="t-check">
-                <span className="t-tag">check</span> exit code {String(e.exitCode)}
+              <div key={i} className="t-shell">
+                <span className="t-tag">shell</span> exit code {String(e.exitCode)}
                 <pre>{e.output}</pre>
               </div>
             )

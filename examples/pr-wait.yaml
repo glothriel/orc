@@ -34,7 +34,7 @@ nodes:
     prompt: "Pull request {{input.pr}} conflicts with its base branch. Resolve the conflicts listed in .orc/conflicts.md, keeping the intent of both sides."
     on: { done: check }
   check:
-    type: check
+    type: shell
     run: validate
     timeout: 10m
     on: { pass: push, fail: resolve }

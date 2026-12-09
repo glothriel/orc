@@ -22,10 +22,10 @@ func RunJobStore(t *testing.T, newStore func(t *testing.T) core.JobStore) {
 	require.ErrorIs(t, err, core.ErrNotFound)
 
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	j1 := core.Job{ID: "i/a/1", WorkflowRunID: "i", Kind: "check", Edge: "e1", Params: json.RawMessage(`{"run":"validate"}`),
+	j1 := core.Job{ID: "i/a/1", WorkflowRunID: "i", Kind: "shell", Edge: "e1", Params: json.RawMessage(`{"run":"validate"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b", Manifest: "base: x"}}}, CreatedAt: at}
 	j2 := core.Job{ID: "i/b/1", WorkflowRunID: "i", Kind: "git.push", Edge: "e1", CreatedAt: at}
-	j3 := core.Job{ID: "i/c/1", WorkflowRunID: "i", Kind: "check", CreatedAt: at}
+	j3 := core.Job{ID: "i/c/1", WorkflowRunID: "i", Kind: "shell", CreatedAt: at}
 	for _, j := range []core.Job{j1, j2, j3} {
 		require.NoError(t, s.Put(ctx, j))
 	}

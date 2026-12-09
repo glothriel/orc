@@ -119,7 +119,7 @@ func newEnv(t *testing.T, tr transport) *env {
 	e := &env{t: t, ctx: context.Background(), tr: tr, clock: sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 		handler: mocks.NewMockJobHandler(ctrl), ws: mocks.NewMockWorkspaces(ctrl), handlers: core.NewRegistry[core.JobHandler](), root: t.TempDir()}
 	e.cp = &fakeCP{server: e.server, msgs: make(chan core.EdgeMessage, 100), connected: make(chan string, 10)}
-	require.NoError(t, e.handlers.Register("check", e.handler))
+	require.NoError(t, e.handlers.Register("shell", e.handler))
 	e.serve()
 	t.Cleanup(func() { e.stopHub() })
 	return e
@@ -165,7 +165,7 @@ func (e *env) send(job core.Job) {
 	require.NoError(e.t, e.server().SendTo(e.ctx, "e1", core.CPMessage{Job: &job}))
 }
 
-func testJob() core.Job { return core.Job{ID: "i/check/1", WorkflowRunID: "i", Kind: "check"} }
+func testJob() core.Job { return core.Job{ID: "i/check/1", WorkflowRunID: "i", Kind: "shell"} }
 
 func testJobRunsAndReportsProgress(t *testing.T, tr transport) {
 	e := newEnv(t, tr)
@@ -176,8 +176,8 @@ func testJobRunsAndReportsProgress(t *testing.T, tr transport) {
 		Return(core.WorkspaceDir{Path: "/w"}, func() { release() }, nil)
 	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), core.WorkspaceDir{Path: "/w"}, gomock.Any()).
 		DoAndReturn(func(ctx context.Context, _ core.Job, _ core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
-			require.NoError(t, sink.Emit(ctx, "check_output", map[string]any{"line": 1}))
-			require.NoError(t, sink.Emit(ctx, "check_output", map[string]any{"line": 2}))
+			require.NoError(t, sink.Emit(ctx, "shell_output", map[string]any{"line": 1}))
+			require.NoError(t, sink.Emit(ctx, "shell_output", map[string]any{"line": 2}))
 			require.Error(t, sink.Emit(ctx, "bad", func() {}))
 			return core.JobResult{Status: core.JobOK, Port: "pass"}, nil
 		})
@@ -267,11 +267,11 @@ func testCancelAndErrors(t *testing.T, tr transport) {
 	require.Contains(t, e.cp.result(t).Result.Error, `no handler for job kind "unknown"`)
 
 	e.ws.EXPECT().Acquire(gomock.Any(), "i", "i", gomock.Any()).Return(core.WorkspaceDir{}, nil, errors.New("no manifest"))
-	e.send(core.Job{ID: "i/y/1", WorkflowRunID: "i", Kind: "check", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}})
+	e.send(core.Job{ID: "i/y/1", WorkflowRunID: "i", Kind: "shell", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", ReadOnly: true}}}})
 	require.Contains(t, e.cp.result(t).Result.Error, "workspace: no manifest")
 
 	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(core.JobResult{}, errors.New("handler failed"))
-	e.send(core.Job{ID: "i/z/1", WorkflowRunID: "i", Kind: "check"})
+	e.send(core.Job{ID: "i/z/1", WorkflowRunID: "i", Kind: "shell"})
 	require.Contains(t, e.cp.result(t).Result.Error, "handler failed")
 }
 

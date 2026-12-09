@@ -383,7 +383,7 @@ func TestJobExecGrantsGitAndToolServerOnly(t *testing.T) {
 	sbs := newFakeSandboxes()
 	sink := newAgentMocks(t).sink
 	f := core.Job{ID: "i/c/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}
-	_, err := handlers.NewCheck(sbs).Handle(context.Background(), f, core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}}}, sink)
+	_, err := handlers.NewShell(sbs).Handle(context.Background(), f, core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}}}, sink)
 	require.NoError(t, err)
 	require.Equal(t, []string{"i {i/c/1 [] [git orc]}"}, sbs.execs, "no model proxy")
 }

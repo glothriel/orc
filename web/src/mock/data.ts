@@ -23,7 +23,7 @@ const nodes: DefNode[] = [
   { id: 'plan', type: 'agent', ports: ['next', 'failed'] },
   { id: 'tasks', type: 'map', ports: ['next', 'failed'] },
   { id: 'develop', type: 'agent', ports: ['next', 'failed'] },
-  { id: 'check', type: 'check', ports: ['pass', 'fail', 'exhausted'], budget: 'rework', budget_max: 3 },
+  { id: 'check', type: 'shell', ports: ['pass', 'fail', 'exhausted'], budget: 'rework', budget_max: 3 },
   { id: 'wait_review', type: 'wait', ports: ['next'] },
   { id: 'finish', type: 'end', ports: [] },
 ]

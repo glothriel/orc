@@ -35,7 +35,7 @@ flowchart TB
 
   subgraph edge[Edge: orc edge]
     WS[workspace in the workflow run's sandbox<br/>bare clones, worktrees]
-    HD[handlers<br/>check, git, agent]
+    HD[handlers<br/>shell, git, agent]
     AG[agent over ACP<br/>in a sandbox]
   end
 
@@ -61,7 +61,7 @@ flowchart TB
 | `dsl` | loads and statically validates workflows, parses `.orc/repo.yaml` |
 | `expr` | `{{ }}` templates and `script` code on goja |
 | `engine` | the interpreter: runs nodes, ports, `set`, budgets, failures |
-| `nodes` | node types (`agent`, `check`, `map`, `wait`, `git.*`, `github.*`, ...) |
+| `nodes` | node types (`agent`, `shell`, `map`, `wait`, `git.*`, `github.*`, ...) |
 | `durable/dbos`, `durable/memory` | durable execution (production / tests) |
 | `store/sqlite`, `store/memory` | workflow runs, node runs, maps, jobs, events |
 | `manifests` | central manifests read from the workflows directory |
@@ -97,7 +97,7 @@ The reference lives in the docs, not here:
 What matters for the design:
 
 - Every node leaves through a **port**, and `on` maps ports to the next node.
-  Nodes of the `agent`, `check` and `git.*` types run on an edge; `github.*`,
+  Nodes of the `agent`, `shell` and `git.*` types run on an edge; `github.*`,
   `jira.*`, `slack.reply`, `slack.create_thread`, `repos.catalog`, `script`, `wait`, `map` and `end` run on
   the CP.
 - `orc validate` checks a workflow statically (keys, ids, ports,
@@ -158,7 +158,7 @@ sequenceDiagram
     E->>N: Execute(node) as a node run
     alt CP node (script, github.*, wait, map)
       N-->>E: outcome (port, output)
-    else edge node (agent, check, git.*)
+    else edge node (agent, shell, git.*)
       N->>D: job (render, then dispatch)
       D->>G: job over the stream
       G-->>D: result (cached on the edge)
@@ -255,7 +255,7 @@ sequenceDiagram
   through the port `interrupted`. Nodes that do not wait (`script`,
   `jira.comment`, `github.*`, ...) finish their work first. A node already
   waiting is cut short by the API: its job is cancelled like on terminate
-  (`agent`, `check`, `git.*`: the cancellation is delivered as the job's
+  (`agent`, `shell`, `git.*`: the cancellation is delivered as the job's
   result), its subscription is cancelled (`wait`: the cancellation is
   sent on its topic; pending events are kept), and the running children
   are interrupted, each through its own route, while the `map` starts no

@@ -28,7 +28,7 @@ input: { type: object, required: [n] }
 workspace: { repo: org/api, branch: "parked/{{input.n}}", from: main }
 nodes:
   touch:
-    type: check
+    type: shell
     cmd: "true"
     on: { pass: human, fail: bad, failed: bad }
   human:
@@ -62,7 +62,7 @@ input: { type: object, required: [key] }
 workspace: { repo: org/api, branch: "slow/{{input.key}}", from: main }
 nodes:
   work:
-    type: check
+    type: shell
     cmd: "sleep 120"
     timeout: 5m
     on: { pass: done, fail: bad, failed: bad }

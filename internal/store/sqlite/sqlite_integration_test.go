@@ -4,6 +4,8 @@ package sqlite_test
 
 import (
 	"context"
+	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
@@ -81,4 +83,46 @@ func TestOpenErrors(t *testing.T) {
 	_, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "missing", "dir", "orc.db"))
 	require.Error(t, err)
 	require.Error(t, sqlite.Migrate(context.Background(), filepath.Join(t.TempDir(), "x.db"), fstest.MapFS{"migrations/0001_bad.sql": {Data: []byte("NOT SQL")}}))
+}
+
+func TestMigrationShellRenamesCheckJobsAndOutput(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "orc.db")
+	// a database as it was before 0004: migrations 0001-0003 applied, old rows in
+	before := fstest.MapFS{}
+	files, err := filepath.Glob("migrations/000[123]_*.sql")
+	require.NoError(t, err)
+	require.Len(t, files, 3)
+	for _, f := range files {
+		body, err := os.ReadFile(f)
+		require.NoError(t, err)
+		before[f] = &fstest.MapFile{Data: body}
+	}
+	require.NoError(t, sqlite.Migrate(ctx, path, before))
+	raw, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	for _, q := range []string{
+		`INSERT INTO jobs (id, edge, finished, data) VALUES ('i/a/1', 'e1', 0, '{"ID":"i/a/1","Edge":"e1","Kind":"check"}')`,
+		`INSERT INTO jobs (id, edge, finished, data) VALUES ('i/b/1', 'e1', 0, '{"ID":"i/b/1","Edge":"e1","Kind":"agent"}')`,
+		`INSERT INTO job_events (job_id, seq, data) VALUES ('i/a/1', 1, '{"JobID":"i/a/1","Seq":1,"Kind":"check_output","Data":{"exit_code":0}}')`,
+		`INSERT INTO job_events (job_id, seq, data) VALUES ('i/a/1', 2, '{"JobID":"i/a/1","Seq":2,"Kind":"message","Data":{}}')`,
+	} {
+		_, err = raw.ExecContext(ctx, q)
+		require.NoError(t, err)
+	}
+	require.NoError(t, raw.Close())
+
+	db, err := sqlite.Open(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	unfinished, err := db.Jobs().Unfinished(ctx, "e1")
+	require.NoError(t, err)
+	require.Len(t, unfinished, 2)
+	require.Equal(t, "shell", unfinished[0].Kind)
+	require.Equal(t, "agent", unfinished[1].Kind)
+	events, err := db.JobEvents().After(ctx, "i/a/1", 0)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, "shell_output", events[0].Kind)
+	require.Equal(t, "message", events[1].Kind)
 }

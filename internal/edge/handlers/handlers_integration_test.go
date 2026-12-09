@@ -138,7 +138,7 @@ func TestWorkspaceCheckPushRelease(t *testing.T) {
 	require.FileExists(t, filepath.Join(ws.Path, ".orc", "setup-ran"))
 	require.Equal(t, "bot/x", gitRun(t, ws.Path, "rev-parse", "--abbrev-ref", "HEAD"))
 
-	check := handlers.NewCheck(f.sbs)
+	check := handlers.NewShell(f.sbs)
 	res, err := check.Handle(f.ctx, jobWith(`{"run":"validate"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, core.JobFailed, res.Status)
@@ -324,11 +324,11 @@ func TestRebaseNoOwnWork(t *testing.T) {
 	require.FileExists(t, filepath.Join(ws.Path, "x.txt"))
 }
 
-func TestCheckTimeout(t *testing.T) {
+func TestShellTimeout(t *testing.T) {
 	f := newFixture(t)
 	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/t"}}})
 	defer release()
-	res, err := handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"sleep 10","timeout_s":0.2}`), ws, f.sink)
+	res, err := handlers.NewShell(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"sleep 10","timeout_s":0.2}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, core.JobFailed, res.Status)
 	require.Equal(t, "fail", res.Port)
@@ -340,7 +340,7 @@ func TestCheckEnv(t *testing.T) {
 	f := newFixture(t)
 	ws, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/e"}}})
 	defer release()
-	check := handlers.NewCheck(f.sbs)
+	check := handlers.NewShell(f.sbs)
 	res, err := check.Handle(f.ctx, jobWith(`{"cmd":"test \"$FOO\" = x && test \"$ORC_WORKSPACE\" = '`+ws.Root+`'","env":{"FOO":"x","ORC_WORKSPACE":"/evil"}}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "pass", res.Port, res.Output["output"])
@@ -382,11 +382,11 @@ func TestMixedWorkspace(t *testing.T) {
 
 	// written through the view, checked and pushed in the writable repository
 	writeFiles(t, filepath.Join(ws.Path, "org__web"), map[string]string{"spec.md": "# Spec\n"})
-	res, err := handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"test -f spec.md"}`), ws, f.sink)
+	res, err := handlers.NewShell(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"test -f spec.md"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "pass", res.Port)
 	// a sibling repository is reachable through $ORC_WORKSPACE
-	res, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"test -f \"$ORC_WORKSPACE/org__api/a.txt\""}`), ws, f.sink)
+	res, err = handlers.NewShell(f.sbs).Handle(f.ctx, jobWith(`{"cmd":"test -f \"$ORC_WORKSPACE/org__api/a.txt\""}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "pass", res.Port)
 	_, err = handlers.NewPush(f.sbs).Handle(f.ctx, jobWith(`{"message":"spec"}`), ws, f.sink)
@@ -432,12 +432,12 @@ func TestWorkspaceErrors(t *testing.T) {
 	require.ErrorContains(t, err, "workspace lock", "the worktree is locked by the first job")
 	release()
 
-	_, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"run":"validate"}`), core.WorkspaceDir{}, f.sink)
+	_, err = handlers.NewShell(f.sbs).Handle(f.ctx, jobWith(`{"run":"validate"}`), core.WorkspaceDir{}, f.sink)
 	require.ErrorContains(t, err, "exactly one writable repository")
 	one := core.WorkspaceDir{Repos: []core.RepoDir{{Repo: "org/api"}}}
-	_, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"run":"lint"}`), one, f.sink)
+	_, err = handlers.NewShell(f.sbs).Handle(f.ctx, jobWith(`{"run":"lint"}`), one, f.sink)
 	require.ErrorContains(t, err, "unknown run")
-	_, err = handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`[`), core.WorkspaceDir{}, f.sink)
+	_, err = handlers.NewShell(f.sbs).Handle(f.ctx, jobWith(`[`), core.WorkspaceDir{}, f.sink)
 	require.Error(t, err)
 }
 
@@ -461,7 +461,7 @@ func TestNoManifest(t *testing.T) {
 	require.Equal(t, empty, ws.Repos[0].Manifest)
 	require.Equal(t, "bot/w", gitRun(t, ws.Path, "rev-parse", "--abbrev-ref", "HEAD"))
 	require.FileExists(t, filepath.Join(ws.Path, "web.txt"), "started from the default branch")
-	res, err := handlers.NewCheck(f.sbs).Handle(f.ctx, jobWith(`{"run":"validate"}`), ws, f.sink)
+	res, err := handlers.NewShell(f.sbs).Handle(f.ctx, jobWith(`{"run":"validate"}`), ws, f.sink)
 	require.NoError(t, err)
 	require.Equal(t, "pass", res.Port, "no validate commands")
 	release()

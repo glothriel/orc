@@ -12,7 +12,7 @@ import (
 )
 
 func childReq(id, run, owner string) core.JobRequest {
-	return core.JobRequest{ID: id, WorkflowRunID: run, SandboxRunID: owner, Kind: "check",
+	return core.JobRequest{ID: id, WorkflowRunID: run, SandboxRunID: owner, Kind: "shell",
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b-" + run}}}}
 }
 
@@ -23,7 +23,7 @@ func TestSandboxAffinity(t *testing.T) {
 	a := f.edge(t, "a", "org/api")
 	b := f.edge(t, "b", "org/api")
 	// the owner's own job lands on a
-	f.start(t, "w0", core.JobRequest{ID: "own/1", WorkflowRunID: "own", Kind: "check", Params: json.RawMessage(`{"edge":"a"}`),
+	f.start(t, "w0", core.JobRequest{ID: "own/1", WorkflowRunID: "own", Kind: "shell", Params: json.RawMessage(`{"edge":"a"}`),
 		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b-own"}}}})
 	require.Equal(t, "a", recvJob(t, a).Edge)
 	// the child's own repo affinity says b; the sandbox wins
@@ -73,9 +73,9 @@ func TestSandboxAffinityOwnAndExplicit(t *testing.T) {
 	a := f.edge(t, "a", "org/api")
 	b := f.edge(t, "b", "org/api")
 	require.NoError(t, f.aff.Put(f.ctx, "own", "sandbox", "a"))
-	f.start(t, "w1", core.JobRequest{ID: "own/1", WorkflowRunID: "own", SandboxRunID: "own", Kind: "check", Params: json.RawMessage(`{"edge":"b"}`)})
+	f.start(t, "w1", core.JobRequest{ID: "own/1", WorkflowRunID: "own", SandboxRunID: "own", Kind: "shell", Params: json.RawMessage(`{"edge":"b"}`)})
 	require.Equal(t, "b", recvJob(t, b).Edge)
-	f.start(t, "w2", core.JobRequest{ID: "c/1", WorkflowRunID: "c", SandboxRunID: "own", Kind: "check", Params: json.RawMessage(`{"edge":"b"}`)})
+	f.start(t, "w2", core.JobRequest{ID: "c/1", WorkflowRunID: "c", SandboxRunID: "own", Kind: "shell", Params: json.RawMessage(`{"edge":"b"}`)})
 	require.Equal(t, "b", recvJob(t, b).Edge)
 	_ = a
 }

@@ -83,16 +83,20 @@ GitHub workflow run.
   parent by `ParentID`. Not a node run of the `map` node.
 - **workflow**: the YAML graph of nodes and edges that orc runs (`core.Workflow`,
   `workflows_dir`). Not a "definition"; not a GitHub workflow.
-- **node**: one step of the graph of a workflow, with a type (`agent`, `check`,
+- **node**: one step of the graph of a workflow, with a type (`agent`, `shell`,
   `map`, and so on) and parameters. Not an execution of it (that is a node run).
 - **node run**: one execution of a node within a workflow run (`NodeRun`,
   `node_runs`), numbered per node by `number` (node run #N of that node). Not a
   "visit", a "node execution" or a "durable step".
-- **job**: what the control plane sends an edge to do (a command, a check, an
+- **job**: what the control plane sends an edge to do (a `shell` command, an
   agent turn). Not a task and not a node.
+- **shell**: the node type (`shell`) and job kind that run the manifest's
+  `validate` or `setup` commands, or one command, in the workspace of a workflow
+  run; its command output is the job event `shell_output`. Not a sandbox, not a
+  shell of the user and not a "check".
 - **task**: a planned unit of work of an issue (T1, T2, ...). Not a job.
 - **edge**: the process on a machine that does the work needing one (git
-  worktrees, checks, agents, sandboxes), connected to the control plane. Not a
+  worktrees, shell commands, agents, sandboxes), connected to the control plane. Not a
   machine in general and not a sandbox.
 - **control plane**: the service that keeps state, interprets workflows
   durably, watches GitHub and Jira, and serves the API and UI. Not an edge.
