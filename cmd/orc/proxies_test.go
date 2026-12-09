@@ -104,6 +104,7 @@ func TestEdgePluginProxies(t *testing.T) {
 	caps, proxies, err = edgePlugins(map[string]any{"jira": map[string]any{}}, nil)
 	require.NoError(t, err)
 	require.Contains(t, caps, "jira.read")
+	require.Contains(t, caps, "jira.write")
 	require.Equal(t, []string{"jira"}, proxies)
 
 	_, _, err = edgePlugins(map[string]any{"nope": map[string]any{}}, nil)

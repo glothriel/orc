@@ -49,7 +49,7 @@ func readTools(t *testing.T, e *env, params string) (map[string]core.CapabilityT
 	c, err := ep.Capabilities(tun, yamlDecoder("{}"))
 	require.NoError(t, err)
 	require.Equal(t, []string{"jira"}, c.Proxies)
-	require.Len(t, c.Capabilities, 1)
+	require.Len(t, c.Capabilities, 2)
 	require.Equal(t, "jira.read", c.Capabilities[0].Name())
 	tools, err := c.Capabilities[0].Tools(json.RawMessage(params))
 	require.NoError(t, err)
