@@ -130,6 +130,21 @@ type NodeView struct {
 	Budget    string         `json:"budget,omitempty"`
 	BudgetMax int            `json:"budget_max,omitempty"`
 	Attrs     map[string]any `json:"attrs,omitempty"`
+	// Sandbox is the sandbox the node declares; absent when none.
+	Sandbox map[string]any `json:"sandbox,omitempty"`
+}
+
+// RepoView is one repository of a job's workspace, without its manifest.
+type RepoView struct {
+	Repo     string `json:"repo"`
+	Branch   string `json:"branch"`
+	From     string `json:"from"`
+	ReadOnly bool   `json:"read_only"`
+}
+
+// JobWorkspaceView is GET /api/jobs/{id}/workspace.
+type JobWorkspaceView struct {
+	Repos []RepoView `json:"repos"`
 }
 
 // EdgeView is the transition from a node's port to another node.
@@ -215,7 +230,7 @@ func workflowView(d core.Workflow) WorkflowView {
 			ports = append(ports, p)
 		}
 		sort.Strings(ports)
-		nv := NodeView{ID: n.ID, Type: n.Type, Ports: ports, Budget: n.Budget, Attrs: n.Attrs}
+		nv := NodeView{ID: n.ID, Type: n.Type, Ports: ports, Budget: n.Budget, Attrs: n.Attrs, Sandbox: n.Sandbox}
 		if b, ok := d.Budgets[n.Budget]; ok {
 			nv.BudgetMax = b.Max
 		}
