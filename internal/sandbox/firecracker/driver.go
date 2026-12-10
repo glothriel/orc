@@ -468,8 +468,11 @@ func (s *sandbox) Wake(ctx context.Context) error {
 	_ = os.Remove(filepath.Join(s.socks, vsockName))
 	// the runner restores the VM from the snapshot when one is there
 	hibernated := s.hasSnapshot()
+	// the runner NATs the VM's tap to the container's eth0: that forwards
+	// only with ip_forward in the container's own namespace, which otherwise
+	// inherits the host's value (0 on a host that does not route)
 	run := exec.CommandContext(ctx, s.d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
-		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN",
+		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=1",
 		"-v", s.dir+":"+vmDir, "-v", s.socks+":"+sockDir, "-v", rootfs+":"+rootfsMount+":ro", "-v", boot+":"+bootMount+":ro", s.d.cfg.Runner)
 	if out, err := run.CombinedOutput(); err != nil {
 		return fmt.Errorf("firecracker: docker run: %w: %s", err, out)
