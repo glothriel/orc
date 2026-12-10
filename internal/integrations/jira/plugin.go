@@ -159,7 +159,8 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 			"jira.issue":   nodes.NewJiraIssue(NewIssues(c, j.JQL)),
 			"jira.search":  nodes.NewJiraSearch(NewIssues(c, j.JQL)),
 		},
-		Linkers: []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},
+		Linkers:    []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},
+		Describers: []core.EventDescriber{NewEventDescriptions(j.BaseURL)},
 		Projects: &plugin.ProjectCatalog{
 			Repos: func(project string) ([]string, bool) {
 				repos, ok := j.Projects[project]
