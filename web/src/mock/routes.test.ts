@@ -96,3 +96,12 @@ test('every job stream starts with a grant event; a shell job has no egress', ()
   assert.deepEqual(first('job-check').data.egress, {})
   assert.equal(jobEvents('job-check')[1].kind, 'shell_output')
 })
+
+test('a job workspace: repos, none and an unknown job', () => {
+  type W = { body: { repos: { repo: string; read_only: boolean }[] } }
+  const w = get('/api/jobs/job-develop/workspace') as W
+  assert.deepEqual(w.body.repos.map((r) => r.read_only), [false, true])
+  assert.deepEqual((get('/api/jobs/job-bare/workspace') as W).body.repos, [])
+  assert.equal((get('/api/jobs/job-missing/workspace') as { status: number }).status, 404)
+  assert.equal(jobEvents('job-nogrant').some((e) => e.kind === 'grant'), false)
+})

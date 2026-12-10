@@ -1086,3 +1086,38 @@ tr.needs-you .subject { font-weight: 700; }
   margin-left: 6px;
   font-size: 12px;
 }
+/* agent node setup */
+.agent-setup {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 6px;
+}
+.agent-setup summary {
+  cursor: pointer;
+}
+.setup-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.setup-title {
+  color: var(--muted);
+}
+.setup-grid .t-tag {
+  margin-right: 6px;
+}
+.setup-grid .t-tag.writable {
+  background: var(--waiting-bg);
+  color: var(--waiting);
+}
+.setup-grid > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setup-grid .t-egress {
+  display: block;
+  margin: 0 0 4px;
+}

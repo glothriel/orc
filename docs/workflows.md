@@ -315,7 +315,7 @@ nodes:
 - Without egress a job gets only the git host's proxy (`github`) for the workspace's own repositories and the tool server. Grants are per job and end with it, and a job gets the environment of its granted proxies only.
 - Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.egress` entry.
 - `orc validate` and start-up reject an unknown name, settings the plugin rejects, a plugin that is not configured, and (with `--edge`) a hand-written proxy missing from `sandbox.proxies`. Templated values are checked when the job is dispatched; the dispatcher also fails a job whose edge lacks a hand-written proxy.
-- The workflow run page shows each job's egress and capabilities in its transcript. The host driver accepts `egress` but does not enforce it.
+- The node panel of an `agent` node shows a collapsed `Setup` block (see [`agent`](nodes/agent.md#setup-in-the-node-panel)). The workflow run page also shows each job's egress and capabilities in its transcript. The host driver accepts `egress` but does not enforce it.
 
 ## Sandbox image
 

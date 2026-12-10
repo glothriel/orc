@@ -9,6 +9,7 @@ import type {
   DefNode,
   EdgeInfo,
   JobEvent,
+  JobWorkspace,
   MapExpansion,
   NodeRun,
   State,
@@ -20,9 +21,9 @@ import type {
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 
 const nodes: DefNode[] = [
-  { id: 'plan', type: 'agent', ports: ['next', 'failed'] },
+  { id: 'plan', type: 'agent', ports: ['next', 'failed'], attrs: { capabilities: { 'github.ci-logs': {} } }, sandbox: { egress: { anthropic: {}, github: { read: ['glothriel/orc'] } } } },
   { id: 'tasks', type: 'map', ports: ['next', 'failed'] },
-  { id: 'develop', type: 'agent', ports: ['next', 'failed'] },
+  { id: 'develop', type: 'agent', ports: ['next', 'failed'], attrs: { capabilities: { 'github.ci-logs': {}, 'jira.comment': {} } }, sandbox: { egress: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-{{ .number }}' }] }, 'oci-ghcr': {} } } },
   { id: 'check', type: 'shell', ports: ['pass', 'fail', 'exhausted'], budget: 'rework', budget_max: 3 },
   { id: 'wait_review', type: 'wait', ports: ['next'] },
   { id: 'finish', type: 'end', ports: [] },
@@ -45,6 +46,10 @@ type Fixture = {
   maps: MapExpansion[]
 }
 
+const REPOS: JobWorkspace['repos'] = [
+  { repo: 'glothriel/orc', branch: 'orc/issue-101', from: 'master', read_only: false },
+  { repo: 'glothriel/other', branch: 'main', read_only: true },
+]
 const nr = (node: string, number: number, status: string, started: number, extra: Partial<NodeRun> = {}): NodeRun => ({
   node,
   number,
@@ -149,7 +154,7 @@ const fixtures: Fixture[] = [
       since: ago(45),
     }, { subject_link: { label: 'ORC-13', url: 'https://example.atlassian.net/browse/ORC-13', system: 'jira', kind: 'issue' } }),
     state: st('develop', { failure: { node: 'develop', number: 1, port: 'failed', error: 'the agent needs a decision' } }),
-    node_runs: [nr('develop', 1, 'failed', 60, { port: 'failed', error: 'the agent needs a decision', job_id: 'job-develop', edge: 'edge-1' })],
+    node_runs: [nr('develop', 1, 'failed', 60, { port: 'failed', error: 'the agent needs a decision', job_id: 'job-bare', edge: 'edge-1' })],
     maps: [],
   },
   {
@@ -157,7 +162,7 @@ const fixtures: Fixture[] = [
       error: 'edge lost',
     }),
     state: st('develop', { failure: { node: 'develop', number: 1, port: 'failed', error: 'edge lost' } }),
-    node_runs: [nr('develop', 1, 'failed', 210, { port: 'failed', error: 'edge lost', job_id: 'job-develop' })],
+    node_runs: [nr('develop', 1, 'failed', 210, { port: 'failed', error: 'edge lost', job_id: 'job-nogrant' })],
     maps: [],
   },
   {
@@ -315,9 +320,18 @@ export const edgeInfos: EdgeInfo[] = [
   { id: 'edge-2', version: 'v0.9.0', repos: ['glothriel/other'], agents: ['claude'], connected: false, active_jobs: 0, last_seen: ago(90) },
 ]
 
+// the workspace of a job; undefined for a job the control plane does not know
+export function jobWorkspace(jobId: string): JobWorkspace | undefined {
+  if (jobId === 'job-bare') return { repos: [] }
+  if (jobId.startsWith('job-chat') || jobId === 'job-missing') return undefined
+  return { repos: REPOS }
+}
+
 // the events a job stream replays when it opens
 export function jobEvents(jobId: string): JobEvent[] {
   const ev = (seq: number, kind: string, data: unknown): JobEvent => ({ seq, kind, data, at: ago(10 - seq) })
+  if (jobId === 'job-nogrant') return [ev(0, 'user_message', { text: 'prompt' })]
+  if (jobId === 'job-bare') return [ev(0, 'grant', { egress: {}, capabilities: [] }), ev(1, 'user_message', { text: 'prompt' })]
   if (jobId === 'job-check')
     return [
       ev(0, 'grant', { egress: {}, capabilities: [] }),

@@ -50,6 +50,23 @@ The `codex` and `opencode` adapters rest on unconfirmed fixtures. Where `resets_
 
 `nodes.<id>`: `summary` (the agent's own summary), `verdict` (when the node has `verdicts`), every field of `result`, `session_id`, `chat_session_id` (when a side chat can be opened), `prompt` (what was sent), `edge` (which edge ran it) and `error` on a failure.
 
+## Setup in the node panel
+
+The node panel of an `agent` node shows a `Setup` block, collapsed to one line
+such as `2 capabilities · 3 proxies · 2 repositories (1 writable)`. Expanded it
+lists three sections; an empty one reads `none`.
+
+- Capabilities and proxies (name and settings as in the event) are the
+  effective ones: the last `grant` event of the shown node run's job, from the
+  same live job events as the transcript, so a late `grant` updates the block.
+  Until it arrives the block shows the node's declared `capabilities` and
+  `sandbox.egress`, labelled `declared`, with templated values unrendered.
+- Repositories (name, branch, `from`, `writable` or `read-only`) are those of
+  the job's workspace, read once per job from `GET /api/jobs/{id}/workspace`.
+  Without a job, or when the request fails, they read `not run yet`.
+- Switching to another node or node run shows the block collapsed. Other node
+  types have no block. Tokens and manifests never reach the UI.
+
 ## Pitfalls
 
 - The agent must report its result with the orc tool. If it ends the turn without, it gets one reminder; then the node leaves through `failed`.

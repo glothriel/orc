@@ -1,8 +1,8 @@
 // Live transcript of a job: agent messages as text, tool calls as
 // collapsible rows, permission events, shell output.
-import { useEffect, useState } from 'react'
-import { type JobEvent, enc } from './api'
+import type { JobEvent } from './api'
 import { JSONView } from './components'
+import { type JobStream, useJobEvents } from './useJobEvents'
 
 type Obj = Record<string, unknown>
 
@@ -99,22 +99,10 @@ function entries(events: JobEvent[]): Entry[] {
   return out.filter((e, i) => e.kind !== 'sandbox' || (i === last))
 }
 
-export function Transcript({ jobId, title, bare }: { jobId: string; title: string; bare?: boolean }) {
-  const [events, setEvents] = useState<JobEvent[]>([])
-  const [live, setLive] = useState(false)
-
-  useEffect(() => {
-    // the server replays stored events first, then streams live ones;
-    // a reconnect resumes after Last-Event-ID
-    const es = new EventSource(`/api/jobs/${enc(jobId)}/stream`)
-    es.onopen = () => setLive(true)
-    es.onerror = () => setLive(false)
-    es.addEventListener('job_event', (ev) => {
-      const e = JSON.parse((ev as MessageEvent<string>).data) as JobEvent
-      setEvents((list) => (list.some((x) => x.seq === e.seq) ? list : [...list, e]))
-    })
-    return () => es.close()
-  }, [jobId])
+// stream is the job's events when the caller already subscribed to them.
+export function Transcript({ jobId, title, bare, stream }: { jobId: string; title: string; bare?: boolean; stream?: JobStream }) {
+  const own = useJobEvents(stream ? null : jobId)
+  const { events, live } = stream ?? own
 
   // nodes that run no job (script, map, end, ...) have no events: hide
   if (events.length === 0) return null

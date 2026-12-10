@@ -108,6 +108,7 @@ export type DefNode = {
   budget?: string
   budget_max?: number
   attrs?: Record<string, unknown>
+  sandbox?: { egress?: Record<string, unknown> }
 }
 
 export type DefEdge = { from: string; port: string; to: string }
@@ -121,6 +122,8 @@ export type WorkflowRunDetail = {
   node_runs: NodeRun[]
   maps: MapExpansion[]
 }
+
+export type JobWorkspace = { repos: { repo: string; branch?: string; from?: string; read_only: boolean }[] }
 
 export type JobEvent = { seq: number; kind: string; data: unknown; at: string }
 
