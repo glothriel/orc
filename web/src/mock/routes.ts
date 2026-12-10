@@ -4,6 +4,7 @@ import {
   chatViews,
   chats,
   edgeInfos,
+  jobWorkspace,
   runDetail,
   runExists,
   runTree,
@@ -26,7 +27,7 @@ const fail = (status: number, error: string): Reply => ({ status, body: { error 
 
 // shape names the endpoint of a path: ids are replaced by {id}.
 function shape(seg: string[]): string {
-  if ((seg[0] === 'workflow-runs' || seg[0] === 'chats') && seg.length > 1) return [seg[0], '{id}', ...seg.slice(2)].join('/')
+  if ((seg[0] === 'workflow-runs' || seg[0] === 'chats' || seg[0] === 'jobs') && seg.length > 1) return [seg[0], '{id}', ...seg.slice(2)].join('/')
   return seg.join('/')
 }
 
@@ -53,6 +54,10 @@ export function route(method: string, path: string, search: string, scenarios: S
         if (scenarios.has('shrink') && page > 2) roots = roots.slice(0, 20)
         return ok({ items: roots.slice((page - 1) * size, page * size), total: roots.length })
       }
+    case 'GET jobs/{id}/workspace': {
+      const w = jobWorkspace(seg[1])
+      return w ? ok(w) : fail(404, `job ${seg[1]} not found`)
+    }
     case 'GET workflow-runs/{id}': {
       const d = runDetail(seg[1])
       return d ? ok(d) : fail(404, `workflow run ${seg[1]} not found`)

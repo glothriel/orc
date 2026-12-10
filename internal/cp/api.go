@@ -199,6 +199,7 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/interrupt", a.stopWorkflowRun("interrupt", d.Stopper.Interrupt))
 	}
 	a.mux.HandleFunc("GET /api/jobs/{id}/events", a.jobEvents)
+	a.mux.HandleFunc("GET /api/jobs/{id}/workspace", a.jobWorkspace)
 	a.mux.HandleFunc("GET /api/jobs/{id}/stream", a.streamJob)
 	a.mux.HandleFunc("GET /api/edges", a.listEdges)
 	a.mux.HandleFunc("GET /api/plugins/ui", a.pluginUI)
@@ -650,6 +651,29 @@ func (a *API) waitingReason(ctx context.Context, jobID string) string {
 		msg += " serving " + strings.Join(repos, ", ")
 	}
 	return msg
+}
+
+// jobWorkspace serves the repositories of a job's workspace, never the
+// manifests.
+func (a *API) jobWorkspace(w http.ResponseWriter, r *http.Request) {
+	if a.d.Jobs == nil {
+		writeError(w, http.StatusNotFound, "job not found")
+		return
+	}
+	job, err := a.d.Jobs.Get(r.Context(), r.PathValue("id"))
+	if errors.Is(err, core.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "job not found")
+		return
+	}
+	if err != nil {
+		a.internal(w, "job workspace", err)
+		return
+	}
+	out := JobWorkspaceView{Repos: make([]RepoView, 0, len(job.Workspace.Repos))}
+	for _, rr := range job.Workspace.Repos {
+		out.Repos = append(out.Repos, RepoView{Repo: rr.Repo, Branch: rr.Branch, From: rr.From, ReadOnly: rr.ReadOnly})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) jobEvents(w http.ResponseWriter, r *http.Request) {
