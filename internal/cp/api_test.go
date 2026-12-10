@@ -102,7 +102,7 @@ func (f *apiFixture) seed(t *testing.T) {
 	require.NoError(t, f.defs.Put(ctx, core.Workflow{Name: "demo", Hash: "h1",
 		Budgets: map[string]core.Budget{"fix": {Max: 3}},
 		Nodes: []core.NodeSpec{
-			{ID: "plan", Type: "agent", On: map[string]string{"done": "fan", "failed": "bad"}, Attrs: map[string]any{"role": "planner"}},
+			{ID: "plan", Type: "agent", On: map[string]string{"done": "fan", "failed": "bad"}, Attrs: map[string]any{"role": "planner"}, Sandbox: map[string]any{"image": "big"}},
 			{ID: "fan", Type: "map", Budget: "fix", On: map[string]string{"done": "end", "invalid": "bad", "exhausted": ""}, Attrs: map[string]any{"run": "task"}},
 			{ID: "end", Type: "end"},
 			{ID: "bad", Type: "end"},
@@ -274,6 +274,7 @@ func TestAPIGetWorkflowRun(t *testing.T) {
 	require.Equal(t, "demo", d.Workflow.Name)
 	require.Len(t, d.Workflow.Nodes, 4)
 	fan := d.Workflow.Nodes[1]
+	require.Equal(t, map[string]any{"image": "big"}, d.Workflow.Nodes[0].Sandbox)
 	require.Equal(t, cp.NodeView{ID: "fan", Type: "map", Ports: []string{"done", "exhausted", "invalid"}, Budget: "fix", BudgetMax: 3, Attrs: map[string]any{"run": "task"}}, fan)
 	require.Equal(t, []cp.EdgeView{
 		{From: "plan", Port: "done", To: "fan"}, {From: "plan", Port: "failed", To: "bad"},
@@ -992,4 +993,29 @@ func TestAPIListPaging(t *testing.T) {
 	for _, q := range []string{"?page=0", "?page=x", "?size=0", "?size=101", "?size=-1", "?page="} {
 		require.Equal(t, http.StatusBadRequest, f.get(t, "/api/workflow-runs"+q, nil), q)
 	}
+}
+
+func TestAPIJobWorkspace(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	job := core.Job{ID: "demo/1/plan/1", WorkflowRunID: "demo/1", Kind: "agent", CreatedAt: t0,
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{
+			{Repo: "org/api", Branch: "orc/x", From: "main", Manifest: "secret: manifest"},
+			{Repo: "org/web", ReadOnly: true},
+		}}}
+	require.NoError(t, f.jobs.Put(context.Background(), job))
+
+	var ws cp.JobWorkspaceView
+	require.Equal(t, http.StatusOK, f.get(t, "/api/jobs/"+url.PathEscape(job.ID)+"/workspace", &ws))
+	require.Equal(t, []cp.RepoView{
+		{Repo: "org/api", Branch: "orc/x", From: "main"},
+		{Repo: "org/web", ReadOnly: true},
+	}, ws.Repos)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/jobs/"+url.PathEscape(job.ID)+"/workspace", nil)
+	req.SetBasicAuth("admin", "pw")
+	rr := httptest.NewRecorder()
+	f.api.ServeHTTP(rr, req)
+	require.NotContains(t, rr.Body.String(), "manifest")
+
+	require.Equal(t, http.StatusNotFound, f.get(t, "/api/jobs/"+url.PathEscape("nope/1")+"/workspace", nil))
 }
