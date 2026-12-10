@@ -7,7 +7,9 @@ import { nodeBudget } from './budgets'
 import { EffectList, JSONView, Link, LinkIcon, Status, Time } from './components'
 import { workflowRunPath } from './router'
 import { duration, formatTime, useNow } from './time'
+import { AgentSetup } from './AgentSetup'
 import { Transcript } from './Transcript'
+import { useJobEvents } from './useJobEvents'
 import { useOpenChat } from './useChats'
 
 export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: DefNode }) {
@@ -25,6 +27,8 @@ export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: D
   // chats are only on running workflow runs
   const canChat =
     detail.workflow_run.status === 'running' && typeof output?.chat_session_id === 'string' && output.chat_session_id !== ''
+  // one stream of the job's events for the setup block and the transcript
+  const stream = useJobEvents(run?.job_id ?? null)
   const { open, error: chatError } = useOpenChat()
   const openChat = () => {
     if (run) open(detail.workflow_run.id, node.id, run.number)
@@ -72,6 +76,9 @@ export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: D
         </div>
         {chatError && <div className="error small">{chatError}</div>}
       </div>
+      {node.type === 'agent' && (
+        <AgentSetup key={`${node.id}#${run?.number ?? ''}`} node={node} jobId={run?.job_id} events={stream.events} />
+      )}
       {runs.length === 0 ? (
         <p className="muted">never run in this workflow run</p>
       ) : (
@@ -159,7 +166,7 @@ export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: D
             </details>
           )}
           {run.job_id && (
-            <Transcript key={run.job_id} jobId={run.job_id} title={node.type === 'agent' ? 'Transcript' : 'Job events'} />
+            <Transcript key={run.job_id} jobId={run.job_id} stream={stream} title={node.type === 'agent' ? 'Transcript' : 'Job events'} />
           )}
         </>
       )}
