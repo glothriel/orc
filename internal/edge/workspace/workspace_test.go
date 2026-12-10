@@ -338,7 +338,10 @@ func TestCancelledAcquireKeepsSibling(t *testing.T) {
 	relB()
 }
 
-func TestAcquireGrantsTheGitProxyOnly(t *testing.T) {
+// The workspace's commands get the git proxy for its own repositories, as
+// its jobs do: the CP refuses a fetch of any other repository without a
+// sandbox.egress read.
+func TestAcquireGrantsTheGitProxyForItsRepositories(t *testing.T) {
 	root := t.TempDir()
 	remote(t, root)
 	var accesses []core.SandboxAccess
@@ -348,6 +351,6 @@ func TestAcquireGrantsTheGitProxyOnly(t *testing.T) {
 	defer release()
 	require.NotEmpty(t, accesses)
 	for _, a := range accesses {
-		require.Equal(t, core.SandboxAccess{Egress: map[string]map[string]any{"mirror": {}}}, a)
+		require.Equal(t, core.SandboxAccess{Egress: map[string]map[string]any{"mirror": {}}, Repos: []string{"org/repo"}}, a)
 	}
 }
