@@ -71,9 +71,11 @@ type inst struct {
 }
 
 // open returns the workflow run's workspace; call done at the end of the
-// call.
-func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string) (*inst, func(), error) {
-	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{Egress: map[string]map[string]any{g.gitProxy: {}}})
+// call. repos are the workspace's repositories: the git proxy lets the
+// commands fetch them (clones, fetches, the manifests' setup), as it does
+// for a job of that workspace.
+func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string, repos []string) (*inst, func(), error) {
+	exec, done, err := g.sandboxes.Exec(ctx, sandboxRunID, core.SandboxAccess{Egress: map[string]map[string]any{g.gitProxy: {}}, Repos: repos})
 	if err != nil {
 		return nil, nil, fmt.Errorf("workspace: %w", err)
 	}
@@ -105,7 +107,7 @@ func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, r
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, nil, fmt.Errorf("workspace without repositories")
 	}
-	w, done, err := g.open(ctx, sandboxRunID, workflowRunID)
+	w, done, err := g.open(ctx, sandboxRunID, workflowRunID, repoNames(ref))
 	if err != nil {
 		return core.WorkspaceDir{}, nil, err
 	}
@@ -186,7 +188,7 @@ func (g *Git) ChatSnapshot(ctx context.Context, sandboxRunID, workflowRunID, cha
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, fmt.Errorf("chat without repositories")
 	}
-	w, done, err := g.open(ctx, sandboxRunID, workflowRunID)
+	w, done, err := g.open(ctx, sandboxRunID, workflowRunID, repoNames(ref))
 	if err != nil {
 		return core.WorkspaceDir{}, err
 	}
@@ -261,7 +263,7 @@ func (g *Git) Release(ctx context.Context, sandboxRunID, workflowRunID string) e
 
 // clean removes the files of a non-owner run from the owner's sandbox.
 func (g *Git) clean(ctx context.Context, sandboxRunID, workflowRunID string) error {
-	w, done, err := g.open(core.WithoutCreate(ctx), sandboxRunID, workflowRunID)
+	w, done, err := g.open(core.WithoutCreate(ctx), sandboxRunID, workflowRunID, nil)
 	if errors.Is(err, core.ErrSandboxGone) || errors.Is(err, core.ErrReleased) {
 		return nil
 	}
@@ -592,3 +594,12 @@ func (w *inst) barePath(repo string) string {
 
 // safe turns org/repo into org__repo.
 func safe(repo string) string { return strings.ReplaceAll(repo, "/", "__") }
+
+// repoNames are the repositories of a workspace.
+func repoNames(ref core.WorkspaceRef) []string {
+	names := make([]string, len(ref.Repos))
+	for i, r := range ref.Repos {
+		names[i] = r.Repo
+	}
+	return names
+}
