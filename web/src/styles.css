@@ -1134,3 +1134,21 @@ tr.needs-you .subject { font-weight: 700; }
   display: block;
   margin: 0 0 4px;
 }
+
+/* chat modal and chats panel */
+.tab-count { margin-left: 6px; font-size: 11px; background: var(--running-bg); color: var(--running); border-radius: 8px; padding: 0 6px; }
+.chat-row.clickable { cursor: pointer; }
+.chat-row.clickable:hover { background: var(--running-bg); }
+.chat-title { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.behind { color: var(--running); font-weight: 600; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; width: min(760px, 92vw); max-height: 86vh; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4); }
+.modal-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.modal-head h2 { margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--fg); }
+.modal-close { margin-left: auto; background: none; border: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); }
+.modal-body { padding: 10px 16px; overflow-y: auto; flex: 1; min-height: 120px; }
+.modal-foot { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); }
+.modal .chat-input { margin-top: 0; }
+.modal .error-box { margin: 0 16px 8px; }
+.notice { background: var(--waiting-bg); color: var(--waiting); border-radius: 6px; padding: 8px 10px; margin: 0 0 8px; font-size: 13px; }
+.turn-mark { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }

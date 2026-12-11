@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
+	"time"
 
 	"orc/internal/core"
 )
@@ -52,7 +54,7 @@ type WorkflowRunGetter interface {
 var ErrWorkflowRunEnded = errors.New("the workflow run has ended; chats are only on running workflow runs")
 
 // ChatService runs side chats: one-off conversations with the agent of a
-// node run of a running workflow run, outside the workflow. Turns are edge jobs that are neither
+// node of a running workflow run, outside the workflow. Turns are edge jobs that are neither
 // durable nor stored as workflow jobs: a turn whose edge is gone fails.
 type ChatService struct {
 	d  ChatDeps
@@ -70,44 +72,64 @@ func NewChatService(d ChatDeps) *ChatService {
 // ChatsTopic is the topic of every chat change (the chat lists).
 const ChatsTopic = "chats"
 
-// Open starts a chat on the agent run node#number of a running workflow run.
-// The run must have left a snapshot session (chat_session_id).
-func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, number int, user string) (core.Chat, error) {
-	if err := s.running(ctx, workflowRunID); err != nil {
-		return core.Chat{}, err
-	}
+// ChatHistoryTurn is a replied turn in the params of a chat job.
+type ChatHistoryTurn struct {
+	Number int    `json:"number"`
+	Text   string `json:"text"`
+	Reply  string `json:"reply"`
+	At     string `json:"at"`
+}
+
+// newestTarget returns the newest node run of node that left a snapshot
+// session; ErrNotFound when the node has no node run, ErrInvalidInput when
+// none left a session.
+func (s *ChatService) newestTarget(ctx context.Context, workflowRunID, node string) (core.NodeRun, error) {
 	runs, err := s.d.NodeRuns.List(ctx, workflowRunID)
 	if err != nil {
-		return core.Chat{}, fmt.Errorf("node runs: %w", err)
+		return core.NodeRun{}, fmt.Errorf("node runs: %w", err)
 	}
-	var run *core.NodeRun
+	var best *core.NodeRun
+	found := false
 	for i := range runs {
-		if runs[i].NodeID == node && runs[i].Number == number {
-			run = &runs[i]
+		if runs[i].NodeID != node {
+			continue
+		}
+		found = true
+		if snap, _ := runs[i].Output["chat_session_id"].(string); snap == "" {
+			continue
+		}
+		if best == nil || runs[i].Number > best.Number {
+			best = &runs[i]
 		}
 	}
-	if run == nil {
-		return core.Chat{}, fmt.Errorf("node run %s#%d of %s: %w", node, number, workflowRunID, core.ErrNotFound)
+	if !found {
+		return core.NodeRun{}, fmt.Errorf("node %s of %s has no node run: %w", node, workflowRunID, core.ErrNotFound)
 	}
+	if best == nil {
+		return core.NodeRun{}, fmt.Errorf("%s left no session to chat with (not an agent node, or the agent cannot fork sessions): %w",
+			node, core.ErrInvalidInput)
+	}
+	return *best, nil
+}
+
+// stand puts c on node run run: its job, snapshot, edge and workspace. The
+// chat's own session is cleared: the next turn forks from the snapshot.
+func (s *ChatService) stand(ctx context.Context, c core.Chat, run core.NodeRun) (core.Chat, error) {
 	snap, _ := run.Output["chat_session_id"].(string)
-	if snap == "" {
-		return core.Chat{}, fmt.Errorf("%s#%d left no session to chat with (not an agent run, or the agent cannot fork sessions): %w",
-			node, number, core.ErrInvalidInput)
-	}
 	jobID := run.JobID
 	if jobID == "" {
-		jobID = core.NodeRunID(workflowRunID, node, number)
+		jobID = core.NodeRunID(run.WorkflowRunID, run.NodeID, run.Number)
 	}
 	job, err := s.d.Jobs.Get(ctx, jobID)
 	if err != nil {
-		return core.Chat{}, fmt.Errorf("job of %s#%d: %w", node, number, err)
+		return c, fmt.Errorf("job of %s#%d: %w", run.NodeID, run.Number, err)
 	}
 	var params struct {
 		Agent string `json:"agent"`
 	}
 	if len(job.Params) > 0 {
 		if err := json.Unmarshal(job.Params, &params); err != nil {
-			return core.Chat{}, fmt.Errorf("job params: %w", err)
+			return c, fmt.Errorf("job params: %w", err)
 		}
 	}
 	edge := job.Edge
@@ -119,57 +141,87 @@ func (s *ChatService) Open(ctx context.Context, workflowRunID, node string, numb
 		r.ReadOnly, r.From = true, ""
 		ws.Repos = append(ws.Repos, r)
 	}
-	now := s.d.Clock.Now()
-	c := core.Chat{ID: s.d.IDs.NewID(), WorkflowRunID: workflowRunID, Node: node, Number: number, SourceJobID: jobID,
-		SnapshotSessionID: snap, Edge: edge, Agent: params.Agent, Workspace: ws, CreatedBy: user, CreatedAt: now, UpdatedAt: now}
-	if err := s.d.Chats.Put(ctx, c); err != nil {
-		return core.Chat{}, fmt.Errorf("store chat: %w", err)
-	}
-	s.publish(c)
+	c.Number, c.SourceJobID, c.SnapshotSessionID, c.Edge, c.Agent, c.Workspace, c.SessionID =
+		run.Number, jobID, snap, edge, params.Agent, ws, ""
 	return c, nil
 }
 
-// Send starts a turn: the user's text goes to the chat's edge as an
-// agent.chat job. It fails when the chat is answering or its edge is not
-// connected.
-func (s *ChatService) Send(ctx context.Context, chatID, text string) (string, error) {
+// Send sends the user's text to the chat of node of a running workflow run:
+// it creates the chat with its first message and moves it to the node's
+// newest node run that left a snapshot session when it stands on an older
+// one. The turn is an agent.chat job to the chat's edge. It fails when the
+// chat is answering or its edge is not connected (a new chat is then not
+// stored). It returns the chat and the job ID.
+func (s *ChatService) Send(ctx context.Context, workflowRunID, node, text, user string) (core.Chat, string, error) {
+	if strings.TrimSpace(text) == "" {
+		return core.Chat{}, "", fmt.Errorf("the message is empty: %w", core.ErrInvalidInput)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, err := s.d.Chats.Get(ctx, chatID)
+	if err := s.running(ctx, workflowRunID); err != nil {
+		return core.Chat{}, "", err
+	}
+	target, err := s.newestTarget(ctx, workflowRunID, node)
 	if err != nil {
-		return "", err
+		return core.Chat{}, "", err
 	}
-	if c.Running() {
-		return "", ErrChatBusy
+	all, err := s.d.Chats.List(ctx, workflowRunID)
+	if err != nil {
+		return core.Chat{}, "", fmt.Errorf("list chats: %w", err)
 	}
-	if err := s.running(ctx, c.WorkflowRunID); err != nil {
-		return "", err
+	c, exists := core.NodeChat(all, node)
+	if exists && c.Running() {
+		return core.Chat{}, "", ErrChatBusy
+	}
+	if !exists {
+		now := s.d.Clock.Now()
+		c = core.Chat{WorkflowRunID: workflowRunID, Node: node, CreatedBy: user, CreatedAt: now, UpdatedAt: now}
+	}
+	if !exists || c.Number < target.Number {
+		if c, err = s.stand(ctx, c, target); err != nil {
+			return core.Chat{}, "", err
+		}
 	}
 	if !s.d.Registry.IsConnected(c.Edge) {
-		return "", fmt.Errorf("edge %s of the chat is offline: %w", c.Edge, core.ErrNotConnected)
+		return core.Chat{}, "", fmt.Errorf("edge %s of the chat is offline: %w", c.Edge, core.ErrNotConnected)
+	}
+	if c.ID == "" {
+		c.ID = s.d.IDs.NewID()
+	}
+	var history []ChatHistoryTurn
+	if c.SessionID == "" {
+		for _, t := range c.Turns {
+			if t.Status == core.JobOK && t.Reply != "" {
+				history = append(history, ChatHistoryTurn{Number: t.Number, Text: t.Text, Reply: t.Reply, At: t.At.UTC().Format(time.RFC3339)})
+			}
+		}
 	}
 	n := len(c.Turns) + 1
 	jobID := core.ChatJobID(c.ID, n)
-	params, err := json.Marshal(map[string]any{"chat_id": c.ID, "workflow_run_id": c.WorkflowRunID, "agent": c.Agent,
-		"fork_from": c.SnapshotSessionID, "session_id": c.SessionID, "text": text, "repos": c.Workspace.Repos})
+	p := map[string]any{"chat_id": c.ID, "workflow_run_id": c.WorkflowRunID, "agent": c.Agent, "number": c.Number,
+		"fork_from": c.SnapshotSessionID, "session_id": c.SessionID, "text": text, "repos": c.Workspace.Repos}
+	if len(history) > 0 {
+		p["history"] = history
+	}
+	params, err := json.Marshal(p)
 	if err != nil {
-		return "", fmt.Errorf("chat params: %w", err)
+		return core.Chat{}, "", fmt.Errorf("chat params: %w", err)
 	}
 	now := s.d.Clock.Now()
-	c.Turns = append(c.Turns, core.ChatTurn{JobID: jobID, Text: text, At: now})
+	c.Turns = append(c.Turns, core.ChatTurn{JobID: jobID, Text: text, Number: c.Number, At: now})
 	c.UpdatedAt = now
 	if err := s.d.Chats.Put(ctx, c); err != nil {
-		return "", fmt.Errorf("store chat: %w", err)
+		return core.Chat{}, "", fmt.Errorf("store chat: %w", err)
 	}
 	job := core.Job{ID: jobID, WorkflowRunID: c.WorkflowRunID, Kind: ChatJobKind, Edge: c.Edge, Params: params, CreatedAt: now}
 	if err := s.d.Server.SendTo(ctx, c.Edge, core.CPMessage{Job: &job}); err != nil {
 		if ferr := s.finishLocked(ctx, c, n, core.JobResult{Status: core.JobError, Error: "send to edge: " + err.Error()}); ferr != nil {
-			return "", ferr
+			return core.Chat{}, "", ferr
 		}
-		return "", fmt.Errorf("send to edge %s: %w", c.Edge, err)
+		return core.Chat{}, "", fmt.Errorf("send to edge %s: %w", c.Edge, err)
 	}
 	s.publish(c)
-	return jobID, nil
+	return c, jobID, nil
 }
 
 // running fails unless the workflow run is running.
@@ -303,23 +355,52 @@ func (s *ChatService) Get(ctx context.Context, id string) (core.Chat, error) {
 	return s.d.Chats.Get(ctx, id)
 }
 
-// List returns the chats of a workflow run ("" for all), newest first.
+// List returns the visible chats of a workflow run ("" for all): those with
+// a message, one per node, most recently updated first.
 func (s *ChatService) List(ctx context.Context, workflowRunID string) ([]core.Chat, error) {
-	return s.d.Chats.List(ctx, workflowRunID)
+	all, err := s.d.Chats.List(ctx, workflowRunID)
+	if err != nil {
+		return nil, err
+	}
+	if workflowRunID != "" {
+		return core.NodeChats(all), nil
+	}
+	var out []core.Chat
+	byRun := map[string][]core.Chat{}
+	var order []string
+	for _, c := range all {
+		if _, ok := byRun[c.WorkflowRunID]; !ok {
+			order = append(order, c.WorkflowRunID)
+		}
+		byRun[c.WorkflowRunID] = append(byRun[c.WorkflowRunID], c)
+	}
+	for _, id := range order {
+		out = append(out, core.NodeChats(byRun[id])...)
+	}
+	return out, nil
 }
 
-// Targets returns the node runs of a workflow run that left a session a chat
-// can start from (chat_session_id).
+// Targets returns, per node, the newest node run of a workflow run that left
+// a session a chat can start from (chat_session_id): where a message goes.
 func (s *ChatService) Targets(ctx context.Context, workflowRunID string) ([]core.NodeRun, error) {
 	runs, err := s.d.NodeRuns.List(ctx, workflowRunID)
 	if err != nil {
 		return nil, fmt.Errorf("node runs: %w", err)
 	}
 	var out []core.NodeRun
+	idx := map[string]int{}
 	for _, nr := range runs {
-		if snap, _ := nr.Output["chat_session_id"].(string); snap != "" {
-			out = append(out, nr)
+		if snap, _ := nr.Output["chat_session_id"].(string); snap == "" {
+			continue
 		}
+		if i, ok := idx[nr.NodeID]; ok {
+			if nr.Number > out[i].Number {
+				out[i] = nr
+			}
+			continue
+		}
+		idx[nr.NodeID] = len(out)
+		out = append(out, nr)
 	}
 	return out, nil
 }

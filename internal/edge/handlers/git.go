@@ -10,12 +10,13 @@ import (
 	"strings"
 
 	"orc/internal/core"
+	"orc/internal/retry"
 )
 
 // git runs git in dir and returns stdout, the exit code and an error only
 // when git could not run.
 func git(ctx context.Context, exec core.Exec, dir string, args ...string) (string, int, error) {
-	res, err := exec.Run(ctx, core.ExecSpec{Command: "git", Args: args, Dir: dir})
+	res, err := retry.RunGit(ctx, exec, core.ExecSpec{Command: "git", Args: args, Dir: dir})
 	if err != nil {
 		return "", -1, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}

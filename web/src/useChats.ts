@@ -1,8 +1,7 @@
 // Chats of one workflow run, or all, reloaded on every chat change
 // (/api/chats/stream).
 import { useEffect, useState } from 'react'
-import { type ChatTarget, type ChatView, enc, getJSON, postJSON } from './api'
-import { chatPath, navigate } from './router'
+import { type ChatTarget, type ChatView, enc, getJSON } from './api'
 
 export function useChats(workflowRunId?: string, opts: { tree?: boolean } = {}): { list: ChatView[] | null; error: string } {
   const [list, setList] = useState<ChatView[] | null>(null)
@@ -36,21 +35,9 @@ export function useChats(workflowRunId?: string, opts: { tree?: boolean } = {}):
 }
 
 
-// useOpenChat starts (or opens) a chat for a node run of a workflow run and goes to it.
-// busy is the key of the node run being started.
-export function useOpenChat(): { open: (runId: string, node: string, number: number) => void; error: string; busy: string } {
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState('')
-  const open = (runId: string, node: string, number: number) => {
-    setError('')
-    setBusy(`${runId}/${node}#${number}`)
-    postJSON<ChatView>(`/api/workflow-runs/${enc(runId)}/chats`, { node, number })
-      .then((c) => navigate(chatPath(c.id)))
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setBusy(''))
-  }
-  return { open, error, busy }
-}
+// OpenChat opens the chat modal of a node of a workflow run (run is the ID of
+// the workflow run the node belongs to, a child's or the page's own).
+export type OpenChat = (run: string, node: string) => void
 
 // useChatTargets lists the node runs a chat can be started on now in the tree
 // of a workflow run, reloaded on every chat change.

@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
 import defaultIcon from './assets/default-icon.png'
 import { Link } from './components'
-import { ChatPage } from './pages/ChatPage'
-import { ChatsPage } from './pages/Chats'
 import { EdgesPage } from './pages/Edges'
 import { WorkflowRunPage } from './pages/WorkflowRunPage'
 import { WorkflowRunsPage } from './pages/WorkflowRuns'
@@ -35,14 +33,11 @@ export function App() {
           {ui.title}
         </Link>
         <Link to="/">Workflow runs</Link>
-        <Link to="/chats">Chats</Link>
         <Link to="/edges">Edges</Link>
       </nav>
       {route.page === 'workflow runs' && <WorkflowRunsPage />}
       {route.page === 'workflow run' && <WorkflowRunPage key={route.id} id={route.id} tab={route.tab} />}
       {route.page === 'edges' && <EdgesPage />}
-      {route.page === 'chats' && <ChatsPage />}
-      {route.page === 'chat' && <ChatPage key={route.id} id={route.id} />}
       {route.page === 'notfound' && <main className="page muted">Not found.</main>}
     </>
   )

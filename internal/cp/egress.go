@@ -7,13 +7,17 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"orc/internal/core"
+	"orc/internal/retry"
 )
 
 // Proxy is an outside service edges reach through the CP's egress.
@@ -80,13 +84,165 @@ func (e *Egress) Egress(ctx context.Context, edgeID, proxy string, access core.S
 		e.logger.Warn("egress refused", "edge", edgeID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
 	}
-	resp, err := e.client.Do(req.WithContext(ctx))
+	cleanup, err := repeatableBody(req)
 	if err != nil {
-		e.logger.Warn("egress upstream", "edge", edgeID, "proxy", proxy, "error", err)
-		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream failed\n", proxy)), nil
+		e.logger.Warn("egress body", "edge", edgeID, "proxy", proxy, "error", err)
+		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: request body failed\n", proxy)), nil
 	}
-	e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode)
+	resp := e.send(ctx, edgeID, proxy, access, up, req)
+	if resp.Body == nil {
+		cleanup()
+		return resp, nil
+	}
+	resp.Body = cleanupBody{ReadCloser: resp.Body, cleanup: cleanup}
 	return resp, nil
+}
+
+// RetryProxy is an optional interface of a Proxy that lets the egress
+// handler repeat its requests safely and tell the edge when to try again.
+// A proxy that implements it gets the 503 signal: after the retries a
+// transient failure is a 503 with Retry-After, and an upstream 502/503/504 on
+// a request that is not repeatable is a 502.
+type RetryProxy interface {
+	Proxy
+	// Repeatable reports whether the request may be sent again after the
+	// upstream answered 502, 503 or 504. GET and HEAD always may.
+	Repeatable(req *http.Request) bool
+	// RateLimited reports whether the response is a rate limit that is waited
+	// out, besides every 429.
+	RateLimited(resp *http.Response) bool
+}
+
+// retryReason names why an attempt is repeated.
+type retryReason string
+
+// outcome is the classification of one attempt.
+type outcome struct {
+	reason     retryReason // empty: not transient
+	repeatable bool        // a repeated attempt is allowed
+	wait       time.Duration
+	hasWait    bool
+}
+
+// send makes the attempts and returns the response for the edge.
+func (e *Egress) send(ctx context.Context, edgeID, proxy string, access core.SandboxAccess, up Proxy, req *http.Request) *http.Response {
+	policy := retry.ProxyPolicy()
+	rp, signal := up.(RetryProxy)
+	var waited time.Duration
+	for attempt := 1; ; attempt++ {
+		r := req.Clone(ctx)
+		if req.GetBody != nil {
+			body, err := req.GetBody()
+			if err != nil {
+				e.logger.Warn("egress body", "edge", edgeID, "proxy", proxy, "error", err)
+				return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: request body failed\n", proxy))
+			}
+			r.Body = body
+		}
+		resp, err := e.client.Do(r)
+		var oc outcome
+		switch {
+		case err != nil:
+			if ctx.Err() == nil && transientError(err) {
+				oc = outcome{reason: "connection lost", repeatable: true}
+			}
+			e.logger.Warn("egress upstream", "edge", edgeID, "proxy", proxy, "attempt", attempt, "error", err)
+		default:
+			oc = classifyResponse(rp, signal, req, resp)
+			e.logger.Debug("egress", "edge", edgeID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode, "attempt", attempt)
+		}
+		if oc.reason == "" || ctx.Err() != nil {
+			return e.finish(proxy, signal, resp, err, oc)
+		}
+		if oc.repeatable && attempt < policy.Attempts {
+			wait := policy.Backoff(attempt + 1)
+			if oc.hasWait {
+				wait = oc.wait
+			}
+			if waited+wait <= retry.MaxRetryAfter {
+				if resp != nil {
+					_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+					_ = resp.Body.Close()
+				}
+				e.logger.Warn("egress retry", "edge", edgeID, "proxy", proxy, "reason", string(oc.reason), "attempt", attempt+1)
+				if !retry.Sleep(ctx, wait) {
+					return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: %v\n", proxy, ctx.Err()))
+				}
+				waited += wait
+				continue
+			}
+		}
+		return e.finish(proxy, signal, resp, err, oc)
+	}
+}
+
+// finish makes the final response of a request that is not repeated.
+func (e *Egress) finish(proxy string, signal bool, resp *http.Response, err error, oc outcome) *http.Response {
+	if err != nil {
+		if signal && oc.reason != "" {
+			return unavailable(proxy, 1)
+		}
+		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream failed\n", proxy))
+	}
+	if !signal || oc.reason == "" {
+		return resp
+	}
+	after := 1
+	if oc.hasWait {
+		after = max(1, int((oc.wait+time.Second-1)/time.Second))
+	}
+	drain := func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}
+	if !oc.repeatable {
+		drain()
+		return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %s: upstream answered %d\n", proxy, resp.StatusCode))
+	}
+	drain()
+	return unavailable(proxy, after)
+}
+
+func unavailable(proxy string, after int) *http.Response {
+	r := textResponse(http.StatusServiceUnavailable, fmt.Sprintf("orc egress: %s: upstream unavailable, retry later\n", proxy))
+	r.Header.Set("Retry-After", strconv.Itoa(after))
+	return r
+}
+
+func isGatewayStatus(code int) bool {
+	return code == http.StatusBadGateway || code == http.StatusServiceUnavailable || code == http.StatusGatewayTimeout
+}
+
+// classifyResponse says whether a response is a transient failure and
+// whether it may be repeated.
+func classifyResponse(rp RetryProxy, signal bool, req *http.Request, resp *http.Response) outcome {
+	rateLimited := resp.StatusCode == http.StatusTooManyRequests || signal && rp.RateLimited(resp)
+	if rateLimited {
+		oc := outcome{reason: retryReason(fmt.Sprintf("rate limited (%d)", resp.StatusCode)), repeatable: true}
+		oc.wait, oc.hasWait = retry.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		return oc
+	}
+	if isGatewayStatus(resp.StatusCode) {
+		oc := outcome{reason: retryReason(fmt.Sprintf("upstream %d", resp.StatusCode))}
+		oc.repeatable = req.Method == http.MethodGet || req.Method == http.MethodHead || signal && rp.Repeatable(req)
+		return oc
+	}
+	return outcome{}
+}
+
+// transientError reports whether the upstream did not process the request:
+// a refused stream, a GOAWAY, a connection lost or reset, a failed dial.
+func transientError(err error) bool {
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "REFUSED_STREAM") || strings.Contains(msg, "GOAWAY") ||
+		strings.Contains(msg, "connection reset") || strings.Contains(msg, "server closed idle connection")
 }
 
 func textResponse(code int, msg string) *http.Response {

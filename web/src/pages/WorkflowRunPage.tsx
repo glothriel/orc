@@ -5,7 +5,8 @@ import { NodePanel } from '../NodePanel'
 import { type Selection, defaultSelection } from '../selection'
 import { GraphView } from '../graph/Graph'
 import { type WorkflowRunTab, workflowRunPath } from '../router'
-import { useOpenChat } from '../useChats'
+import { type OpenChat, useChats } from '../useChats'
+import { ChatModal } from '../ChatModal'
 import { useWorkflowRun } from '../useWorkflowRun'
 import { RunChats } from './RunChats'
 import { Banner } from './Banner'
@@ -14,8 +15,12 @@ import { Steps } from './Steps'
 export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }) {
   const { detail, error, live } = useWorkflowRun(id)
   const [picked, setPicked] = useState<Selection | null>(null)
-  const opening = useOpenChat()
   const [side, setSide] = useState<'details' | 'chats'>('details')
+  // the chat modal: the node it is open for; the page owns the state
+  const [modal, setModal] = useState<{ run: string; node: string } | null>(null)
+  const openChat = (run: string, node: string) => setModal({ run, node })
+  const { list: chatList } = useChats(id, { tree: true })
+  const messages = (chatList ?? []).reduce((n, c) => n + c.turns, 0)
 
   if (error && !detail) return <main className="page error">{error}</main>
   if (!detail) return <main className="page muted">Loading…</main>
@@ -62,13 +67,12 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           Graph
         </Link>
       </nav>
-      {opening.error && <p className="error">{opening.error}</p>}
       <div className="runwrap">
         <div className="runmain">
           {tab === 'graph' ? (
             <GraphView detail={detail} selected={selection?.run === id ? selection.node : null} onSelect={(node) => setPicked({ run: id, node })} />
           ) : (
-            <Steps detail={detail} selected={selection} onSelect={setPicked} depth={0} opening={opening} />
+            <Steps detail={detail} selected={selection} onSelect={setPicked} depth={0} openChat={openChat} />
           )}
         </div>
         <aside className="side">
@@ -77,19 +81,20 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
               Details
             </button>
             <button className={side === 'chats' ? 'on' : ''} onClick={() => setSide('chats')}>
-              Chats
+              Chats{messages > 0 && <span className="tab-count">{messages}</span>}
             </button>
           </div>
           {side === 'chats' ? (
             <RunChats
               id={id}
+              openChat={openChat}
               onSelect={(s) => {
                 setPicked(s)
                 setSide('details')
               }}
             />
           ) : selection ? (
-            <PanelOf key={selection.run + '/' + selection.node} selection={selection} />
+            <PanelOf key={selection.run + '/' + selection.node} selection={selection} openChat={openChat} />
           ) : (
             <div className="empty">
               <b>No step selected</b>
@@ -98,16 +103,25 @@ export function WorkflowRunPage({ id, tab }: { id: string; tab: WorkflowRunTab }
           )}
         </aside>
       </div>
+      {modal && (
+        <ChatModal
+          key={modal.run + '/' + modal.node}
+          run={modal.run}
+          node={modal.node}
+          chat={(chatList ?? []).find((c) => c.workflow_run_id === modal.run && c.node === modal.node)}
+          onClose={() => setModal(null)}
+        />
+      )}
     </main>
   )
 }
 
 // PanelOf loads the workflow run of the selection and shows its node.
-function PanelOf({ selection }: { selection: Selection }) {
+function PanelOf({ selection, openChat }: { selection: Selection; openChat: OpenChat }) {
   const { detail, error } = useWorkflowRun(selection.run)
   const node = detail?.workflow.nodes.find((n) => n.id === selection.node)
   if (!detail || !node) return <p className="muted">{error || 'Loading…'}</p>
-  return <NodePanel detail={detail} node={node} />
+  return <NodePanel detail={detail} node={node} openChat={openChat} />
 }
 
 // Crumbs lead from a map child to its item in the parent.

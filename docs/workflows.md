@@ -413,12 +413,14 @@ Rules:
 
 ## Side chats
 
-A **side chat** is a one-off conversation with the agent of a node run ("why
+A **side chat** is a one-off conversation with the agent of a node ("why
 did you plan it like this?"). It is not a node: the workflow does not wait for
 it and never sees it unless a human sends feedback.
 
-- **When one opens.** In the UI, on a finished `agent` node run of a
-  **running** workflow run. It works only when the agent supports forking sessions
+- **When one starts.** In the workflow run view, on an `agent` node of a
+  **running** workflow run, by sending its first message. A node has one chat,
+  moved to the node's newest node run on every message, and the earlier
+  messages are told to the agent. It works only when the agent supports forking sessions
   (the node run's output then has `chat_session_id`) and the edge that ran it is
   connected. When the workflow run ends, its chats become read-only history.
 - **What the agent sees.** A fork of the session as it was right after that

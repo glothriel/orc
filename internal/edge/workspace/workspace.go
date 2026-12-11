@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"orc/internal/core"
+	"orc/internal/retry"
 )
 
 // ManifestFile is the path of the repository manifest. It is optional: a
@@ -178,7 +179,8 @@ func (w *inst) linkView(ctx context.Context, dir string, repos []core.RepoDir) (
 }
 
 // ChatSnapshot prepares the read-only working directory of a side chat at
-// <workflow run>/chats/<chat>/<org__repo>: a detached checkout per repository
+// <workflow run>/chats/<key>/<org__repo>, where the key is "<chat id>-<node
+// run number>" (a moved chat gets a new snapshot): a detached checkout per repository
 // of the workflow run's branch as the run left it (the base for a repository
 // without a branch). Chats are only on running workflow runs, whose branches
 // are on this edge. It takes no lock of the workflow run's worktrees, and is
@@ -525,7 +527,7 @@ func (w *inst) git(ctx context.Context, dir string, args ...string) (string, err
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
 	}
-	res, err := w.exec.Run(ctx, core.ExecSpec{Command: "git", Args: args})
+	res, err := retry.RunGit(ctx, w.exec, core.ExecSpec{Command: "git", Args: args})
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}

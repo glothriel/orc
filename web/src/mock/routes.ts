@@ -8,14 +8,12 @@ import {
   runDetail,
   runExists,
   runTree,
-  startError,
-  startErrorTarget,
 } from './data.ts'
 
 export type Reply = { status: number; body: unknown }
-export type Scenario = 'loading' | 'empty' | 'error' | 'nochats' | 'nometa' | 'shrink' | 'title' | 'branded' | 'badicon'
+export type Scenario = 'loading' | 'empty' | 'error' | 'nochats' | 'nometa' | 'shrink' | 'offline' | 'ended' | 'chaterror' | 'title' | 'branded' | 'badicon'
 
-const known: Scenario[] = ['loading', 'empty', 'error', 'nochats', 'nometa', 'shrink', 'title', 'branded', 'badicon']
+const known: Scenario[] = ['loading', 'empty', 'error', 'nochats', 'nometa', 'shrink', 'offline', 'ended', 'chaterror', 'title', 'branded', 'badicon']
 
 // parseScenarios reads the comma separated value of ?scenario=; unknown names are ignored.
 export function parseScenarios(value: string | null): Set<Scenario> {
@@ -74,20 +72,22 @@ export function route(method: string, path: string, search: string, scenarios: S
     }
     case 'GET workflow-runs/{id}/chats': {
       if (!runExists(seg[1])) return fail(404, `workflow run ${seg[1]} not found`)
+      if (scenarios.has('loading')) return 'pending'
+      if (scenarios.has('error')) return fail(500, 'database is locked')
       if (scenarios.has('nochats')) return ok([])
       const tree = q.get('tree') === '1'
       return ok(chatViews().filter((c) => tree ? c.workflow_run_id.startsWith(seg[1]) : c.workflow_run_id === seg[1]))
     }
     case 'GET workflow-runs/{id}/chat-targets':
       if (!runExists(seg[1])) return fail(404, `workflow run ${seg[1]} not found`)
+      if (scenarios.has('loading')) return 'pending'
       if (scenarios.has('nochats')) return ok([])
       return ok(chatTargets.filter((t) => t.workflow_run_id.startsWith(seg[1])))
     case 'POST workflow-runs/{id}/chats': {
-      const { node = '', number = 0 } = (body ?? {}) as { node?: string; number?: number }
-      if (seg[1] === startErrorTarget.workflow_run_id && node === startErrorTarget.node && number === startErrorTarget.number)
-        return fail(409, startError)
-      const existing = chats.find((c) => c.workflow_run_id === seg[1] && c.node === node && c.number === number)
-      return ok(existing ?? { ...chats[0], id: 'chat-new', workflow_run_id: seg[1], node, number, turns: 0, title: '', items: [] })
+      const { node = '', text = '' } = (body ?? {}) as { node?: string; text?: string }
+      if (!text.trim()) return fail(400, 'text is empty')
+      const existing = chats.find((c) => c.workflow_run_id === seg[1] && c.node === node)
+      return { status: 202, body: { chat_id: existing?.id ?? 'chat-1', job_id: 'job-chat-new' } }
     }
     case 'POST workflow-runs/{id}/interrupt':
     case 'POST workflow-runs/{id}/terminate':
@@ -96,15 +96,17 @@ export function route(method: string, path: string, search: string, scenarios: S
       const d = runDetail(seg[1])
       return d ? ok(d.workflow_run) : fail(404, `workflow run ${seg[1]} not found`)
     }
-    case 'GET chats':
-      if (scenarios.has('nochats')) return ok([])
-      return ok(chatViews())
     case 'GET chats/{id}': {
       const c = chats.find((x) => x.id === seg[1])
-      return c ? ok(c) : fail(404, `chat ${seg[1]} not found`)
+      if (!c) return fail(404, `chat ${seg[1]} not found`)
+      if (scenarios.has('chaterror')) return fail(500, 'the edge of this chat does not answer')
+      return ok({
+        ...c,
+        edge_connected: !scenarios.has('offline'),
+        workflow_run_running: !scenarios.has('ended'),
+        moves_to: scenarios.has('ended') ? undefined : c.moves_to,
+      })
     }
-    case 'POST chats/{id}/messages':
-      return chats.some((x) => x.id === seg[1]) ? ok({ job_id: 'job-chat-new' }) : fail(404, `chat ${seg[1]} not found`)
     case 'GET edges':
       return ok(edgeInfos)
     case 'GET plugins/ui':

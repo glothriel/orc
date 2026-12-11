@@ -160,6 +160,7 @@ export type ChatTurn = {
   error?: string
   at: string
   finished_at?: string
+  number?: number // the node run the turn was sent on; absent for old turns
 }
 
 // A node run a chat can be started on now (internal/cp/dto.go ChatTargetView).
@@ -176,7 +177,10 @@ export type ChatDetail = ChatView & {
   edge_connected: boolean
   accepts_feedback: boolean
   workflow_run_running: boolean
+  moves_to?: number // the newer node run the next message moves the chat to
 }
+
+export type SendChatResponse = { chat_id: string; job_id: string }
 
 export const enc = encodeURIComponent
 
