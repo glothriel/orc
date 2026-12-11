@@ -118,58 +118,66 @@ func recvCP(t *testing.T, c *inproc.Client) core.CPMessage {
 	return msg
 }
 
+func (f *chatFixture) send(t *testing.T, node, text string, out *cp.SendChatResponse) int {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"node": node, "text": text})
+	require.NoError(t, err)
+	return f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", string(body), out)
+}
+
+func jobParams(t *testing.T, job *core.Job) map[string]any {
+	t.Helper()
+	require.NotNil(t, job)
+	var p map[string]any
+	require.NoError(t, json.Unmarshal(job.Params, &p))
+	return p
+}
+
 func TestChatAPI(t *testing.T) {
 	f := newChatFixture(t)
 	all, cancel := f.hub.Subscribe(cp.ChatsTopic)
 	defer cancel()
 
 	for _, tc := range []struct {
-		body string
-		code int
+		node, text string
+		code       int
 	}{
-		{`{}`, http.StatusBadRequest},
-		{`{"node":"nope","number":1}`, http.StatusNotFound},
-		{`{"node":"wait","number":1}`, http.StatusBadRequest},
-		{`{"node":"lost","number":1}`, http.StatusNotFound},
+		{"", "hi", http.StatusBadRequest},
+		{"plan", " ", http.StatusBadRequest},
+		{"nope", "hi", http.StatusNotFound},
+		{"wait", "hi", http.StatusBadRequest},
 	} {
-		require.Equal(t, tc.code, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", tc.body, nil), tc.body)
+		require.Equal(t, tc.code, f.send(t, tc.node, tc.text, nil), tc.node+tc.text)
 	}
-
-	var d cp.ChatDetail
-	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, &d))
-	require.Equal(t, "c1", d.ID)
-	require.Equal(t, "admin", d.CreatedBy)
-	require.Equal(t, "idle", d.Status)
-	require.Equal(t, []string{"org/api", "org/web"}, d.Repos)
-	require.False(t, d.EdgeConnected)
-	require.False(t, d.AcceptsFeedback)
-	require.True(t, d.WorkflowRunRunning)
-	require.Equal(t, cp.EventChat, (<-all).Event)
-	stored, err := f.chats.Get(f.ctx, "c1")
-	require.NoError(t, err)
-	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/1", ReadOnly: true, Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}, stored.Workspace.Repos,
-		"every repository read-only, no from")
-	require.Equal(t, "claude", stored.Agent)
-
-	require.Equal(t, http.StatusConflict, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"hi"}`, nil), "the edge is offline")
-	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":" "}`, nil))
-	require.Equal(t, http.StatusNotFound, f.do(t, http.MethodPost, "/api/chats/nope/messages", `{"text":"hi"}`, nil))
+	require.Equal(t, http.StatusConflict, f.send(t, "plan", "hi", nil), "the edge is offline")
+	var list []cp.ChatView
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", &list))
+	require.Empty(t, list, "an offline edge leaves no chat")
 	require.Equal(t, http.StatusNotFound, f.do(t, http.MethodGet, "/api/chats/nope", "", nil))
+	require.Equal(t, http.StatusNotFound, f.do(t, http.MethodGet, "/api/chats", "", nil))
 
 	e := f.edge(t)
 	var sent cp.SendChatResponse
-	require.Equal(t, http.StatusAccepted, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"Why?"}`, &sent))
-	require.Equal(t, "chat/c1/1", sent.JobID)
+	require.Equal(t, http.StatusAccepted, f.send(t, "plan", "Why?", &sent))
+	require.Equal(t, cp.SendChatResponse{ChatID: "c1", JobID: "chat/c1/1"}, sent)
+	require.Equal(t, cp.EventChat, (<-all).Event)
 	job := recvCP(t, e).Job
-	require.NotNil(t, job)
 	require.Equal(t, cp.ChatJobKind, job.Kind)
 	require.Empty(t, job.Workspace.Repos, "the edge takes no workflow run locks for a chat")
-	var p map[string]any
-	require.NoError(t, json.Unmarshal(job.Params, &p))
+	p := jobParams(t, job)
 	require.Equal(t, "snap1", p["fork_from"])
 	require.Empty(t, p["session_id"])
 	require.Equal(t, "Why?", p["text"])
-	require.Equal(t, http.StatusConflict, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"again"}`, nil), "still answering")
+	require.Equal(t, "c1", p["chat_id"])
+	require.EqualValues(t, 1, p["number"])
+	require.NotContains(t, p, "history")
+	stored, err := f.chats.Get(f.ctx, "c1")
+	require.NoError(t, err)
+	require.Equal(t, "claude", stored.Agent)
+	require.Equal(t, "admin", stored.CreatedBy)
+	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/1", ReadOnly: true, Manifest: "base: main\n"}, {Repo: "org/web", ReadOnly: true}}, stored.Workspace.Repos,
+		"every repository read-only, no from")
+	require.Equal(t, http.StatusConflict, f.send(t, "plan", "again", nil), "still answering")
 
 	// feedback: refused while nothing waits, sent when a wait accepts
 	feedback := func(jobID string) core.FeedbackReply {
@@ -207,19 +215,23 @@ func TestChatAPI(t *testing.T) {
 		require.NoError(t, err)
 		return !c.Running()
 	}, 5*time.Second, 10*time.Millisecond)
+	var d cp.ChatDetail
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/c1", "", &d))
 	require.True(t, d.EdgeConnected)
 	require.True(t, d.AcceptsFeedback)
+	require.Zero(t, d.MovesTo)
 	require.Len(t, d.Items, 1)
 	require.Equal(t, "ok", d.Items[0].Status)
+	require.Equal(t, 1, d.Items[0].Number)
 	require.Equal(t, "Because.", d.Items[0].Reply)
 	require.Equal(t, "Why?", d.Title)
 	require.Contains(t, feedback("chat/c1/1").Error, "turn is over")
 
-	require.Equal(t, http.StatusAccepted, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"And?"}`, &sent))
-	job = recvCP(t, e).Job
-	require.NoError(t, json.Unmarshal(job.Params, &p))
+	require.Equal(t, http.StatusAccepted, f.send(t, "plan", "And?", &sent))
+	require.Equal(t, "c1", sent.ChatID, "the node's chat is reused")
+	p = jobParams(t, recvCP(t, e).Job)
 	require.Equal(t, "chat-s", p["session_id"])
+	require.NotContains(t, p, "history", "a turn with a session carries none")
 	// a late or duplicate result of an earlier turn is dropped
 	require.NoError(t, f.chats.Result(f.ctx, "chat/c1/1", core.JobResult{Status: core.JobFailed}))
 	require.NoError(t, f.chats.Result(f.ctx, "chat/c1/2", core.JobResult{Status: core.JobError, Error: "agent died"}))
@@ -229,7 +241,7 @@ func TestChatAPI(t *testing.T) {
 	require.Equal(t, "ok", d.Items[0].Status, "the first turn kept its result")
 
 	// a turn running when its edge disconnects fails; the chat takes new messages
-	require.Equal(t, http.StatusAccepted, f.do(t, http.MethodPost, "/api/chats/c1/messages", `{"text":"Third?"}`, &sent))
+	require.Equal(t, http.StatusAccepted, f.send(t, "plan", "Third?", &sent))
 	recvCP(t, e)
 	require.NoError(t, e.Close())
 	require.Eventually(t, func() bool {
@@ -239,33 +251,107 @@ func TestChatAPI(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	require.NoError(t, f.chats.FailRunning(f.ctx, "", "restart"), "nothing left running")
 
-	var list []cp.ChatView
-	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats", "", &list))
-	require.Len(t, list, 1)
-	require.Equal(t, 3, list[0].Turns)
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", &list))
 	require.Len(t, list, 1)
+	require.Equal(t, 3, list[0].Turns)
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/other/chats", "", &list))
 	require.Empty(t, list)
 }
 
+// TestChatMovesToNewestNodeRun: a message after a newer node run moves the
+// chat and carries the earlier turns; they are also carried after a failed move.
+func TestChatMovesToNewestNodeRun(t *testing.T) {
+	f := newChatFixture(t)
+	e := f.edge(t)
+	var sent cp.SendChatResponse
+	require.Equal(t, http.StatusAccepted, f.send(t, "plan", "Why?", &sent))
+	recvCP(t, e)
+	require.NoError(t, e.Send(f.ctx, core.EdgeMessage{Result: &core.JobMessageResult{JobID: "chat/c1/1",
+		Result: core.JobResult{Status: core.JobOK, Output: map[string]any{"session_id": "chat-s", "reply": "Because."}}}}))
+	require.Eventually(t, func() bool {
+		c, _ := f.chats.Get(f.ctx, "c1")
+		return !c.Running()
+	}, 5*time.Second, 10*time.Millisecond)
+
+	// plan runs again, on another edge job
+	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "i", NodeID: "plan", Number: 2, Status: core.NodeRunDone, JobID: "i/plan/2",
+		Output: map[string]any{"chat_session_id": "snap3"}}))
+	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: "i/plan/2", WorkflowRunID: "i", Kind: "agent", Edge: "laptop", Params: json.RawMessage(`{"agent":"claude"}`),
+		Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/2", From: "main"}}}}))
+	var d cp.ChatDetail
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/c1", "", &d))
+	require.Equal(t, 2, d.MovesTo)
+	var targets []cp.ChatTargetView
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chat-targets", "", &targets))
+	require.Len(t, targets, 2, "plan and lost; plan once")
+	for _, tg := range targets {
+		if tg.Node == "plan" {
+			require.Equal(t, 2, tg.Number)
+		}
+	}
+
+	require.Equal(t, http.StatusAccepted, f.send(t, "plan", "Now?", &sent))
+	require.Equal(t, "c1", sent.ChatID)
+	p := jobParams(t, recvCP(t, e).Job)
+	require.Equal(t, "snap3", p["fork_from"])
+	require.Empty(t, p["session_id"])
+	require.EqualValues(t, 2, p["number"])
+	require.Equal(t, []any{map[string]any{"number": float64(1), "text": "Why?", "reply": "Because.", "at": t0.UTC().Format(time.RFC3339)}}, p["history"])
+	c, err := f.chats.Get(f.ctx, "c1")
+	require.NoError(t, err)
+	require.Equal(t, 2, c.Number)
+	require.Equal(t, "i/plan/2", c.SourceJobID)
+	require.Equal(t, "snap3", c.SnapshotSessionID)
+	require.Equal(t, "bot/2", c.Workspace.Repos[0].Branch)
+	require.Empty(t, c.SessionID)
+	require.Equal(t, 2, c.Turns[1].Number)
+	require.Equal(t, 1, c.Turns[0].Number)
+
+	// the moved turn fails: the next one still carries the history
+	require.NoError(t, f.chats.Result(f.ctx, "chat/c1/2", core.JobResult{Status: core.JobError, Error: "boom"}))
+	require.Equal(t, http.StatusAccepted, f.send(t, "plan", "Again?", &sent))
+	p = jobParams(t, recvCP(t, e).Job)
+	require.Len(t, p["history"], 1, "only replied turns")
+	require.EqualValues(t, 2, p["number"])
+}
+
+// TestChatsOnePerNode: stored empty and older duplicate chats are hidden.
+func TestChatsOnePerNode(t *testing.T) {
+	f := newChatFixture(t)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	turn := []core.ChatTurn{{JobID: "chat/x/1", Text: "hi", Status: core.JobOK, At: at(0)}}
+	for _, c := range []core.Chat{
+		{ID: "old", WorkflowRunID: "i", Node: "plan", Turns: turn, UpdatedAt: at(1)},
+		{ID: "new", WorkflowRunID: "i", Node: "plan", Turns: turn, UpdatedAt: at(2)},
+		{ID: "empty", WorkflowRunID: "i", Node: "plan", UpdatedAt: at(3)},
+		{ID: "emptyother", WorkflowRunID: "i", Node: "lost", UpdatedAt: at(4)},
+	} {
+		require.NoError(t, f.store.Put(f.ctx, c))
+	}
+	var list []cp.ChatView
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", &list))
+	require.Len(t, list, 1)
+	require.Equal(t, "new", list[0].ID)
+}
+
 // TestRegistryWithoutChats: a chat result is dropped and feedback is
 // answered with an error when no chat service is set.
-// TestChatOnEndedWorkflowRun: chats are only on running workflow runs, opening
-// and sending alike.
+// TestChatOnEndedWorkflowRun: chats are only on running workflow runs; an
+// ended one's chat stays readable.
 func TestChatOnEndedWorkflowRun(t *testing.T) {
 	f := newChatFixture(t)
-	var d cp.ChatDetail
-	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, &d))
 	f.edge(t)
+	var sent cp.SendChatResponse
+	require.Equal(t, http.StatusAccepted, f.send(t, "plan", "hi", &sent))
 	require.NoError(t, f.insts.Finish(f.ctx, "i", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
-	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, nil))
-	require.Equal(t, http.StatusBadRequest, f.do(t, http.MethodPost, "/api/chats/"+d.ID+"/messages", `{"text":"hi"}`, nil))
-	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+d.ID, "", &d), "an ended workflow run's chats stay readable")
+	require.Equal(t, http.StatusBadRequest, f.send(t, "plan", "again", nil))
+	var d cp.ChatDetail
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+sent.ChatID, "", &d), "an ended workflow run's chats stay readable")
 	require.False(t, d.WorkflowRunRunning)
-	_, err := f.chats.Send(f.ctx, d.ID, "hi")
+	require.Zero(t, d.MovesTo)
+	_, _, err := f.chats.Send(f.ctx, "i", "plan", "hi", "admin")
 	require.ErrorIs(t, err, cp.ErrWorkflowRunEnded)
-	_, err = f.chats.Open(f.ctx, "nope", "plan", 1, "admin")
+	_, _, err = f.chats.Send(f.ctx, "nope", "plan", "hi", "admin")
 	require.ErrorIs(t, err, core.ErrNotFound)
 }
 
@@ -321,12 +407,12 @@ func TestChatStreams(t *testing.T) {
 // no sandbox on a sleeping one.
 func TestChatReadNeedsNoEdge(t *testing.T) {
 	f := newChatFixture(t)
-	var d cp.ChatDetail
-	require.Equal(t, http.StatusCreated, f.do(t, http.MethodPost, "/api/workflow-runs/i/chats", `{"node":"plan","number":1}`, &d))
+	require.NoError(t, f.store.Put(f.ctx, core.Chat{ID: "c1", WorkflowRunID: "i", Node: "plan", Number: 1, CreatedAt: t0, UpdatedAt: t0,
+		Turns: []core.ChatTurn{{JobID: "chat/c1/1", Text: "hi", Status: core.JobOK, At: t0}}}))
 	require.False(t, f.registry.IsConnected("laptop"))
 	var got cp.ChatDetail
-	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/"+d.ID, "", &got))
-	require.Equal(t, d.ID, got.ID)
+	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/chats/c1", "", &got))
+	require.Equal(t, "c1", got.ID)
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", nil))
 }
 
@@ -369,9 +455,10 @@ func TestChatTreeAndTargets(t *testing.T) {
 		require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: id, NodeID: "dev", Number: 2, Status: core.NodeRunDone,
 			Output: map[string]any{"chat_session_id": "x"}}))
 	}
+	oneTurn := []core.ChatTurn{{JobID: "chat/x/1", Text: "hi", At: t0}}
 	require.NoError(t, f.runs.Upsert(f.ctx, core.NodeRun{WorkflowRunID: "k", NodeID: "plain", Number: 1, Status: core.NodeRunDone}))
-	require.NoError(t, f.store.Put(f.ctx, core.Chat{ID: "ck", WorkflowRunID: "k", Node: "dev", Number: 2, CreatedAt: t0, UpdatedAt: t0}))
-	require.NoError(t, f.store.Put(f.ctx, core.Chat{ID: "ci", WorkflowRunID: "i", Node: "plan", Number: 1, CreatedAt: t0, UpdatedAt: t0.Add(time.Second)}))
+	require.NoError(t, f.store.Put(f.ctx, core.Chat{ID: "ck", WorkflowRunID: "k", Node: "dev", Number: 2, CreatedAt: t0, UpdatedAt: t0, Turns: oneTurn}))
+	require.NoError(t, f.store.Put(f.ctx, core.Chat{ID: "ci", WorkflowRunID: "i", Node: "plan", Number: 1, CreatedAt: t0, UpdatedAt: t0.Add(time.Second), Turns: oneTurn}))
 
 	var list []cp.ChatView
 	require.Equal(t, http.StatusOK, f.do(t, http.MethodGet, "/api/workflow-runs/i/chats", "", &list))

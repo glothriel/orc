@@ -48,7 +48,7 @@ The `codex` and `opencode` adapters rest on unconfirmed fixtures. Where `resets_
 
 ## Output
 
-`nodes.<id>`: `summary` (the agent's own summary), `verdict` (when the node has `verdicts`), every field of `result`, `session_id`, `chat_session_id` (when a side chat can be opened), `prompt` (what was sent), `edge` (which edge ran it) and `error` on a failure.
+`nodes.<id>`: `summary` (the agent's own summary), `verdict` (when the node has `verdicts`), every field of `result`, `session_id`, `chat_session_id` (when a side chat can start from it), `prompt` (what was sent), `edge` (which edge ran it) and `error` on a failure.
 
 ## Setup in the node panel
 

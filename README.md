@@ -6,7 +6,8 @@ runs workflows defined in YAML: a control plane (CP) interprets them durably
 sends jobs to edges. Edges run git worktrees, checks and agents (Claude over
 ACP). orc reacts to GitHub and Jira events (webhooks plus pollers) and shows
 workflow runs in a web UI with the graph, expanded `map` nodes and live agent
-transcripts. From any `agent` node run you can open a side chat with that agent
+transcripts. Each `agent` node of a workflow run can have one side chat with its agent,
+moved to the newest node run and listed in the workflow run view
 (a fork of its session, invisible to the workflow) and let it send agreed
 feedback back to the workflow.
 

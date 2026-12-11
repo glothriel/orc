@@ -10,9 +10,9 @@ import { duration, formatTime, useNow } from './time'
 import { AgentSetup } from './AgentSetup'
 import { Transcript } from './Transcript'
 import { useJobEvents } from './useJobEvents'
-import { useOpenChat } from './useChats'
+import type { OpenChat } from './useChats'
 
-export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: DefNode }) {
+export function NodePanel({ detail, node, openChat }: { detail: WorkflowRunDetail; node: DefNode; openChat: OpenChat }) {
   const now = useNow()
   const runs = detail.node_runs.filter((r) => r.node === node.id).sort((a, b) => a.number - b.number)
   const [picked, setPicked] = useState<number | null>(null)
@@ -29,10 +29,6 @@ export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: D
     detail.workflow_run.status === 'running' && typeof output?.chat_session_id === 'string' && output.chat_session_id !== ''
   // one stream of the job's events for the setup block and the transcript
   const stream = useJobEvents(run?.job_id ?? null)
-  const { open, error: chatError } = useOpenChat()
-  const openChat = () => {
-    if (run) open(detail.workflow_run.id, node.id, run.number)
-  }
 
   return (
     <div className="node-panel">
@@ -67,14 +63,13 @@ export function NodePanel({ detail, node }: { detail: WorkflowRunDetail; node: D
           {canChat && run && (
             <button
               className="chat-btn"
-              onClick={openChat}
+              onClick={() => openChat(detail.workflow_run.id, node.id)}
               title="a side chat with this agent, as of this node run; the workflow does not see it"
             >
               Chat with this agent
             </button>
           )}
         </div>
-        {chatError && <div className="error small">{chatError}</div>}
       </div>
       {node.type === 'agent' && (
         <AgentSetup key={`${node.id}#${run?.number ?? ''}`} node={node} jobId={run?.job_id} events={stream.events} />

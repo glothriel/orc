@@ -43,7 +43,6 @@ test('the list is paged: more than one page of roots, size and page, bad values,
 
 test('nochats empties the chats and the chat targets', () => {
   const sc = parseScenarios('nochats')
-  assert.deepEqual(get('/api/chats', '', sc), { status: 200, body: [] })
   assert.deepEqual(get('/api/workflow-runs/wr-working/chats', '?tree=1', sc), { status: 200, body: [] })
   assert.deepEqual(get('/api/workflow-runs/wr-working/chat-targets', '', sc), { status: 200, body: [] })
   const t = get('/api/workflow-runs/wr-working/chat-targets') as { body: unknown[] }
@@ -55,19 +54,35 @@ test('an unmocked path answers 501', () => {
   assert.equal((route('DELETE', '/api/chats/chat-1', '', none) as { status: number }).status, 501)
 })
 
-test('starting a chat: existing, new and the start error', () => {
-  const start = (id: string, node: string, number: number) => route('POST', `/api/workflow-runs/${id}/chats`, '', none, { node, number }) as { status: number; body: { id?: string; error?: string } }
-  assert.equal(start('wr-working', 'develop', 1).body.id, 'chat-1')
-  assert.equal(start('wr-working.T1.a', 'develop', 2).body.id, 'chat-new')
-  const bad = start('wr-working.T1', 'plan', 1)
-  assert.equal(bad.status, 409)
-  assert.ok(bad.body.error)
+test('sending a message answers the chat of the node, 400 for empty text', () => {
+  const send = (id: string, node: string, text: string) =>
+    route('POST', `/api/workflow-runs/${id}/chats`, '', none, { node, text }) as { status: number; body: { chat_id?: string; job_id?: string; error?: string } }
+  const first = send('wr-working', 'develop', 'hi')
+  assert.equal(first.status, 202)
+  assert.equal(first.body.chat_id, 'chat-1')
+  assert.ok(first.body.job_id)
+  assert.equal(send('wr-working.T1.a', 'develop', 'hi').body.chat_id, 'chat-2')
+  assert.equal(send('wr-working', 'develop', ' ').status, 400)
 })
 
-test('a chat, a message and a missing chat', () => {
-  assert.equal((get('/api/chats/chat-1') as { status: number }).status, 200)
-  assert.equal((route('POST', '/api/chats/chat-1/messages', '', none, { text: 'hi' }) as { status: number }).status, 200)
+test('a chat: moves_to, the scenarios offline, ended and chaterror, and a missing chat', () => {
+  const chat = (sc = none) => get('/api/chats/chat-1', '', sc) as { status: number; body: { moves_to?: number; edge_connected?: boolean; workflow_run_running?: boolean } }
+  assert.equal(chat().status, 200)
+  assert.equal(chat().body.moves_to, 2)
+  assert.equal(chat(parseScenarios('offline')).body.edge_connected, false)
+  const ended = chat(parseScenarios('ended')).body
+  assert.equal(ended.workflow_run_running, false)
+  assert.equal(ended.moves_to, undefined)
+  assert.equal(chat(parseScenarios('chaterror')).status, 500)
   assert.equal((get('/api/chats/nope') as { status: number }).status, 404)
+  assert.equal((route('POST', '/api/chats/chat-1/messages', '', none, { text: 'hi' }) as { status: number }).status, 501)
+  assert.equal((get('/api/chats') as { status: number }).status, 501)
+})
+
+test('the chat list and targets answer loading and error', () => {
+  assert.equal(get('/api/workflow-runs/wr-working/chats', '?tree=1', parseScenarios('loading')), 'pending')
+  assert.equal((get('/api/workflow-runs/wr-working/chats', '?tree=1', parseScenarios('error')) as { status: number }).status, 500)
+  assert.equal(get('/api/workflow-runs/wr-working/chat-targets', '', parseScenarios('loading')), 'pending')
 })
 
 test('subject links: github, jira, slack, none, extra output links and a child with its own icon', () => {

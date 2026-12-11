@@ -73,6 +73,7 @@ flowchart TB
 | `edge/capabilities` | capabilities of agent nodes (`github.ci-logs`: failed job logs through the egress tunnel and a configured proxy); plugin capabilities (`jira.read`, `jira.write`) live in their plugin package and reach the plugin's proxy `jira` through the tunnel |
 | `transport/grpc`, `transport/inproc` | CP-edge protocol (`proto/orc/v1`), egress tunnel |
 | `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
+| `retry` | shared retry policy of the control plane's egress and the edge's network git operations; imports only `core` |
 | `sys` | real clock, IDs and process execution (fakes in `sys/memory`) |
 
 Import rules (depguard in `.golangci.yml`) keep this layered: `core` imports
@@ -423,10 +424,9 @@ schema), terminates and interrupts them. Server-sent events push changes: `workf
 | `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
 | `GET /api/edges` | edges, connected or not |
 | `GET /api/plugins/ui` | plugin UI metadata: `version` and `links` (system, kind, label, icon path data) |
-| `POST /api/workflow-runs/{id}/chats` `{node, number}` | open a side chat on an `agent` node run |
-| `GET /api/workflow-runs/{id}/chats`, `GET /api/chats` | chats of a workflow run, all chats (newest change first) |
-| `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback` |
-| `POST /api/chats/{id}/messages` `{text}` | next message: `{job_id}` of the turn (409 while answering or with the edge offline) |
+| `POST /api/workflow-runs/{id}/chats` `{node, text}` | send a message to the chat of an `agent` node (created by the first one, moved to the newest node run): 202 `{chat_id, job_id}` (400 without text or snapshot session, 409 while answering or with the edge offline) |
+| `GET /api/workflow-runs/{id}/chats` | the chats of a workflow run with a message, one per node (newest change first) |
+| `GET /api/chats/{id}` | a chat with its turns, `edge_connected`, `accepts_feedback`, `moves_to` |
 | `GET /api/chats/stream`, `GET /api/chats/{id}/stream` | SSE `chat` on every chat change |
 
 The UI
@@ -436,8 +436,13 @@ builds and tests never need Node.
 
 ## 7. Side chats
 
-A side chat is a one-off conversation with the agent of one node run ("why
-did you plan it like this?"), next to the workflow, not a node of it. Chats
+A side chat is a one-off conversation with the agent of one node ("why
+did you plan it like this?"), next to the workflow, not a node of it. A
+node has one chat, created by its first message and listed in the workflow
+run view. A message goes to the node's newest node run: the chat is moved
+there when it is sent (number, job, snapshot, edge and workspace come from
+that node run, the chat's own session is dropped) and the earlier replied
+turns travel in the job's `history`. Chats
 are only on running workflow runs: they need the run's workspace and the
 agent's sessions, which go with the workflow run. When it ends, its chats are
 history (readable, no new messages; the CP refuses them).
@@ -450,7 +455,7 @@ sequenceDiagram
   participant A as agent (fork)
   participant W as waiting workflow run
   Note over E: after every agent turn: session/fork, id = chat_session_id
-  U->>C: open chat on plan#2, then a message
+  U->>C: message to the chat of plan
   C->>E: agent.chat job (not durable)
   E->>E: read-only snapshot of the workflow run's branches
   E->>A: first turn: fork chat_session_id, prompt
@@ -465,15 +470,16 @@ sequenceDiagram
 - **Snapshot per turn.** Right after every agent turn the edge forks the
   session (`session/fork`, an unstable ACP method; no prompt) and the node
   output carries the copy as `chat_session_id`. A chat forks that copy, so
-  it sees exactly the node run it was opened on, even after the workflow
+  it sees exactly the node run it stands on, even after the workflow
   continued the session, and the workflow never sees the chat. Agents
   without `sessionCapabilities.fork` leave no `chat_session_id`: no chat.
 - **Turns** are `agent.chat` jobs (`chat/<chat>/<n>`) sent straight to the
   edge of the node run (the agent's transcripts live there): not durable, not in
   the job store; a disconnected edge fails the message at once (409), and a
   turn running when its edge disconnects or the CP restarts ends as an
-  error (send it again). The
-  first turn forks, later turns load the chat's own session. The edge emits
+  error (send it again). A
+  turn without its own session forks (the first, or the first after a move) and
+  carries the history; later turns load the chat's own session. The edge emits
   the user's message as the first job event, so the job transcript shows
   both sides. Chats and their turns are stored in `chats` (SQLite).
 - **Files.** The chat works in `<workflow run>/chats/<chat>/`: a detached
@@ -485,7 +491,7 @@ sequenceDiagram
   its description makes the agent agree on the exact text with the human
   and get an explicit OK before calling it (there is no button). The CP
   turns it into a directed event `chat.feedback` for the chat's workflow run
-  (`data`: `text`, `chat_id`, `node`, `number`; actor: the human who opened
+  (`data`: `text`, `chat_id`, `node`, `number`; actor: the human who created
   the chat; dedupe key per chat turn) and routes it like any event. A
   workflow takes it by listing it in a `wait`
   (`- { type: chat.feedback }`, with its own `match` if any). When no wait

@@ -2,8 +2,11 @@ package plugin
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"testing"
+
+	"orc/internal/cp"
 )
 
 func sortedCopy(s []string) []string {
@@ -62,6 +65,19 @@ func TestPluginWith(t *testing.T, p Plugin, cfg Decoder, built ...Contribution) 
 		}
 		if !slices.Equal(sortedCopy(built), sortedCopy(off.ProxyNames)) {
 			t.Errorf("plugin %q: Offline ProxyNames and the proxies of Build differ", name)
+		}
+		for pn, px := range c.Proxies {
+			rp, ok := px.(cp.RetryProxy)
+			if !ok {
+				continue
+			}
+			req, _ := http.NewRequest(http.MethodPost, "http://upstream.invalid/"+name+"-no-such-path", nil)
+			if rp.Repeatable(req) {
+				t.Errorf("plugin %q: proxy %q: Repeatable accepts a request that does not match", name, pn)
+			}
+			if rp.RateLimited(&http.Response{StatusCode: http.StatusOK, Header: http.Header{}}) {
+				t.Errorf("plugin %q: proxy %q: RateLimited accepts a 200 response", name, pn)
+			}
 		}
 		if c.Differ != nil && len(c.EventTypes) == 0 {
 			t.Errorf("plugin %q: Build contributes a differ but declares no event types", name)
