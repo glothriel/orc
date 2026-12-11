@@ -73,6 +73,7 @@ flowchart TB
 | `edge/capabilities` | capabilities of agent nodes (`github.ci-logs`: failed job logs through the egress tunnel and a configured proxy); plugin capabilities (`jira.read`, `jira.write`) live in their plugin package and reach the plugin's proxy `jira` through the tunnel |
 | `transport/grpc`, `transport/inproc` | CP-edge protocol (`proto/orc/v1`), egress tunnel |
 | `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
+| `retry` | shared retry policy of the control plane's egress and the edge's network git operations; imports only `core` |
 | `sys` | real clock, IDs and process execution (fakes in `sys/memory`) |
 
 Import rules (depguard in `.golangci.yml`) keep this layered: `core` imports
