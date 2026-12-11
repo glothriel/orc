@@ -72,3 +72,18 @@ Edge host:
 - `firecracker` only: `docker` (user in the `docker` group), `/dev/kvm`,
   `/dev/net/tun`, see [`sandboxes.md`](sandboxes.md). Root is not needed.
 - Not needed: Go, Node (only to build).
+
+## Retries and the 503 signal
+
+The control plane's egress repeats a request up to 3 attempts, with a growing
+backoff, when the upstream did not process it (a refused stream, GOAWAY, a
+lost or reset connection), when it answers 502, 503 or 504 to a GET or HEAD
+(or to a request the proxy's plugin declares repeatable, such as a git fetch)
+and when it answers 429 or a rate limit the plugin recognises, after its
+`Retry-After` (the total wait of one request is at most 30 s). A request body
+above 1 MiB is kept in a temporary file until the response is closed.
+
+For the git host proxies the final transient failure reaches git as `503`
+with `Retry-After`, so the edge knows it may try again; an upstream 5xx on a
+request that cannot be repeated (a push) is `502`. Other proxies (model
+providers, registries) pass the upstream's final 429 or 5xx through unchanged.
