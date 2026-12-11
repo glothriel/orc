@@ -85,7 +85,7 @@ const run = (id: string, subject: string, status: string, attention: Attention, 
 
 const fixtures: Fixture[] = [
   {
-    run: run('wr-working', 'glothriel/orc#101', 'running', { state: 'working', reason: 'agent develop#1 is running', node: 'develop', since: ago(6) }, {
+    run: run('wr-working', 'glothriel/orc#101', 'running', { state: 'working', reason: 'agent develop#2 is running', node: 'develop', since: ago(6) }, {
       subject_link: { label: 'glothriel/orc#101', url: 'https://github.com/glothriel/orc/issues/101', system: 'github', kind: 'issue' },
       links: [{ label: 'glothriel/orc#101', url: 'https://github.com/glothriel/orc/issues/101', system: 'github', kind: 'issue' }],
     }),
@@ -93,7 +93,9 @@ const fixtures: Fixture[] = [
     node_runs: [
       nr('plan', 1, 'done', 60, { port: 'next', job_id: 'job-plan', edge: 'edge-1' }),
       nr('tasks', 1, 'done', 50, { port: 'next' }),
-      nr('develop', 1, 'running', 6, { job_id: 'job-develop', edge: 'edge-1', effects: [{ kind: 'commit', label: 'T1: add the list' }, { kind: 'issue', label: 'Comment added to jira:ORC-12' }] }),
+      nr('develop', 1, 'done', 30, { port: 'next', job_id: 'job-develop-1', edge: 'edge-1', output: { chat_session_id: 'sess-d1' } }),
+      nr('check', 1, 'done', 20, { port: 'fail', job_id: 'job-check' }),
+      nr('develop', 2, 'running', 6, { job_id: 'job-develop', edge: 'edge-1', output: { chat_session_id: 'sess-d2' }, effects: [{ kind: 'commit', label: 'T1: add the list' }, { kind: 'issue', label: 'Comment added to jira:ORC-12' }] }),
     ],
     maps: [
       {
@@ -248,72 +250,52 @@ export function runExists(id: string): boolean {
   return !!byId(id)
 }
 
+const turn = (n: number, text: string, reply: string, number?: number, min = 20) => ({
+  job_id: `job-chat-${n}`, text, status: 'done', reply, at: ago(min), finished_at: ago(min - 1), number,
+})
+const base = { edge: 'edge-1', created_by: 'alice', repos: ['glothriel/orc'], edge_connected: true, accepts_feedback: true, workflow_run_running: true, status: 'idle' }
+
+// one chat per node: chat-1 stands behind a newer node run (develop#2), chat-2
+// answers in a child workflow run, chat-3 stands on the newest node run
 export const chats: ChatDetail[] = [
   {
-    id: 'chat-1',
-    workflow_run_id: 'wr-working',
-    node: 'develop',
-    number: 1,
-    edge: 'edge-1',
-    created_by: 'alice',
-    created_at: ago(20),
-    updated_at: ago(10),
-    turns: 2,
-    status: 'idle',
-    title: 'Why is the list sorted by date?',
-    repos: ['glothriel/orc'],
-    edge_connected: true,
-    accepts_feedback: true,
-    workflow_run_running: true,
+    ...base, id: 'chat-1', workflow_run_id: 'wr-working', node: 'develop', number: 1, created_at: ago(40), updated_at: ago(10), turns: 2,
+    title: 'Why is the list sorted by date?', moves_to: 2,
     items: [
-      { job_id: 'job-chat-1', text: 'Why is the list sorted by date?', status: 'done', reply: 'Newest change first, so a workflow run that needs you stays on top.', at: ago(20), finished_at: ago(19) },
-      { job_id: 'job-chat-2', text: 'Send that to the workflow.', status: 'done', reply: 'Sent.', at: ago(11), finished_at: ago(10) },
+      turn(1, 'Why is the list sorted by date?', 'Newest change first, so a workflow run that needs you stays on top.', 1, 40),
+      turn(2, 'Send that to the workflow.', 'Sent.', 1, 11),
     ],
   },
   {
-    id: 'chat-2',
-    workflow_run_id: 'wr-working.T1.a',
-    node: 'develop',
-    number: 1,
-    edge: 'edge-1',
-    created_by: 'bob',
-    created_at: ago(8),
-    updated_at: ago(1),
-    turns: 1,
-    status: 'answering',
-    title: 'What does the table show?',
-    repos: ['glothriel/orc'],
-    edge_connected: true,
-    accepts_feedback: false,
-    workflow_run_running: true,
-    items: [{ job_id: 'job-chat-3', text: 'What does the table show?', status: 'running', at: ago(1) }],
+    ...base, id: 'chat-2', workflow_run_id: 'wr-working.T1.a', node: 'develop', number: 1, created_by: 'bob', created_at: ago(8), updated_at: ago(1), turns: 1,
+    status: 'answering', title: 'What does the table show?', accepts_feedback: false,
+    items: [{ job_id: 'job-chat-3', text: 'What does the table show?', status: 'running', at: ago(1), number: 1 }],
+  },
+  {
+    ...base, id: 'chat-3', workflow_run_id: 'wr-working.T1', node: 'plan', number: 1, created_at: ago(25), updated_at: ago(15), turns: 3,
+    title: 'Is T2 blocked by T1?',
+    items: [
+      turn(4, 'Is T2 blocked by T1?', 'Yes, T2 needs the list component from T1.', 1, 25),
+      turn(5, 'Could they go in parallel?', 'Only if T2 mocks the list. I would not.', 1, 20),
+      { ...turn(6, 'And the tests?', '', 1, 15), status: 'failed', reply: undefined, error: 'agent exited: context deadline exceeded' },
+    ],
   },
 ]
 
 export const chatViews = (): ChatView[] =>
   chats.map((c) => ({
-    id: c.id,
-    workflow_run_id: c.workflow_run_id,
-    node: c.node,
-    number: c.number,
-    edge: c.edge,
-    created_by: c.created_by,
-    created_at: c.created_at,
-    updated_at: c.updated_at,
-    turns: c.turns,
-    status: c.status,
-    title: c.title,
+    id: c.id, workflow_run_id: c.workflow_run_id, node: c.node, number: c.number, edge: c.edge, created_by: c.created_by,
+    created_at: c.created_at, updated_at: c.updated_at, turns: c.turns, status: c.status, title: c.title,
   }))
 
-// node runs a chat can be started on now; the first has a chat, the second
-// starts, the third answers the canned start error (startErrorTarget)
+// the newest node run per agent node, that a message goes to; plan of the
+// workflow run has no chat yet
 export const chatTargets: ChatTarget[] = [
-  { workflow_run_id: 'wr-working', node: 'develop', number: 1, subject: 'glothriel/orc#101' },
+  { workflow_run_id: 'wr-working', node: 'plan', number: 1, subject: 'glothriel/orc#101' },
+  { workflow_run_id: 'wr-working', node: 'develop', number: 2, subject: 'glothriel/orc#101' },
   { workflow_run_id: 'wr-working.T1.a', node: 'develop', number: 1, subject: 'T1.a: the table' },
   { workflow_run_id: 'wr-working.T1', node: 'plan', number: 1, subject: 'T1: the list' },
 ]
-export const startErrorTarget = { workflow_run_id: 'wr-working.T1', node: 'plan', number: 1 }
-export const startError = 'the edge of this node run has no snapshot of its repositories'
 
 export const edgeInfos: EdgeInfo[] = [
   { id: 'edge-1', version: 'v0.9.0', repos: ['glothriel/orc'], agents: ['claude'], connected: true, active_jobs: 2, last_seen: ago(0) },
@@ -330,6 +312,12 @@ export function jobWorkspace(jobId: string): JobWorkspace | undefined {
 // the events a job stream replays when it opens
 export function jobEvents(jobId: string): JobEvent[] {
   const ev = (seq: number, kind: string, data: unknown): JobEvent => ({ seq, kind, data, at: ago(10 - seq) })
+  const item = chats.flatMap((c) => c.items).find((t) => t.job_id === jobId)
+  if (item)
+    return [
+      ev(0, 'user_message', { text: item.text }),
+      ...(item.reply ? [ev(1, 'agent_message', { content: { type: 'text', text: item.reply } })] : item.status === 'running' ? [ev(1, 'tool_call', { toolCallId: 't1', title: 'Read web/src/pages/WorkflowRuns.tsx', status: 'in_progress' })] : []),
+    ]
   if (jobId === 'job-nogrant') return [ev(0, 'user_message', { text: 'prompt' })]
   if (jobId === 'job-bare') return [ev(0, 'grant', { egress: {}, capabilities: [] }), ev(1, 'user_message', { text: 'prompt' })]
   if (jobId === 'job-check')

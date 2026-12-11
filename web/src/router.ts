@@ -7,16 +7,11 @@ export type Route =
   | { page: 'workflow runs' }
   | { page: 'workflow run'; id: string; tab: WorkflowRunTab }
   | { page: 'edges' }
-  | { page: 'chats' }
-  | { page: 'chat'; id: string }
   | { page: 'notfound' }
 
 export function parseRoute(pathname: string): Route {
   if (pathname === '/' || pathname === '') return { page: 'workflow runs' }
   if (pathname === '/edges') return { page: 'edges' }
-  if (pathname === '/chats') return { page: 'chats' }
-  const c = /^\/chats\/([^/]+)$/.exec(pathname)
-  if (c) return { page: 'chat', id: decodeURIComponent(c[1]) }
   const m = /^\/workflow-runs\/(.+?)(\/graph)?$/.exec(pathname)
   if (m) return { page: 'workflow run', id: decodeURIComponent(m[1]), tab: m[2] ? 'graph' : 'steps' }
   return { page: 'notfound' }
@@ -25,10 +20,6 @@ export function parseRoute(pathname: string): Route {
 // workflowRunPath is the page of a workflow run, on its steps unless tab is graph.
 export function workflowRunPath(id: string, tab: WorkflowRunTab = 'steps'): string {
   return '/workflow-runs/' + encodeURIComponent(id) + (tab === 'graph' ? '/graph' : '')
-}
-
-export function chatPath(id: string): string {
-  return '/chats/' + encodeURIComponent(id)
 }
 
 export function navigate(path: string) {
