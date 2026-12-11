@@ -172,3 +172,46 @@ func TestCheckEgress(t *testing.T) {
 	require.Error(t, ep.CheckEgress(cfg, "github-actions", list(`{}`)))
 	require.Error(t, ep.CheckEgress(cfg, "jira", nil))
 }
+
+func TestRetryProxy(t *testing.T) {
+	px := buildProxies(t)
+	repeatable := []struct {
+		method, target string
+		want           bool
+	}{
+		{"GET", "/org/r.git/info/refs?service=git-upload-pack", true},
+		{"POST", "/org/r.git/git-upload-pack", true},
+		{"POST", "/org/r.git/git-receive-pack", false},
+		{"GET", "/repos/org/r/actions/runs/1/jobs", false},
+		{"GET", "/other", false},
+	}
+	for _, name := range []string{"github", github.ActionsProxy} {
+		rp, ok := px[name].(cp.RetryProxy)
+		require.True(t, ok, name)
+		for _, c := range repeatable {
+			if name == github.ActionsProxy && c.want {
+				continue
+			}
+			req := httptest.NewRequest(c.method, c.target, nil)
+			require.Equal(t, c.want, rp.Repeatable(req), name+" "+c.method+" "+c.target)
+		}
+		limited := []struct {
+			status int
+			hdr    map[string]string
+			want   bool
+		}{
+			{403, map[string]string{"Retry-After": "5"}, true},
+			{429, map[string]string{"X-Ratelimit-Remaining": "0"}, true},
+			{403, map[string]string{"X-Ratelimit-Remaining": "7"}, false},
+			{403, nil, false},
+			{200, map[string]string{"Retry-After": "5"}, false},
+		}
+		for _, c := range limited {
+			resp := &http.Response{StatusCode: c.status, Header: http.Header{}}
+			for k, v := range c.hdr {
+				resp.Header.Set(k, v)
+			}
+			require.Equal(t, c.want, rp.RateLimited(resp), fmt.Sprint(name, c))
+		}
+	}
+}
