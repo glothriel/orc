@@ -285,6 +285,7 @@ type ChatView struct {
 // ChatTurnView is one turn of a chat.
 type ChatTurnView struct {
 	JobID      string     `json:"job_id"`
+	Number     int        `json:"number"`
 	Text       string     `json:"text"`
 	Status     string     `json:"status"`
 	Reply      string     `json:"reply,omitempty"`
@@ -314,6 +315,9 @@ type ChatDetail struct {
 	// WorkflowRunRunning: chats are only on running workflow runs; an ended
 	// one's chats are history.
 	WorkflowRunRunning bool `json:"workflow_run_running"`
+	// MovesTo is the node run the next message moves the chat to: 0 unless
+	// the workflow run is running and a newer node run left a snapshot session.
+	MovesTo int `json:"moves_to"`
 }
 
 func chatSummary(c core.Chat) ChatView {
@@ -337,7 +341,7 @@ func chatSummary(c core.Chat) ChatView {
 func chatDetail(c core.Chat, connected, accepts bool) ChatDetail {
 	d := ChatDetail{ChatView: chatSummary(c), Repos: c.Workspace.RepoNames(), Items: []ChatTurnView{}, EdgeConnected: connected, AcceptsFeedback: accepts}
 	for _, t := range c.Turns {
-		tv := ChatTurnView{JobID: t.JobID, Text: t.Text, Status: string(t.Status), Reply: t.Reply, Error: t.Error, At: t.At}
+		tv := ChatTurnView{JobID: t.JobID, Number: t.Number, Text: t.Text, Status: string(t.Status), Reply: t.Reply, Error: t.Error, At: t.At}
 		if tv.Status == "" {
 			tv.Status = "running"
 		}
