@@ -57,7 +57,18 @@ type ChatParams struct {
 	ForkFrom      string         `json:"fork_from,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`
 	Text          string         `json:"text"`
+	Number        int            `json:"number"`
+	History       []ChatTurn     `json:"history,omitempty"`
 	Repos         []core.RepoRef `json:"repos"`
+}
+
+// ChatTurn is an earlier message of the chat and the agent's reply, from the
+// node run Number; At is an RFC 3339 time.
+type ChatTurn struct {
+	Number int    `json:"number"`
+	Text   string `json:"text"`
+	Reply  string `json:"reply"`
+	At     string `json:"at"`
 }
 
 // Handle runs the turn; the output carries the chat's session_id and the
@@ -71,7 +82,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	failed := func(err error) (core.JobResult, error) {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error()}, nil
 	}
-	ws, err := c.snaps.ChatSnapshot(ctx, job.SandboxOwner(), p.WorkflowRunID, p.ChatID, core.WorkspaceRef{Repos: p.Repos})
+	ws, err := c.snaps.ChatSnapshot(ctx, job.SandboxOwner(), p.WorkflowRunID, fmt.Sprintf("%s-%d", p.ChatID, p.Number), core.WorkspaceRef{Repos: p.Repos})
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
@@ -94,7 +105,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		spec.SessionID = p.SessionID
 	} else {
 		spec.ForkFrom = p.ForkFrom
-		prompt = chatPreamble(ws) + "\n\n" + p.Text
+		prompt = chatPreamble(ws, p.History, p.Number) + "\n\n" + p.Text
 	}
 	session, err := c.agent.Open(ctx, spec)
 	if err != nil {
@@ -110,8 +121,10 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 
 // chatPreamble tells the agent where it is: a side chat on its earlier
 // work, in a read-only snapshot, with send_to_workflow for agreed
-// feedback.
-func chatPreamble(ws core.WorkspaceDir) string {
+// feedback. With history, it lists the earlier messages of the chat, which
+// the forked session does not know; number is the node run the snapshot
+// stands on.
+func chatPreamble(ws core.WorkspaceDir, history []ChatTurn, number int) string {
 	var b strings.Builder
 	b.WriteString("This is a side chat with a human about the work you did above. The workflow goes on without you: " +
 		"nothing you change here is committed or pushed.\n")
@@ -124,6 +137,13 @@ func chatPreamble(ws core.WorkspaceDir) string {
 		fmt.Fprintf(&b, " %s (%s)", r.Repo, at)
 	}
 	b.WriteString(".\n")
+	if len(history) > 0 {
+		fmt.Fprintf(&b, "You and the human have talked in this side chat before, when the work was at earlier node runs; the snapshot is now at node run #%d. The earlier messages:\n", number)
+		for _, h := range history {
+			fmt.Fprintf(&b, "\n[node run #%d, %s]\nThe human wrote: %s\nYou answered: %s\n", h.Number, h.At, h.Text, h.Reply)
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("Answer the human's questions. If they want the workflow to take something into account " +
 		"(for example a remark for the next round), agree on the exact text, get their explicit OK, and only then " +
 		"call the tool " + core.SendToWorkflowTool + ".\n\nThe human writes:")

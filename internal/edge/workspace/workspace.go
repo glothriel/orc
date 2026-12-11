@@ -178,7 +178,8 @@ func (w *inst) linkView(ctx context.Context, dir string, repos []core.RepoDir) (
 }
 
 // ChatSnapshot prepares the read-only working directory of a side chat at
-// <workflow run>/chats/<chat>/<org__repo>: a detached checkout per repository
+// <workflow run>/chats/<key>/<org__repo>, where the key is "<chat id>-<node
+// run number>" (a moved chat gets a new snapshot): a detached checkout per repository
 // of the workflow run's branch as the run left it (the base for a repository
 // without a branch). Chats are only on running workflow runs, whose branches
 // are on this edge. It takes no lock of the workflow run's worktrees, and is
