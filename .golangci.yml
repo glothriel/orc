@@ -63,11 +63,20 @@ linters:
           allow:
             - $gostd
             - orc/internal/core
+            - orc/internal/retry
           deny:
             - pkg: orc/internal/core/mocks
               desc: mocks are for tests only
             - pkg: orc/internal/core/contracttest
               desc: contract batteries are for tests only
+        retry:
+          list-mode: strict
+          files:
+            - "**/internal/retry/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - orc/internal/core
         dsl:
           list-mode: strict
           files:
