@@ -105,3 +105,12 @@ test('a job workspace: repos, none and an unknown job', () => {
   assert.equal((get('/api/jobs/job-missing/workspace') as { status: number }).status, 404)
   assert.equal(jobEvents('job-nogrant').some((e) => e.kind === 'grant'), false)
 })
+
+test('GET /api/ui per scenario', () => {
+  const ui = (s: string | null) => (get('/api/ui', '', parseScenarios(s)) as { status: number; body: { title: string; icon: string } })
+  assert.deepEqual(ui(null), { status: 200, body: { title: 'orc', icon: '' } })
+  assert.deepEqual(ui('title').body, { title: 'Acme Automation', icon: '' })
+  assert.ok(ui('branded').body.icon.startsWith('data:image/svg+xml,'))
+  assert.deepEqual(ui('badicon').body, { title: 'Acme Automation', icon: '/api/ui/icon' })
+  assert.deepEqual(get('/api/ui/icon'), { status: 501, body: { error: 'not mocked: GET /api/ui/icon' } })
+})
