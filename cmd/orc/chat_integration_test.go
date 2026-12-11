@@ -75,24 +75,23 @@ func TestSideChat(t *testing.T) {
 	plan := f.lastRun(id, "plan")
 	require.Equal(t, "fake-2", plan.Output["chat_session_id"], "the run left a snapshot of its session")
 
-	_, err = s.chats.Open(f.ctx, id, "review", 1, "admin")
+	_, _, err = s.chats.Send(f.ctx, id, "review", "hi", "admin")
 	require.ErrorIs(t, err, core.ErrInvalidInput, "a wait run has no session")
-	_, err = s.chats.Open(f.ctx, id, "plan", 9, "admin")
+	_, _, err = s.chats.Send(f.ctx, id, "nope", "hi", "admin")
 	require.ErrorIs(t, err, core.ErrNotFound)
-	chat, err := s.chats.Open(f.ctx, id, "plan", 1, "admin")
-	require.NoError(t, err)
-	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/chat", ReadOnly: true}}, chat.Workspace.Repos)
 	// The node run of the wait exists before the wait is registered.
 	require.Eventually(t, func() bool {
-		accepts, err := s.chats.AcceptsFeedback(f.ctx, chat)
+		accepts, err := s.chats.AcceptsFeedback(f.ctx, core.Chat{WorkflowRunID: id, Node: "plan"})
 		require.NoError(t, err)
 		return accepts
 	}, time.Minute, 50*time.Millisecond, "the wait never accepted feedback")
 
+	var chat core.Chat
 	turn := func(text string) core.ChatTurn {
 		t.Helper()
-		jobID, err := s.chats.Send(f.ctx, chat.ID, text)
+		sent, jobID, err := s.chats.Send(f.ctx, id, "plan", text, "admin")
 		require.NoError(t, err)
+		chat = sent
 		var c core.Chat
 		require.Eventually(t, func() bool {
 			c, err = s.chats.Get(f.ctx, chat.ID)
@@ -105,6 +104,7 @@ func TestSideChat(t *testing.T) {
 		return last
 	}
 	first := turn("Why SQLite?")
+	require.Equal(t, []core.RepoRef{{Repo: "org/api", Branch: "bot/chat", ReadOnly: true}}, chat.Workspace.Repos)
 	require.Contains(t, first.Reply, "history: Plan the feature", "the chat remembers the planner's run")
 	require.Contains(t, first.Reply, "Because of the single writer.")
 	events := jobEventKinds(t, f, first.JobID)
@@ -137,15 +137,13 @@ func TestSideChat(t *testing.T) {
 	}
 
 	// after the end the chat is history: readable, no new messages
-	_, err = s.chats.Send(f.ctx, chat.ID, "OK, send it")
-	require.ErrorIs(t, err, cp.ErrWorkflowRunEnded)
-	_, err = s.chats.Open(f.ctx, id, "plan", 1, "admin")
+	_, _, err = s.chats.Send(f.ctx, id, "plan", "OK, send it", "admin")
 	require.ErrorIs(t, err, cp.ErrWorkflowRunEnded)
 	list, err := s.chats.List(f.ctx, id)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	require.Len(t, list[0].Turns, 2)
-	_, err = s.chats.Send(f.ctx, "nope", "hi")
+	_, _, err = s.chats.Send(f.ctx, "nope", "plan", "hi", "admin")
 	require.ErrorIs(t, err, core.ErrNotFound)
 }
 

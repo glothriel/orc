@@ -32,9 +32,11 @@ type chatSnaps struct {
 	ws  core.WorkspaceDir
 	err error
 	got core.WorkspaceRef
+	key string
 }
 
-func (c *chatSnaps) ChatSnapshot(_ context.Context, _, _, _ string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
+func (c *chatSnaps) ChatSnapshot(_ context.Context, _, _, key string, ref core.WorkspaceRef) (core.WorkspaceDir, error) {
+	c.key = key
 	c.got = ref
 	return c.ws, c.err
 }
@@ -120,6 +122,38 @@ func TestChatHandler(t *testing.T) {
 			ChatID: "c", Agent: "claude", ForkFrom: "snap-1", SessionID: "chat-session", Text: "And now?", Repos: repos}), core.WorkspaceDir{}, &recordingSink{})
 		require.NoError(t, err)
 		require.Equal(t, core.JobOK, res.Status)
+	})
+
+	t.Run("history and snapshot key", func(t *testing.T) {
+		for _, withSession := range []bool{false, true} {
+			ctrl := gomock.NewController(t)
+			agent, session := mocks.NewMockAgents(ctrl), mocks.NewMockAgentSession(ctrl)
+			sbs := newFakeSandboxes()
+			snaps := &chatSnaps{ws: ws}
+			agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(session, nil)
+			session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, text string, _ core.ProgressSink) error {
+				if withSession {
+					require.Equal(t, "Now?", text)
+				} else {
+					require.Contains(t, text, "[node run #1, 2026-12-11T10:00:00Z]")
+					require.Contains(t, text, "The human wrote: Why?")
+					require.Contains(t, text, "You answered: Because.")
+					require.Contains(t, text, "node run #2")
+					require.Contains(t, text, "Now?")
+				}
+				return nil
+			})
+			session.EXPECT().ID().Return("s")
+			session.EXPECT().Close().Return(nil)
+			p := handlers.ChatParams{ChatID: "c", Agent: "claude", ForkFrom: "snap", Number: 2, Text: "Now?", Repos: repos,
+				History: []handlers.ChatTurn{{Number: 1, Text: "Why?", Reply: "Because.", At: "2026-12-11T10:00:00Z"}}}
+			if withSession {
+				p.SessionID = "chat-session"
+			}
+			_, err := handlers.NewChat(agent, sbs, &chatTools{}, snaps, &feedback{}, handlers.Base{GitProxy: "git"}, nil).Handle(ctx, chatJob(p), core.WorkspaceDir{}, &recordingSink{})
+			require.NoError(t, err)
+			require.Equal(t, "c-2", snaps.key)
+		}
 	})
 
 	t.Run("failures", func(t *testing.T) {
