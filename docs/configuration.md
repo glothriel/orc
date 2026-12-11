@@ -53,6 +53,8 @@ dbos: { poll_interval: 1s }
 | `data_dir` | `data` | SQLite database and DBOS state. |
 | `workflows_dir` | required | Workflows, `lib/` and central manifests. Usually a checkout of the config repository. |
 | `manifests_dir` | `manifests` | Central [manifests](manifest.md), relative to `workflows_dir`, no `..`. |
+| `ui.title` | `orc` | Title of the web UI, instead of "orc". Trimmed and cut to 64 characters (with a warning). |
+| `ui.icon` | none | SVG or PNG file (up to 256 KB) shown beside the title and as the favicon, relative to the config file, `~/` allowed. A missing, unreadable, too large or other file logs a warning and the UI keeps its default icon. |
 | `auth.username` | none | HTTP Basic user for the API and UI. |
 | `auth.password` | required unless `auth.proxy` is set | Ref to the password, resolved on each login. Without it, Basic is off. |
 | `auth.proxy` | none | Trust an authenticating proxy: `email_header` (e.g. `X-Forwarded-Email`), `groups_header`, `emails`, `groups`. A request carrying the email header is allowed when its email or a group is listed; both lists empty allows any email. orc trusts these headers, so run it only behind the proxy and pass `/hooks/` through unauthenticated (webhooks carry their own secrets). |
