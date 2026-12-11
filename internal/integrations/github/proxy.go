@@ -96,7 +96,27 @@ type gitProxyImpl struct {
 	base  *url.URL
 }
 
-var _ cp.Proxy = (*gitProxyImpl)(nil)
+var _ cp.RetryProxy = (*gitProxyImpl)(nil)
+
+// Repeatable reports whether a request may be sent again after a 502, 503 or
+// 504: the reads of a fetch may, a push (git-receive-pack) and anything that
+// is not a git smart HTTP path may not.
+func (p *gitProxyImpl) Repeatable(req *http.Request) bool {
+	m := gitPathRE.FindStringSubmatch(req.URL.Path)
+	return m != nil && (m[3] == "info/refs" || m[3] == "git-upload-pack")
+}
+
+// RateLimited reports whether the response is a GitHub rate limit.
+func (p *gitProxyImpl) RateLimited(resp *http.Response) bool { return githubRateLimited(resp) }
+
+// githubRateLimited: a 403 or 429 that carries Retry-After or an exhausted
+// X-Ratelimit-Remaining. A plain 403 is a refusal, not a rate limit.
+func githubRateLimited(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	return resp.Header.Get("Retry-After") != "" || strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining")) == "0"
+}
 
 func (p *gitProxyImpl) repoAllowed(repo string) bool {
 	return core.MatchAnyRepo(p.repos, repo)
@@ -182,7 +202,14 @@ type actionsProxyImpl struct {
 	base  *url.URL
 }
 
-var _ cp.Proxy = (*actionsProxyImpl)(nil)
+var _ cp.RetryProxy = (*actionsProxyImpl)(nil)
+
+// Repeatable is false: the Actions API has no git paths, and its GETs are
+// repeated anyway.
+func (p *actionsProxyImpl) Repeatable(*http.Request) bool { return false }
+
+// RateLimited reports whether the response is a GitHub rate limit.
+func (p *actionsProxyImpl) RateLimited(resp *http.Response) bool { return githubRateLimited(resp) }
 
 // Prepare allows GET of a run's jobs and a job's logs for the repository of
 // the settings, if it is inside the plugin's repos.
