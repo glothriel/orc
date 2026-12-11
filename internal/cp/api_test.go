@@ -1019,3 +1019,34 @@ func TestAPIJobWorkspace(t *testing.T) {
 
 	require.Equal(t, http.StatusNotFound, f.get(t, "/api/jobs/"+url.PathEscape("nope/1")+"/workspace", nil))
 }
+
+func TestUIConfigEndpoints(t *testing.T) {
+	cfg := cp.APIConfig{Username: "admin", Password: "pw"}
+	get := func(api *cp.API, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.SetBasicAuth("admin", "pw")
+		rr := httptest.NewRecorder()
+		api.ServeHTTP(rr, req)
+		return rr
+	}
+
+	def := cp.NewAPI(cp.APIDeps{}, cfg)
+	rr := get(def, "/api/ui")
+	require.Equal(t, 200, rr.Code)
+	require.JSONEq(t, `{"title":"orc","icon":""}`, rr.Body.String())
+	require.Equal(t, 404, get(def, "/api/ui/icon").Code)
+
+	set := cp.NewAPI(cp.APIDeps{UIConfig: cp.UIConfig{Title: "Acme", Icon: []byte("<svg/>"), IconType: "image/svg+xml"}}, cfg)
+	rr = get(set, "/api/ui")
+	require.JSONEq(t, `{"title":"Acme","icon":"/api/ui/icon"}`, rr.Body.String())
+	rr = get(set, "/api/ui/icon")
+	require.Equal(t, 200, rr.Code)
+	require.Equal(t, "image/svg+xml", rr.Header().Get("Content-Type"))
+	require.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
+	require.NotEmpty(t, rr.Header().Get("Content-Security-Policy"))
+	require.Equal(t, "<svg/>", rr.Body.String())
+
+	noAuth := httptest.NewRecorder()
+	set.ServeHTTP(noAuth, httptest.NewRequest(http.MethodGet, "/api/ui", nil))
+	require.Equal(t, 401, noAuth.Code)
+}

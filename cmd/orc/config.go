@@ -43,7 +43,14 @@ type cpConfig struct {
 	Proxies map[string]proxyConfig `yaml:"proxies"`
 	// Plugins are the configs of the bundled plugins, by plugin name.
 	Plugins map[string]any `yaml:"plugins"`
-	DBOS    struct {
+	// UI is the whitelabel of the web UI.
+	UI struct {
+		// Title replaces "orc" in the UI (trimmed, at most 64 characters).
+		Title string `yaml:"title"`
+		// Icon is the path of an SVG or PNG file, relative to the config file.
+		Icon string `yaml:"icon"`
+	} `yaml:"ui"`
+	DBOS struct {
 		// PollInterval is a Go duration (default durabledbos.DefaultPollInterval):
 		// how often DBOS checks for messages written by another process.
 		PollInterval string `yaml:"poll_interval"`
@@ -150,6 +157,9 @@ func loadCPConfig(path string) (cpConfig, error) {
 	}
 	c.DataDir = resolvePath(path, c.DataDir)
 	c.WorkflowsDir = resolvePath(path, c.WorkflowsDir)
+	if c.UI.Icon != "" {
+		c.UI.Icon = resolvePath(path, c.UI.Icon)
+	}
 	if err := checkPlugins(newPluginRegistry(), c.Plugins); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
