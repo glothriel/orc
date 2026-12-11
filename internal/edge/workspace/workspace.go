@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"orc/internal/core"
+	"orc/internal/retry"
 )
 
 // ManifestFile is the path of the repository manifest. It is optional: a
@@ -525,7 +526,7 @@ func (w *inst) git(ctx context.Context, dir string, args ...string) (string, err
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
 	}
-	res, err := w.exec.Run(ctx, core.ExecSpec{Command: "git", Args: args})
+	res, err := retry.RunGit(ctx, w.exec, core.ExecSpec{Command: "git", Args: args})
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}

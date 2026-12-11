@@ -354,3 +354,48 @@ func TestAcquireGrantsTheGitProxyForItsRepositories(t *testing.T) {
 		require.Equal(t, core.SandboxAccess{Egress: map[string]map[string]any{"mirror": {}}, Repos: []string{"org/repo"}}, a)
 	}
 }
+
+// flakyExec fails the first network git call with stderr, then delegates.
+type flakyExec struct {
+	core.Exec
+	stderr  string
+	mu      sync.Mutex
+	network int
+}
+
+func (f *flakyExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, error) {
+	for _, a := range spec.Args {
+		if a == "clone" || a == "fetch" {
+			f.mu.Lock()
+			f.network++
+			n := f.network
+			f.mu.Unlock()
+			if n == 1 {
+				return core.ExecResult{ExitCode: 128, Stderr: f.stderr}, nil
+			}
+			break
+		}
+	}
+	return f.Exec.Run(ctx, spec)
+}
+
+func TestAcquireRepeatsTransientNetworkFailure(t *testing.T) {
+	root := t.TempDir()
+	remote(t, root)
+	fx := &flakyExec{Exec: hostExec{dir: root}, stderr: "fatal: unable to access 'x': The requested URL returned error: 503"}
+	g := workspace.New(sandboxes{exec: fx}, "file://"+root+"/remotes/{repo}", "git", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
+	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	require.NoError(t, err)
+	defer release()
+	require.GreaterOrEqual(t, fx.network, 2)
+}
+
+func TestAcquireFailsAtOnceOnPermanentFailure(t *testing.T) {
+	root := t.TempDir()
+	remote(t, root)
+	fx := &flakyExec{Exec: hostExec{dir: root}, stderr: "fatal: Authentication failed for 'x'"}
+	g := workspace.New(sandboxes{exec: fx}, "file://"+root+"/remotes/{repo}", "git", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
+	_, _, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	require.Error(t, err)
+	require.Equal(t, 1, fx.network)
+}
