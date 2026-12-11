@@ -10,10 +10,10 @@ import { LinkIcon, Status } from '../components'
 import { nodeRunInfo, type NodeState } from '../graph/nodeRuns'
 import type { Selection } from '../selection'
 import { useWorkflowRun } from '../useWorkflowRun'
-import { useOpenChat } from '../useChats'
 import { duration, useNow } from '../time'
+import type { OpenChat } from '../useChats'
 
-type Props = { detail: WorkflowRunDetail; selected: Selection | null; onSelect: (s: Selection) => void; depth: number; opening: ReturnType<typeof useOpenChat> }
+type Props = { detail: WorkflowRunDetail; selected: Selection | null; onSelect: (s: Selection) => void; depth: number; openChat: OpenChat }
 
 const stateLabel: Record<NodeState, string> = { working: 'working', waiting: 'waiting', blocked: 'blocked', failnow: 'failed', ok: 'done', none: 'not run' }
 const stateClass: Record<NodeState, string> = { working: 'working', waiting: 'waiting', blocked: 'blocked', failnow: 'failed', ok: 'done', none: 'none' }
@@ -25,18 +25,18 @@ function stepOrder(d: WorkflowRunDetail): DefNode[] {
   return [...ran, ...d.workflow.nodes.filter((n) => !first(n.id))]
 }
 
-export function Steps({ detail, selected, onSelect, depth, opening }: Props) {
+export function Steps({ detail, selected, onSelect, depth, openChat }: Props) {
   const info = nodeRunInfo(detail)
   return (
     <div className={'steps' + (depth ? ' nested' : '')}>
       {stepOrder(detail).map((n) => (
-        <StepRow key={n.id} detail={detail} node={n} state={info.nodes.get(n.id)?.state ?? 'none'} selected={selected} onSelect={onSelect} depth={depth} opening={opening} />
+        <StepRow key={n.id} detail={detail} node={n} state={info.nodes.get(n.id)?.state ?? 'none'} selected={selected} onSelect={onSelect} depth={depth} openChat={openChat} />
       ))}
     </div>
   )
 }
 
-function StepRow({ detail, node, state, selected, onSelect, depth, opening }: Props & { node: DefNode; state: NodeState }) {
+function StepRow({ detail, node, state, selected, onSelect, depth, openChat }: Props & { node: DefNode; state: NodeState }) {
   const now = useNow()
   const runs = detail.node_runs.filter((r) => r.node === node.id).sort((a, b) => a.number - b.number)
   const last = runs[runs.length - 1]
@@ -106,7 +106,7 @@ function StepRow({ detail, node, state, selected, onSelect, depth, opening }: Pr
               title="a side chat with this agent"
               onClick={(e) => {
                 e.stopPropagation()
-                opening.open(runId, node.id, last.number)
+                openChat(runId, node.id)
               }}
             >
               💬 Chat
@@ -114,7 +114,7 @@ function StepRow({ detail, node, state, selected, onSelect, depth, opening }: Pr
           )}
         </span>
       </div>
-      {map && expanded && map.items.map((it) => <MapItemRow key={it.key} item={it} depth={depth + 1} selected={selected} onSelect={onSelect} opening={opening} />)}
+      {map && expanded && map.items.map((it) => <MapItemRow key={it.key} item={it} depth={depth + 1} selected={selected} onSelect={onSelect} openChat={openChat} />)}
     </>
   )
 }
@@ -140,7 +140,7 @@ function useFlash(v: string): boolean {
   return on
 }
 
-function MapItemRow({ item, depth, selected, onSelect, opening }: { item: MapItem; depth: number; selected: Selection | null; onSelect: (s: Selection) => void; opening: ReturnType<typeof useOpenChat> }) {
+function MapItemRow({ item, depth, selected, onSelect, openChat }: { item: MapItem; depth: number; selected: Selection | null; onSelect: (s: Selection) => void; openChat: OpenChat }) {
   const st = itemState(item)
   const [open, setOpen] = useState<boolean | null>(null)
   const expanded = open ?? (st !== 'done')
@@ -175,14 +175,14 @@ function MapItemRow({ item, depth, selected, onSelect, opening }: { item: MapIte
         </span>
         <span className="step-actions" />
       </div>
-      {item.child_id && expanded && <ChildSteps id={item.child_id} depth={depth} selected={selected} onSelect={onSelect} opening={opening} />}
+      {item.child_id && expanded && <ChildSteps id={item.child_id} depth={depth} selected={selected} onSelect={onSelect} openChat={openChat} />}
     </>
   )
 }
 
 // ChildSteps loads a child workflow run, live, only while it is expanded.
-function ChildSteps({ id, depth, selected, onSelect, opening }: { id: string; depth: number; selected: Selection | null; onSelect: (s: Selection) => void; opening: ReturnType<typeof useOpenChat> }) {
+function ChildSteps({ id, depth, selected, onSelect, openChat }: { id: string; depth: number; selected: Selection | null; onSelect: (s: Selection) => void; openChat: OpenChat }) {
   const { detail, error } = useWorkflowRun(id)
   if (!detail) return <div className="step loading" style={{ '--ind': (depth + 1) * 22 + 'px' } as React.CSSProperties}>{error || 'Loading…'}</div>
-  return <Steps detail={detail} selected={selected} onSelect={onSelect} depth={depth + 1} opening={opening} />
+  return <Steps detail={detail} selected={selected} onSelect={onSelect} depth={depth + 1} openChat={openChat} />
 }
