@@ -131,6 +131,19 @@ pre {
   font-weight: 700;
   font-size: 16px;
   color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav .brand-icon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.nav .brand-icon.pixelated {
+  image-rendering: pixelated;
 }
 
 .page {

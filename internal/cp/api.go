@@ -163,7 +163,10 @@ type APIDeps struct {
 	Eval  core.Evaluator
 	Edges EdgeLister
 	// UI is the plugin UI metadata served on /api/plugins/ui.
-	UI          []core.UIEntry
+	UI []core.UIEntry
+	// UIConfig is the whitelabel of the web UI (title and icon); the zero
+	// value is the default.
+	UIConfig    UIConfig
 	Broadcaster Broadcaster
 	// Chats serves the side chats; nil: no chat endpoints.
 	Chats  *ChatService
@@ -203,6 +206,8 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	a.mux.HandleFunc("GET /api/jobs/{id}/stream", a.streamJob)
 	a.mux.HandleFunc("GET /api/edges", a.listEdges)
 	a.mux.HandleFunc("GET /api/plugins/ui", a.pluginUI)
+	a.mux.HandleFunc("GET /api/ui", a.uiConfig)
+	a.mux.HandleFunc("GET /api/ui/icon", a.uiIcon)
 	if d.Chats != nil {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.sendChat)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chats", a.listChats)
@@ -730,6 +735,49 @@ func (a *API) pluginUI(w http.ResponseWriter, _ *http.Request) {
 		return links[i].Kind < links[j].Kind
 	})
 	writeJSON(w, http.StatusOK, PluginUIView{Version: core.UIVersion, Links: links})
+}
+
+// UIConfig is the whitelabel of the web UI from orc.yaml (title and icon),
+// not the plugin UI metadata of APIDeps.UI.
+type UIConfig struct {
+	// Title is shown instead of "orc"; empty means "orc".
+	Title string
+	// Icon is the validated icon file; empty: no icon.
+	Icon []byte
+	// IconType is the content type of Icon.
+	IconType string
+}
+
+// UIConfigView is the response of GET /api/ui.
+type UIConfigView struct {
+	Title string `json:"title"`
+	// Icon is the URL of the icon, empty without a valid one.
+	Icon string `json:"icon"`
+}
+
+func (a *API) uiConfig(w http.ResponseWriter, _ *http.Request) {
+	v := UIConfigView{Title: a.d.UIConfig.Title}
+	if v.Title == "" {
+		v.Title = "orc"
+	}
+	if len(a.d.UIConfig.Icon) > 0 {
+		v.Icon = "/api/ui/icon"
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (a *API) uiIcon(w http.ResponseWriter, _ *http.Request) {
+	c := a.d.UIConfig
+	if len(c.Icon) == 0 {
+		writeError(w, http.StatusNotFound, "no icon configured")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", c.IconType)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	h.Set("Cache-Control", "no-cache")
+	_, _ = w.Write(c.Icon)
 }
 
 func (a *API) internal(w http.ResponseWriter, what string, err error) {

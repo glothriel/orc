@@ -11,14 +11,18 @@ import {
 } from './data.ts'
 
 export type Reply = { status: number; body: unknown }
-export type Scenario = 'loading' | 'empty' | 'error' | 'nochats' | 'nometa' | 'shrink' | 'offline' | 'ended' | 'chaterror'
+export type Scenario = 'loading' | 'empty' | 'error' | 'nochats' | 'nometa' | 'shrink' | 'offline' | 'ended' | 'chaterror' | 'title' | 'branded' | 'badicon'
 
-const known: Scenario[] = ['loading', 'empty', 'error', 'nochats', 'nometa', 'shrink', 'offline', 'ended', 'chaterror']
+const known: Scenario[] = ['loading', 'empty', 'error', 'nochats', 'nometa', 'shrink', 'offline', 'ended', 'chaterror', 'title', 'branded', 'badicon']
 
 // parseScenarios reads the comma separated value of ?scenario=; unknown names are ignored.
 export function parseScenarios(value: string | null): Set<Scenario> {
   return new Set((value ?? '').split(',').map((s) => s.trim()).filter((s): s is Scenario => known.includes(s as Scenario)))
 }
+
+const brandedIcon =
+  'data:image/svg+xml,' +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#2563eb"/><path d="M6 17l6-10 6 10z" fill="#fff"/></svg>')
 
 const ok = (body: unknown): Reply => ({ status: 200, body })
 const fail = (status: number, error: string): Reply => ({ status, body: { error } })
@@ -38,6 +42,12 @@ export function route(method: string, path: string, search: string, scenarios: S
   const key = `${method} ${shape(seg)}`
 
   switch (key) {
+    case 'GET ui':
+      // the mock only replaces fetch, so a served icon cannot load: branded uses a data URI, badicon the unmocked path
+      if (scenarios.has('branded')) return ok({ title: 'Acme Automation', icon: brandedIcon })
+      if (scenarios.has('badicon')) return ok({ title: 'Acme Automation', icon: '/api/ui/icon' })
+      if (scenarios.has('title')) return ok({ title: 'Acme Automation', icon: '' })
+      return ok({ title: 'orc', icon: '' })
     case 'GET workflow-runs':
       if (scenarios.has('loading')) return 'pending'
       if (scenarios.has('error')) return fail(500, 'database is locked')

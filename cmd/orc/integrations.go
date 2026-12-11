@@ -160,7 +160,7 @@ func (s *system) httpHandler(cfg cpConfig, logger *slog.Logger) (http.Handler, e
 	}
 	mux := http.NewServeMux()
 	api := cp.NewAPI(cp.APIDeps{Starter: s.events.starter, Stopper: s.stopper, Archiver: cp.NewArchiveService(s.db.WorkflowRuns(), s.db.WorkflowRuns()), WorkflowRuns: s.db.WorkflowRuns(), Workflows: s.db.Workflows(),
-		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Subscriptions: s.db.Subscriptions(), SubjectLinkers: s.linkers, EventDescribers: s.describers, NodeTypes: s.types, UI: s.ui, Eval: s.eval, Edges: s.registry,
+		NodeRuns: s.db.NodeRuns(), Maps: s.db.Maps(), JobEvents: s.db.JobEvents(), Jobs: s.db.Jobs(), Subscriptions: s.db.Subscriptions(), SubjectLinkers: s.linkers, EventDescribers: s.describers, NodeTypes: s.types, UI: s.ui, UIConfig: loadUIConfig(cfg, logger), Eval: s.eval, Edges: s.registry,
 		Broadcaster: s.hub, Chats: s.chats, Clock: s.clock, Front: cp.NewFront(frontFS()), Logger: logger},
 		apiCfg)
 	// the API serves /api/ and the front (every other path), both behind HTTP Basic
