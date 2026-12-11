@@ -204,14 +204,12 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	a.mux.HandleFunc("GET /api/edges", a.listEdges)
 	a.mux.HandleFunc("GET /api/plugins/ui", a.pluginUI)
 	if d.Chats != nil {
-		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.openChat)
+		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.sendChat)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chats", a.listChats)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chat-targets", a.chatTargets)
-		a.mux.HandleFunc("GET /api/chats", a.listChats)
 		a.mux.HandleFunc("GET /api/chats/stream", a.streamChats)
 		a.mux.HandleFunc("GET /api/chats/{chat}", a.getChat)
 		a.mux.HandleFunc("GET /api/chats/{chat}/stream", a.streamChat)
-		a.mux.HandleFunc("POST /api/chats/{chat}/messages", a.sendChat)
 	}
 	// every other path: the front, except unknown /api/ paths (a pattern
 	// "/api/" would hide the 405 of known paths)

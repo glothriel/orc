@@ -36,12 +36,41 @@ type Chat struct {
 type ChatTurn struct {
 	JobID string
 	Text  string
+	// Number is the node run the turn was sent on (0 for turns stored before
+	// it was recorded).
+	Number int
 	// Status is "" while the turn runs.
 	Status     JobStatus
 	Reply      string
 	Error      string
 	At         time.Time
 	FinishedAt time.Time
+}
+
+// NodeChats returns the visible chats of list (most recently updated first):
+// those with a message, the first of each node.
+func NodeChats(list []Chat) []Chat {
+	seen := map[string]bool{}
+	var out []Chat
+	for _, c := range list {
+		if len(c.Turns) == 0 || seen[c.Node] {
+			continue
+		}
+		seen[c.Node] = true
+		out = append(out, c)
+	}
+	return out
+}
+
+// NodeChat returns the chat of node among list (most recently updated
+// first): the first one with a message.
+func NodeChat(list []Chat, node string) (Chat, bool) {
+	for _, c := range NodeChats(list) {
+		if c.Node == node {
+			return c, true
+		}
+	}
+	return Chat{}, false
 }
 
 // Running reports whether the last turn has not finished.
