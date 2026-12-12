@@ -65,7 +65,7 @@ flowchart TB
 | `durable/dbos`, `durable/memory` | durable execution (production / tests) |
 | `store/sqlite`, `store/memory` | workflow runs, node runs, maps, jobs, events |
 | `manifests` | central manifests read from the workflows directory |
-| `events` | pollers, webhooks, snapshot diffing, routing to triggers and waits |
+| `events` | pollers, webhooks, snapshot diffing, routing to triggers and waits, the cron scheduler |
 | `integrations/github`, `integrations/jira`, `integrations/slack` | REST clients, sources, differs, fakes |
 | `cp` | API, SSE, job dispatch to edges, broadcast to the UI, workspace release |
 | `edge` (`handlers`, `workspace`) | job execution on the edge machine |
@@ -346,7 +346,18 @@ flowchart LR
   RT -- interrupt matches --> INT[interrupt workflow run]
   RT -- trigger matches --> START[start workflow run]
   RT -- subscription matches --> WAKE[wake a wait]
+  SC[scheduler<br/>trigger.cron] -- each fire --> START
 ```
+
+A trigger starts a workflow run in a second way: the scheduler (`events.Scheduler`)
+runs one goroutine per workflow with `trigger.cron`, sleeps until the next
+fire of its schedule in the workflow's timezone and starts a workflow run
+through the same starter, with subject `cron:<workflow>` and a deterministic
+id per workflow and scheduled time, so several control plane instances start
+one workflow run per fire. A fire while a workflow run for that subject is
+active is skipped. The schedule is read from the workflows loaded at start
+(like `trigger.on`), fires missed while the control plane was down are not
+replayed, and a cron fire is not a recorded event.
 
 Webhooks only say "this entity changed"; the CP then fetches the entity and
 diffs it with its last snapshot. Events therefore look the same whether they

@@ -101,6 +101,15 @@ workflow run id is deterministic per event, so a redelivered event does not star
 a second workflow run. The event that started a workflow run counts as consumed:
 no `wait` of that workflow run takes it.
 
+With `cron`, the control plane starts one workflow run at every fire of the
+expression, read in `timezone` (default UTC). The workflow run `input` is
+`{ subject: "cron:<workflow>", event: { type: "cron.fired", data: { scheduled_at } } }`
+(see [the cron fire](events.md#the-cron-fire)). A fire while a workflow run
+with that subject is running starts nothing (it is logged), and so does an
+input that the `input` schema rejects. Fires missed while the control plane
+was down are not run. The schedule is read when the control plane starts, so
+a changed or new `cron` or `timezone` applies after a control plane restart.
+
 Workflow runs can also be started with `POST /api/workflow-runs` or the UI, with an
 input of your own; such workflows may omit `trigger`.
 

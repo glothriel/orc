@@ -102,6 +102,7 @@ type eventsRuntime struct {
 	pollers   []*events.Poller
 	webhooks  *events.Webhooks
 	starter   *events.WorkflowRunStarter
+	scheduler *events.Scheduler
 }
 
 func newEventsRuntime(db *sqlite.DB, host events.Host, interrupter events.Interrupter, ints *integrations, defs []core.Workflow, eval core.Evaluator, clock core.Clock, logger *slog.Logger) *eventsRuntime {
@@ -112,7 +113,8 @@ func newEventsRuntime(db *sqlite.DB, host events.Host, interrupter events.Interr
 	rec := events.NewReconcile(events.ReconcileDeps{Sources: ints.sources, Differs: ints.differs, Snapshots: db.Snapshots(),
 		Inbox: db.Inbox(), Router: router, Logger: logger})
 	queue := events.NewQueue(rec, events.DefaultWorkers, logger)
-	rt := &eventsRuntime{reconcile: rec, router: router, queue: queue, webhooks: events.NewWebhooks(ints.sources, queue, logger), starter: starter}
+	rt := &eventsRuntime{reconcile: rec, router: router, queue: queue, webhooks: events.NewWebhooks(ints.sources, queue, logger), starter: starter,
+		scheduler: events.NewScheduler(events.SchedulerDeps{Workflows: defs, Starter: starter, ActiveWorkflowRuns: db.WorkflowRuns(), Clock: clock, Logger: logger})}
 	for _, name := range ints.sources.Names() {
 		if ints.polls[name] <= 0 {
 			continue
@@ -125,12 +127,13 @@ func newEventsRuntime(db *sqlite.DB, host events.Host, interrupter events.Interr
 }
 
 // startEvents routes events left unrouted by a crash, then runs the
-// reconcile queue and the pollers in the background.
+// reconcile queue, the scheduler and the pollers in the background.
 func (s *system) startEvents(ctx context.Context, logger *slog.Logger) {
 	if err := s.events.reconcile.RouteUnrouted(ctx); err != nil {
 		logger.Warn("routing unrouted events failed", "err", err)
 	}
 	s.background(s.events.queue.Run)
+	s.background(s.events.scheduler.Run)
 	for _, p := range s.events.pollers {
 		s.background(p.Run)
 	}
