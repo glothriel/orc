@@ -32,6 +32,8 @@ func (s fakeSource) Changed(context.Context, core.PollCursor) ([]core.EntityRef,
 func (s fakeSource) Webhook(context.Context, map[string][]string, []byte) ([]core.EntityRef, error) {
 	return []core.EntityRef{s.ref}, nil
 }
+func (s fakeSource) Subscribed([]core.Subscription) []core.EntityRef { return nil }
+
 func (s fakeSource) Fetch(context.Context, core.EntityRef) (core.EntitySnapshot, error) {
 	return core.EntitySnapshot{Ref: s.ref}, nil
 }

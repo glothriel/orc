@@ -107,6 +107,13 @@ type SubscriptionStore interface {
 	ForWorkflowRun(ctx context.Context, workflowRunID string) ([]Subscription, error)
 }
 
+// SubscriptionLister lists all stored subscriptions; the stores of
+// SubscriptionStore implement it too.
+type SubscriptionLister interface {
+	// All returns every stored subscription, by ID.
+	All(ctx context.Context) ([]Subscription, error)
+}
+
 // CursorStore keeps poller cursors.
 type CursorStore interface {
 	Get(ctx context.Context, name string) (PollCursor, error)

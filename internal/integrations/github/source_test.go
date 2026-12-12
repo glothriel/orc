@@ -516,3 +516,21 @@ func TestChangedConflict(t *testing.T) {
 	_, _, err = broken.Changed(ctx, cur)
 	require.Error(t, err)
 }
+
+func TestSubscribed(t *testing.T) {
+	src := github.NewSource(nil, github.Config{Repos: []string{"org/api"}}, nil)
+	pr := func(typ string, match map[string]any) core.Subscription {
+		return core.Subscription{ID: "w/n/1", Events: []core.EventFilter{{Type: typ, Match: match}}}
+	}
+	got := src.Subscribed([]core.Subscription{
+		pr("github.pr_comment_added", map[string]any{"pr": "org/api#3"}),
+		pr("github.pr_ci_failed", map[string]any{"pr": "org/api#3"}),
+		pr("github.pr_merged", map[string]any{"pr": "org/web#4"}),
+		pr("github.pr_merged", map[string]any{"pr": 5}),
+		pr("github.pr_merged", map[string]any{"pr": "org/api#x"}),
+		pr("github.pr_merged", nil),
+		pr("github.issue_comment_added", map[string]any{"pr": "org/api#6"}),
+		pr("jira.issue_updated", map[string]any{"pr": "org/api#7"}),
+	})
+	require.Equal(t, []core.EntityRef{{Source: "github", Kind: "pr", ID: "org/api#3"}}, got)
+}

@@ -51,6 +51,9 @@ func (s *Source) Changed(_ context.Context, since core.PollCursor) ([]core.Entit
 	return nil, since, nil
 }
 
+// Subscribed returns nothing: Slack is not polled.
+func (s *Source) Subscribed([]core.Subscription) []core.EntityRef { return nil }
+
 func threadRef(channel, threadTS string) core.EntityRef {
 	return core.EntityRef{Source: SourceName, Kind: "thread", ID: channel + ":" + threadTS}
 }

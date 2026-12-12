@@ -192,6 +192,14 @@ func (s *namedSource) Changed(ctx context.Context, since core.PollCursor) ([]cor
 	return refs, cur, s.check(refs)
 }
 
+func (s *namedSource) Subscribed(subs []core.Subscription) []core.EntityRef {
+	refs := s.inner.Subscribed(subs)
+	if err := s.check(refs); err != nil {
+		return nil
+	}
+	return refs
+}
+
 func (s *namedSource) Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
 	refs, err := s.inner.Webhook(ctx, headers, body)
 	if err != nil {

@@ -126,6 +126,9 @@ func (s *Source) Webhook(ctx context.Context, headers map[string][]string, body 
 	return []core.EntityRef{issueRef(p.Issue.Key)}, nil
 }
 
+// Subscribed returns nothing: Jira issues are found by the JQL search.
+func (s *Source) Subscribed([]core.Subscription) []core.EntityRef { return nil }
+
 // Fetch reads summary, description (ADF as plain text), labels, status
 // and comments of an issue; a comment carrying orc's marker is orc's.
 func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnapshot, error) {

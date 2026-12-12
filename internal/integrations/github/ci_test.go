@@ -85,16 +85,19 @@ func TestDiffCI(t *testing.T) {
 		seq  []*ci // the first one is the first read
 		want []string
 	}{
-		{"first read is a baseline", []*ci{state("a", ciFailure)}, nil},
+		{"first read of failure emits", []*ci{state("a", ciFailure)}, []string{EventCIFailed}},
+		{"first read of success is a baseline", []*ci{state("a", ciSuccess)}, nil},
+		{"first read of pending is a baseline", []*ci{state("a", ciPending)}, nil},
+		{"re-read of the failed head emits once", []*ci{state("a", ciFailure), state("a", ciFailure)}, []string{EventCIFailed}},
 		{"snapshot without ci is a baseline", []*ci{nil, state("a", ciFailure)}, nil},
 		{"pending to failure", []*ci{state("a", ciPending), state("a", ciFailure)}, []string{EventCIFailed}},
 		{"pending to success", []*ci{state("a", ciPending), state("a", ciSuccess)}, []string{EventCIPassed}},
-		{"failure again on the same sha", []*ci{state("a", ciFailure), state("a", ciFailure)}, nil},
-		{"failure on a new sha", []*ci{state("a", ciFailure), state("b", ciFailure)}, []string{EventCIFailed}},
+		{"failure again on the same sha", []*ci{state("a", ciPending), state("a", ciFailure), state("a", ciFailure)}, []string{EventCIFailed}},
+		{"failure on a new sha", []*ci{state("a", ciFailure), state("b", ciFailure)}, []string{EventCIFailed, EventCIFailed}},
 		{"success on a new sha", []*ci{state("a", ciSuccess), state("b", ciSuccess)}, []string{EventCIPassed}},
 		{"failure, success, failure", []*ci{state("a", ciPending), state("a", ciFailure), state("a", ciSuccess), state("a", ciFailure)},
 			[]string{EventCIFailed, EventCIPassed, EventCIFailed}},
-		{"none and pending raise nothing", []*ci{state("a", ciFailure), state("b", ciNone), state("c", ciPending), state("c", ciPending)}, nil},
+		{"none and pending raise nothing", []*ci{state("a", ciSuccess), state("b", ciNone), state("c", ciPending), state("c", ciPending)}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var prev *core.EntitySnapshot
@@ -109,12 +112,25 @@ func TestDiffCI(t *testing.T) {
 					require.True(t, ev.Actor.Bot, "CI is a bot")
 					require.False(t, keys[ev.DedupeKey], "dedupe keys differ")
 					keys[ev.DedupeKey] = true
-					require.Equal(t, "github:org/api#1:"+ev.Type+":"+c.SHA+"@"+cur.TakenAt.Format(time.RFC3339Nano), ev.DedupeKey)
+					want := "github:org/api#1:" + ev.Type + ":" + c.SHA
+					if prev != nil {
+						want += "@" + cur.TakenAt.Format(time.RFC3339Nano)
+					}
+					require.Equal(t, want, ev.DedupeKey)
 				}
 				prev = &cur
 			}
 			require.Equal(t, tc.want, got)
 		})
+	}
+
+	for _, st := range []string{"closed", "merged"} {
+		s := snap(t, state("a", ciFailure), 0)
+		s.Data["state"] = "closed"
+		s.Data["merged"] = st == "merged"
+		evs, err := d.Diff(nil, s)
+		require.NoError(t, err)
+		require.Empty(t, evs, st+" pull request on the first read")
 	}
 
 	evs, err := d.Diff(new(snap(t, state("a", ciPending), 0)), snap(t, state("a", ciFailure), 1))
