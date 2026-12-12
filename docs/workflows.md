@@ -84,8 +84,13 @@ starts; every node must be reachable from it.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `on` | string | yes | An [event type](events.md#event-types). |
+| `on` | string | yes, unless `cron` | An [event type](events.md#event-types). |
 | `match` | mapping | no | Filter on the event, see [match syntax](events.md#match). Values may be templates; `event` is the only name in scope. |
+| `cron` | string | yes, unless `on` | A five-field cron expression (minute, hour, day of month, month, day of week; no seconds, no `CRON_TZ=` prefix). Cannot be combined with `on` or `match`. |
+| `timezone` | string | no | An IANA timezone name (for example `Europe/Warsaw`) in which `cron` is read; only with `cron`. |
+
+A trigger has either `on` (with an optional `match`) or `cron`:
+`trigger: { cron: "0 9 * * 1-5", timezone: Europe/Warsaw }`.
 
 When a matching event arrives and the workflow has **no running workflow run
 for the same subject** (e.g. `jira:ABC-1`), orc starts one. The workflow run
@@ -95,6 +100,15 @@ An input that the `input` schema rejects starts nothing (it is logged). The
 workflow run id is deterministic per event, so a redelivered event does not start
 a second workflow run. The event that started a workflow run counts as consumed:
 no `wait` of that workflow run takes it.
+
+With `cron`, the control plane starts one workflow run at every fire of the
+expression, read in `timezone` (default UTC). The workflow run `input` is
+`{ subject: "cron:<workflow>", event: { type: "cron.fired", data: { scheduled_at } } }`
+(see [the cron fire](events.md#the-cron-fire)). A fire while a workflow run
+with that subject is running starts nothing (it is logged), and so does an
+input that the `input` schema rejects. Fires missed while the control plane
+was down are not run. The schedule is read when the control plane starts, so
+a changed or new `cron` or `timezone` applies after a control plane restart.
 
 Workflow runs can also be started with `POST /api/workflow-runs` or the UI, with an
 input of your own; such workflows may omit `trigger`.

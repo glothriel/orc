@@ -72,7 +72,7 @@ nodes:
 				"s.yaml:2: name must be a string",
 				"s.yaml:3: trigger.match must be a mapping",
 				"s.yaml:3: unknown key \"x\" in trigger",
-				"s.yaml:3: trigger.on is required",
+				"s.yaml:3: trigger.on or trigger.cron is required",
 				"s.yaml:5: vars must be a mapping",
 				"s.yaml:6: budget \"a\" must be a mapping {max, reset_on}",
 				"s.yaml:6: budget \"b\": reset_on must be a list of node ids",
@@ -264,6 +264,46 @@ func TestInterruptLoads(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, probs)
 	require.Empty(t, b.Interrupt)
+}
+
+func TestTriggerCron(t *testing.T) {
+	tests := []struct {
+		name, trigger string
+		want          string
+	}{
+		{"valid", `{ cron: "0 9 * * 1-5", timezone: Europe/Warsaw }`, ""},
+		{"valid without timezone", `{ cron: "*/5 * * * *" }`, ""},
+		{"with on", `{ on: github.issue_labeled, cron: "0 9 * * *" }`, "a.yaml:3: trigger.cron cannot be combined"},
+		{"with match", `{ cron: "0 9 * * *", match: { a: 1 } }`, "a.yaml:3: trigger.cron cannot be combined"},
+		{"neither", `{ timezone: UTC, x: 1 }`, "a.yaml:3: trigger.on or trigger.cron is required"},
+		{"timezone alone", `{ on: x, timezone: UTC }`, "a.yaml:3: trigger.timezone needs trigger.cron"},
+		{"unknown timezone", `{ cron: "0 9 * * *", timezone: Mars/Base }`, `a.yaml:3: trigger.timezone: unknown timezone "Mars/Base"`},
+		{"six fields", `{ cron: "0 0 9 * * *" }`, "a.yaml:3: trigger.cron: \"0 0 9 * * *\" must have exactly 5 fields"},
+		{"every descriptor", `{ cron: "@every 1s" }`, "a.yaml:3: trigger.cron: \"@every 1s\" must have exactly 5 fields"},
+		{"daily descriptor", `{ cron: "@daily" }`, "a.yaml:3: trigger.cron: \"@daily\" must have exactly 5 fields"},
+		{"invalid", `{ cron: "99 * * * *" }`, "a.yaml:3: trigger.cron: invalid expression"},
+		{"CRON_TZ", `{ cron: "CRON_TZ=UTC 0 9 * * *" }`, "a.yaml:3: trigger.cron: use trigger.timezone"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "version: 1\nname: a\ntrigger: " + tt.trigger + "\nnodes:\n  done: { type: end }\n"
+			dir := writeDir(t, map[string]string{"a.yaml": src})
+			def, probs, err := loader(t).LoadFile(filepath.Join(dir, "a.yaml"))
+			require.NoError(t, err)
+			var got []string
+			for _, p := range probs {
+				got = append(got, p.String())
+			}
+			if tt.want == "" {
+				require.Empty(t, got)
+				require.NotNil(t, def.Trigger)
+				require.NotEmpty(t, def.Trigger.Cron)
+				return
+			}
+			require.NotEmpty(t, got)
+			require.Contains(t, strings.Join(got, "\n"), tt.want)
+		})
+	}
 }
 
 func TestEventTypesAreChecked(t *testing.T) {

@@ -37,8 +37,10 @@ type Workflow struct {
 
 // Trigger starts a workflow on a domain event.
 type Trigger struct {
-	On    string
-	Match map[string]any
+	On       string
+	Match    map[string]any
+	Cron     string
+	Timezone string
 }
 
 // Budget limits how many times nodes using it may execute.

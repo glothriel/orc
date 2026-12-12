@@ -87,6 +87,7 @@ linters:
             - orc/internal/core
             - github.com/goccy/go-yaml
             - github.com/santhosh-tekuri/jsonschema
+            - github.com/robfig/cron
           deny:
             - pkg: orc/internal/core/mocks
               desc: mocks are for tests only
