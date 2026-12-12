@@ -171,6 +171,22 @@ func (s *Subscriptions) Matching(_ context.Context, ev core.Event) ([]core.Subsc
 	return out, nil
 }
 
+// All returns every subscription, by ID.
+func (s *Subscriptions) All(_ context.Context) ([]core.Subscription, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []core.Subscription
+	for _, sub := range s.subs {
+		c, err := clone(sub)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
 // ForWorkflowRun returns the workflow run's subscriptions, by ID.
 func (s *Subscriptions) ForWorkflowRun(_ context.Context, workflowRunID string) ([]core.Subscription, error) {
 	s.mu.Lock()

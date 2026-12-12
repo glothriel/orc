@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -254,6 +255,35 @@ const (
 	KindPR    = "pr"
 	KindIssue = "issue"
 )
+
+// Subscribed returns the pull requests that github.pr_* filters of the
+// subscriptions name with a string pr match "owner/repo#N", in a repository of
+// the configuration, each once, in order of first appearance.
+func (s *Source) Subscribed(subs []core.Subscription) []core.EntityRef {
+	var refs []core.EntityRef
+	seen := map[string]bool{}
+	for _, sub := range subs {
+		for _, f := range sub.Events {
+			if !strings.HasPrefix(f.Type, "github.pr_") {
+				continue
+			}
+			pr, ok := f.Match["pr"].(string)
+			if !ok || seen[pr] {
+				continue
+			}
+			repo, num, ok := strings.Cut(pr, "#")
+			if !ok || !core.MatchAnyRepo(s.cfg.Repos, repo) {
+				continue
+			}
+			if n, err := strconv.Atoi(num); err != nil || n <= 0 {
+				continue
+			}
+			seen[pr] = true
+			refs = append(refs, core.EntityRef{Source: SourceName, Kind: KindPR, ID: pr})
+		}
+	}
+	return refs
+}
 
 func prRef(repo string, n int) core.EntityRef {
 	return core.EntityRef{Source: SourceName, Kind: KindPR, ID: fmt.Sprintf("%s#%d", repo, n)}

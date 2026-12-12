@@ -14,9 +14,11 @@ import (
 type PollerDeps struct {
 	Source  core.Source
 	Cursors core.CursorStore
-	Queue   Enqueuer
-	Clock   core.Clock
-	Logger  *slog.Logger
+	// Subscriptions are read each pass for the entities waiting workflow runs name.
+	Subscriptions core.SubscriptionLister
+	Queue         Enqueuer
+	Clock         core.Clock
+	Logger        *slog.Logger
 }
 
 // Poller lists changed entities of one source periodically and enqueues
@@ -59,16 +61,34 @@ func (p *Poller) Poll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("poll %s: %w", p.name, err)
 	}
-	refs, next, err := p.d.Source.Changed(ctx, cur)
-	if err != nil {
-		return fmt.Errorf("poll %s: %w", p.name, err)
+	refs, next, changedErr := p.d.Source.Changed(ctx, cur)
+	// Subscribed entities are refetched on every pass, also when Changed
+	// fails, so a search error cannot hide them.
+	seen := map[core.EntityRef]bool{}
+	for _, ref := range append(refs, p.subscribed(ctx)...) {
+		if !seen[ref] {
+			seen[ref] = true
+			p.d.Queue.Enqueue(ref)
+		}
 	}
-	for _, ref := range refs {
-		p.d.Queue.Enqueue(ref)
+	if changedErr != nil {
+		return fmt.Errorf("poll %s: %w", p.name, changedErr)
 	}
 	next.Name = key
 	if err := p.d.Cursors.Put(ctx, next); err != nil {
 		return fmt.Errorf("poll %s: %w", p.name, err)
 	}
 	return nil
+}
+
+func (p *Poller) subscribed(ctx context.Context) []core.EntityRef {
+	if p.d.Subscriptions == nil {
+		return nil
+	}
+	subs, err := p.d.Subscriptions.All(ctx)
+	if err != nil {
+		p.d.Logger.Warn("listing subscriptions failed", "source", p.name, "err", err)
+		return nil
+	}
+	return p.d.Source.Subscribed(subs)
 }

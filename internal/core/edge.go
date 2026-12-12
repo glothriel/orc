@@ -119,6 +119,10 @@ type Source interface {
 	// Webhook verifies a webhook delivery and returns the referenced entities.
 	Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]EntityRef, error)
 	Fetch(ctx context.Context, ref EntityRef) (EntitySnapshot, error)
+	// Subscribed returns the entities that the stored subscriptions of waiting
+	// workflow runs name, for the poller to refetch on every pass without
+	// search; a source that has none returns nil.
+	Subscribed(subs []Subscription) []EntityRef
 }
 
 // Differ computes domain events from a pair of snapshots.
