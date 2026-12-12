@@ -84,8 +84,13 @@ starts; every node must be reachable from it.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `on` | string | yes | An [event type](events.md#event-types). |
+| `on` | string | yes, unless `cron` | An [event type](events.md#event-types). |
 | `match` | mapping | no | Filter on the event, see [match syntax](events.md#match). Values may be templates; `event` is the only name in scope. |
+| `cron` | string | yes, unless `on` | A five-field cron expression (minute, hour, day of month, month, day of week; no seconds, no `CRON_TZ=` prefix). Cannot be combined with `on` or `match`. |
+| `timezone` | string | no | An IANA timezone name (for example `Europe/Warsaw`) in which `cron` is read; only with `cron`. |
+
+A trigger has either `on` (with an optional `match`) or `cron`:
+`trigger: { cron: "0 9 * * 1-5", timezone: Europe/Warsaw }`.
 
 When a matching event arrives and the workflow has **no running workflow run
 for the same subject** (e.g. `jira:ABC-1`), orc starts one. The workflow run

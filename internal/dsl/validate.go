@@ -6,6 +6,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/robfig/cron/v3"
 
 	"orc/internal/core"
 )
@@ -138,6 +141,7 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 		return nil
 	}
 	t := &core.Trigger{}
+	var cronLine, tzLine int
 	for _, q := range p.val.pairs {
 		switch q.key {
 		case "on":
@@ -145,14 +149,55 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 			v.checkEventType(q.line, "trigger.on", t.On)
 		case "match":
 			t.Match = v.mapping(q, "trigger.match")
+		case "cron":
+			t.Cron = v.str(q, "trigger.cron")
+			v.checkCron(q.line, t.Cron)
+			cronLine = q.line
+		case "timezone":
+			t.Timezone = v.str(q, "trigger.timezone")
+			tzLine = q.line
+			if t.Timezone != "" {
+				if _, err := time.LoadLocation(t.Timezone); err != nil {
+					v.add(q.line, "trigger.timezone: unknown timezone %q", t.Timezone)
+				}
+			}
 		default:
 			v.add(q.line, "unknown key %q in trigger", q.key)
 		}
 	}
-	if t.On == "" {
-		v.add(p.line, "trigger.on is required")
+	hasMatch := false
+	for _, q := range p.val.pairs {
+		hasMatch = hasMatch || q.key == "match"
+	}
+	switch {
+	case t.Cron != "" && (t.On != "" || hasMatch):
+		v.add(cronLine, "trigger.cron cannot be combined with trigger.on or trigger.match")
+	case t.Cron == "" && cronLine == 0 && t.On == "":
+		v.add(p.line, "trigger.on or trigger.cron is required")
+	}
+	if tzLine != 0 && cronLine == 0 {
+		v.add(tzLine, "trigger.timezone needs trigger.cron")
 	}
 	return t
+}
+
+// checkCron validates a five-field cron expression (no seconds, no CRON_TZ=
+// or TZ= prefix: the timezone is trigger.timezone).
+func (v *validator) checkCron(line int, expr string) {
+	if expr == "" {
+		return
+	}
+	if strings.HasPrefix(expr, "CRON_TZ=") || strings.HasPrefix(expr, "TZ=") {
+		v.add(line, "trigger.cron: use trigger.timezone instead of a CRON_TZ= prefix")
+		return
+	}
+	if len(strings.Fields(expr)) != 5 {
+		v.add(line, "trigger.cron: %q must have exactly 5 fields (descriptors such as @daily are not supported)", expr)
+		return
+	}
+	if _, err := cron.ParseStandard(expr); err != nil {
+		v.add(line, "trigger.cron: invalid expression %q: %v", expr, err)
+	}
 }
 
 const interruptForm = "interrupt: {event: [{type: github.issue_closed, match: {author: humans}}]}"
