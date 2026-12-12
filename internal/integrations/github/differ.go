@@ -28,9 +28,10 @@ const (
 )
 
 // Differ computes pull request and issue events from two snapshots. On
-// the first read labels are compared with the empty set and reviews,
-// comments, the state and CI are a baseline without events (so is CI of a
-// snapshot stored before it was recorded).
+// the first read labels are compared with the empty set, reviews, comments
+// and the state are a baseline without events, and CI is one unless the
+// head of an open pull request failed (a snapshot stored before CI was
+// recorded is a baseline).
 type Differ struct {
 	botLogin string
 	lookup   func(ctx context.Context) (string, error)
@@ -101,6 +102,12 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 		out = append(out, newEvent(EventConflicted, c.HeadSHA, actor{Bot: true}, map[string]any{"sha": c.HeadSHA}))
 	}
 	if prev == nil {
+		// CI that failed before the first read is an event, keyed by the
+		// head SHA alone: a first read has no earlier read to tell it from.
+		if c.State == "open" && c.CI.State == ciFailure && c.CI.SHA != "" {
+			_, extra, _ := ciEvent(ci{State: ciSuccess}, c.CI)
+			out = append(out, newEvent(EventCIFailed, c.CI.SHA, actor{Bot: true}, extra))
+		}
 		return out, nil
 	}
 	seen := map[int64]bool{}
