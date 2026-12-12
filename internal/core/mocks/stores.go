@@ -817,6 +817,45 @@ func (mr *MockSubscriptionStoreMockRecorder) Remove(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Remove", reflect.TypeOf((*MockSubscriptionStore)(nil).Remove), ctx, id)
 }
 
+// MockSubscriptionLister is a mock of SubscriptionLister interface.
+type MockSubscriptionLister struct {
+	ctrl     *gomock.Controller
+	recorder *MockSubscriptionListerMockRecorder
+	isgomock struct{}
+}
+
+// MockSubscriptionListerMockRecorder is the mock recorder for MockSubscriptionLister.
+type MockSubscriptionListerMockRecorder struct {
+	mock *MockSubscriptionLister
+}
+
+// NewMockSubscriptionLister creates a new mock instance.
+func NewMockSubscriptionLister(ctrl *gomock.Controller) *MockSubscriptionLister {
+	mock := &MockSubscriptionLister{ctrl: ctrl}
+	mock.recorder = &MockSubscriptionListerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSubscriptionLister) EXPECT() *MockSubscriptionListerMockRecorder {
+	return m.recorder
+}
+
+// All mocks base method.
+func (m *MockSubscriptionLister) All(ctx context.Context) ([]core.Subscription, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "All", ctx)
+	ret0, _ := ret[0].([]core.Subscription)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// All indicates an expected call of All.
+func (mr *MockSubscriptionListerMockRecorder) All(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "All", reflect.TypeOf((*MockSubscriptionLister)(nil).All), ctx)
+}
+
 // MockCursorStore is a mock of CursorStore interface.
 type MockCursorStore struct {
 	ctrl     *gomock.Controller

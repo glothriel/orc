@@ -585,6 +585,20 @@ func (mr *MockSourceMockRecorder) Fetch(ctx, ref any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Fetch", reflect.TypeOf((*MockSource)(nil).Fetch), ctx, ref)
 }
 
+// Subscribed mocks base method.
+func (m *MockSource) Subscribed(subs []core.Subscription) []core.EntityRef {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Subscribed", subs)
+	ret0, _ := ret[0].([]core.EntityRef)
+	return ret0
+}
+
+// Subscribed indicates an expected call of Subscribed.
+func (mr *MockSourceMockRecorder) Subscribed(subs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Subscribed", reflect.TypeOf((*MockSource)(nil).Subscribed), subs)
+}
+
 // Webhook mocks base method.
 func (m *MockSource) Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
 	m.ctrl.T.Helper()

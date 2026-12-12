@@ -121,7 +121,7 @@ func newEventsRuntime(db *sqlite.DB, host events.Host, interrupter events.Interr
 		}
 		src, _ := ints.sources.Get(name)
 		rt.pollers = append(rt.pollers, events.NewPoller(name, ints.polls[name],
-			events.PollerDeps{Source: src, Cursors: db.Cursors(), Queue: queue, Clock: clock, Logger: logger}))
+			events.PollerDeps{Source: src, Cursors: db.Cursors(), Subscriptions: db.Subscriptions(), Queue: queue, Clock: clock, Logger: logger}))
 	}
 	return rt
 }

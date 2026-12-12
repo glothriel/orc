@@ -147,6 +147,12 @@ func (s *Subscriptions) ForWorkflowRun(ctx context.Context, workflowRunID string
 	return many[core.Subscription](rows, err)
 }
 
+// All returns every subscription, by ID.
+func (s *Subscriptions) All(ctx context.Context) ([]core.Subscription, error) {
+	rows, err := s.d.db.QueryContext(ctx, `SELECT data FROM subscriptions ORDER BY id`)
+	return many[core.Subscription](rows, err)
+}
+
 func (s *Subscriptions) tx(ctx context.Context, what string, fn func(tx *sql.Tx) error) error {
 	tx, err := s.d.db.BeginTx(ctx, nil)
 	if err != nil {

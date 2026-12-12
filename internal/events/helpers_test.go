@@ -50,6 +50,19 @@ func (s *fakeSource) Changed(_ context.Context, since core.PollCursor) ([]core.E
 	return refs, core.PollCursor{Name: since.Name, At: s.clock.Now().Add(-2 * time.Minute)}, nil
 }
 
+// Subscribed returns the items that filters name in the match "item".
+func (s *fakeSource) Subscribed(subs []core.Subscription) []core.EntityRef {
+	var refs []core.EntityRef
+	for _, sub := range subs {
+		for _, f := range sub.Events {
+			if id, ok := f.Match["item"].(string); ok {
+				refs = append(refs, ref(id))
+			}
+		}
+	}
+	return refs
+}
+
 func (s *fakeSource) Webhook(_ context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
 	if http.Header(headers).Get("X-Secret") != "s3cret" {
 		return nil, fmt.Errorf("bad secret: %w", core.ErrUnauthorized)
