@@ -17,29 +17,37 @@ import (
 type oldStep struct{ Edge string }
 type newStep struct{ Worker string }
 
-// startParked runs a workflow run whose first step returns v, then closes the
-// host while the run waits, so its records stay unfinished.
-func startParked(t *testing.T, dir, id string, v any) {
+// startParked starts one workflow run per entry of steps (run id to the value
+// of its first step) on one host, then closes the host once every run has
+// recorded its step while waiting, so their records stay unfinished.
+func startParked(t *testing.T, dir string, steps map[string]any) {
 	t.Helper()
 	ctx := context.Background()
-	parked := make(chan struct{})
-	h := newHost(t, dir, func(ctx context.Context, d core.Durable, _ core.RunInput) error {
-		if err := d.Step(ctx, "a", func(context.Context) (any, error) { return v, nil }, nil); err != nil {
+	parked := make(map[string]chan struct{}, len(steps))
+	for id := range steps {
+		parked[id] = make(chan struct{})
+	}
+	h := newHost(t, dir, func(ctx context.Context, d core.Durable, in core.RunInput) error {
+		if err := d.Step(ctx, "a", func(context.Context) (any, error) { return steps[in.WorkflowRunID], nil }, nil); err != nil {
 			return err
 		}
-		close(parked)
+		close(parked[in.WorkflowRunID])
 		_, err := d.Recv(ctx, "never", 0, nil)
 		return err
 	})
-	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: id}))
-	<-parked
+	for id := range steps {
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: id}))
+	}
+	for _, ch := range parked {
+		<-ch
+	}
 	require.NoError(t, h.Close(ctx))
 }
 
 func TestMigrateWorkerKeysResumes(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	startParked(t, dir, "w", oldStep{Edge: "e1"})
+	startParked(t, dir, map[string]any{"w": oldStep{Edge: "e1"}})
 	url := "sqlite:" + filepath.Join(dir, "dbos.db")
 
 	require.NoError(t, durabledbos.MigrateWorkerKeys(ctx, url))
@@ -61,13 +69,15 @@ func TestMigrateWorkerKeysResumes(t *testing.T) {
 func TestMigrateWorkerKeysRefusesUnreadable(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	startParked(t, dir, "good", oldStep{Edge: "e1"})
-	startParked(t, dir, "broken", oldStep{Edge: "e2"})
+	startParked(t, dir, map[string]any{"good": oldStep{Edge: "e1"}, "broken": oldStep{Edge: "e2"}})
 	path := filepath.Join(dir, "dbos.db")
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	_, err = db.Exec(`UPDATE operation_outputs SET output = '!not base64!' WHERE workflow_uuid = 'broken' AND function_id = 0`)
+	res, err := db.Exec(`UPDATE operation_outputs SET output = '!not base64!' WHERE workflow_uuid = 'broken' AND function_id = 0`)
 	require.NoError(t, err)
+	n, err := res.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n, "the UPDATE must corrupt exactly the record of step a of broken")
 	require.NoError(t, db.Close())
 
 	err = durabledbos.MigrateWorkerKeys(ctx, "sqlite:"+path)
