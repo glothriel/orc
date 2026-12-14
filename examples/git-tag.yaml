@@ -1,0 +1,22 @@
+# Tags the head of a branch of the repository and pushes the tag; the tag
+# name comes from the input.
+version: 1
+name: git-tag
+title: "{{input.tag}}"
+input:
+  type: object
+  required: [repo, branch, tag]
+  properties:
+    repo: { type: string }
+    branch: { type: string }
+    tag: { type: string, description: "v1.2.3" }
+workspace: { repo: "{{input.repo}}", branch: "{{input.branch}}" }
+defaults: { on: { failed: bad } }
+
+nodes:
+  tag:
+    type: git.tag
+    name: "{{input.tag}}"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }

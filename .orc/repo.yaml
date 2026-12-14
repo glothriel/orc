@@ -1,0 +1,26 @@
+# orc's manifest for orc itself (glothriel/orc-config runs the workflows).
+description: >-
+  orc: a durable workflow orchestrator for coding agents. One Go binary:
+  control plane (DBOS on SQLite), workers (git worktrees, checks, agents over
+  ACP, sandboxes), GitHub and Jira integrations, a React UI in web/.
+  ARCHITECTURE.md describes the components; docs/ the usage and the workflow reference.
+  AGENTS.md has the agent rules and the glossary: new names follow it.
+base: master
+merge: squash
+setup: ["go mod download"]
+validate:
+  # regenerates mocks and protobuf code (buf); git.push commits what changed,
+  # so generated files never drift from their sources
+  # the steps of `make generate`, run directly: sandboxes have no make, and
+  # their buf (1.75.0, as in CI) is installed outside the default PATH
+  - go generate ./...
+  - PATH="$HOME/.local/opt/buf-1.75.0/bin:$PATH" buf lint
+  - PATH="$HOME/.local/opt/buf-1.75.0/bin:$PATH" buf generate
+  - go run ./cmd/orc docs generate
+  - go build ./...
+  - go vet ./...
+  - go vet -tags op ./...
+  - golangci-lint run --allow-parallel-runners ./...
+  - golangci-lint run --allow-parallel-runners --build-tags integration ./...
+  - go test ./...
+  - go test -tags op ./internal/integrations/op/... ./cmd/...

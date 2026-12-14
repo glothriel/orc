@@ -1,0 +1,11 @@
+version: 1
+name: sandbox-image
+vars: { image: big }
+sandbox: { image: "{{vars.image}}" }
+nodes:
+  a:
+    type: agent
+    prompt: x
+    sandbox: { image: tiny-1 }
+    on: { done: done, failed: done }
+  done: { type: end }

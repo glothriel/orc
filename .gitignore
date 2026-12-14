@@ -1,0 +1,9 @@
+/bin/
+/orc
+/coverage.out
+/coverage.out.log
+/data/
+/cmd/orc/dist/
+/examples/.work/
+/fakeagent
+/book/

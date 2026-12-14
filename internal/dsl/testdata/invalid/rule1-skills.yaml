@@ -1,0 +1,5 @@
+version: 1
+name: rule1-skills
+skills: [review, "Bad Name", 3]
+nodes:
+  done: { type: end }

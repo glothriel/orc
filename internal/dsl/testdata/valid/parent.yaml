@@ -1,0 +1,49 @@
+# Minimal valid parent: an agent with a prompt file and a result schema,
+# a script using lib/, a map over the plan's tasks, a Jira comment and a wait;
+# an interrupt is handled by cleanup (defaults), except in merged.
+version: 1
+name: parent
+title: "{{input.subject}}"
+trigger:
+  on: jira.label_added
+  match: { label: agent }
+input:
+  type: object
+  required: [subject]
+vars: { tasks: [] }
+defaults: { on: { failed: bad, interrupted: cleanup } }
+nodes:
+  plan:
+    type: agent
+    prompt: { file: prompts/planner.md }
+    result: { $ref: schemas/plan.json }
+    set: { tasks: "{{nodes.plan.tasks}}" }
+    on: { done: check }
+  check:
+    type: script
+    code: "return checkPlan(vars.tasks)"
+    on: { ok: run, invalid: bad }
+  run:
+    type: map
+    items: "{{vars.tasks}}"
+    key: "{{item.id}}"
+    run: child
+    with: { task: "{{item}}" }
+    on: { done: report, failed: bad, invalid: bad }
+  report:
+    type: jira.comment
+    body: "Done: {{nodes.run.results.length}} task(s)"
+    on: { done: merged }
+  merged:
+    type: wait
+    event:
+      - { type: github.pr_merged, match: { author: humans } }
+      - { type: github.pr_closed }
+    timeout: 14d
+    on: { github.pr_merged: done, github.pr_closed: bad, timeout: bad, interrupted: done }
+  cleanup:
+    type: jira.comment
+    body: "Interrupted at {{failure}}"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }

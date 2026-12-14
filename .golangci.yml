@@ -1,0 +1,338 @@
+version: "2"
+
+run:
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - interfacebloat
+    - gochecknoglobals
+    - gochecknoinits
+    - forcetypeassert
+    - errorlint
+    - wrapcheck
+    - depguard
+  settings:
+    interfacebloat:
+      max: 4
+    wrapcheck:
+      # Wrap errors that cross a package boundary; errors created or already
+      # wrapped inside the module are fine.
+      ignore-package-globs:
+        - orc/*
+      # the defaults, plus gRPC status errors (the handler's return value)
+      ignore-sigs:
+        - .Errorf(
+        - errors.New(
+        - errors.Unwrap(
+        - errors.Join(
+        - .Wrap(
+        - .Wrapf(
+        - .WithMessage(
+        - .WithMessagef(
+        - .WithStack(
+        - status.Error(
+    depguard:
+      rules:
+        # ---- production code -------------------------------------------
+        core:
+          list-mode: strict
+          files:
+            - "**/internal/core/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        contracttest:
+          list-mode: strict
+          files:
+            - "**/internal/core/contracttest/*.go"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - github.com/stretchr/testify
+        logic:
+          list-mode: strict
+          files:
+            - "**/internal/engine/*.go"
+            - "**/internal/nodes/*.go"
+            - "**/internal/events/**/*.go"
+            - "**/internal/cp/**/*.go"
+            - "**/internal/worker/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - orc/internal/retry
+          deny:
+            - pkg: orc/internal/core/mocks
+              desc: mocks are for tests only
+            - pkg: orc/internal/core/contracttest
+              desc: contract batteries are for tests only
+        retry:
+          list-mode: strict
+          files:
+            - "**/internal/retry/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - orc/internal/core
+        dsl:
+          list-mode: strict
+          files:
+            - "**/internal/dsl/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - github.com/goccy/go-yaml
+            - github.com/santhosh-tekuri/jsonschema
+            - github.com/robfig/cron
+          deny:
+            - pkg: orc/internal/core/mocks
+              desc: mocks are for tests only
+        expr:
+          list-mode: strict
+          files:
+            - "**/internal/expr/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - github.com/dop251/goja
+          deny:
+            - pkg: orc/internal/core/mocks
+              desc: mocks are for tests only
+        implementations:
+          # durable/*, store/*, integrations/*, transport/*, agent/*, sandbox/*, sys:
+          # core and their own external libraries, never another implementation.
+          list-mode: lax
+          files:
+            - "**/internal/durable/**/*.go"
+            - "**/internal/store/**/*.go"
+            - "**/internal/integrations/**/*.go"
+            - "**/internal/transport/**/*.go"
+            - "**/internal/agent/**/*.go"
+            - "**/internal/sandbox/**/*.go"
+            - "**/internal/sys/**/*.go"
+            - "!$test"
+            - "!**/internal/integrations/*/plugin.go"
+            - "!**/internal/integrations/*/proxy.go"
+            - "!**/internal/integrations/*/worker.go"
+          allow:
+            # code generated from proto/ for the gRPC transport (its own package)
+            - orc/internal/transport/grpc/orcv1
+          deny:
+            - pkg: orc/internal/engine
+              desc: implementations depend only on core
+            - pkg: orc/internal/nodes
+              desc: implementations depend only on core
+            - pkg: orc/internal/dsl
+              desc: implementations depend only on core
+            - pkg: orc/internal/expr
+              desc: implementations depend only on core
+            - pkg: orc/internal/events
+              desc: implementations depend only on core
+            - pkg: orc/internal/cp
+              desc: implementations depend only on core
+            - pkg: orc/internal/worker
+              desc: implementations depend only on core
+            - pkg: orc/internal/durable
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/store
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/integrations
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/transport
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/agent
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sandbox
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sys
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/core/mocks
+              desc: mocks are for tests only
+            - pkg: orc/internal/core/contracttest
+              desc: contract batteries are for tests only
+        plugin-files:
+          # integrations/*/plugin.go is the plugin: it builds node types
+          # (nodes) and implements plugin.Plugin (plugin, cp);
+          # integrations/*/proxy.go is the proxy it contributes (cp); other
+          # implementations stay off limits.
+          list-mode: lax
+          files:
+            - "**/internal/integrations/*/plugin.go"
+            - "**/internal/integrations/*/proxy.go"
+          deny:
+            - pkg: orc/internal/engine
+              desc: a plugin does not depend on the engine
+            - pkg: orc/internal/dsl
+              desc: a plugin does not depend on the dsl
+            - pkg: orc/internal/expr
+              desc: a plugin does not depend on expr
+            - pkg: orc/internal/events
+              desc: a plugin does not depend on events
+            - pkg: orc/internal/worker
+              desc: a plugin does not depend on the worker
+            - pkg: orc/internal/durable
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/store
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/transport
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/agent
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sandbox
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sys
+              desc: an implementation never imports another implementation
+        worker-plugin-files:
+          # integrations/*/worker.go is the worker side of a plugin: it builds
+          # the worker capabilities (worker/capabilities).
+          list-mode: lax
+          files:
+            - "**/internal/integrations/*/worker.go"
+          deny:
+            - pkg: orc/internal/engine
+              desc: a plugin does not depend on the engine
+            - pkg: orc/internal/dsl
+              desc: a plugin does not depend on the dsl
+            - pkg: orc/internal/expr
+              desc: a plugin does not depend on expr
+            - pkg: orc/internal/events
+              desc: a plugin does not depend on events
+            - pkg: orc/internal/durable
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/store
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/transport
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/agent
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sandbox
+              desc: an implementation never imports another implementation
+            - pkg: orc/internal/sys
+              desc: an implementation never imports another implementation
+        # ---- tests: additionally mocks, in-memory fakes, contract batteries,
+        # and the pure real collaborators allowed (expr, nodes) -------
+        tests-core:
+          list-mode: strict
+          files:
+            - "**/internal/core/*_test.go"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - github.com/stretchr/testify
+        tests-expr:
+          list-mode: strict
+          files:
+            - "**/internal/expr/*_test.go"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - orc/internal/expr
+            - orc/internal/script
+            - github.com/stretchr/testify
+        tests-dsl:
+          list-mode: strict
+          files:
+            - "**/internal/dsl/*_test.go"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - orc/internal/dsl
+            - orc/internal/expr
+            - orc/internal/script
+            - orc/internal/nodes
+            # the github, jira, slack and discord plugins give the definitions of their nodes
+            - orc/internal/integrations/github
+            - orc/internal/integrations/jira
+            - orc/internal/integrations/slack
+            - orc/internal/integrations/discord
+            - orc/internal/store/memory
+            - github.com/stretchr/testify
+            - go.uber.org/mock
+        tests-logic:
+          list-mode: strict
+          files:
+            - "**/internal/engine/*_test.go"
+            - "**/internal/nodes/*_test.go"
+            - "**/internal/cp/*_test.go"
+            - "**/internal/worker/**/*_test.go"
+            - "**/internal/events/*_test.go"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - orc/internal/engine
+            - orc/internal/nodes
+            - orc/internal/cp
+            - orc/internal/worker
+            - orc/internal/events
+            # the github, jira, slack and discord plugins give the definitions of their nodes
+            - orc/internal/integrations/github
+            - orc/internal/integrations/jira
+            - orc/internal/integrations/slack
+            - orc/internal/integrations/discord
+            - orc/internal/integrations/github/fake
+            - orc/internal/integrations/jira/fake
+            - orc/internal/expr
+            - orc/internal/script
+            - orc/internal/secret
+            - orc/internal/dsl
+            - orc/internal/durable/memory
+            - orc/internal/wftest
+            - orc/internal/store/memory
+            - orc/internal/sys
+            # the reference sandbox driver: worker tests run git in real
+            # sandboxes on the host, as they run processes with sys
+            - orc/internal/sandbox/host
+            - orc/internal/transport
+            - github.com/stretchr/testify
+            - go.uber.org/mock
+            - google.golang.org/grpc
+        tests-implementations:
+          list-mode: strict
+          files:
+            - "**/internal/durable/**/*_test.go"
+            - "**/internal/store/**/*_test.go"
+            - "**/internal/sys/**/*_test.go"
+            - "**/internal/transport/**/*_test.go"
+            - "**/internal/agent/**/*_test.go"
+            - "**/internal/integrations/**/*_test.go"
+          allow:
+            - $gostd
+            - orc/internal/core
+            - orc/internal/integrations
+            - orc/internal/plugin
+            - orc/internal/secret
+            - orc/internal/cp
+            - github.com/goccy/go-yaml
+            - orc/internal/durable
+            - orc/internal/store
+            - orc/internal/sys
+            - orc/internal/transport
+            - orc/internal/agent
+            - github.com/stretchr/testify
+            - google.golang.org/grpc
+            - go.uber.org/mock
+            - github.com/coder/acp-go-sdk
+            - github.com/coder/websocket
+            - github.com/modelcontextprotocol/go-sdk
+            - github.com/stretchr/testify
+  exclusions:
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters:
+          - wrapcheck
+          - forcetypeassert
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - orc

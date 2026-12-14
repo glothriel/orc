@@ -1,0 +1,25 @@
+version: 1
+name: ship
+workspace: { repo: o/r, branch: b }
+budgets:
+  fixes: { max: 2 }
+nodes:
+  lint:
+    type: shell
+    budget: fixes
+    cmd: "make {{input.target}}"
+    on: { pass: announce, fail: lint, failed: bad, exhausted: bad }
+  announce:
+    type: github.comment
+    target: "{{input.issue}}"
+    body: "lint passed"
+    on: { done: wait-review, failed: bad }
+  wait-review:
+    type: wait
+    event:
+      - { type: github.pr_merged }
+    timeout: 48h
+    on: { github.pr_merged: done, timeout: late }
+  done: { type: end }
+  late: { type: end, status: failed }
+  bad: { type: end, status: failed }

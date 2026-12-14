@@ -1,0 +1,58 @@
+{
+  "load_session": true,
+  "rules": [
+    {
+      "match": "Plan the work on",
+      "actions": [
+        { "message": "Reading the repositories of the project." },
+        { "tool": { "title": "Read .orc/repo.yaml", "kind": "read", "input": { "path": ".orc/repo.yaml" }, "output": "description, base, validate" } },
+        { "run": "sleep 1" },
+        { "message": "The API changes first; the web app and the worker build on it." },
+        { "submit": { "summary": "three tasks", "tasks": [
+          { "id": "api-T1", "repo": "demo/api", "title": "Add the greeting endpoint", "depends_on": [] },
+          { "id": "web-T1", "repo": "demo/web", "title": "Show the greeting", "depends_on": ["api-T1"] },
+          { "id": "worker-T1", "repo": "demo/worker", "title": "Log the greeting", "depends_on": ["api-T1"] }
+        ] } }
+      ]
+    },
+    {
+      "match": "Implement task",
+      "actions": [
+        { "message": "Writing CHANGES.md." },
+        { "permission": "Write CHANGES.md" },
+        { "write_file": { "path": "CHANGES.md", "content": "draft\n" } },
+        { "tool": { "title": "Write CHANGES.md", "kind": "edit", "input": { "path": "CHANGES.md" }, "output": "1 line written" } },
+        { "run": "sleep 1" },
+        { "submit": { "summary": "CHANGES.md drafted" } }
+      ]
+    },
+    {
+      "match": "The check of task \\S+ failed",
+      "actions": [
+        { "message": "The check wants CHANGES.md to say ready." },
+        { "write_file": { "path": "CHANGES.md", "content": "ready\n" } },
+        { "submit": { "summary": "CHANGES.md is ready" } }
+      ]
+    },
+    {
+      "match": "Review round 1 of task",
+      "actions": [
+        { "message": "The change needs a review note." },
+        { "submit": { "summary": "Please add REVIEW.md with a note for the reviewers.", "verdict": "changes" } }
+      ]
+    },
+    {
+      "match": "Review round \\d+ of task",
+      "actions": [
+        { "submit": { "summary": "Looks good to me.", "verdict": "approve" } }
+      ]
+    },
+    {
+      "match": "asked for changes",
+      "actions": [
+        { "write_file": { "path": "REVIEW.md", "content": "Reviewed in the demo.\n" } },
+        { "submit": { "summary": "REVIEW.md added" } }
+      ]
+    }
+  ]
+}

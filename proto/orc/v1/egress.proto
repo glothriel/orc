@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+// Egress: HTTP requests of sandboxed work that the worker sends to the CP,
+// which sends them on to an outside service with its own credentials.
+package orc.v1;
+
+option go_package = "orc/internal/transport/grpc/orcv1;orcv1";
+
+service EgressService {
+  // Forward carries one HTTP exchange. The worker sends RequestHead, then
+  // the request body in chunks, then closes its side; the CP answers
+  // ResponseHead, then the response body in chunks, then ends the stream.
+  // An error status means no response. Authentication as for
+  // WorkerService.Connect: metadata "authorization: Bearer <worker token>".
+  rpc Forward(stream ForwardRequest) returns (stream ForwardResponse);
+}
+
+message ForwardRequest {
+  oneof msg {
+    RequestHead head = 1;
+    bytes body = 2;
+  }
+}
+
+message ForwardResponse {
+  oneof msg {
+    ResponseHead head = 1;
+    bytes body = 2;
+  }
+}
+
+// RequestHead is the start of a request: the proxy, and the request
+// without scheme and host.
+message RequestHead {
+  string proxy = 1;
+  string method = 2;
+  string path = 3;
+  string raw_query = 4;
+  repeated Header headers = 5;
+  // -1 when unknown.
+  int64 content_length = 6;
+  // The access of the sandboxed command the request comes from: its job
+  // and the branches it may push to (none: git read only).
+  string job = 7;
+  repeated PushRef push = 8;
+  reserved 9;
+  reserved "gateways";
+  // The settings of the called proxy from the job's sandbox.egress, as a
+  // JSON object (empty: none).
+  bytes egress = 10;
+  // The repositories (owner/name) of the job's workspace.
+  repeated string repos = 11;
+}
+
+message PushRef {
+  string repo = 1;
+  string branch = 2;
+  // Exactly one of branch and tag is set.
+  string tag = 3;
+}
+
+message ResponseHead {
+  int32 status = 1;
+  repeated Header headers = 2;
+}
+
+// Header is one header with all its values.
+message Header {
+  string name = 1;
+  repeated string values = 2;
+}

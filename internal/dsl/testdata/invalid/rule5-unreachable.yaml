@@ -1,0 +1,14 @@
+version: 1
+name: rule5-unreachable
+defaults:
+  on: { failed: done }
+nodes:
+  first:
+    type: script
+    code: "return { port: 'ok' }"
+    on: { ok: done }
+  orphan:
+    type: script
+    code: "return { port: 'ok' }"
+    on: { ok: done }
+  done: { type: end }

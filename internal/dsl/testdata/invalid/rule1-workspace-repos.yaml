@@ -1,0 +1,13 @@
+version: 1
+name: rule1-workspace-repos
+workspace:
+  repos:
+    - org/api
+    - { repo: org/specs, branch: "spec/1" }
+    - { repo: org/web }
+    - { branch: b }
+    - { repo: org/x, mode: rw, colour: blue }
+    - [nested]
+    - 3
+nodes:
+  done: { type: end }

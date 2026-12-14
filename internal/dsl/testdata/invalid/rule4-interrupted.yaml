@@ -1,0 +1,9 @@
+version: 1
+name: rule4-interrupted
+defaults: { on: { interrupted: nowhere } }
+nodes:
+  first:
+    type: script
+    code: "return { port: 'ok' }"
+    on: { ok: done, failed: done, interrupted: missing }
+  done: { type: end, on: { interrupted: first } }

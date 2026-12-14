@@ -1,0 +1,21 @@
+version: 1
+name: rule6-cycle
+budgets:
+  b: { max: 3 }
+defaults:
+  on: { failed: done, exhausted: done }
+nodes:
+  a:
+    type: script
+    code: "return { port: 'next' }"
+    on: { next: b }
+  b:
+    type: script
+    code: "return { port: vars.again ? 'again' : 'out' }"
+    on: { again: a, out: guarded }
+  guarded:
+    type: script
+    budget: b
+    code: "return { port: 'again' }"
+    on: { again: guarded, out: done }
+  done: { type: end }

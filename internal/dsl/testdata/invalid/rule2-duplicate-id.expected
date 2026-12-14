@@ -1,0 +1,1 @@
+rule2-duplicate-id.yaml:5: yaml: mapping key "done" already defined at [4:3]

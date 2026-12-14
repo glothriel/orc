@@ -1,0 +1,93 @@
+// Live workflow run detail: the SSE stream is opened first, the snapshot is
+// loaded at mount and again on every (re)connect; events that arrive while the snapshot is
+// loading are applied on top of it, so no change is lost.
+import { useEffect, useRef, useState } from 'react'
+import { type WorkflowRun, type WorkflowRunDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
+
+type Change =
+  | { kind: 'node_run'; data: NodeRun }
+  | { kind: 'state'; data: State }
+  | { kind: 'map'; data: MapExpansion }
+  | { kind: 'workflow run'; data: WorkflowRun }
+
+export function apply(d: WorkflowRunDetail, c: Change): WorkflowRunDetail {
+  switch (c.kind) {
+    case 'node_run': {
+      const runs = d.node_runs.filter((r) => !(r.node === c.data.node && r.number === c.data.number))
+      return { ...d, node_runs: [...runs, c.data] }
+    }
+    case 'state':
+      return { ...d, state: c.data }
+    case 'map': {
+      const maps = d.maps.filter((m) => m.node !== c.data.node)
+      return { ...d, maps: [...maps, c.data] }
+    }
+    case 'workflow run':
+      // the stream carries the stored workflow run; keep what the CP derives
+      // when it serves one (attention, links, title)
+      return { ...d, workflow_run: { ...d.workflow_run, ...c.data } }
+  }
+}
+
+export function useWorkflowRun(id: string): { detail: WorkflowRunDetail | null; error: string; live: boolean } {
+  const [detail, setDetail] = useState<WorkflowRunDetail | null>(null)
+  const [error, setError] = useState('')
+  const [live, setLive] = useState(false)
+  const runningRef = useRef(false)
+  const running = detail?.workflow_run.status === 'running'
+  useEffect(() => {
+    runningRef.current = running
+  }, [running])
+
+  useEffect(() => {
+    let closed = false
+    let pending: Change[] | null = null
+    let ctl: AbortController | null = null
+    const es = new EventSource(`/api/workflow-runs/${enc(id)}/stream`)
+    const load = () => {
+      ctl?.abort()
+      ctl = new AbortController()
+      pending = []
+      getJSON<WorkflowRunDetail>(`/api/workflow-runs/${enc(id)}`, ctl.signal)
+        .then((snap) => {
+          if (closed) return
+          const buffered = pending ?? []
+          pending = null
+          setDetail(buffered.reduce(apply, snap))
+          setError('')
+        })
+        .catch((e: Error) => {
+          if (!closed && e.name !== 'AbortError') setError(e.message)
+        })
+    }
+    // load at mount: Firefox may delay `open`; onopen reloads after the
+    // server has subscribed, so no event is lost
+    load()
+    // the stream does not cover map children: poll while running
+    const timer = window.setInterval(() => {
+      if (!closed && runningRef.current) load()
+    }, 5000)
+    es.onopen = () => {
+      setLive(true)
+      load()
+    }
+    es.onerror = () => setLive(false)
+    for (const kind of ['node_run', 'state', 'map', 'workflow run'] as const) {
+      es.addEventListener(kind, (ev) => {
+        const c = { kind, data: JSON.parse((ev as MessageEvent<string>).data) } as Change
+        if (pending) pending.push(c)
+        else setDetail((d) => (d ? apply(d, c) : d))
+        // a child's attention is not pushed: refetch when state or map change
+        if (kind === 'state' || kind === 'map') load()
+      })
+    }
+    return () => {
+      closed = true
+      window.clearInterval(timer)
+      ctl?.abort()
+      es.close()
+    }
+  }, [id])
+
+  return { detail, error, live }
+}

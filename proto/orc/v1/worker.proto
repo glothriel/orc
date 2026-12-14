@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+// Protocol between the control plane (CP) and workers. The worker always
+// connects outbound and keeps one bidirectional stream. Job parameters and
+// results are JSON so a new job kind does not change the protocol.
+package orc.v1;
+
+option go_package = "orc/internal/transport/grpc/orcv1;orcv1";
+
+service WorkerService {
+  // Connect opens the worker stream; the first worker message is Register.
+  // Authentication: metadata "authorization: Bearer <token>".
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+}
+
+// ConnectRequest is a message from an worker to the CP.
+message ConnectRequest {
+  oneof msg {
+    Register register = 1;
+    Accepted accepted = 2;
+    JobEvent event = 3;
+    JobResult result = 4;
+    Heartbeat heartbeat = 5;
+    Feedback feedback = 6;
+  }
+}
+
+// ConnectResponse is a message from the CP to an worker.
+message ConnectResponse {
+  oneof msg {
+    Job job = 1;
+    Cancel cancel = 2;
+    FeedbackReply feedback_reply = 3;
+    DestroySandboxes destroy_sandboxes = 4;
+  }
+}
+
+message Register {
+  string worker_id = 1;
+  string version = 2;
+  repeated string repos = 3;
+  repeated string agents = 4;
+  int32 active_jobs = 5;
+  // sandboxes the worker kept from an earlier process (see DestroySandboxes)
+  repeated string sandboxes = 6;
+  // names of the proxies the worker uses (sandbox.proxies)
+  repeated string proxies = 7;
+  // names of the images the worker has (sandbox.firecracker.images and default)
+  repeated string images = 8;
+}
+
+// DestroySandboxes lists kept sandboxes whose workflow run is not running.
+message DestroySandboxes {
+  repeated string sandboxes = 1;
+}
+
+message Accepted {
+  string job_id = 1;
+}
+
+message JobEvent {
+  string job_id = 1;
+  int64 seq = 2;
+  string kind = 3;
+  // JSON.
+  bytes data = 4;
+  int64 at_unix_nano = 5;
+}
+
+message JobResult {
+  string job_id = 1;
+  string status = 2;
+  string port = 3;
+  // JSON object.
+  bytes output = 4;
+  string error = 5;
+}
+
+message Heartbeat {
+  int32 active_jobs = 1;
+}
+
+// Feedback asks the CP to send a chat agent's text to the chat's workflow
+// (the send_to_workflow tool of an agent.chat job).
+message Feedback {
+  string request_id = 1;
+  string job_id = 2;
+  string text = 3;
+}
+
+// FeedbackReply answers a Feedback; error is set when nothing was sent.
+message FeedbackReply {
+  string request_id = 1;
+  string message = 2;
+  string error = 3;
+}
+
+// Workspace is the set of repositories a job runs in.
+message Workspace {
+  repeated RepoRef repos = 1;
+}
+
+// RepoRef is one repository of a workspace: writable on branch, or
+// read-only (on branch, or at the manifest base without a branch).
+message RepoRef {
+  string repo = 1;
+  string branch = 2;
+  string from = 3;
+  bool read_only = 4;
+  // manifest, when set, replaces the repository's .orc/repo.yaml.
+  string manifest = 5;
+}
+
+message Job {
+  string id = 1;
+  string workflow_run_id = 2;
+  string kind = 3;
+  Workspace workspace = 4;
+  // JSON object.
+  bytes params = 5;
+  string worker = 6;
+  int64 created_at_unix_nano = 7;
+  // The sandbox owner; empty means workflow_run_id.
+  string sandbox_run_id = 8;
+  // The sandbox image name; empty keeps the sandbox's current image.
+  string image = 9;
+  // Skill names selected on the control plane layers (agent jobs).
+  repeated string skill_names = 10;
+  // Files of those names that the control plane pool has.
+  repeated Skill skills = 11;
+}
+
+message Skill {
+  string name = 1;
+  // Path to text content.
+  map<string, string> files = 2;
+}
+
+message Cancel {
+  string job_id = 1;
+}

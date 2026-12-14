@@ -1,0 +1,18 @@
+version: 1
+name: sandbox-egress
+sandbox:
+  egress:
+    anthropic: {}
+    github: { read: ["{{input.repo}}"] }
+nodes:
+  a:
+    type: agent
+    prompt: x
+    sandbox: { image: tiny-1, egress: { github: { push: [{ repo: o/r, branch: b }] } } }
+    on: { done: s, failed: done }
+  s:
+    type: shell
+    cmd: make
+    sandbox: { egress: { oci-hub: {} } }
+    on: { pass: done, fail: done, failed: done }
+  done: { type: end }

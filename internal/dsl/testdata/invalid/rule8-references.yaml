@@ -1,0 +1,22 @@
+version: 1
+name: rule8-references
+input: { $ref: schemas/missing.json }
+budgets:
+  b: { max: 2, reset_on: [nobody] }
+defaults:
+  on: { failed: done, exhausted: done }
+nodes:
+  dev:
+    type: agent
+    role: tester
+    prompt: { file: prompts/missing.md }
+    result: { $ref: schemas/nope.json }
+    on: { done: fan }
+  fan:
+    type: map
+    items: "{{[1, 2]}}"
+    key: "{{item}}"
+    run: no-such-flow
+    budget: missing
+    on: { done: done, invalid: done }
+  done: { type: end }

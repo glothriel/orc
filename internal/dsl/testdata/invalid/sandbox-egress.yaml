@@ -1,0 +1,14 @@
+version: 1
+name: sandbox-egress
+sandbox:
+  egress: x
+nodes:
+  a:
+    type: agent
+    prompt: x
+    sandbox: { egress: { github: read } }
+    on: { done: done, failed: done }
+  e:
+    type: end
+    sandbox: { egress: { github: {} } }
+  done: { type: end }

@@ -1,0 +1,7 @@
+version: 1
+name: solo
+nodes:
+  deploy:
+    type: deploy
+    on: { ok: done, failed: done }
+  done: { type: end }

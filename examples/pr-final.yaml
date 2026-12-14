@@ -1,0 +1,44 @@
+# Waits for a final pull request to be merged or closed and, when its CI
+# fails, lets an agent fix it, checks, pushes and goes back to waiting. A
+# merge ranks above a CI failure: when both are pending the wait takes the
+# merge. The fix loop is budgeted: when the budget runs out the workflow run
+# ends failed.
+version: 1
+name: pr-final
+title: "{{input.pr}}"
+input:
+  type: object
+  required: [repo, branch, pr]
+  properties:
+    repo: { type: string }
+    branch: { type: string }
+    pr: { type: string, description: "org/name#12" }
+workspace: { repo: "{{input.repo}}", branch: "{{input.branch}}" }
+budgets:
+  ci-fixes: { max: 3 }
+defaults: { on: { failed: bad, exhausted: bad } }
+
+nodes:
+  wait:
+    type: wait
+    event:
+      - { type: github.pr_merged, match: { pr: "{{input.pr}}" }, priority: 10 }
+      - { type: github.pr_closed, match: { pr: "{{input.pr}}" }, priority: 5 }
+      - { type: github.pr_ci_failed, match: { pr: "{{input.pr}}" } }
+    on: { github.pr_merged: done, github.pr_closed: bad, github.pr_ci_failed: fix }
+  fix:
+    type: agent
+    budget: ci-fixes
+    prompt: "CI of pull request {{input.pr}} failed: {{JSON.stringify(nodes.wait.data.failed)}}. Fix the cause."
+    on: { done: check }
+  check:
+    type: shell
+    run: validate
+    timeout: 10m
+    on: { pass: push, fail: fix }
+  push:
+    type: git.push
+    message: "Fix CI of {{input.pr}}"
+    on: { done: wait }
+  done: { type: end }
+  bad: { type: end, status: failed }

@@ -1,0 +1,462 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"maps"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"syscall"
+	"time"
+
+	"github.com/dustin/go-humanize"
+	"github.com/urfave/cli/v2"
+
+	"orc/internal/core"
+	"orc/internal/plugin"
+	"orc/internal/sandbox/firecracker"
+	"orc/internal/sandbox/firecracker/artifact"
+	"orc/internal/sandbox/host"
+	"orc/internal/script"
+	grpctransport "orc/internal/transport/grpc"
+	"orc/internal/worker"
+)
+
+// sandboxConfig is worker.yaml's sandbox section: where sandboxed work runs
+// and which proxies it reaches.
+type sandboxConfig struct {
+	// Driver is host (a process of the worker's user; the default) or
+	// firecracker (a microVM).
+	Driver string `yaml:"driver" doc:"host (a process of the worker user, no isolation) or firecracker (a microVM). Default host."`
+	// MaxRunning bounds the sandboxes awake at once (default max_jobs); jobs
+	// beyond it wait.
+	MaxRunning int `yaml:"max_running" doc:"Sandboxes awake at once (firecracker driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. Default max_jobs, also for 0."`
+	// SleepAfter is how long a sandbox stays awake after its last job
+	// (default 5m); then it sleeps.
+	SleepAfter time.Duration `yaml:"sleep_after" doc:"How long a sandbox stays awake after its last job, a Go duration; then it sleeps and keeps its workspace. A job of its workflow run wakes it. Default 5m."`
+	// SleepMode is stop (default; the VM stops, the disk stays) or hibernate
+	// (the memory and the processes stay too); firecracker driver only.
+	SleepMode string `yaml:"sleep_mode" doc:"stop or hibernate (firecracker driver; the host driver warns when it is set). stop stops the VM and keeps the disk, so processes are lost. hibernate also keeps a memory snapshot, so processes survive the sleep; the snapshot takes the memory of the VM in disk space and is deleted on wake. Default stop."`
+	// MinFreeDisk is the free disk space (such as 5GiB) that creating a VM,
+	// waking one and writing a snapshot must leave; empty: the smaller of a
+	// tenth of the partition and 5 GiB. Firecracker driver only.
+	MinFreeDisk string `yaml:"min_free_disk" doc:"Free disk space (a size such as 5GiB) that creating a VM, waking one and writing a hibernate snapshot must leave (firecracker driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. Default the smaller of a tenth of the partition and 5GiB."`
+	// Proxies are the gateways in every sandbox, each to the CP proxy of the
+	// same name.
+	Proxies     []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, env, port and token. The same name twice, or a variable set by two entries, is an error. Default none."`
+	Firecracker firecrackerConfig    `yaml:"firecracker" doc:"Setup of the firecracker driver."`
+}
+
+// sandboxProxyConfig is one entry of sandbox.proxies.
+type sandboxProxyConfig struct {
+	// Name is the CP proxy the gateway forwards to.
+	Name string `yaml:"name" doc:"The proxy the gateway forwards to: its name on the control plane. Required."`
+	// Env is the body of a function of url and token that returns the
+	// variables the sandbox gets, as an object of strings.
+	Env string `yaml:"env" doc:"The body of a JavaScript function that runs at every grant with url (the address of the gateway in the sandbox) and token, and returns a map of environment variables for the commands of the sandbox. A script error or timeout is an error naming the proxy. It is the only source of the variables of a sandbox."`
+	// Port is the fixed port of the gateway inside the sandbox
+	// (1024-65535, unique; firecracker driver only); 0: automatic.
+	Port int `yaml:"port" doc:"Fixed port the gateway listens on inside the sandbox, between 1024 and 65535 and unique among the entries, so a file written into the sandbox (a hosts.toml) can name it; firecracker driver only. Default automatic ports that skip the fixed ones."`
+	// Token is empty (the gateway requires a granted token) or none (it
+	// accepts requests without one; firecracker driver only).
+	Token string `yaml:"token" doc:"none lets the gateway of the proxy accept requests without a token (firecracker driver only; other values are errors): such a request is attributed to the only current grant of the sandbox, to an access without job and push rights when there are several, and gets 401 when there is none; the Authorization and X-Api-Key headers are still stripped. Default empty: the gateway requires a granted token."`
+}
+
+// compileProxies checks the names and compiles the env scripts.
+func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
+	out := make([]worker.Proxy, 0, len(c.Proxies))
+	seen := map[string]bool{}
+	ports := map[int]string{}
+	for i, p := range c.Proxies {
+		if p.Name == "" {
+			return nil, fmt.Errorf("sandbox.proxies[%d]: name is required", i)
+		}
+		if seen[p.Name] {
+			return nil, fmt.Errorf("sandbox.proxies: proxy %s is listed twice", p.Name)
+		}
+		seen[p.Name] = true
+		if p.Name == core.ToolServer {
+			return nil, fmt.Errorf("sandbox.proxies: %s is the tool server, not a proxy", p.Name)
+		}
+		if p.Port != 0 {
+			if c.Driver != "firecracker" {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port needs sandbox.driver firecracker", p.Name)
+			}
+			if p.Port < 1024 || p.Port > 65535 {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is not in 1024-65535", p.Name, p.Port)
+			}
+			if other, dup := ports[p.Port]; dup {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is also the port of %s", p.Name, p.Port, other)
+			}
+			ports[p.Port] = p.Name
+		}
+		switch p.Token {
+		case "":
+		case "none":
+			if c.Driver != "firecracker" {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: token none needs sandbox.driver firecracker", p.Name)
+			}
+		default:
+			return nil, fmt.Errorf("sandbox.proxies: proxy %s: token %q is not none", p.Name, p.Token)
+		}
+		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", worker.EnvParams, p.Env)
+		if err != nil {
+			return nil, fmt.Errorf("sandbox.proxies: %w", err)
+		}
+		out = append(out, worker.Proxy{Name: p.Name, Env: worker.ScriptEnv(sc), Port: p.Port, NoToken: p.Token == "none"})
+	}
+	return out, nil
+}
+
+// workerProxies are the gateways the worker serves in every sandbox: the sandbox
+// side of the plugins' proxies and the hand-written ones of sandbox.proxies,
+// and the git proxy name. A hand-written proxy named like a plugin's is an
+// error. The host driver has no gateways for the plugins' proxies; the worker
+// logs that once.
+func workerProxies(cfg workerConfig, logger *slog.Logger) ([]worker.Proxy, string, error) {
+	hand, err := cfg.Sandbox.compileProxies()
+	if err != nil {
+		return nil, "", err
+	}
+	pl, err := workerSandboxPlugins(cfg.Plugins)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := plugin.CheckProxyClashes(pl.byPlugin, proxyNames(hand)); err != nil {
+		return nil, "", fmt.Errorf("sandbox.proxies: %w", err)
+	}
+	if cfg.Sandbox.Driver != "firecracker" {
+		logger.Info("sandbox.egress is not enforced by the host driver: the plugins' proxies get no gateway")
+		return hand, pl.gitProxy, nil
+	}
+	ports := map[int]string{}
+	for _, p := range hand {
+		if p.Port != 0 {
+			ports[p.Port] = p.Name
+		}
+	}
+	out := make([]worker.Proxy, 0, len(pl.proxies)+len(hand))
+	for _, px := range pl.proxies {
+		if px.Port != 0 {
+			if px.Port < 1024 || px.Port > 65535 {
+				return nil, "", fmt.Errorf("proxy %s: port %d is not in 1024-65535", px.Name, px.Port)
+			}
+			if other, dup := ports[px.Port]; dup {
+				return nil, "", fmt.Errorf("proxy %s: port %d is also the port of %s", px.Name, px.Port, other)
+			}
+			ports[px.Port] = px.Name
+		}
+		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken})
+	}
+	return append(out, hand...), pl.gitProxy, nil
+}
+
+// proxyNames are the names of the proxies, in order.
+func proxyNames(proxies []worker.Proxy) []string {
+	names := make([]string, len(proxies))
+	for i, p := range proxies {
+		names[i] = p.Name
+	}
+	return names
+}
+
+// firecrackerConfig is the firecracker driver's setup.
+type firecrackerConfig struct {
+	// Rootfs is the sandbox rootfs artifact: a registry reference or
+	// local:<name> (default ghcr.io/glothriel/orc/sandbox-rootfs:<version>, local:sandbox-rootfs
+	// for a dev build).
+	Rootfs string `yaml:"rootfs" doc:"Root filesystem artifact (the sandbox image as ext4): a registry reference or local:<name>, a cache entry. Default ghcr.io/glothriel/orc/sandbox-rootfs:<version>, local:sandbox-rootfs in a dev build."`
+	// Boot is the kernel and initrd artifact (default
+	// ghcr.io/glothriel/orc/sandbox-boot:<version>, local:sandbox-boot for dev).
+	Boot string `yaml:"boot" doc:"Kernel and initrd artifact. Default ghcr.io/glothriel/orc/sandbox-boot:<version>, local:sandbox-boot in a dev build."`
+	// Cache is the artifact cache (default ~/.orc/artifacts).
+	Cache string `yaml:"cache" doc:"Where pulled artifacts are stored, by digest; orc sandbox pull fills it. Registry credentials come from the docker config. Default ~/.orc/artifacts."`
+	// Runner is the runner image (default ghcr.io/glothriel/orc/sandbox-runner:<version>,
+	// orc-sandbox-runner for a dev build).
+	Runner string `yaml:"runner" doc:"Runner docker image. Default ghcr.io/glothriel/orc/sandbox-runner:<version>, orc-sandbox-runner in a dev build."`
+	// Images are more rootfs artifacts by image name, each a registry
+	// reference or local:<name>; default is the reserved name of rootfs.
+	Images    map[string]string `yaml:"images" doc:"Extra images a workflow may pick with sandbox.image: image name to artifact reference (as rootfs). A name matches ^[a-z0-9][a-z0-9-]{0,30}$; default is reserved for rootfs. All are resolved at start. The worker registers default and these names. The host driver warns when it is set and ignores images. Default none."`
+	VCPUs     int               `yaml:"vcpus" doc:"vCPUs of the microVM. Default 2."`
+	MemoryMiB int               `yaml:"memory_mib" doc:"Memory of the microVM in MiB. Default 2048."`
+	// DiskSizeGiB is the writable disk per sandbox (default 20).
+	DiskSizeGiB int `yaml:"disk_size_gib" doc:"Writable disk per sandbox in GiB. Default 20."`
+}
+
+// imageName is the form of an image name.
+var imageName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+
+// checkImages fails on an image name that is malformed, is default or has
+// no artifact reference.
+func (f firecrackerConfig) checkImages() error {
+	for _, n := range sortedKeys(f.Images) {
+		switch {
+		case n == defaultImage:
+			return fmt.Errorf("sandbox.firecracker.images: %s is the reserved name of sandbox.firecracker.rootfs", defaultImage)
+		case !imageName.MatchString(n):
+			return fmt.Errorf("sandbox.firecracker.images: %q is not an image name (%s)", n, imageName)
+		case f.Images[n] == "":
+			return fmt.Errorf("sandbox.firecracker.images.%s: artifact reference is empty", n)
+		}
+	}
+	return nil
+}
+
+// imageNames are the image names the worker registers: default and the
+// defined ones for the firecracker driver, none for the host driver.
+func (c sandboxConfig) imageNames() []string {
+	if c.Driver != "firecracker" {
+		return nil
+	}
+	return append([]string{defaultImage}, sortedKeys(c.Firecracker.Images)...)
+}
+
+const defaultImage = "default"
+
+const registryPrefix = "ghcr.io/glothriel/orc/"
+
+// withDefaults fills the empty keys: registry references of the release
+// version, or local entries and the local runner image for a dev build.
+func (f firecrackerConfig) withDefaults(version string) firecrackerConfig {
+	dev := version == "dev"
+	def := func(v *string, release, local string) {
+		if *v != "" {
+			return
+		}
+		if dev {
+			*v = local
+		} else {
+			*v = release
+		}
+	}
+	def(&f.Rootfs, registryPrefix+"sandbox-rootfs:"+version, "local:sandbox-rootfs")
+	def(&f.Boot, registryPrefix+"sandbox-boot:"+version, "local:sandbox-boot")
+	def(&f.Runner, registryPrefix+"sandbox-runner:"+version, "orc-sandbox-runner")
+	if f.Cache == "" {
+		f.Cache = resolvePath("", "~/.orc/artifacts")
+	}
+	return f
+}
+
+// pullArtifacts resolves the artifacts into the cache and returns the
+// directories of the images (default included) and of boot.
+func pullArtifacts(ctx context.Context, f firecrackerConfig, logger *slog.Logger) (images map[string]string, bootDir string, err error) {
+	p := &artifact.Puller{Cache: artifact.Cache{Dir: f.Cache}, Logger: logger}
+	images = map[string]string{}
+	if images[defaultImage], err = p.Rootfs(ctx, f.Rootfs); err != nil {
+		return nil, "", fmt.Errorf("sandbox.firecracker.rootfs: %w", err)
+	}
+	for _, n := range sortedKeys(f.Images) {
+		if images[n], err = p.Rootfs(ctx, f.Images[n]); err != nil {
+			return nil, "", fmt.Errorf("sandbox.firecracker.images.%s: %w", n, err)
+		}
+	}
+	if bootDir, err = p.Boot(ctx, f.Boot); err != nil {
+		return nil, "", fmt.Errorf("sandbox.firecracker.boot: %w", err)
+	}
+	return images, bootDir, nil
+}
+
+// sandboxDriver returns the configured driver; its state lives under
+// <root>/sandboxes. The firecracker driver's artifacts are pulled here.
+func sandboxDriver(ctx context.Context, cfg workerConfig, logger *slog.Logger) (core.SandboxDriver, error) {
+	root := filepath.Join(cfg.Root, "sandboxes")
+	switch cfg.Sandbox.Driver {
+	case "", "host":
+		f := cfg.Sandbox.Firecracker
+		if f.Rootfs != "" || f.Boot != "" {
+			logger.Warn("sandbox.firecracker.rootfs and boot are ignored by the host driver")
+		}
+		if len(f.Images) > 0 {
+			logger.Warn("sandbox.firecracker.images is ignored by the host driver")
+		}
+		if cfg.Sandbox.SleepMode != "" {
+			logger.Warn("sandbox.sleep_mode is ignored by the host driver")
+		}
+		if cfg.Sandbox.MinFreeDisk != "" {
+			logger.Warn("sandbox.min_free_disk is ignored by the host driver")
+		}
+		return host.Driver{Root: root}, nil
+	case "firecracker":
+		f := cfg.Sandbox.Firecracker.withDefaults(version)
+		images, bootDir, err := pullArtifacts(ctx, f, logger)
+		if err != nil {
+			return nil, err
+		}
+		minFree, err := parseMinFreeDisk(cfg.Sandbox.MinFreeDisk)
+		if err != nil {
+			return nil, err
+		}
+		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode}), nil
+	default:
+		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
+	}
+}
+
+// parseMinFreeDisk reads sandbox.min_free_disk; empty is 0, the default.
+func parseMinFreeDisk(v string) (uint64, error) {
+	if v == "" {
+		return 0, nil
+	}
+	n, err := humanize.ParseBytes(v)
+	if err != nil {
+		return 0, fmt.Errorf("config: sandbox.min_free_disk: %w", err)
+	}
+	return n, nil
+}
+
+func sandboxCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "sandbox",
+		Usage: "sandboxes of a worker",
+		Subcommands: []*cli.Command{{
+			Name:  "pull",
+			Usage: "resolve and pull the firecracker rootfs and boot artifacts into the cache and print the cache directory and digests",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "config", Value: "worker.yaml"},
+				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
+			},
+			Action: sandboxPullAction,
+		}, {
+			Name:      "run",
+			Usage:     "run a command in a new sandbox of the worker's driver, with the proxies served through the CP; the sandbox is destroyed afterwards",
+			ArgsUsage: "-- <command> [args...]",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "config", Value: "worker.yaml"},
+				&cli.StringSliceFlag{Name: "egress", Usage: "proxy to grant the command (repeatable); default: all the worker's proxies"},
+				&cli.StringSliceFlag{Name: "repo", Usage: "repository (owner/name) the command works in, as the workspace's repositories of a job (repeatable); the git host proxy serves these"},
+				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
+			},
+			Action: sandboxRunAction,
+		}},
+	}
+}
+
+func sandboxPullAction(c *cli.Context) error {
+	cfg, err := loadWorkerConfig(c.String("config"))
+	if err != nil {
+		return err
+	}
+	if cfg.Sandbox.Driver != "firecracker" {
+		return fmt.Errorf("sandbox pull: sandbox.driver is %q, not firecracker", cfg.Sandbox.Driver)
+	}
+	f := cfg.Sandbox.Firecracker.withDefaults(version)
+	images, bootDir, err := pullArtifacts(c.Context, f, newLogger(c))
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(c.App.Writer, "cache: %s\n", f.Cache)
+	for _, n := range sortedKeys(images) {
+		_, _ = fmt.Fprintf(c.App.Writer, "image %s: %s\n", n, filepath.Base(images[n]))
+	}
+	_, _ = fmt.Fprintf(c.App.Writer, "boot: %s\n", filepath.Base(bootDir))
+	return nil
+}
+
+func sandboxRunAction(c *cli.Context) error {
+	if c.NArg() == 0 {
+		return fmt.Errorf("sandbox run: no command")
+	}
+	cfg, err := loadWorkerConfig(c.String("config"))
+	if err != nil {
+		return err
+	}
+	if cfg.CP.Addr == "" || cfg.CP.Token == "" {
+		return fmt.Errorf("config: cp.addr and cp.token are required")
+	}
+	token, err := envToken("cp.token", cfg.CP.Token)
+	if err != nil {
+		return err
+	}
+	driver, err := sandboxDriver(c.Context, cfg, newLogger(c))
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(c.Context, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	tunnel := grpctransport.NewEgressClient(cfg.CP.Addr, token)
+	defer func() { _ = tunnel.Close() }()
+	proxies, _, err := workerProxies(cfg, newLogger(c))
+	if err != nil {
+		return err
+	}
+	granted, err := grantedProxies(proxies, c.StringSlice("egress"))
+	if err != nil {
+		return err
+	}
+	code, err := runInSandbox(ctx, driver, tunnel, proxies, grantAccess(granted, c.StringSlice("repo")), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return cli.Exit("", code)
+	}
+	return nil
+}
+
+// runInSandbox runs a command in a new sandbox of driver (with the
+// proxies, granted to the command with access) and destroys the sandbox.
+func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []worker.Proxy, access core.SandboxAccess, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return 0, fmt.Errorf("sandbox id: %w", err)
+	}
+	id := "run-" + hex.EncodeToString(b)
+	sb, err := worker.GatewayDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = sb.Destroy(context.WithoutCancel(ctx)) }()
+	grant, err := sb.Grant(access)
+	if err != nil {
+		return 0, err
+	}
+	defer sb.Revoke(grant.Token)
+	env := maps.Clone(grant.Env)
+	maps.Copy(env, cmd.Env)
+	cmd.Env = env
+	logger.Info("sandbox started", "id", id, "proxies", proxyNames(proxies))
+	code, err := sb.Exec(ctx, cmd)
+	if err != nil {
+		return 0, fmt.Errorf("sandbox run: %w", err)
+	}
+	return code, nil
+}
+
+// grantedProxies are the proxies `orc sandbox run` grants: the named ones, or
+// all without names.
+func grantedProxies(proxies []worker.Proxy, names []string) ([]string, error) {
+	all := proxyNames(proxies)
+	if len(names) == 0 {
+		return all, nil
+	}
+	for _, n := range names {
+		if !slices.Contains(all, n) {
+			return nil, fmt.Errorf("sandbox run: --egress %s is not a proxy of the worker", n)
+		}
+	}
+	return names, nil
+}
+
+// grantAccess is the access to the named gateways, the tool server included,
+// with repos as the workspace's repositories.
+func grantAccess(granted, repos []string) core.SandboxAccess {
+	access := core.SandboxAccess{Repos: repos}
+	for _, g := range granted {
+		if g == core.ToolServer {
+			access.Tools = true
+			continue
+		}
+		if access.Egress == nil {
+			access.Egress = map[string]map[string]any{}
+		}
+		access.Egress[g] = map[string]any{}
+	}
+	return access
+}

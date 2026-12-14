@@ -1,0 +1,15 @@
+version: 1
+name: notify
+workspace: { repo: o/r, branch: b }
+nodes:
+  build:
+    type: shell
+    cmd: make
+    on: { pass: report, fail: bad, failed: bad }
+  report:
+    type: github.comment
+    target: "{{input.issue}}"
+    body: "built"
+    on: { done: done, failed: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }

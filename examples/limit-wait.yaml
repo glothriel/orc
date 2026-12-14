@@ -1,0 +1,30 @@
+# An agent that waits out a usage limit: on a limit the node leaves through
+# `limit`, waits until the reset time and tries again. The budget bounds the
+# loop (a weekly limit would otherwise wait for days).
+version: 1
+name: limit-wait
+input:
+  type: object
+  required: [repo, branch, issue]
+  properties:
+    repo: { type: string }
+    branch: { type: string }
+    issue: { type: string }
+workspace: { repo: "{{input.repo}}", branch: "{{input.branch}}" }
+budgets:
+  limits: { max: 3 }
+defaults: { on: { failed: bad, exhausted: bad } }
+
+nodes:
+  work:
+    type: agent
+    prompt: "Implement {{input.issue}}."
+    budget: limits
+    on: { done: done, limit: rest }
+  rest:
+    type: wait
+    # the time to the reset plus 30 s, in milliseconds; 1h when the reset time is unknown
+    timeout: "{{nodes.work.resets_at ? (Date.parse(nodes.work.resets_at) - Date.parse(now) + 30000) + 'ms' : '1h'}}"
+    on: { timeout: work }
+  done: { type: end }
+  bad: { type: end, status: failed }

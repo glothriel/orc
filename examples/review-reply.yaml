@@ -1,0 +1,23 @@
+# One reply of review-replies.yaml (map item): posts the reply into the
+# inline review thread of its comment.
+version: 1
+name: review-reply
+title: "{{input.reply.comment_id}}"
+input:
+  type: object
+  required: [pr, reply]
+  properties:
+    pr: { type: string, description: "org/name#12" }
+    reply: { type: object }
+defaults: { on: { failed: bad } }
+
+nodes:
+  post:
+    type: github.review_reply
+    target: "{{input.pr}}"
+    comment_id: "{{input.reply.comment_id}}"
+    as: developer
+    body: "{{input.reply.body}}"
+    on: { done: done }
+  done: { type: end }
+  bad: { type: end, status: failed }

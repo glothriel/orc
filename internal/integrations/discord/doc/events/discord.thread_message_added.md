@@ -1,0 +1,1 @@
+The `subject` is `discord:<guild id>:<thread id>`. The actor is the author of the message, including the one that started the thread, by user ID; a bot's message is a bot actor. The `channels` and `users` allowlists apply. Events come from the connection to the Discord Gateway and from a poll every 60 seconds of the threads that waiting workflow runs name.

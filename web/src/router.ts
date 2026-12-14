@@ -1,0 +1,39 @@
+// A minimal history-API router: a handful of routes, no library.
+import { useEffect, useState } from 'react'
+
+export type WorkflowRunTab = 'steps' | 'graph'
+
+export type Route =
+  | { page: 'workflow runs' }
+  | { page: 'workflow run'; id: string; tab: WorkflowRunTab }
+  | { page: 'workers' }
+  | { page: 'notfound' }
+
+export function parseRoute(pathname: string): Route {
+  if (pathname === '/' || pathname === '') return { page: 'workflow runs' }
+  if (pathname === '/workers') return { page: 'workers' }
+  const m = /^\/workflow-runs\/(.+?)(\/graph)?$/.exec(pathname)
+  if (m) return { page: 'workflow run', id: decodeURIComponent(m[1]), tab: m[2] ? 'graph' : 'steps' }
+  return { page: 'notfound' }
+}
+
+// workflowRunPath is the page of a workflow run, on its steps unless tab is graph.
+export function workflowRunPath(id: string, tab: WorkflowRunTab = 'steps'): string {
+  return '/workflow-runs/' + encodeURIComponent(id) + (tab === 'graph' ? '/graph' : '')
+}
+
+export function navigate(path: string) {
+  if (path === window.location.pathname) return
+  window.history.pushState(null, '', path)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => parseRoute(window.location.pathname))
+  useEffect(() => {
+    const on = () => setRoute(parseRoute(window.location.pathname))
+    window.addEventListener('popstate', on)
+    return () => window.removeEventListener('popstate', on)
+  }, [])
+  return route
+}

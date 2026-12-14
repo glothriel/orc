@@ -1,0 +1,1 @@
+The `subject` is `jira:<KEY>`. The actor is the author of the comment; it is a bot when it is `bot_account_id` or when the comment carries orc's marker. The first read of an issue is a baseline without this event.

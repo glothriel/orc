@@ -1,0 +1,9 @@
+version: 1
+name: title-scope
+title: "{{input.task.id}}: {{nodes.first.summary}}"
+nodes:
+  first:
+    type: script
+    code: "return { port: 'ok' }"
+    on: { ok: done, failed: done }
+  done: { type: end }

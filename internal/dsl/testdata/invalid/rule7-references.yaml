@@ -1,0 +1,22 @@
+version: 1
+name: rule7-references
+defaults:
+  on: { failed: done }
+output: { x: "{{nodes.ghost.value}}" }
+nodes:
+  first:
+    type: script
+    code: "return { port: nodes['phantom'] ? 'ok' : 'ok' }"
+    set: { a: "{{nodes.first.output}}", b: "{{nodes.check-plan.output}}" }
+    on: { ok: dev }
+  dev:
+    type: agent
+    role: dev
+    session: continue(first)
+    on: { done: review }
+  review:
+    type: agent
+    role: dev
+    session: continue(review)
+    on: { done: done }
+  done: { type: end }

@@ -1,0 +1,5 @@
+rule7-references.yaml:5: output.x: reference to unknown node "ghost"
+rule7-references.yaml:9: node "first": code: reference to unknown node "phantom"
+rule7-references.yaml:10: node "first": set.b: reference to unknown node "check"
+rule7-references.yaml:15: node "dev": continue(first): node is script, not agent
+rule7-references.yaml:20: node "review": continue(review) must point to another agent node

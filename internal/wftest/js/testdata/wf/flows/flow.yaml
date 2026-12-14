@@ -1,0 +1,23 @@
+version: 1
+name: flow
+workspace: { repo: o/r, branch: b }
+budgets:
+  tries: { max: 3 }
+nodes:
+  lint:
+    type: shell
+    budget: tries
+    cmd: "make {{input.target}}"
+    on: { pass: deploy, fail: lint, failed: bad, exhausted: bad }
+  deploy:
+    type: deploy
+    on: { ok: wait, failed: bad }
+  wait:
+    type: wait
+    event:
+      - { type: go }
+    timeout: 10m
+    on: { go: done, timeout: late }
+  done: { type: end }
+  late: { type: end, status: failed }
+  bad: { type: end, status: failed }

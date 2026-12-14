@@ -1,0 +1,54 @@
+# Answers the inline comments of a review: a human submits a review of a
+# pull request, an agent fixes the code and returns one reply per root
+# comment, and a map posts each reply into its thread with
+# review-reply.yaml (github.review_reply). The replies are written by orc,
+# so they never wake the wait again.
+version: 1
+name: review-replies
+title: "{{input.pr}}"
+input:
+  type: object
+  required: [repo, branch, pr]
+  properties:
+    repo: { type: string }
+    branch: { type: string }
+    pr: { type: string, description: "org/name#12" }
+workspace: { repo: "{{input.repo}}", branch: "{{input.branch}}" }
+defaults: { on: { failed: bad } }
+
+nodes:
+  wait:
+    type: wait
+    event:
+      - { type: github.pr_review_submitted, match: { pr: "{{input.pr}}", author: humans } }
+      - { type: github.pr_merged, match: { pr: "{{input.pr}}" } }
+    on: { github.pr_review_submitted: fix, github.pr_merged: done }
+  fix:
+    type: agent
+    prompt: |
+      A review of {{input.pr}} was submitted: {{nodes.wait.data.body}}
+      Comments (a comment with in_reply_to_id other than 0 is a reply in a thread):
+      {{JSON.stringify(nodes.wait.data.comments)}}
+      Fix what the root comments (in_reply_to_id == 0) ask for. Then return one reply per root comment.
+    result:
+      type: object
+      required: [replies]
+      properties:
+        replies:
+          type: array
+          items:
+            type: object
+            required: [comment_id, body]
+            properties:
+              comment_id: { type: integer }
+              body: { type: string }
+    on: { done: answer }
+  answer:
+    type: map
+    items: "{{nodes.fix.replies}}"
+    key: "{{item.comment_id}}"
+    run: review-reply
+    with: { pr: "{{input.pr}}", reply: "{{item}}" }
+    on: { done: wait, failed: bad, invalid: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }

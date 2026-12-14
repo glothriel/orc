@@ -1,0 +1,1 @@
+The `subject` is `slack:<channel id>:<thread ts>`. The actor is the author of the message, including the one that started the thread: the login is the e-mail, else the user id, and a bot's message is a bot actor. The `channels` and `users` allowlists apply. There is no poller: events arrive by webhook only.

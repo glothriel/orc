@@ -1,0 +1,1 @@
+rule2-node-ids.yaml:4: node id "Start_Here" must match ^[a-z][a-z0-9-]*$

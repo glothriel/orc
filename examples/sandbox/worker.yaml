@@ -1,0 +1,10 @@
+# The worker side of examples/sandbox: orc sandbox run --config worker.yaml.
+id: local
+cp: { addr: "127.0.0.1:9095", token: "env:ORC_WORKER_TOKEN" }
+root: ../.work/sandbox/worker
+# An agent reaches a model proxy only when its sandbox.egress names it; `orc sandbox run --egress <name>` limits the grant.
+# The proxies anthropic, openai and github are provided by the plugins of the control plane (orc.yaml).
+agents:
+  claude: { command: claude-agent-acp, sandbox: { egress: { anthropic: {} } } }
+sandbox:
+  driver: firecracker   # or host (no isolation, the local mode)
