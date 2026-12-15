@@ -113,7 +113,8 @@ export type DefNode = {
 
 export type DefEdge = { from: string; port: string; to: string }
 
-export type Workflow = { name: string; hash: string; nodes: DefNode[]; edges: DefEdge[] }
+// defaults: the workflow's defaults; absent when it has none (on maps a port to a node)
+export type Workflow = { name: string; hash: string; nodes: DefNode[]; edges: DefEdge[]; defaults?: { on?: Record<string, string> } }
 
 export type WorkflowRunDetail = {
   workflow_run: WorkflowRun

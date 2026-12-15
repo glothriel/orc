@@ -291,7 +291,34 @@ fixtures.push({
   maps: [],
 })
 
-const workflows: Record<string, Workflow> = { feature: workflow, large: largeWorkflow, fan: fanWorkflow }
+// a workflow with defaults.on: 6 steps with the default `fail` edge to `escalate`
+// (a fan-in of 6), one step with an explicit `fail` route to another node and
+// one with an explicit other port (`warn`) to the same target
+const defaultsWorkflow: Workflow = (() => {
+  const steps = Array.from({ length: 6 }, (_, i) => `step-${i + 1}`)
+  const nodes: DefNode[] = [
+    ...steps.map((id): DefNode => ({ id, type: 'shell', ports: id === 'step-6' ? ['next', 'fail', 'warn'] : ['next', 'fail'] })),
+    { id: 'cleanup', type: 'shell', ports: ['next'] },
+    { id: 'escalate', type: 'end', ports: [] },
+    { id: 'done', type: 'end', ports: [] },
+  ]
+  const edges: DefEdge[] = [
+    ...steps.slice(0, -1).map((id, i): DefEdge => ({ from: id, port: 'next', to: steps[i + 1] })),
+    { from: 'step-6', port: 'next', to: 'cleanup' },
+    ...steps.map((id): DefEdge => ({ from: id, port: 'fail', to: id === 'step-5' ? 'cleanup' : 'escalate' })),
+    { from: 'step-6', port: 'warn', to: 'escalate' },
+    { from: 'cleanup', port: 'next', to: 'done' },
+  ]
+  return { name: 'defaults', hash: 'h-defaults-1', nodes, edges, defaults: { on: { fail: 'escalate' } } }
+})()
+fixtures.push({
+  run: run('wr-defaults', 'glothriel/orc#109', 'running', { state: 'working', node: 'step-3', number: 1, since: ago(4) }, { workflow: 'defaults', workflow_hash: defaultsWorkflow.hash }),
+  state: st('step-3'),
+  node_runs: [nr('step-1', 1, 'done', 30, { port: 'next' }), nr('step-2', 1, 'done', 20, { port: 'next' }), nr('step-3', 1, 'running', 4)],
+  maps: [],
+})
+
+const workflows: Record<string, Workflow> = { feature: workflow, large: largeWorkflow, fan: fanWorkflow, defaults: defaultsWorkflow }
 
 const byId = (id: string) => fixtures.find((f) => f.run.id === id)
 
