@@ -1196,3 +1196,8 @@ details.section > summary::-webkit-details-marker { display: none; }
 details.section > summary::before { content: '▸'; color: var(--muted); width: 10px; }
 details.section[open] > summary::before { content: '▾'; }
 details.section > .section-body { padding: 0 0 8px 18px; }
+
+.node-badge rect { fill: var(--panel, #fff); stroke: var(--muted, #888); stroke-width: 1; }
+.node-badge path { fill: none; stroke: var(--muted, #888); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.node-badge.taken rect { stroke: var(--done); }
+.node-badge.taken path { stroke: var(--done); }
