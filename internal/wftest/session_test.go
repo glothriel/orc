@@ -294,3 +294,68 @@ func TestUnknownWorkflow(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, errors.Is(err, context.DeadlineExceeded))
 }
+
+type testContract struct{}
+
+func (testContract) Render([]string) (string, error) { return "CONTRACT", nil }
+
+func agentTypes(ran *atomic.Int32) wftest.TypesFactory {
+	base := types(ran)
+	return func(maps core.MapStore, defs core.WorkflowStore) (core.Lookup[core.NodeType], error) {
+		reg, err := base(maps, defs)
+		if err != nil {
+			return nil, err
+		}
+		r := reg.(*core.Registry[core.NodeType])
+		return r, r.Register("agent", nodes.NewAgent(testContract{}, ""))
+	}
+}
+
+func agentFlow(a, b string) core.Workflow {
+	return wf("w",
+		node("a", "agent", ports("done", "b", "failed", "bad"), map[string]any{"prompt": "first"}),
+		node("b", "agent", ports("done", "ok", "failed", "bad"), map[string]any{"prompt": "second {{input.x}}", "session": "continue(" + b + ")"}),
+		endNode("ok"), node("bad", "end", nil, map[string]any{"status": "failed"}))
+}
+
+func startAgents(t *testing.T, flow core.Workflow, fakes ...wftest.Fake) wftest.Result {
+	t.Helper()
+	flow.Workspace = map[string]any{"repo": "o/r", "branch": "b"}
+	_, r := start(t, wftest.Spec{Types: agentTypes(&atomic.Int32{}), Workflow: "w", Workflows: []core.Workflow{flow},
+		Input: map[string]any{"x": "y"}, Fakes: fakes})
+	return r
+}
+
+func TestFakedAgentJobCanBeContinued(t *testing.T) {
+	r := startAgents(t, agentFlow("a", "a"), wftest.JobFake{Node: "a", Behavior: wftest.JobLiteral(wftest.JobResult{})},
+		wftest.JobFake{Node: "b", Behavior: wftest.JobLiteral(wftest.JobResult{})})
+	require.NoError(t, r.Err())
+	require.Equal(t, []string{"a", "b", "ok"}, path(r.RunResult))
+	require.Len(t, r.Calls["b"], 1)
+	require.Equal(t, "fake-session-a-1", r.Calls["b"][0].Params["session_id"])
+	require.Equal(t, "fake-worker", r.Calls["b"][0].Params["worker"])
+	require.Equal(t, "second y", r.Calls["b"][0].Params["prompt_parts"].(map[string]any)["node"])
+}
+
+func TestFakedAgentJobSessionOverride(t *testing.T) {
+	r := startAgents(t, agentFlow("a", "a"),
+		wftest.JobFake{Node: "a", Behavior: wftest.JobLiteral(wftest.JobResult{Output: map[string]any{"session_id": "mine"}})},
+		wftest.JobFake{Node: "b", Behavior: wftest.JobLiteral(wftest.JobResult{})})
+	require.NoError(t, r.Err())
+	require.Equal(t, "mine", r.Calls["b"][0].Params["session_id"])
+}
+
+func TestContinueAfterNodeFakeFailsWithAffinityLost(t *testing.T) {
+	r := startAgents(t, agentFlow("a", "a"), wftest.NodeFake{Node: "a", Behavior: wftest.NodeLiteral(wftest.NodeResult{Port: "done"})},
+		wftest.JobFake{Node: "b", Behavior: wftest.JobLiteral(wftest.JobResult{})})
+	require.EqualValues(t, "failed", r.Status)
+	require.Contains(t, r.NodeRuns[1].Error, "no session or worker to continue")
+	require.Empty(t, r.Calls["b"])
+}
+
+func TestContinueBeforeTheNodeRanFailsWithAffinityLost(t *testing.T) {
+	r := startAgents(t, agentFlow("a", "b"), wftest.JobFake{Node: "a", Behavior: wftest.JobLiteral(wftest.JobResult{})},
+		wftest.JobFake{Node: "b", Behavior: wftest.JobLiteral(wftest.JobResult{})})
+	require.EqualValues(t, "failed", r.Status)
+	require.Empty(t, r.Calls["b"])
+}

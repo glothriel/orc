@@ -79,7 +79,7 @@ an outside system, plugin node types included.
 |---|---|
 | `fake.node(id, behavior)` | replaces one node; wins over `fake.type` |
 | `fake.type(type, behavior)` | replaces every node of the type, for example `"github.comment"` |
-| `fake.job(nodeOrType, behavior)` | replaces the job of a node or a node type that runs jobs (`shell`, `agent`, `git.*`); the real node runs, so its templates, prompt and result parsing are tested |
+| `fake.job(nodeOrType, behavior)` | replaces the job of a node or a node type that runs jobs (`shell`, `agent`, `git.*`); the real node runs, so its templates, prompt and result parsing are tested. A job fake of an `agent` node answers with a session and a worker, so a node with `session: continue(node)` runs and `calls(...)` shows its request; only `session_id` can be overridden, in the behavior's `output` |
 | `fake.sequence(a, b, ...)` | one behavior per node run number; the last repeats |
 | `fake.fail(message)` | the node run fails with the message |
 | `fake.emit(event, {after})` | publishes the event when the node run `"<node>#<n>"` ends |
@@ -112,7 +112,7 @@ fails only its test and names the expected and the received value.
 - **Budget**: let the node fail until its budget is spent (the node run after the last allowed one leaves through `exhausted`); assert that with `path()`.
 - **Wait**: feed it with `events` or `fake.emit`.
 - **Timeout**: run without the event, read `stalled`, call `t.clock.advance("48h")`, assert the new `path()`.
-- **Prompt**: `fake.job("agent-node", ...)`, then `calls("agent-node")[0].params.prompt`.
+- **Prompt**: `fake.job("agent-node", ...)`, then `calls("agent-node")[0].params.prompt_parts.node`.
 - **Shared fakes**: put them in a `.js` file and `require` it.
 
 A workflow run that cannot go on (a `wait` with neither a matching event nor a

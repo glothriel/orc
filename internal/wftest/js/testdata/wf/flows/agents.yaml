@@ -1,0 +1,15 @@
+version: 1
+name: agents
+workspace: { repo: o/r, branch: b }
+nodes:
+  first:
+    type: agent
+    prompt: "first"
+    on: { done: second, failed: bad }
+  second:
+    type: agent
+    prompt: "second"
+    session: continue(first)
+    on: { done: done, failed: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }

@@ -27,12 +27,16 @@ func (d deployType) Execute(context.Context, core.ExecContext, core.NodeSpec) (c
 	return core.Outcome{Port: "ok"}, nil
 }
 
+type stubContract struct{}
+
+func (stubContract) Render([]string) (string, error) { return "CONTRACT", nil }
+
 func testTypes(ran *atomic.Int32) wftest.TypesFactory {
 	return func(maps core.MapStore, defs core.WorkflowStore) (core.Lookup[core.NodeType], error) {
 		reg := core.NewRegistry[core.NodeType]()
 		for name, typ := range map[string]core.NodeType{
 			"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs),
-			"shell": nodes.NewShell(), "deploy": deployType{ran},
+			"shell": nodes.NewShell(), "deploy": deployType{ran}, "agent": nodes.NewAgent(stubContract{}, ""),
 		} {
 			if err := reg.Register(name, typ); err != nil {
 				return nil, err

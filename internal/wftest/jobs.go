@@ -32,7 +32,20 @@ func (f fakeJobs) Run(_ context.Context, _ core.Durable, req core.JobRequest) (c
 			r.Status = core.JobFailed
 		}
 	}
-	return core.JobResult{Status: r.Status, Port: r.Port, Output: r.Output, Error: r.Error}, nil
+	res := core.JobResult{Status: r.Status, Port: r.Port, Output: r.Output, Error: r.Error}
+	if f.typ == "agent" {
+		// an agent job answers with a session and a worker, so that
+		// session: continue(node) resolves; the behavior's session_id wins
+		out := make(map[string]any, len(r.Output)+1)
+		for k, v := range r.Output {
+			out[k] = v
+		}
+		if id, _ := out["session_id"].(string); id == "" {
+			out["session_id"] = fmt.Sprintf("fake-session-%s-%d", req.Node, req.Number)
+		}
+		res.Output, res.Worker = out, "fake-worker"
+	}
+	return res, nil
 }
 
 func (fakeJobs) Cancel(context.Context, string) error { return nil }
