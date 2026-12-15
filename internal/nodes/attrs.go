@@ -141,9 +141,9 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
-// parseRenderedDuration parses a rendered timeout: like parseDuration, but
+// ParseRenderedDuration parses a rendered timeout: like parseDuration, but
 // zero and negative values are valid (the timer is over at once).
-func parseRenderedDuration(s string) (time.Duration, error) {
+func ParseRenderedDuration(s string) (time.Duration, error) {
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.Atoi(days)
 		if err != nil {

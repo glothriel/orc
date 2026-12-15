@@ -302,7 +302,7 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		if rendered == "" {
 			return core.Outcome{}, fmt.Errorf("node %s: timeout is empty", spec.ID)
 		}
-		d, err := parseRenderedDuration(rendered)
+		d, err := ParseRenderedDuration(rendered)
 		if err != nil {
 			return core.Outcome{}, fmt.Errorf("node %s: timeout: %w", spec.ID, err)
 		}

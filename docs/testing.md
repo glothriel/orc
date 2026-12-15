@@ -92,8 +92,11 @@ and a job behavior returns `{status, port, output, error}`. A node behavior may
 also return `emit: [event...]`. A fake cannot take a port the node does not
 have: the node keeps its real ports and validation.
 
-`t.clock.advance("10m")` moves the clock and fires the timeouts of waits; the
-workflow run goes on and `result.status` shows the new state.
+`t.clock.advance("14d")` moves the clock and fires the timeouts of waits; the
+workflow run goes on and `result.status` shows the new state. The duration is
+written as in a workflow (`14d`, `1h30m`, `48h`) or is a number of
+milliseconds; `0` advances by nothing, and a negative or invalid duration
+throws `t.clock.advance: invalid duration`.
 
 ## Assertions
 
