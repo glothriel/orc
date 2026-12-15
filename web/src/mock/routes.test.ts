@@ -157,6 +157,16 @@ test('wr-fan has a sender with several ports to one node, a wait node and a wide
   assert.ok(w.nodes.find((n) => n.id === 'route')!.ports.length >= 8)
 })
 
+test('wr-defaults has defaults.on, a fan-in of 6 and explicit routes to the same target', () => {
+  const w = (get('/api/workflow-runs/wr-defaults') as { body: { workflow: { defaults?: { on?: Record<string, string> }; edges: { from: string; port: string; to: string }[] } } }).body.workflow
+  assert.deepEqual(w.defaults, { on: { fail: 'escalate' } })
+  const fanIn = new Set(w.edges.filter((e) => e.port === 'fail' && e.to === 'escalate').map((e) => e.from))
+  assert.ok(fanIn.size >= 5)
+  assert.ok(w.edges.some((e) => e.port === 'fail' && e.to !== 'escalate'))
+  assert.ok(w.edges.some((e) => e.port !== 'fail' && e.to === 'escalate'))
+  assert.equal((get('/api/workflow-runs/wr-fan') as { body: { workflow: { defaults?: unknown } } }).body.workflow.defaults, undefined)
+})
+
 test('GET /api/workers lists the workers', () => {
   const r = get('/api/workers') as { status: number; body: { id: string; connected: boolean }[] }
   assert.equal(r.status, 200)

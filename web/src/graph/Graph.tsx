@@ -77,6 +77,7 @@ function GraphSVG({ detail, laid, selected, onSelect }: { detail: WorkflowRunDet
   const selBox = lay.nodes.find((b) => b.id === selected)
   const selNode = def.nodes.find((x) => x.id === selected)
   const { pills, extents } = useMemo(() => pillRows(lay, selNode ? owners(selNode, def.edges) : []), [lay, selNode, def.edges])
+  const selOut = lay.collapsed.filter((e) => e.from === selected)
   const touches = (e: Layout['edges'][number]) => !!selected && (e.from === selected || e.to === selected)
   // one path per port of a touching edge, from the pill of that port
   const ports = edges.filter(touches).flatMap((e) => {
@@ -86,6 +87,23 @@ function GraphSVG({ detail, laid, selected, onSelect }: { detail: WorkflowRunDet
       return owner && pill ? [{ key: `${e.id}:${port}`, t: info.taken.has(`${e.from}:${port}`), d: path(reanchor(e, owner, pill)) }] : []
     })
   })
+  // left-out edges: taken ones, and those of the selected node (from the pill
+  // of the port) and of the node the run is at
+  const left = lay.collapsed.flatMap((e) => {
+    const t = info.taken.has(`${e.from}:${e.port}`)
+    if (!t && e.from !== selected && !info.nodes.get(e.from)?.current) return []
+    const a = lay.nodes.find((b) => b.id === e.from)
+    const z = lay.nodes.find((b) => b.id === e.to)
+    if (!a || !z) return []
+    const pill = e.from === selected ? pills.find((p) => p.key === `${e.from}:${e.port}`) : undefined
+    const x1 = pill ? pill.x + pill.w / 2 : a.x + a.width / 2
+    const y1 = pill ? pill.y + pill.h : a.y + a.height
+    const x2 = z.x + z.width / 2
+    const y2 = z.y
+    const m = (y1 + y2) / 2
+    return [{ key: `c:${e.from}:${e.port}`, t, hl: !!pill, d: `M${x1},${y1} C${x1},${m} ${x2},${m} ${x2},${y2}`, title: `${e.from} —${e.port}→ ${e.to}` }]
+  })
+  left.sort((a, b) => Number(a.t) - Number(b.t))
   ports.sort((a, b) => Number(a.t) - Number(b.t))
   return (
     <svg width={lay.width + extents.left + extents.right} height={lay.height + extents.bottom} className="graph-svg">
@@ -112,12 +130,20 @@ function GraphSVG({ detail, laid, selected, onSelect }: { detail: WorkflowRunDet
           const node = def.nodes.find((x) => x.id === b.id)
           const size = laid.sizes.get(b.id)
           if (!n || !node || !size) return null
-          return <NodeView key={b.id} box={b} size={size} node={node} info={n} map={detail.maps.find((m) => m.node === b.id)} selected={selected === b.id} onSelect={onSelect} />
+          const out = lay.collapsed.filter((e) => e.from === b.id)
+          return <NodeView key={b.id} collapsed={out} leftOutTaken={out.some((e) => info.taken.has(`${e.from}:${e.port}`))} box={b} size={size} node={node} info={n} map={detail.maps.find((m) => m.node === b.id)} selected={selected === b.id} onSelect={onSelect} />
         })}
+        {left.map((p) => (
+          <path key={p.key} d={p.d} className={'ge ' + (p.hl ? 'hl ' : '') + (p.t ? 'taken' : 'untaken')} markerEnd={`url(#${p.t ? 'ar1' : 'ar0'})`}>
+            <title>{p.title}</title>
+          </path>
+        ))}
         {ports.map((p) => (
           <path key={p.key} d={p.d} className={'ge hl ' + (p.t ? 'taken' : 'untaken')} markerEnd={`url(#${p.t ? 'ar1' : 'ar0'})`} />
         ))}
-        {selBox && selNode && info.nodes.get(selNode.id) && <SelectedNode box={selBox} node={selNode} info={info.nodes.get(selNode.id)!} pills={pills} taken={info.taken} />}
+        {selBox && selNode && info.nodes.get(selNode.id) && (
+          <SelectedNode box={selBox} node={selNode} info={info.nodes.get(selNode.id)!} pills={pills} taken={info.taken} collapsed={selOut} leftOutTaken={selOut.some((e) => info.taken.has(`${e.from}:${e.port}`))} />
+        )}
       </g>
     </svg>
   )
@@ -125,6 +151,7 @@ function GraphSVG({ detail, laid, selected, onSelect }: { detail: WorkflowRunDet
 
 export function GraphView({ detail, selected, onSelect }: { detail: WorkflowRunDetail; selected: string | null; onSelect: (node: string) => void }) {
   const [laid, setLaid] = useState<Laid | null>(null)
+  const [failed, setFailed] = useState(false)
   // laid out once per graph shape and sizes, not on every status change or
   // selection; the previous graph stays until the new layout arrives
   const sizes = nodeSizes(detail)
@@ -132,8 +159,11 @@ export function GraphView({ detail, selected, onSelect }: { detail: WorkflowRunD
   useEffect(() => {
     let cancelled = false
     layout(detail.workflow, sizes).then((l) => {
-      if (!cancelled) setLaid({ key, workflow: detail.workflow, sizes, layout: l })
-    })
+      if (!cancelled) {
+        setFailed(false)
+        setLaid({ key, workflow: detail.workflow, sizes, layout: l })
+      }
+    }).catch(() => !cancelled && setFailed(true))
     return () => {
       cancelled = true
     }
@@ -144,7 +174,7 @@ export function GraphView({ detail, selected, onSelect }: { detail: WorkflowRunD
     <>
       <div className="graphwrap">
         <div className="graph-canvas">
-          {laid ? <GraphSVG detail={detail} laid={laid} selected={selected} onSelect={onSelect} /> : <p className="muted">Laying out…</p>}
+          {failed ? <p className="muted">Layout failed.</p> : laid ? <GraphSVG detail={detail} laid={laid} selected={selected} onSelect={onSelect} /> : <p className="muted">Laying out…</p>}
         </div>
       </div>
       <Legend />

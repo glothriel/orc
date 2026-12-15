@@ -20,3 +20,16 @@ func TestStateViewInterruptedBy(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(b), "interrupted_by")
 }
+
+func TestWorkflowViewDefaults(t *testing.T) {
+	d := core.Workflow{Name: "w", Nodes: []core.NodeSpec{{ID: "a", Type: "shell", On: map[string]string{"fail": "x"}}}}
+	require.Nil(t, workflowView(d).Defaults)
+	b, err := json.Marshal(workflowView(d))
+	require.NoError(t, err)
+	require.NotContains(t, string(b), "defaults")
+
+	d.Defaults.On = map[string]string{"fail": "x"}
+	b, err = json.Marshal(workflowView(d))
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"defaults":{"on":{"fail":"x"}}`)
+}
