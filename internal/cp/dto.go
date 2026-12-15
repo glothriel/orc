@@ -120,6 +120,14 @@ type WorkflowView struct {
 	Hash  string     `json:"hash"`
 	Nodes []NodeView `json:"nodes"`
 	Edges []EdgeView `json:"edges"`
+	// Defaults is the workflow's defaults; absent when it has none.
+	Defaults *DefaultsView `json:"defaults,omitempty"`
+}
+
+// DefaultsView is the workflow-wide defaults: On maps a port to the node
+// that every node without its own route for it goes to.
+type DefaultsView struct {
+	On map[string]string `json:"on,omitempty"`
 }
 
 // NodeView is a node of the graph.
@@ -241,6 +249,9 @@ func workflowView(d core.Workflow) WorkflowView {
 			}
 			v.Edges = append(v.Edges, EdgeView{From: n.ID, Port: p, To: n.On[p]})
 		}
+	}
+	if len(d.Defaults.On) > 0 {
+		v.Defaults = &DefaultsView{On: d.Defaults.On}
 	}
 	return v
 }
