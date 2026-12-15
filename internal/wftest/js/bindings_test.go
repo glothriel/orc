@@ -27,12 +27,16 @@ func (d deployType) Execute(context.Context, core.ExecContext, core.NodeSpec) (c
 	return core.Outcome{Port: "ok"}, nil
 }
 
+type stubContract struct{}
+
+func (stubContract) Render([]string) (string, error) { return "CONTRACT", nil }
+
 func testTypes(ran *atomic.Int32) wftest.TypesFactory {
 	return func(maps core.MapStore, defs core.WorkflowStore) (core.Lookup[core.NodeType], error) {
 		reg := core.NewRegistry[core.NodeType]()
 		for name, typ := range map[string]core.NodeType{
 			"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs),
-			"shell": nodes.NewShell(), "deploy": deployType{ran},
+			"shell": nodes.NewShell(), "deploy": deployType{ran}, "agent": nodes.NewAgent(stubContract{}, ""),
 		} {
 			if err := reg.Register(name, typ); err != nil {
 				return nil, err
@@ -98,4 +102,15 @@ func TestBindingsUnhappyPaths(t *testing.T) {
 	require.True(t, res["session isolated"].Passed(), res["session isolated"].Err)
 	require.Positive(t, res["unknown workflow"].Line)
 	require.True(t, strings.Contains(res["behavior throws"].Err, "deploy"))
+}
+
+func TestClockAdvanceDurations(t *testing.T) {
+	res := runBound(t, &atomic.Int32{}, "duration.test.js")
+	for _, name := range []string{"14d fires", "compound and ms", "zero"} {
+		require.True(t, res[name].Passed(), "%s: %s", name, res[name].Err)
+	}
+	for _, name := range []string{"negative string", "negative number", "week", "garbage"} {
+		require.False(t, res[name].Passed(), name)
+		require.Contains(t, res[name].Err, "t.clock.advance: invalid duration", name)
+	}
 }
