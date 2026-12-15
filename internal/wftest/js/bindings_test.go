@@ -99,3 +99,14 @@ func TestBindingsUnhappyPaths(t *testing.T) {
 	require.Positive(t, res["unknown workflow"].Line)
 	require.True(t, strings.Contains(res["behavior throws"].Err, "deploy"))
 }
+
+func TestClockAdvanceDurations(t *testing.T) {
+	res := runBound(t, &atomic.Int32{}, "duration.test.js")
+	for _, name := range []string{"14d fires", "compound and ms", "zero"} {
+		require.True(t, res[name].Passed(), "%s: %s", name, res[name].Err)
+	}
+	for _, name := range []string{"negative string", "negative number", "week", "garbage"} {
+		require.False(t, res[name].Passed(), name)
+		require.Contains(t, res[name].Err, "t.clock.advance: invalid duration", name)
+	}
+}
