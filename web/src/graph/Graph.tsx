@@ -125,6 +125,7 @@ function GraphSVG({ detail, laid, selected, onSelect }: { detail: WorkflowRunDet
 
 export function GraphView({ detail, selected, onSelect }: { detail: WorkflowRunDetail; selected: string | null; onSelect: (node: string) => void }) {
   const [laid, setLaid] = useState<Laid | null>(null)
+  const [failed, setFailed] = useState(false)
   // laid out once per graph shape and sizes, not on every status change or
   // selection; the previous graph stays until the new layout arrives
   const sizes = nodeSizes(detail)
@@ -132,8 +133,11 @@ export function GraphView({ detail, selected, onSelect }: { detail: WorkflowRunD
   useEffect(() => {
     let cancelled = false
     layout(detail.workflow, sizes).then((l) => {
-      if (!cancelled) setLaid({ key, workflow: detail.workflow, sizes, layout: l })
-    })
+      if (!cancelled) {
+        setFailed(false)
+        setLaid({ key, workflow: detail.workflow, sizes, layout: l })
+      }
+    }).catch(() => !cancelled && setFailed(true))
     return () => {
       cancelled = true
     }
@@ -144,7 +148,7 @@ export function GraphView({ detail, selected, onSelect }: { detail: WorkflowRunD
     <>
       <div className="graphwrap">
         <div className="graph-canvas">
-          {laid ? <GraphSVG detail={detail} laid={laid} selected={selected} onSelect={onSelect} /> : <p className="muted">Laying out…</p>}
+          {failed ? <p className="muted">Layout failed.</p> : laid ? <GraphSVG detail={detail} laid={laid} selected={selected} onSelect={onSelect} /> : <p className="muted">Laying out…</p>}
         </div>
       </div>
       <Legend />
