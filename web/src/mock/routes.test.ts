@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobEvents } from './data.ts'
-import { parseScenarios, route } from './routes.ts'
+import { parseScenarios, route, streamReplay } from './routes.ts'
 
 const none = parseScenarios(null)
 const get = (path: string, search = '', sc = none) => route('GET', path, search, sc)
@@ -68,6 +68,7 @@ test('sending a message answers the chat of the node, 400 for empty text', () =>
   assert.ok(first.body.job_id)
   assert.equal(send('wr-working.T1.a', 'develop', 'hi').body.chat_id, 'chat-2')
   assert.equal(send('wr-working', 'develop', ' ').status, 400)
+  assert.equal(send('wr-working', 'develop', 'please FAIL').status, 502)
 })
 
 test('a chat: moves_to, the scenarios offline, ended and chaterror, and a missing chat', () => {
@@ -172,4 +173,20 @@ test('GET /api/workers lists the workers', () => {
   assert.equal(r.status, 200)
   assert.ok(r.body.length >= 2)
   assert.ok(r.body.some((w) => w.connected) && r.body.some((w) => !w.connected))
+})
+
+test('/api/stream replays the events of job: topics after their seq', () => {
+  const all = streamReplay('?topic=chats&topic=job%3Ajob-check&topic=job%3Ajob-develop')
+  assert.deepEqual(new Set(all.map((m) => m.topic)), new Set(['job:job-check', 'job:job-develop']))
+  assert.ok(all.every((m) => m.event === 'job_event'))
+  const rest = streamReplay('?topic=job%3Ajob-check&after=job-check%3A0')
+  assert.equal(rest.length, 1)
+  assert.deepEqual(streamReplay('?topic=job%3Ajob-check&after=job-check%3A1'), [])
+})
+
+test('GET /api/jobs/{id}/events gives the events after a seq', () => {
+  const all = get('/api/jobs/job-check/events') as { status: number; body: unknown[] }
+  assert.equal(all.status, 200)
+  assert.equal(all.body.length, 1)
+  assert.deepEqual((get('/api/jobs/job-check/events', '?after=1') as { body: unknown[] }).body, [])
 })

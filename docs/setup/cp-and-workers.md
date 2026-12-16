@@ -73,6 +73,17 @@ Worker host:
   `/dev/net/tun`, see [`sandboxes.md`](sandboxes.md). Root is not needed.
 - Not needed: Go, Node (only to build).
 
+## HTTP/2 for the UI
+
+The UI holds one event stream (`GET /api/stream`) per page, plus its normal
+requests. Over HTTP/1.1 a browser opens at most six connections per host, shared
+by all its tabs, so several tabs or views that each hold a stream can starve the
+other requests. For multi-view and multi-tab use, put a TLS reverse proxy that
+speaks HTTP/2 to browsers in front of `listen.http` (browsers use HTTP/2 only
+over TLS); it multiplexes all streams and requests over one connection. The proxy
+must not buffer responses of `text/event-stream` (for nginx: `proxy_buffering off;`)
+and must allow long reads (`proxy_read_timeout 1h;`).
+
 ## Retries and the 503 signal
 
 The control plane's egress repeats a request up to 3 attempts, with a growing
