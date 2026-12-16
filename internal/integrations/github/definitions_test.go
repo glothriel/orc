@@ -49,6 +49,8 @@ func TestEventDataIsDeclared(t *testing.T) {
 		s.HeadSHA, s.MergeableState = "a", "dirty"
 		s.CI = ci{State: ciFailure, SHA: "a", Failed: []ciRun{{Workflow: "test", Conclusion: "failure", URL: "u"}}}
 	}))
+	labeledPR := pr(func(s *prState) { s.Labels = []string{"x"} })
+	diff(&labeledPR, pr(func(s *prState) { s.UnlabeledBy = map[string]actor{"x": alice} }))
 	diff(&base, pr(func(s *prState) { s.CI = ci{State: ciSuccess, SHA: "a", Failed: []ciRun{}} }))
 	diff(&base, pr(func(s *prState) { s.State, s.Merged, s.MergedBy = "closed", true, alice }))
 	diff(&base, pr(func(s *prState) { s.State = "closed" }))

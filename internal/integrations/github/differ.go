@@ -15,6 +15,7 @@ const (
 	EventMerged          = "github.pr_merged"
 	EventClosed          = "github.pr_closed"
 	EventLabelAdded      = "github.pr_label_added"
+	EventLabelRemoved    = "github.pr_label_removed"
 	EventCIFailed        = "github.pr_ci_failed"
 	EventCIPassed        = "github.pr_ci_passed"
 	EventConflicted      = "github.pr_conflicted"
@@ -101,6 +102,11 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	var out []core.Event
 	for _, l := range newLabels(p.Labels, c.Labels) {
 		out = append(out, newEvent(EventLabelAdded, l+"@"+taken, c.LabeledBy[l], map[string]any{"label": l}))
+	}
+	if prev != nil {
+		for _, l := range newLabels(c.Labels, p.Labels) {
+			out = append(out, newEvent(EventLabelRemoved, l+"@"+taken, c.UnlabeledBy[l], map[string]any{"label": l}))
+		}
 	}
 	// Conflicts: dirty on the first read or turned dirty from a known state;
 	// unknown is never the event itself; the dedupe key keeps dirty, unknown, dirty on one commit to one event. The dedupe key
@@ -269,7 +275,7 @@ func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 func eventTypes() []string {
 	return []string{
 		EventReviewSubmitted, EventCommentAdded, EventMerged, EventClosed,
-		EventLabelAdded, EventCIFailed, EventCIPassed, EventConflicted,
+		EventLabelAdded, EventLabelRemoved, EventCIFailed, EventCIPassed, EventConflicted,
 		EventIssueLabelAdded, EventIssueLabelRemoved, EventIssueCommentAdded, EventIssueClosed,
 		EventWorkflowRunCompleted,
 	}

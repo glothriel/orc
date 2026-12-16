@@ -224,6 +224,7 @@ func eventDefs() []core.EventDef {
 	}
 	return []core.EventDef{
 		def(EventLabelAdded, "A label appears on a pull request.", prData(label)),
+		def(EventLabelRemoved, "A label is removed from a pull request.", prData(label)),
 		def(EventReviewSubmitted, "A non-pending review is submitted on a pull request.", prData(
 			core.Field{Name: "review_id", Type: "integer", Meaning: "the review id"},
 			core.Field{Name: "state", Type: "string", Meaning: "`APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, ..."},

@@ -650,3 +650,39 @@ func TestReviewReplyBoundary(t *testing.T) {
 	_, err = rr.Reply(ctx, core.ReviewReplySpec{Target: fmt.Sprintf("org/api#%d", other), CommentID: 810, Marker: "m4", Body: "x"})
 	require.ErrorContains(t, err, "closed")
 }
+
+func TestPRLabelRemoved(t *testing.T) {
+	e := newEnv(t)
+	d := github.NewDiffer("my-bot")
+	n := e.gh.AddPR("org/api", "f", "main", "t")
+	alice := fake.User{Login: "alice"}
+	e.gh.AddLabel("org/api", n, alice, "spike")
+	e.gh.AddLabel("org/api", n, alice, "keep")
+	e.gh.AddLabel("org/api", n, alice, "again")
+	diff := func(prev *core.EntitySnapshot, cur core.EntitySnapshot) []core.Event {
+		t.Helper()
+		evs, err := d.Diff(prev, cur)
+		require.NoError(t, err)
+		return evs
+	}
+	first := fetch(t, e, "org/api#1")
+	require.NotContains(t, types(diff(nil, first)), "github.pr_label_removed", "the first read gives no removal")
+
+	e.clock.Advance(time.Minute)
+	e.gh.RemoveLabel("org/api", n, "spike", fake.User{Login: "bob"})
+	e.gh.RemoveLabel("org/api", n, "again", fake.User{Login: "bob"})
+	e.gh.AddLabel("org/api", n, fake.User{Login: "carol"}, "again")
+	second := fetch(t, e, "org/api#1")
+	evs := diff(&first, second)
+	require.Equal(t, []string{"github.pr_label_removed"}, types(evs), "a re-added label is not a removal")
+	require.Equal(t, "spike", evs[0].Data["label"])
+	require.Equal(t, core.Actor{Login: "bob"}, evs[0].Actor)
+	require.Equal(t, "github:org/api#1:github.pr_label_removed:spike@2026-01-01T12:01:00Z", evs[0].DedupeKey)
+	require.Equal(t, evs[0].DedupeKey, diff(&first, fetch(t, e, "org/api#1"))[0].DedupeKey, "a second fetch dedupes")
+
+	e.clock.Advance(time.Minute)
+	e.gh.RemoveLabel("org/api", n, "keep", fake.User{Login: "my-bot", Bot: true})
+	evs = diff(&second, fetch(t, e, "org/api#1"))
+	require.Equal(t, []string{"github.pr_label_removed"}, types(evs))
+	require.True(t, evs[0].Actor.Bot)
+}

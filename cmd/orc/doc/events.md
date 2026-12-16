@@ -40,8 +40,8 @@ Consequences of diffing:
   Jira labels carry no actor. A label removed from a GitHub issue gives
   `github.issue_label_removed`, with who removed it last, read from the
   issue's `unlabeled` events (none: an empty actor; a removal by orc is a bot's).
-  Removing a label of a pull request gives no event yet, and Jira has
-  `jira.label_removed`. Because events come from diffing two reads, a label
+  Removing a label of a pull request gives `github.pr_label_removed` the same
+  way, and Jira has `jira.label_removed`. Because events come from diffing two reads, a label
   removed and added again between two polls produces no event.
 
 ## The event

@@ -32,6 +32,7 @@ Every event type, by the plugin or the core that defines it.
 | [`github.pr_comment_added`](github.pr_comment_added.md) | A new comment on a pull request. |
 | [`github.pr_conflicted`](github.pr_conflicted.md) | An open pull request got a merge conflict with its base (`mergeable_state` `dirty`), once per head commit. |
 | [`github.pr_label_added`](github.pr_label_added.md) | A label appears on a pull request. |
+| [`github.pr_label_removed`](github.pr_label_removed.md) | A label is removed from a pull request. |
 | [`github.pr_merged`](github.pr_merged.md) | A pull request is merged. |
 | [`github.pr_review_submitted`](github.pr_review_submitted.md) | A non-pending review is submitted on a pull request. |
 | [`github.workflow_run_completed`](github.workflow_run_completed.md) | An attempt of a GitHub workflow run completed, with any conclusion. |
@@ -106,8 +107,8 @@ Consequences of diffing:
   Jira labels carry no actor. A label removed from a GitHub issue gives
   `github.issue_label_removed`, with who removed it last, read from the
   issue's `unlabeled` events (none: an empty actor; a removal by orc is a bot's).
-  Removing a label of a pull request gives no event yet, and Jira has
-  `jira.label_removed`. Because events come from diffing two reads, a label
+  Removing a label of a pull request gives `github.pr_label_removed` the same
+  way, and Jira has `jira.label_removed`. Because events come from diffing two reads, a label
   removed and added again between two polls produces no event.
 
 ## The event
