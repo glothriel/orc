@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -543,6 +544,91 @@ func TestAPIStreamJob(t *testing.T) {
 	rr := httptest.NewRecorder()
 	f.api.ServeHTTP(rr, req)
 	require.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestAPIStreamTopics(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	f.seed(t)
+	srv := httptest.NewServer(f.api)
+	t.Cleanup(srv.Close)
+	ctx := context.Background()
+	const job = "demo/1/plan/1"
+	q := url.Values{}
+	q.Add("topic", "workflow_run:demo/1")
+	q.Add("topic", "job:"+job)
+	q.Add("after", job+":1")
+	s := openSSE(t, srv, "/api/stream?"+q.Encode(), nil)
+
+	type msg struct {
+		Topic, Event, ID string
+		Data             json.RawMessage
+	}
+	read := func(st *sseStream) msg {
+		ev := st.next(t)
+		require.Equal(t, "message", ev.event)
+		var m msg
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &m))
+		return m
+	}
+	for _, want := range []string{"2", "3"} {
+		m := read(s)
+		require.Equal(t, "job:"+job, m.Topic)
+		require.Equal(t, cp.EventJob, m.Event)
+		require.Equal(t, want, m.ID)
+	}
+	require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: job, Seq: 4, Kind: "tool_call", Data: json.RawMessage(`{}`), At: t0}))
+	require.Equal(t, "4", read(s).ID)
+	// a duplicate is dropped
+	f.hub.Publish(cp.JobEventsTopic(job), cp.Message{Event: cp.EventJob, ID: "4", Data: map[string]any{}})
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Number: 1, Status: core.NodeRunDone, Port: "done"}))
+	m := read(s)
+	require.Equal(t, "workflow_run:demo/1", m.Topic)
+	require.Equal(t, cp.EventNodeRun, m.Event)
+	require.Contains(t, string(m.Data), `"node":"fan"`)
+
+	// a subscriber that falls behind ends the stream
+	for i := 0; i < 1000; i++ {
+		f.hub.Publish(cp.WorkflowRunTopic("demo/1"), cp.Message{Event: cp.EventState, Data: map[string]any{}})
+	}
+	require.Eventually(t, func() bool {
+		for {
+			select {
+			case _, ok := <-s.events:
+				if !ok {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	}, 5*time.Second, 10*time.Millisecond)
+
+	get := func(api *cp.API, query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/stream"+query, nil)
+		req.SetBasicAuth("admin", "pw")
+		rr := httptest.NewRecorder()
+		api.ServeHTTP(rr, req)
+		return rr
+	}
+	var many strings.Builder
+	for i := 0; i < 33; i++ {
+		many.WriteString("&topic=workflow_run:" + strconv.Itoa(i))
+	}
+	for query, cause := range map[string]string{
+		"":                        "no topic",
+		"?topic=bogus":            "malformed",
+		"?topic=nope:x":           "unknown",
+		"?topic=job:":             "malformed",
+		"?topic=chats":            "chats are not served",
+		"?topic=chat:c1":          "chats are not served",
+		"?topic=job:x&after=x":    "after",
+		"?topic=job:x&after=x:-1": "non-negative",
+		"?" + strings.TrimPrefix(many.String(), "&"): "too many",
+	} {
+		rr := get(f.api, query)
+		require.Equal(t, http.StatusBadRequest, rr.Code, query)
+		require.Contains(t, rr.Body.String(), cause, query)
+	}
 }
 
 func TestAPIStoreErrors(t *testing.T) {
