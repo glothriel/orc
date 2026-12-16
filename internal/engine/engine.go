@@ -85,6 +85,8 @@ type run struct {
 	// subscribed (Outcome.Waited): the next node run's start is the end of
 	// that wait (WorkflowRunState.WaitEnded).
 	waited string
+	// createdAt is WorkflowRun.CreatedAt, returned by the init step.
+	createdAt time.Time
 }
 
 // RunWorkflowRun is the durable workflow function. It returns an error only
@@ -137,19 +139,19 @@ func (e *Engine) RunWorkflowRun(ctx context.Context, d core.Durable, in core.Run
 
 func (r *run) init(ctx context.Context) error {
 	return r.d.Step(ctx, "init", func(ctx context.Context) (any, error) {
-		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun()); err != nil {
+		now := r.e.d.Clock.Now()
+		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun(now)); err != nil {
 			return nil, fmt.Errorf("create workflow run: %w", err)
 		}
 		if err := r.e.d.WorkflowRuns.SaveState(ctx, r.st); err != nil {
 			return nil, fmt.Errorf("save state: %w", err)
 		}
-		return nil, nil
-	}, nil)
+		return now, nil
+	}, &r.createdAt)
 }
 
 // workflow run is the workflow run record created at start.
-func (r *run) workflowRun() core.WorkflowRun {
-	now := r.e.d.Clock.Now()
+func (r *run) workflowRun(now time.Time) core.WorkflowRun {
 	return core.WorkflowRun{
 		ID: r.in.WorkflowRunID, WorkflowName: r.def.Name, WorkflowHash: r.in.WorkflowHash,
 		ParentID: r.in.ParentID, ParentNode: r.in.ParentNode, Key: r.in.Key, SandboxRunID: r.in.SandboxRunID,
@@ -342,7 +344,7 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, number int, prefi
 	}
 	x := core.ExecContext{
 		WorkflowRun: r.in, Workflow: r.def, Node: spec.ID, Number: number, Prefix: prefix,
-		StartedAt: started, EventsSince: since, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
+		StartedAt: started, EventsSince: since, RunStartedAt: r.createdAt, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
 		Durable: interruptible{Durable: r.d, r: r}, Jobs: r.e.d.Jobs, Events: r.e.d.Events, Eval: r.e.d.Eval,
 		Interrupted: r.interrupted,
 	}
@@ -484,7 +486,7 @@ func (r *run) finish(ctx context.Context, status core.WorkflowRunStatus, errMsg 
 			}
 		}
 		// the workflow run may end before init (workflow not loadable)
-		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun()); err != nil {
+		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun(r.e.d.Clock.Now())); err != nil {
 			return nil, fmt.Errorf("create workflow run: %w", err)
 		}
 		end := core.WorkflowRunEnd{Status: out.Status, Output: out.Output, Error: out.Error, At: r.e.d.Clock.Now()}
@@ -508,7 +510,11 @@ func (r *run) finish(ctx context.Context, status core.WorkflowRunStatus, errMsg 
 		return nil
 	}
 	if r.in.Async {
-		child := r.workflowRun()
+		created := r.createdAt
+		if created.IsZero() {
+			created = r.e.d.Clock.Now()
+		}
+		child := r.workflowRun(created)
 		child.Status, child.Output, child.Error = res.Status, res.Output, res.Error
 		return r.e.publishAsyncFinished(ctx, child)
 	}

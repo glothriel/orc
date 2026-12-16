@@ -57,6 +57,10 @@ type Subscription struct {
 type EventFilter struct {
 	Type  string
 	Match map[string]any `json:",omitempty"`
+	// Whole makes the filter accept events whatever the Since of its
+	// subscription: the scans of subscribe and unsubscribe start at the
+	// creation of the workflow run (WaitRequest.RunStartedAt).
+	Whole bool `json:",omitempty"`
 }
 
 // Types returns the event types of a subscription, in order.
@@ -95,6 +99,8 @@ type WaitRequest struct {
 	// already consumed.
 	Since   time.Time
 	Exclude []string
+	// RunStartedAt is where the scans start for an EventFilter with Whole.
+	RunStartedAt time.Time
 	// Timeout of zero means wait forever.
 	Timeout time.Duration
 	// Pending are events earlier waits of the workflow run received but did

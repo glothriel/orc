@@ -710,3 +710,28 @@ func pluginDef(c core.Definitions, typ string) core.NodeDef {
 	}
 	panic("no definition for " + typ)
 }
+
+func TestWaitMarksAsyncFinishedWhole(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	d := mocks.NewMockDurable(ctrl)
+	passThrough(d)
+	ev := mocks.NewMockEvaluator(ctrl)
+	waiter := mocks.NewMockEventWaiter(ctrl)
+	started := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	filters := []any{
+		map[string]any{"type": "async.finished", "match": map[string]any{"node": "qa"}},
+		map[string]any{"type": "github.pr_merged"},
+	}
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), filters).Return(filters, nil)
+	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).DoAndReturn(func(_ context.Context, _ core.Durable, req core.WaitRequest) (core.WaitResult, error) {
+		require.Equal(t, started, req.RunStartedAt)
+		require.Equal(t, []core.EventFilter{
+			{Type: "async.finished", Match: map[string]any{"node": "qa"}, Whole: true},
+			{Type: "github.pr_merged"},
+		}, req.Events)
+		return core.WaitResult{Event: core.Event{Type: "github.pr_merged"}}, nil
+	})
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Number: 1, Prefix: "w#1", RunStartedAt: started, Durable: d, Eval: ev, Events: waiter}
+	_, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": filters}))
+	require.NoError(t, err)
+}

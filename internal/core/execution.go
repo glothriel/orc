@@ -60,6 +60,9 @@ type ExecContext struct {
 	// wait started is not lost, while what came during earlier nodes is
 	// not taken.
 	EventsSince time.Time
+	// RunStartedAt is the creation time of the workflow run
+	// (WorkflowRun.CreatedAt), the same after a replay.
+	RunStartedAt time.Time
 	// Consumed lists the dedupe keys of the events the workflow run already
 	// consumed; a wait does not accept them again.
 	Consumed []string
