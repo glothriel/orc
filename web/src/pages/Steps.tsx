@@ -1,6 +1,7 @@
 // The Steps tab: every step (node) of a workflow run with type, status,
 // duration, budget, links and side effects; a map step expands into its child
 // workflow runs, to any depth (a child's detail loads only while expanded).
+import { AsyncDots } from '../graph/AsyncDots'
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { DefNode, MapItem, WorkflowRunDetail } from '../api'
 import { isFailed, itemState } from '../attention'
@@ -46,6 +47,7 @@ function StepRow({ detail, node, state, selected, onSelect, depth, openChat }: P
   const [open, setOpen] = useState<boolean | null>(null)
   const expanded = map ? (open ?? (state !== 'ok' && state !== 'none')) : false
   const budget = nodeBudget(detail, node)
+  const kid = nodeRunInfo(detail).nodes.get(node.id)?.asyncChildren
   const links = uniq(runs.flatMap((r) => r.links ?? []), (l) => l.url)
   const effects = runs.flatMap((r) => r.effects ?? [])
   const start = runs[0]?.started_at
@@ -85,6 +87,7 @@ function StepRow({ detail, node, state, selected, onSelect, depth, openChat }: P
         </span>
         <span className="step-status">
           {state === 'none' ? <span className="muted small">not run</span> : <Status status={stateClass[state] === 'none' ? 'none' : stateLabel[state]} />}
+          {kid && <AsyncDots states={kid} />}
         </span>
         <span className="step-dur">{start ? duration(start, end, now) : ''}</span>
         <span className="step-badge">
