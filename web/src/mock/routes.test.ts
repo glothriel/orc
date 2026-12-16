@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { jobEvents } from './data.ts'
-import { parseScenarios, route } from './routes.ts'
+import { parseScenarios, route, streamReplay } from './routes.ts'
 
 const none = parseScenarios(null)
 const get = (path: string, search = '', sc = none) => route('GET', path, search, sc)
@@ -172,4 +172,13 @@ test('GET /api/workers lists the workers', () => {
   assert.equal(r.status, 200)
   assert.ok(r.body.length >= 2)
   assert.ok(r.body.some((w) => w.connected) && r.body.some((w) => !w.connected))
+})
+
+test('/api/stream replays the events of job: topics after their seq', () => {
+  const all = streamReplay('?topic=chats&topic=job%3Ajob-check&topic=job%3Ajob-develop')
+  assert.deepEqual(new Set(all.map((m) => m.topic)), new Set(['job:job-check', 'job:job-develop']))
+  assert.ok(all.every((m) => m.event === 'job_event'))
+  const rest = streamReplay('?topic=job%3Ajob-check&after=job-check%3A0')
+  assert.equal(rest.length, 1)
+  assert.deepEqual(streamReplay('?topic=job%3Ajob-check&after=job-check%3A1'), [])
 })

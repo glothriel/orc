@@ -2,6 +2,7 @@
 import {
   chatViews,
   chats,
+  jobEvents,
   workerInfos,
   jobWorkspace,
   runDetail,
@@ -30,6 +31,21 @@ const fail = (status: number, error: string): Reply => ({ status, body: { error 
 function shape(seg: string[]): string {
   if ((seg[0] === 'workflow-runs' || seg[0] === 'chats' || seg[0] === 'jobs') && seg.length > 1) return [seg[0], '{id}', ...seg.slice(2)].join('/')
   return seg.join('/')
+}
+
+// streamReplay is what /api/stream sends when it opens: the stored events of
+// each job: topic after its `after=<job>:<seq>` (split at the last colon).
+export function streamReplay(search: string): { topic: string; event: string; data: unknown }[] {
+  const q = new URLSearchParams(search)
+  const after = new Map<string, number>()
+  for (const a of q.getAll('after')) {
+    const i = a.lastIndexOf(':')
+    if (i >= 0) after.set(a.slice(0, i), Number(a.slice(i + 1)) || 0)
+  }
+  return q
+    .getAll('topic')
+    .filter((t) => t.startsWith('job:'))
+    .flatMap((topic) => jobEvents(topic.slice('job:'.length)).filter((e) => e.seq > (after.get(topic.slice('job:'.length)) ?? 0)).map((e) => ({ topic, event: 'job_event', data: e })))
 }
 
 // route answers a request, or 'pending' when it never answers (scenario loading).

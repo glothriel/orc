@@ -3,6 +3,7 @@
 // when a message is sent after a newer one exists.
 import { type FormEvent, useEffect, useState } from 'react'
 import { type ChatDetail, type ChatView, type SendChatResponse, enc, getJSON, postJSON } from './api'
+import { subscribe } from './stream'
 import { Status } from './components'
 import { Transcript } from './Transcript'
 
@@ -35,13 +36,17 @@ export function ChatModal({ run, node, chat: listed, onClose }: { run: string; n
         .catch((e: Error) => {
           if (!ctl.signal.aborted) setError(e.message)
         })
-    const es = new EventSource(`/api/chats/${enc(chatId)}/stream`)
-    es.addEventListener('chat', load)
+    const unsubscribe = subscribe(`chat:${chatId}`, {
+      onOpen: load,
+      onMessage: (m) => {
+        if (m.event === 'chat') load()
+      },
+    })
     load()
     const timer = window.setInterval(load, 10000)
     return () => {
       ctl.abort()
-      es.close()
+      unsubscribe()
       window.clearInterval(timer)
     }
   }, [chatId])
