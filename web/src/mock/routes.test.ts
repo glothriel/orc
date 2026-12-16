@@ -182,3 +182,10 @@ test('/api/stream replays the events of job: topics after their seq', () => {
   assert.equal(rest.length, 1)
   assert.deepEqual(streamReplay('?topic=job%3Ajob-check&after=job-check%3A1'), [])
 })
+
+test('GET /api/jobs/{id}/events gives the events after a seq', () => {
+  const all = get('/api/jobs/job-check/events') as { status: number; body: unknown[] }
+  assert.equal(all.status, 200)
+  assert.equal(all.body.length, 1)
+  assert.deepEqual((get('/api/jobs/job-check/events', '?after=1') as { body: unknown[] }).body, [])
+})

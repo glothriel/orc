@@ -77,6 +77,10 @@ export function route(method: string, path: string, search: string, scenarios: S
         if (scenarios.has('shrink') && page > 2) roots = roots.slice(0, 20)
         return ok({ items: roots.slice((page - 1) * size, page * size), total: roots.length })
       }
+    case 'GET jobs/{id}/events': {
+      const after = Number(q.get('after') ?? 0)
+      return ok(jobEvents(seg[1]).filter((e) => e.seq > after))
+    }
     case 'GET jobs/{id}/workspace': {
       const w = jobWorkspace(seg[1])
       return w ? ok(w) : fail(404, `job ${seg[1]} not found`)
