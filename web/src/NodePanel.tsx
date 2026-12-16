@@ -1,8 +1,8 @@
 // Side panel of a graph node: its node runs (pick one for its output, error,
 // agent prompt and the live transcript of its job) and, for a map, its items.
-import { useContext, useState } from 'react'
-import type { DefNode, WorkflowRunDetail } from './api'
-import { attentionOf, currentRun, isFailed, itemState, recoveredIn } from './attention'
+import { Fragment, useContext, useState } from 'react'
+import type { AsyncChild, DefNode, WorkflowRunDetail } from './api'
+import { asyncState, attentionOf, currentRun, isFailed, itemState, recoveredIn } from './attention'
 import { nodeBudget } from './budgets'
 import { EffectList, JSONView, Link, LinkIcon, Status, Time } from './components'
 import { workflowRunPath } from './router'
@@ -21,6 +21,8 @@ export function NodePanel({ detail, node, openChat }: { detail: WorkflowRunDetai
   const cur = currentRun(detail)
   const fail = detail.workflow_run.status === 'running' ? detail.state?.failure : undefined
   const map = node.type === 'map' ? detail.maps.find((m) => m.node === node.id) : undefined
+  const kids = node.type === 'async' ? (detail.asyncs ?? []).filter((c) => c.node === node.id).sort((a, b) => b.node_run - a.node_run) : []
+  const kid = kids.find((c) => c.node_run === run?.number)
   const budget = nodeBudget(detail, node)
   const output = run?.output
   const prompt = node.type === 'agent' && typeof output?.prompt === 'string' ? output.prompt : ''
@@ -156,6 +158,54 @@ export function NodePanel({ detail, node, openChat }: { detail: WorkflowRunDetai
           <Transcript key={run.job_id} jobId={run.job_id} stream={stream} />
         </Section>
       )}
+      {node.type === 'async' && runs.length > 0 && (
+        <Section title="Child workflow runs" summary={kids.length ? `${kids.length} · latest ${asyncState(kids[0])}` : 'none'}>
+          {kids.length === 0 ? (
+            <p className="muted small">no child workflow run was started</p>
+          ) : (
+            <table className="node-runs">
+              <tbody>
+                {kids.map((c) => {
+                  const v = typeof c.output?.verdict === 'string' ? c.output.verdict : ''
+                  const going = c.status === 'running'
+                  const mark = c === kid ? 'picked' : ''
+                  return (
+                    <Fragment key={c.node_run}>
+                      <tr className={mark} onClick={() => setPicked(c.node_run)}>
+                        <td>
+                          <code className="async-mark">#{c.node_run}</code>
+                        </td>
+                        <td>
+                          <Status status={asyncState(c)} />
+                        </td>
+                        <td className="small muted">{duration(c.created_at, going ? undefined : c.updated_at, now)}</td>
+                        <td>{v && <span className="pill p-ok">{v}</span>}</td>
+                        <td className="small">
+                          <Link to={workflowRunPath(c.child_id)}>open ↗</Link>
+                        </td>
+                      </tr>
+                      {c.error && (
+                        <tr className={mark} onClick={() => setPicked(c.node_run)}>
+                          <td />
+                          <td colSpan={4} className="small" style={{ color: 'var(--failed)' }}>
+                            {c.error}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </Section>
+      )}
+      {kid?.inline && kid.job_id && <AsyncTranscript key={kid.job_id} child={kid} />}
+      {kid && !kid.inline && (
+        <p className="muted small">
+          This child workflow run has its own nodes and transcripts: <Link to={workflowRunPath(kid.child_id)}>open {kid.child_id}</Link>
+        </p>
+      )}
       {map && (
         <Section title="Map items" summary={`${map.items.length} items · runs workflow ${map.run}`}>
           <table className="node-runs">
@@ -179,5 +229,16 @@ export function NodePanel({ detail, node, openChat }: { detail: WorkflowRunDetai
         </Section>
       )}
     </div>
+  )
+}
+
+// AsyncTranscript is the transcript of the inner node of an inline child, in the panel of its async node.
+function AsyncTranscript({ child }: { child: AsyncChild }) {
+  const stream = useJobEvents(child.job_id ?? null, child.status === 'running')
+  if (stream.events.length === 0) return null
+  return (
+    <Section title="Transcript" summary={`child #${child.node_run} · ${stream.events.length} events${stream.live ? ' · live' : ''}`}>
+      <Transcript key={child.job_id} jobId={child.job_id!} stream={stream} />
+    </Section>
   )
 }

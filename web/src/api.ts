@@ -99,6 +99,22 @@ export type MapItem = {
   attention?: Attention
 }
 
+// AsyncChild is a child workflow run that an async node started, one per node run of the node.
+export type AsyncChild = {
+  node: string
+  node_run: number
+  child_id: string
+  status: string
+  error?: string
+  output?: Record<string, unknown>
+  created_at: string
+  updated_at: string
+  attention?: Attention
+  inline: boolean
+  // the job of the inner node of an inline child
+  job_id?: string
+}
+
 export type MapExpansion = { node: string; run: string; items: MapItem[] }
 
 export type DefNode = {
@@ -122,6 +138,7 @@ export type WorkflowRunDetail = {
   workflow: Workflow
   node_runs: NodeRun[]
   maps: MapExpansion[]
+  asyncs: AsyncChild[]
 }
 
 export type JobWorkspace = { repos: { repo: string; branch?: string; from?: string; read_only: boolean }[] }
