@@ -557,7 +557,7 @@ func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "get workflow run", err)
 		return
 	}
-	detail := WorkflowRunDetail{WorkflowRun: a.newViewer().workflowRunView(ctx, inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}}
+	detail := WorkflowRunDetail{WorkflowRun: a.newViewer().workflowRunView(ctx, inst), NodeRuns: []NodeRunView{}, Maps: []MapView{}, Asyncs: []AsyncView{}}
 	st, err := a.d.WorkflowRuns.State(ctx, id)
 	switch {
 	case err == nil:
@@ -624,6 +624,40 @@ func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		detail.Maps = append(detail.Maps, mv)
+	}
+	children, err := a.d.WorkflowRuns.List(ctx, core.WorkflowRunFilter{ParentID: id})
+	if err != nil {
+		a.internal(w, "child workflow runs", err)
+		return
+	}
+	slices.SortStableFunc(children, func(x, y core.WorkflowRun) int {
+		return x.CreatedAt.Compare(y.CreatedAt)
+	})
+	for _, c := range children {
+		if !c.Async {
+			continue
+		}
+		av := AsyncView{Node: c.ParentNode, NodeRun: c.ParentNodeRun, ChildID: c.ID, Status: string(c.Status), Error: c.Error,
+			Output: c.Output, Inline: c.Inline, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+		if c.Inline && c.ResultNode != "" {
+			cruns, err := a.d.NodeRuns.List(ctx, c.ID)
+			if err != nil {
+				a.internal(w, "child node runs", err)
+				return
+			}
+			for _, nr := range cruns {
+				if nr.NodeID == c.ResultNode {
+					av.JobID = nodeRunView(nr).JobID
+				}
+			}
+		}
+		if c.Status == core.WorkflowRunRunning || c.Status == core.WorkflowRunFailed {
+			if av.Attention, err = att.of(ctx, c); err != nil {
+				a.internal(w, "attention", err)
+				return
+			}
+		}
+		detail.Asyncs = append(detail.Asyncs, av)
 	}
 	writeJSON(w, http.StatusOK, detail)
 }

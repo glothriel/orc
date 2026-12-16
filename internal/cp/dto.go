@@ -169,6 +169,26 @@ type WorkflowRunDetail struct {
 	Workflow    WorkflowView    `json:"workflow"`
 	NodeRuns    []NodeRunView   `json:"node_runs"`
 	Maps        []MapView       `json:"maps"`
+	// Asyncs are the child workflow runs of the async nodes, empty when none.
+	Asyncs []AsyncView `json:"asyncs"`
+}
+
+// AsyncView is one child workflow run that an async node run started.
+type AsyncView struct {
+	Node    string         `json:"node"`
+	NodeRun int            `json:"node_run"`
+	ChildID string         `json:"child_id"`
+	Status  string         `json:"status"`
+	Error   string         `json:"error,omitempty"`
+	Output  map[string]any `json:"output,omitempty"`
+	// Inline marks the child of an inline async node (`node:`).
+	Inline bool `json:"inline,omitempty"`
+	// JobID is the job of the inner node of an inline child.
+	JobID string `json:"job_id,omitempty"`
+	// Attention is the child's while it runs or once it failed (why).
+	Attention *AttentionView `json:"attention,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 }
 
 // JobEventView is one job progress event.
