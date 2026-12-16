@@ -193,6 +193,22 @@ func TestTerminateMapParent(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return len(sqliteQuery(t, f.orcDB, `SELECT id FROM jobs WHERE finished = 0`)) == 2
 	}, 30*time.Second, 50*time.Millisecond, "both children run their check")
+	// Both waits are needed: the jobs show that the children started, which a
+	// `running` item no longer does (the scheduler stores the item before it
+	// starts the child); the items show that the expansion records both
+	// children, so the terminate does not race with the scheduler.
+	require.Eventually(t, func() bool {
+		exp, err := f.sys.db.Maps().Get(ctx, id, "fan")
+		if err != nil || len(exp.Items) != 2 {
+			return false
+		}
+		for _, it := range exp.Items {
+			if it.Status != core.MapItemRunning {
+				return false
+			}
+		}
+		return true
+	}, 30*time.Second, 50*time.Millisecond, "both items of the fan map are running in the stored expansion")
 
 	start := time.Now()
 	code, out, errOut = f.orc("terminate", "--url", f.base, id)
