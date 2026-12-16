@@ -99,9 +99,10 @@ function entries(events: JobEvent[]): Entry[] {
   return out.filter((e, i) => e.kind !== 'sandbox' || (i === last))
 }
 
-// stream is the job's events when the caller already subscribed to them.
-export function Transcript({ jobId, stream }: { jobId: string; stream?: JobStream }) {
-  const own = useJobEvents(stream ? null : jobId)
+// stream is the job's events when the caller already holds them; running says
+// whether the job still runs (an ended job's events are fetched once).
+export function Transcript({ jobId, stream, running = true }: { jobId: string; stream?: JobStream; running?: boolean }) {
+  const own = useJobEvents(stream ? null : jobId, running)
   const { events } = stream ?? own
 
   // nodes that run no job (script, map, end, ...) have no events: hide

@@ -376,9 +376,9 @@ func TestChatStreams(t *testing.T) {
 	f := newChatFixture(t)
 	srv := httptest.NewServer(f.api)
 	defer srv.Close()
-	for _, path := range []string{"/api/chats/stream", "/api/chats/c1/stream"} {
+	for _, path := range []string{"chats", "chat:c1"} {
 		ctx, cancel := context.WithCancel(context.Background())
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/stream?topic="+path, nil)
 		require.NoError(t, err)
 		req.SetBasicAuth("admin", "pw")
 		resp, err := http.DefaultClient.Do(req)
@@ -393,7 +393,7 @@ func TestChatStreams(t *testing.T) {
 		n, err := io.ReadAtLeast(resp.Body, buf, len(": open\n\n"))
 		require.NoError(t, err)
 		require.True(t, strings.HasPrefix(string(buf[:n]), ": open\n\n"), "the open comment comes first")
-		for !strings.Contains(string(buf[:n]), "event: chat") {
+		for !strings.Contains(string(buf[:n]), `"event":"chat"`) {
 			m, err := resp.Body.Read(buf[n:])
 			require.NoError(t, err)
 			n += m

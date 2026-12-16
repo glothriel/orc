@@ -17,7 +17,7 @@ type SendChatRequest struct {
 }
 
 // SendChatResponse names the chat of the node and the job of the turn (its
-// transcript streams on /api/jobs/{job_id}/stream).
+// transcript streams on /api/stream as job:<job_id>).
 type SendChatResponse struct {
 	ChatID string `json:"chat_id"`
 	JobID  string `json:"job_id"`
@@ -168,24 +168,4 @@ func (a *API) chatError(w http.ResponseWriter, what string, err error) bool {
 		a.internal(w, what, err)
 	}
 	return true
-}
-
-// streamChats streams every chat change (chat lists).
-func (a *API) streamChats(w http.ResponseWriter, r *http.Request) {
-	a.streamTopic(w, r, ChatsTopic)
-}
-
-// streamChat streams the changes of one chat.
-func (a *API) streamChat(w http.ResponseWriter, r *http.Request) {
-	a.streamTopic(w, r, ChatTopic(r.PathValue("chat")))
-}
-
-func (a *API) streamTopic(w http.ResponseWriter, r *http.Request, topic string) {
-	ch, cancel := a.d.Broadcaster.Subscribe(topic)
-	defer cancel()
-	s, ok := newSSE(w)
-	if !ok {
-		return
-	}
-	a.pump(r, s, ch, nil)
 }

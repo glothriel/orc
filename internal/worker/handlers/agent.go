@@ -203,12 +203,16 @@ func withEffects(output map[string]any, log *core.EffectLog) {
 }
 
 // promptError turns a failed prompt into the job's outcome: with on_limit a
-// limit leaves through the port limit (nothing is committed), anything else is
-// the job error.
+// limit leaves through the port limit (nothing is committed), anything else
+// fails the job, with the session id.
 func (a *Agent) promptError(ctx context.Context, err error, p agentParams, session core.AgentSession, prompt string, effects *core.EffectLog, sink core.ProgressSink) (core.JobResult, error) {
 	var limit *core.RateLimitError
 	if !p.OnLimit || !errors.As(err, &limit) {
-		return core.JobResult{}, err
+		// the session was opened: its id goes with the failure, so that a later
+		// agent can continue it
+		output := map[string]any{"session_id": session.ID(), "prompt": prompt}
+		withEffects(output, effects)
+		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: output}, nil
 	}
 	resetsAt := ""
 	if !limit.ResetsAt.IsZero() {

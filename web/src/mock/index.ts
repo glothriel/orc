@@ -1,7 +1,6 @@
 // The mock backend of the dev server: replaces window.fetch and
 // window.EventSource with answers of route(). Loaded only by main.tsx in dev.
-import { jobEvents } from './data.ts'
-import { parseScenarios, route } from './routes.ts'
+import { parseScenarios, route, streamReplay } from './routes.ts'
 
 const scenarios = parseScenarios(new URLSearchParams(window.location.search).get('scenario'))
 const realFetch = window.fetch.bind(window)
@@ -31,7 +30,7 @@ window.fetch = (input, init) => {
   )
 }
 
-// FakeES opens and stays quiet; a job stream replays the events of its job.
+// FakeES opens and stays quiet; /api/stream replays the events of its job: topics.
 class FakeES extends EventTarget {
   static readonly CONNECTING = 0
   static readonly OPEN = 1
@@ -55,8 +54,8 @@ class FakeES extends EventTarget {
       const open = new Event('open')
       this.onopen?.(open)
       this.dispatchEvent(open)
-      const job = /^\/api\/jobs\/([^/]+)\/stream/.exec(new URL(this.url, window.location.href).pathname)
-      if (job) for (const e of jobEvents(decodeURIComponent(job[1]))) this.dispatchEvent(new MessageEvent('job_event', { data: JSON.stringify(e) }))
+      const u = new URL(this.url, window.location.href)
+      if (u.pathname === '/api/stream') for (const m of streamReplay(u.search)) this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(m) }))
     }, 0)
   }
 

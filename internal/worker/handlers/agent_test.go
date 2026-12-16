@@ -209,9 +209,11 @@ func TestAgentHandler(t *testing.T) {
 		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(&core.RateLimitError{Type: "five_hour"})
 		m.session.EXPECT().Close().Return(nil)
-		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, job, ws, m.sink)
-		var limit *core.RateLimitError
-		require.ErrorAs(t, err, &limit)
+		m.session.EXPECT().ID().Return("s1").AnyTimes()
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, job, ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, core.JobFailed, res.Status)
+		require.Equal(t, "s1", res.Output["session_id"])
 	})
 	t.Run("errors", func(t *testing.T) {
 		m := newAgentMocks(t)
@@ -225,8 +227,12 @@ func TestAgentHandler(t *testing.T) {
 		m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).Return(m.session, nil)
 		m.session.EXPECT().Prompt(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("agent died"))
 		m.session.EXPECT().Close().Return(nil)
-		_, err = handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, job, ws, m.sink)
-		require.ErrorContains(t, err, "agent died")
+		m.session.EXPECT().ID().Return("s1").AnyTimes()
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, nil, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, job, ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, core.JobFailed, res.Status)
+		require.Contains(t, res.Error, "agent died")
+		require.Equal(t, "s1", res.Output["session_id"])
 	})
 }
 

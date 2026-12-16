@@ -29,6 +29,7 @@ nodes:
     node:
       type: agent
       prompt: "Smoke-test the change for {{input.issue}} and report what you found."
+      verdicts: [passed, broken]
     on: { started: review }
   review:
     type: agent
@@ -46,8 +47,15 @@ nodes:
     on: { async.finished: judge, timeout: bad }
   judge:
     type: script
-    code: "return { port: vars.qa_status === 'success' ? 'ok' : 'broken' };"
-    on: { ok: done, broken: fix }
+    # the verdict of the QA decides; a QA that failed or was terminated is
+    # continued only when it left a session (a crashed agent may have none)
+    code: |
+      const qa = vars.qa || {};
+      if (vars.qa_status === 'success') {
+        return { port: qa.verdict === 'passed' ? 'ok' : 'broken' };
+      }
+      return { port: qa.session_id && qa.worker ? 'broken' : 'lost' };
+    on: { ok: done, broken: fix, lost: bad }
   fix:
     type: agent
     budget: fixes
