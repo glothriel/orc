@@ -92,7 +92,7 @@ func TestValidate(t *testing.T) {
 		}}), []string{
 			`node "n": event[0] must be a mapping {type, match}: event: [{type: <event type>, match: {...}}, ...]`,
 			`node "n": event[1]: type must not be "timeout"`,
-			`node "n": event[2]: unknown key "x" (type, match, priority)`,
+			`node "n": event[2]: unknown key "x" (type, match, priority, set)`,
 			`node "n": event[3]: type b appears twice`,
 			`node "n": event[4]: type is required`,
 			`node "n": event[5]: match must be a mapping`,
@@ -111,6 +111,11 @@ func TestValidate(t *testing.T) {
 		{"wait batch not mapping", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a"}}, "batch": "x"}), []string{`node "n": batch must be a mapping: batch: {max: <n>, quiet: <duration>, max_delay: <duration>}`}},
 		{"wait batch without event", nodes.NewWait(), spec("wait", map[string]any{"timeout": "1h", "event": []any{}, "batch": map[string]any{"max": 2.0}}), []string{`node "n": batch needs a non-empty event list`}},
 		{"wait priority ok", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a", "priority": 2.0}, map[string]any{"type": "b", "priority": "{{event.data.n}}"}}}), nil},
+		{"wait set ok", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a", "set": map[string]any{"x": "{{event.type}}"}}}}), nil},
+		{"wait set bad", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a", "set": "x"}}}), []string{
+			`node "n": event[0]: set must be a mapping`}},
+		{"wait set with batch", nodes.NewWait(), spec("wait", map[string]any{"batch": map[string]any{"max": 2.0}, "event": []any{map[string]any{"type": "a", "set": map[string]any{"x": "1"}}}}), []string{
+			`node "n": event[0]: set is not allowed with batch`}},
 		{"wait priority bad", nodes.NewWait(), spec("wait", map[string]any{"event": []any{
 			map[string]any{"type": "a", "priority": 1.5}, map[string]any{"type": "b", "priority": "high"},
 			map[string]any{"type": "c", "priority": true}, map[string]any{"type": "d", "priority": []any{1.0}}}}), []string{
@@ -297,6 +302,38 @@ func TestWaitExecute(t *testing.T) {
 	ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, errors.New("bad template"))
 	_, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": []any{map[string]any{"type": "e", "match": map[string]any{"x": "{{"}}}}))
 	require.ErrorContains(t, err, "bad template")
+}
+
+func TestWaitSetExecute(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	d := mocks.NewMockDurable(ctrl)
+	passThrough(d)
+	ev := mocks.NewMockEvaluator(ctrl)
+	waiter := mocks.NewMockEventWaiter(ctrl)
+	entries := []any{
+		map[string]any{"type": "a", "set": map[string]any{"x": "{{event.type}}"}},
+		map[string]any{"type": "b", "set": map[string]any{"y": "{{event.type}}"}},
+	}
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), []any{map[string]any{"type": "a"}, map[string]any{"type": "b"}}).Return([]any{map[string]any{"type": "a"}, map[string]any{"type": "b"}}, nil).Times(2)
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), map[string]any{"x": "{{event.type}}"}).DoAndReturn(
+		func(_ context.Context, env core.EvalEnv, _ any) (any, error) {
+			require.Equal(t, "a", env.Scope["event"].(map[string]any)["type"])
+			return map[string]any{"x": "a"}, nil
+		})
+	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).Return(core.WaitResult{Event: core.Event{Type: "a"}}, nil)
+	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Number: 1, Prefix: "w#1", Durable: d, Eval: ev, Events: waiter}
+	out, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": entries}))
+	require.NoError(t, err)
+	require.Equal(t, "a", out.Port)
+	require.Equal(t, map[string]any{"x": "a"}, out.Vars, "only the taken entry sets")
+
+	ev.EXPECT().Render(gomock.Any(), gomock.Any(), map[string]any{"y": "{{event.type}}"}).Return(nil, errors.New("bad set"))
+	waiter.EXPECT().Wait(gomock.Any(), d, gomock.Any()).Return(core.WaitResult{Event: core.Event{Type: "b"}}, nil)
+	out, err = nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": entries}))
+	require.NoError(t, err)
+	require.Equal(t, "failed", out.Port)
+	require.Contains(t, out.Output["error"], "bad set")
+	require.Nil(t, out.Vars)
 }
 
 func TestWaitPriorityExecute(t *testing.T) {

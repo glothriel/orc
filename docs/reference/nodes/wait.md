@@ -12,7 +12,7 @@ Runs on the control plane.
 
 | Key | Type | Required | Templated | Default | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `event` | any | no | yes |  | list of `{type, match, priority}`: the events that end the wait; `type` is required and unique, `match` (a mapping) filters, `priority` ranks the entry; required when `timeout` is absent |
+| `event` | any | no | yes |  | list of `{type, match, priority, set}`: the events that end the wait; `type` is required and unique, `match` (a mapping) filters, `priority` ranks the entry, `set` (a mapping of templates, not with `batch`) is merged into `vars` when the entry's event is taken; required when `timeout` is absent |
 | `timeout` | duration | no | yes |  | adds the port `timeout`; a static value is checked at load, a template is rendered when the node run starts; 0 or less leaves through `timeout` at once; without it the wait lasts for ever |
 | `batch` | any | no | no |  | `{max, quiet, max_delay}`, static values: one wake-up takes several events of the same type |
 
@@ -56,6 +56,19 @@ Limits:
 - There is no preemption: only events pending when the wait chooses are ordered. A live event that arrives with nothing pending is taken at once, and a higher-priority event that arrives in the `quiet` window of a [batch](#batch) is not preferred.
 - Starvation: while higher-priority events keep coming, lower-priority events stay pending and are not taken.
 - Stale events: a lower-priority event that lost stays pending; it is not dropped and a later wait can still take it, even if it is no longer relevant.
+
+## Set
+
+`set` on an `event` entry is a mapping of templates rendered with the taken event as `event` (plus `vars`, `input` and `nodes`) and merged into `vars` when the wait takes an event of that entry; entries that were not taken set nothing.
+
+```yaml
+event:
+  - type: async.finished
+    match: { node: qa }
+    set: { qa_session: "{{event.data.session}}" }
+```
+
+`set` must be a mapping and is not allowed with `batch`; both fail validation at load. A template that fails to render leaves the wait through `failed`.
 
 ## Batch
 
