@@ -10,7 +10,9 @@ docs and shipped prompts. New names must follow the [glossary](#glossary); a
 review checks changes against it. Renames are breaking: no aliases, deprecated
 keys, migration notes or "formerly X" text. The one exception: a guide in
 `docs/migrations/<version>.md` for each breaking minor release is the only
-place that names old forms.
+place that names old forms. The guide mentions a change only when the
+behaviour changes very significantly or an operator must migrate by hand (a
+config change, for example).
 
 ## Plugins
 
