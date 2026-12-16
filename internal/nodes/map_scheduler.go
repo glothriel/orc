@@ -141,10 +141,7 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 		}
 	}
 	it.Attempt++
-	it.ChildID = fmt.Sprintf("%s/%s/%s", s.x.WorkflowRun.WorkflowRunID, s.spec.ID, it.Key)
-	if it.Attempt > 1 {
-		it.ChildID = fmt.Sprintf("%s@%d", it.ChildID, it.Attempt)
-	}
+	it.ChildID = s.childID(it.Key, it.Attempt)
 	child := core.RunInput{
 		WorkflowRunID: it.ChildID, WorkflowHash: s.exp.RunHash, Input: with,
 		ParentID: s.x.WorkflowRun.WorkflowRunID, ParentNode: s.spec.ID, Key: it.Key, Subject: s.x.WorkflowRun.Subject,
@@ -154,13 +151,36 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 	} else {
 		child.Image = image
 	}
-	if err := s.x.Durable.StartChild(ctx, child); err != nil {
-		return fmt.Errorf("start child %s: %w", it.ChildID, err)
-	}
+	// The item is stored as running before the child starts, so a terminate
+	// at any moment finds the child it may have started.
 	it.Status = core.MapItemRunning
+	if err := s.project(ctx, "start:"+it.Key); err != nil {
+		return err
+	}
+	if err := s.x.Durable.StartChild(ctx, child); err != nil {
+		startErr := fmt.Errorf("start child %s: %w", it.ChildID, err)
+		if errors.Is(err, core.ErrInterrupted) {
+			return startErr
+		}
+		it.Status = core.MapItemPending
+		it.Attempt--
+		it.ChildID = ""
+		if it.Attempt > 0 {
+			it.ChildID = s.childID(it.Key, it.Attempt)
+		}
+		if perr := s.project(ctx, "unstart:"+it.Key); perr != nil {
+			return errors.Join(startErr, perr)
+		}
+		return startErr
+	}
 	s.running++
 	s.groups[it.Group]++
-	return s.project(ctx, "running:"+it.Key)
+	return nil
+}
+
+// childID is the deterministic ID of the child workflow run of an attempt.
+func (s *scheduler) childID(key string, attempt int) string {
+	return core.MapChildID(s.x.WorkflowRun.WorkflowRunID, s.spec.ID, key, attempt)
 }
 
 // inheritedImage renders the parent's effective workflow-level image (its own

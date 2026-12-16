@@ -679,7 +679,7 @@ func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id strin
 			return err
 		}
 	}
-	if err := e.settleMaps(ctx, id); err != nil {
+	if err := e.settleMaps(ctx, w, id); err != nil {
 		return fmt.Errorf("terminate %s: %w", id, err)
 	}
 	if err := e.closeNodeRuns(ctx, id); err != nil {
@@ -724,7 +724,7 @@ func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id strin
 // the end of the children its cancelled workflow no longer receives: a
 // running item whose child ended takes the child's output and the item
 // status of its end (core.MapItemStatusOf), as if the map had received it.
-func (e *Engine) settleMaps(ctx context.Context, id string) error {
+func (e *Engine) settleMaps(ctx context.Context, w core.WorkflowControl, id string) error {
 	exps, err := e.d.Maps.List(ctx, id)
 	if err != nil {
 		return fmt.Errorf("maps: %w", err)
@@ -738,6 +738,10 @@ func (e *Engine) settleMaps(ctx context.Context, id string) error {
 			}
 			child, err := e.d.Reader.Get(ctx, it.ChildID)
 			if errors.Is(err, core.ErrNotFound) {
+				if err := e.settleUnrecorded(ctx, w, exp, it); err != nil {
+					return err
+				}
+				changed = true
 				continue
 			}
 			if err != nil {
@@ -756,6 +760,32 @@ func (e *Engine) settleMaps(ctx context.Context, id string) error {
 			return fmt.Errorf("map %s: %w", exp.NodeID, err)
 		}
 	}
+	return nil
+}
+
+// settleUnrecorded settles a running item whose child has no workflow run
+// record: the scheduler stored the item before it started the child, so the
+// child may be starting. It is cancelled first (it may record itself at any
+// moment), a record that appeared is terminated, and the item is failed. When
+// the workflow host does not know the child it never started: the item is
+// pending again, as before the start.
+func (e *Engine) settleUnrecorded(ctx context.Context, w core.WorkflowControl, exp core.MapExpansion, it *core.MapItem) error {
+	switch err := w.Cancel(ctx, it.ChildID); {
+	case errors.Is(err, core.ErrNotFound):
+		it.Attempt--
+		it.ChildID = ""
+		if it.Attempt >= 1 {
+			it.ChildID = core.MapChildID(exp.WorkflowRunID, exp.NodeID, it.Key, it.Attempt)
+		}
+		it.Status = core.MapItemPending
+		return nil
+	case err != nil && !errors.Is(err, core.ErrWorkflowRunEnded):
+		return fmt.Errorf("map %s item %s: cancel child %s: %w", exp.NodeID, it.Key, it.ChildID, err)
+	}
+	if err := e.Terminate(ctx, w, it.ChildID); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrWorkflowRunEnded) {
+		return fmt.Errorf("map %s item %s: %w", exp.NodeID, it.Key, err)
+	}
+	it.Status = core.MapItemFailed
 	return nil
 }
 
