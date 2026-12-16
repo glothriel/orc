@@ -57,7 +57,9 @@ type agentParams struct {
 		Node     string `json:"node"`
 		Contract string `json:"contract"`
 	} `json:"prompt_parts"`
-	SessionID     string          `json:"session_id"`
+	SessionID string `json:"session_id"`
+	// Fork opens a new session forked from SessionID instead of resuming it
+	Fork          bool            `json:"fork"`
 	Verdicts      []string        `json:"verdicts"`
 	ResultSchema  json.RawMessage `json:"result_schema"`
 	CommitMessage string          `json:"commit_message"`
@@ -142,7 +144,11 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return failed(err)
 	}
 	defer cleanup()
-	session, err := a.agent.Open(ctx, core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, Model: p.Model, MCP: []core.MCPServer{orcMCP(grant)}})
+	spec := core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, Model: p.Model, MCP: []core.MCPServer{orcMCP(grant)}}
+	if p.Fork && p.SessionID != "" {
+		spec.SessionID, spec.ForkFrom = "", p.SessionID
+	}
+	session, err := a.agent.Open(ctx, spec)
 	if err != nil {
 		return failed(err)
 	}

@@ -50,6 +50,8 @@ lists three sections; an empty one reads `none`.
 - `result` may not declare fields orc sets itself (`summary`, `verdict`, `session_id`, `chat_session_id`, `prompt`, `worker`, ...); orc's fields win and validation rejects the schema.
 - Prompt text and `role` are separate: `role` is plain text from a file (not a template), `prompt` is rendered. Repository rules from the manifest are added too.
 - `session: continue(X)` needs `X` to be another `agent` node that has run already, and the continuation runs on the worker of that run. If its session is gone (the worker lost the workflow run, or `X` has not run) the node errors with an affinity error rather than starting fresh.
+- `session: continue(vars.NAME)` continues the session held by the variable `NAME`, a mapping with `session_id` and `worker` (for example set from an `async.finished` event by a `wait`). The variable is checked at run time; a missing `session_id` or `worker` is an affinity error.
+- In the child of an inline async node every `continue(...)` forks: the agent opens a new session from the source, which stays unchanged. An agent that cannot fork fails with an affinity error. In any other node the session resumes in place.
 - The first prompt of a new session starts with a short paragraph that says the agent runs in a node of an orc workflow run, with links to these docs; a continued session (`session: continue(X)`) does not get it again.
 - The commit of the turn happens only when the agent returned a result; after `failed` nothing is committed.
 - Only writable repositories are committed. With a read-only workspace (`mode: read-only`) the agent can read but nothing is saved.
