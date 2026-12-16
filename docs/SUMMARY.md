@@ -23,21 +23,6 @@
 - [Capabilities](capabilities/README.md)
 - [Repository manifests](manifest.md)
 
-# Migrations
-
-- [Migrating to plugins](migrations/v0.8.0.md)
-- [Migrating to v0.9.0: proxies](migrations/v0.9.0.md)
-- [Migrating to v0.10.0: secret refs](migrations/v0.10.0.md)
-- [Migrating to v0.11.0: events carry the plugin prefix](migrations/v0.11.0.md)
-- [Migrating to v0.12.0: per-run workspace directory](migrations/v0.12.0.md)
-- [Migrating to v0.13.0: agents need `proxies`, egress request field `proxy`](migrations/v0.13.0.md)
-- [Migrating to v0.14.0: `sandbox.egress`, plugin proxies, `check` is `shell`](migrations/v0.14.0.md)
-- [Migrating to v0.15.0: one chat per node, sent from the workflow run](migrations/v0.15.0.md)
-- [Migrating to v0.18.0: `github.workflow-run-logs` replaces `github.ci-logs`](migrations/v0.18.0.md)
-- [Migrating to v0.19.0: `github.workflow_run_completed` replaces `github.workflow_run_wait`](migrations/v0.19.0.md)
-- [Migrating to v0.20.0: `repos.catalog` and `plugins.jira.projects` are removed, and the process that does the work is the worker](migrations/v0.20.0.md)
-- [Migrating to v0.21.0: one event stream per page](migrations/v0.21.0.md)
-
 # Reference
 
 - [Agent rules](agents.md)
@@ -134,3 +119,18 @@
   - [Plugin `slack`](reference/plugins/slack.md)
   - [Plugin `webhook`](reference/plugins/webhook.md)
 - [The core](reference/core.md)
+
+# Migrations
+
+- [Migrating to plugins](migrations/v0.8.0.md)
+- [Migrating to v0.9.0: proxies](migrations/v0.9.0.md)
+- [Migrating to v0.10.0: secret refs](migrations/v0.10.0.md)
+- [Migrating to v0.11.0: events carry the plugin prefix](migrations/v0.11.0.md)
+- [Migrating to v0.12.0: per-run workspace directory](migrations/v0.12.0.md)
+- [Migrating to v0.13.0: agents need `proxies`, egress request field `proxy`](migrations/v0.13.0.md)
+- [Migrating to v0.14.0: `sandbox.egress`, plugin proxies, `check` is `shell`](migrations/v0.14.0.md)
+- [Migrating to v0.15.0: one chat per node, sent from the workflow run](migrations/v0.15.0.md)
+- [Migrating to v0.18.0: `github.workflow-run-logs` replaces `github.ci-logs`](migrations/v0.18.0.md)
+- [Migrating to v0.19.0: `github.workflow_run_completed` replaces `github.workflow_run_wait`](migrations/v0.19.0.md)
+- [Migrating to v0.20.0: `repos.catalog` and `plugins.jira.projects` are removed, and the process that does the work is the worker](migrations/v0.20.0.md)
+- [Migrating to v0.21.0: one event stream per page](migrations/v0.21.0.md)

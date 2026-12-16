@@ -58,10 +58,10 @@ func handwritten() []navSection {
 			{"capabilities/README.md", 0},
 			{"manifest.md", 0},
 		}},
-		{title: "Migrations", kind: navMigrations},
 		{title: "Reference", kind: navReference, items: []navItem{
 			{"agents.md", 0},
 		}},
+		{title: "Migrations", kind: navMigrations},
 	}
 }
 
