@@ -124,6 +124,19 @@ func TestValidate(t *testing.T) {
 			`node "n": event[2]: priority must be an integer or a template (a string with {{)`,
 			`node "n": event[3]: priority must be an integer or a template (a string with {{)`}},
 		{"wait bad duration", nodes.NewWait(), spec("wait", map[string]any{"event": []any{map[string]any{"type": "a"}}, "timeout": "xd"}), []string{`node "n": attribute "timeout" must be a duration (e.g. 30m, 14d)`}},
+		{"async node ok", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "script", "code": "return {port: 'ok'}"}}), nil},
+		{"async run ok", asyncType(), spec("async", map[string]any{"run": "task", "with": map[string]any{"a": "{{x}}"}}), nil},
+		{"async neither", asyncType(), spec("async", map[string]any{}), []string{`node "n": exactly one of node and run is required`}},
+		{"async both", asyncType(), spec("async", map[string]any{"run": "task", "node": map[string]any{"type": "script", "code": "x"}}), []string{`node "n": exactly one of node and run is required`}},
+		{"async with on node", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "script", "code": "x"}, "with": map[string]any{}}), []string{`node "n": with is only accepted with run`}},
+		{"async run unknown", asyncType(), spec("async", map[string]any{"run": "nope"}), []string{`node "n": run: workflow "nope" does not exist`}},
+		{"async run with image", asyncType(), spec("async", map[string]any{"run": "imaged"}), []string{`node "n": run: workflow "imaged" sets sandbox.image, which a child in the sandbox of the parent cannot switch`}},
+		{"async inner end", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "end"}}), []string{`node "n": node: type end is not accepted`}},
+		{"async inner async", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "async", "run": "task"}}), []string{`node "n": node: type async is not accepted`}},
+		{"async inner unknown type", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "nope"}}), []string{`node "n": node: unknown type "nope"`}},
+		{"async inner image", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "script", "code": "x", "sandbox": map[string]any{"image": "big"}}}), []string{`node "n": node: sandbox.image is not accepted, the child runs in the sandbox of the parent`, `node "n": type script does not accept sandbox`}},
+		{"async inner unknown key", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "script", "code": "x", "bogus": 1.0}}), []string{`node "n": unknown attribute "bogus" for type script`}},
+		{"async unknown key", asyncType(), spec("async", map[string]any{"run": "task", "bogus": 1.0}), []string{`node "n": unknown attribute "bogus" for type async`}},
 		{"map ok", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "concurrency": map[string]any{"total": 2.0, "per_group": 1.0}}), nil},
 		{"map bad", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "nope", "concurrency": map[string]any{"total": 0.5, "max": 1.0}}), []string{
 			`node "n": run: workflow "nope" does not exist`,
@@ -627,7 +640,7 @@ func TestCoreDefinitions(t *testing.T) {
 			require.NotEmpty(t, k.Meaning, d.Type+"."+k.Name)
 		}
 	}
-	require.Equal(t, []string{"agent", "shell", "script", "map", "wait", "end", "git.push", "git.rebase", "git.sync-base", "git.tag"}, types)
+	require.Equal(t, []string{"agent", "shell", "script", "map", "async", "wait", "end", "git.push", "git.rebase", "git.sync-base", "git.tag"}, types)
 }
 
 // declared fails when the output has a key the definition does not declare.
@@ -734,4 +747,59 @@ func TestWaitMarksAsyncFinishedWhole(t *testing.T) {
 	x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Node: "w", Number: 1, Prefix: "w#1", RunStartedAt: started, Durable: d, Eval: ev, Events: waiter}
 	_, err := nodes.NewWait().Execute(context.Background(), x, spec("wait", map[string]any{"event": filters}))
 	require.NoError(t, err)
+}
+
+// asyncType returns the async node type over a registry of script and agent-less types.
+func asyncType() *nodes.Async {
+	reg := core.NewRegistry[core.NodeType]()
+	_ = reg.Register("script", nodes.NewScript())
+	_ = reg.Register("end", nodes.NewEnd())
+	return nodes.NewAsync(storemem.NewWorkflows(), reg)
+}
+
+func TestAsyncExecuteTwiceStartsOneChild(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		attrs map[string]any
+	}{
+		{"node", map[string]any{"node": map[string]any{"type": "script", "code": "x"}}},
+		{"run", map[string]any{"run": "task"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			d := mocks.NewMockDurable(ctrl)
+			passThrough(d)
+			var started []core.RunInput
+			d.EXPECT().StartChild(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, in core.RunInput) error {
+				started = append(started, in)
+				return nil
+			}).Times(2)
+			ev := mocks.NewMockEvaluator(ctrl)
+			ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(map[string]any{}, nil).AnyTimes()
+			defs := storemem.NewWorkflows()
+			require.NoError(t, defs.Put(context.Background(), core.Workflow{Name: "task", Hash: "task-h"}))
+			reg := core.NewRegistry[core.NodeType]()
+			require.NoError(t, reg.Register("script", nodes.NewScript()))
+			a := nodes.NewAsync(defs, reg)
+			x := core.ExecContext{
+				WorkflowRun: core.RunInput{WorkflowRunID: "p"}, Workflow: core.Workflow{Name: "wf", Hash: "wf-h"},
+				Node: "bg", Number: 1, Prefix: "bg#1", Durable: d, Eval: ev,
+			}
+			sp := spec("async", tt.attrs)
+			sp.ID = "bg"
+			first, err := a.Execute(context.Background(), x, sp)
+			require.NoError(t, err)
+			second, err := a.Execute(context.Background(), x, sp)
+			require.NoError(t, err)
+			require.Equal(t, first, second)
+			require.Equal(t, "p/bg/1", first.Output["workflow_run_id"])
+			require.Len(t, started, 2)
+			require.Equal(t, started[0], started[1], "same child id and hash")
+			if tt.name == "node" {
+				w, err := defs.Latest(context.Background(), "wf/bg")
+				require.NoError(t, err)
+				require.Equal(t, started[0].WorkflowHash, w.Hash)
+			}
+		})
+	}
 }

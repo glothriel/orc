@@ -79,8 +79,8 @@ GitHub workflow run.
 
 - **workflow run**: one execution of a workflow, from its start to its end
   (`core.WorkflowRun`). Not an "instance" or a bare "run"; not a node run.
-- **child workflow run**: a workflow run that a `map` node starts, linked to its
-  parent by `ParentID`. Not a node run of the `map` node.
+- **child workflow run**: a workflow run that a `map` or `async` node starts,
+  linked to its parent by `ParentID`. Not a node run of the `map` or `async` node.
 - **workflow**: the YAML graph of nodes and edges that orc runs (`core.Workflow`,
   `workflows_dir`). Not a "definition"; not a GitHub workflow.
 - **node**: one step of the graph of a workflow, with a type (`agent`, `shell`,
@@ -88,6 +88,9 @@ GitHub workflow run.
 - **node run**: one execution of a node within a workflow run (`NodeRun`,
   `node_runs`), numbered per node by `number` (node run #N of that node). Not a
   "visit", a "node execution" or a "durable step".
+- **async node**: the node type `async`: it starts one inline node or a workflow
+  in a child workflow run, goes on through `started`, and the child's end comes
+  back as the event `async.finished`. Not a `map` node and not a job.
 - **job**: what the control plane sends a worker to do (a `shell` command, an
   agent turn). Not a task and not a node.
 - **shell**: the node type (`shell`) and job kind that run the manifest's

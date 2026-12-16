@@ -24,7 +24,7 @@ func registry(t *testing.T) *core.Registry[core.NodeType] {
 	reg := core.NewRegistry[core.NodeType]()
 	for name, typ := range map[string]core.NodeType{
 		"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(),
-		"map": nodes.NewMap(memory.NewMaps(), memory.NewWorkflows()), "agent": nodes.NewAgent(nil, ""),
+		"map": nodes.NewMap(memory.NewMaps(), memory.NewWorkflows()), "async": nodes.NewAsync(memory.NewWorkflows(), reg), "agent": nodes.NewAgent(nil, ""),
 		"shell": nodes.NewShell(), "git.sync-base": nodes.NewGitSyncBase(), "git.rebase": nodes.NewGitRebase(), "git.push": nodes.NewGitPush(), "git.tag": nodes.NewGitTag(),
 	} {
 		require.NoError(t, reg.Register(name, typ))
