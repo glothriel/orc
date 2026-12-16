@@ -68,6 +68,7 @@ test('sending a message answers the chat of the node, 400 for empty text', () =>
   assert.ok(first.body.job_id)
   assert.equal(send('wr-working.T1.a', 'develop', 'hi').body.chat_id, 'chat-2')
   assert.equal(send('wr-working', 'develop', ' ').status, 400)
+  assert.equal(send('wr-working', 'develop', 'please FAIL').status, 502)
 })
 
 test('a chat: moves_to, the scenarios offline, ended and chaterror, and a missing chat', () => {
