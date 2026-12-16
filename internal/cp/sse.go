@@ -99,55 +99,6 @@ func (a *API) pump(r *http.Request, s *sseWriter, ch <-chan Message, skip func(M
 	}
 }
 
-// streamWorkflowRun streams the projections of a workflow run. Clients open
-// the stream first and then load GET /api/workflow-runs/{id}, so no change is
-// lost between the two.
-func (a *API) streamWorkflowRun(w http.ResponseWriter, r *http.Request) {
-	ch, cancel := a.d.Broadcaster.Subscribe(WorkflowRunTopic(r.PathValue("id")))
-	defer cancel()
-	s, ok := newSSE(w)
-	if !ok {
-		return
-	}
-	a.pump(r, s, ch, nil)
-}
-
-// streamJob streams job events: the stored ones after ?after= (or the
-// Last-Event-ID of a reconnecting EventSource), then live ones.
-func (a *API) streamJob(w http.ResponseWriter, r *http.Request) {
-	after, ok := afterParam(w, r)
-	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	ch, cancel := a.d.Broadcaster.Subscribe(JobEventsTopic(id))
-	defer cancel()
-	stored, err := a.d.JobEvents.After(r.Context(), id, after)
-	if err != nil {
-		a.internal(w, "job events", err)
-		return
-	}
-	s, ok := newSSE(w)
-	if !ok {
-		return
-	}
-	last := after
-	for _, ev := range stored {
-		if s.send(Message{Event: EventJob, ID: strconv.FormatInt(ev.Seq, 10), Data: jobEventView(ev)}) != nil {
-			return
-		}
-		last = ev.Seq
-	}
-	a.pump(r, s, ch, func(m Message) bool {
-		seq, err := strconv.ParseInt(m.ID, 10, 64)
-		if err != nil || seq <= last {
-			return true
-		}
-		last = seq
-		return false
-	})
-}
-
 // afterParam reads ?after= or the Last-Event-ID header (default 0).
 func afterParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	v := r.URL.Query().Get("after")
