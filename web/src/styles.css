@@ -1018,7 +1018,7 @@ tr.needs-you .subject { font-weight: 700; }
 /* Steps tab: one grid row per step, child workflow runs nested under map items */
 .steps { border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; overflow: hidden; }
 .steps.nested { margin: 0; border: 0; border-radius: 0; }
-.step { display: grid; grid-template-columns: calc(22px + var(--ind, 0px)) 10px minmax(130px, 190px) 76px 56px 44px 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
+.step { display: grid; grid-template-columns: calc(22px + var(--ind, 0px)) 10px minmax(130px, 190px) 190px 56px 44px 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
 .step:hover { background: var(--panel); }
 .step.sel { background: var(--running-bg); box-shadow: inset 3px 0 0 var(--running); }
 .step.none { opacity: 0.5; }
@@ -1197,9 +1197,38 @@ details.section > summary::before { content: '▸'; color: var(--muted); width: 
 details.section[open] > summary::before { content: '▾'; }
 details.section > .section-body { padding: 0 0 8px 18px; }
 
-.node-badge rect { fill: var(--panel, #fff); stroke: var(--muted, #888); stroke-width: 1; }
-.node-badge path { fill: none; stroke: var(--muted, #888); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.node-badge rect { fill: var(--panel, #fff); stroke: var(--none); stroke-width: 1.25; }
+.node-badge path { fill: none; stroke: var(--muted, #888); stroke-width: 1.625; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .node-badge.taken rect { stroke: var(--done); }
 .node-badge.taken path { stroke: var(--done); }
 
+.async-badge rect { fill: var(--panel, #fff); stroke: var(--none); stroke-width: 1; }
+.async-badge path { fill: none; stroke: var(--muted, #888); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.async-badge text { font-size: 8.5px; font-weight: 600; fill: var(--muted, #888); pointer-events: none; }
+.dot { fill: var(--none); }
+.dot.st-working, .dot.st-running { fill: var(--running); }
+.dot.st-waiting { fill: var(--waiting); }
+.dot.st-blocked { fill: var(--blocked); }
+.dot.st-done { fill: var(--done); }
+.dot.st-failed { fill: var(--failed); }
+.dot.st-terminated { fill: var(--terminated); }
+.dot.st-interrupted { fill: var(--interrupted); }
+.async-dots { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px 1px 5px; border: 1px solid var(--none); border-radius: 9px; background: var(--panel); color: var(--muted, #888); font-size: 10px; font-weight: 600; }
+.async-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--none); }
+.async-dots i.st-working { background: var(--running); }
+.async-dots i.st-running { background: var(--running); }
+.async-dots i.st-waiting { background: var(--waiting); }
+.async-dots i.st-blocked { background: var(--blocked); }
+.async-dots i.st-done { background: var(--done); }
+.async-dots i.st-failed { background: var(--failed); }
+.async-dots i.st-terminated { background: var(--terminated); }
+.async-dots i.st-interrupted { background: var(--interrupted); }
 .node-runs tr.picked .async-mark { font-weight: 700; }
+
+.step-status { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+/* working dots of the async badge pulse like a working node */
+.async-badge .dot.st-working, .async-badge .dot.st-running, .async-dots i.st-working, .async-dots i.st-running { animation: dot-pulse 1.4s infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .async-badge .dot.st-working, .async-badge .dot.st-running, .async-dots i.st-working, .async-dots i.st-running { animation: none; }
+}

@@ -1,14 +1,24 @@
 // What happened in a workflow run, for the graph: the state of every node
 // and the edges taken.
 import type { WorkflowRunDetail, NodeRun } from '../api'
-import { attentionOf, currentRun, isFailed } from '../attention'
+import { asyncState, attentionOf, currentRun, isFailed } from '../attention.ts'
 
 // NodeState: the attention state of the current node, failnow for the
 // failure that blocks (or failed the workflow run), ok when run, none when
 // never run.
 export type NodeState = 'working' | 'waiting' | 'blocked' | 'failnow' | 'ok' | 'none'
 
-export type NodeInfo = { state: NodeState; nodeRuns: number; fails: number; current: boolean }
+export type NodeInfo = { state: NodeState; nodeRuns: number; fails: number; current: boolean; asyncChildren?: string[] }
+
+// ASYNC_MAX is how many dots an async badge draws before it says +N.
+export const ASYNC_MAX = 8
+
+// asyncDots: the states drawn as dots (one gray dot when the node never ran,
+// at most ASYNC_MAX) and the number left out.
+export function asyncDots(states: string[]): { shown: string[]; more: number } {
+  const shown = states.length === 0 ? ['none'] : states.slice(0, ASYNC_MAX)
+  return { shown, more: Math.max(0, states.length - shown.length) }
+}
 
 export type NodeRunInfo = {
   nodes: Map<string, NodeInfo>
@@ -41,6 +51,8 @@ export function nodeRunInfo(d: WorkflowRunDetail): NodeRunInfo {
       info.state = 'ok'
       info.fails = vs.filter(isFailed).length
     }
+    const kids = (d.asyncs ?? []).filter((c) => c.node === n.id).sort((a, b) => a.node_run - b.node_run)
+    if (n.type === 'async') info.asyncChildren = kids.map(asyncState)
     nodes.set(n.id, info)
   }
   return { nodes, taken }

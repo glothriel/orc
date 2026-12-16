@@ -3,7 +3,7 @@
 // senders that lead to it. A map keeps its container.
 import type { DefEdge, DefNode } from '../api'
 import type { NodeBox } from './layout'
-import { LeftOutBadge, NodeLabels } from './NodeView'
+import { AsyncBadge, LeftOutBadge, NodeLabels } from './NodeView'
 import type { NodeInfo } from './nodeRuns'
 import type { Pill } from './selectedGeometry'
 
@@ -17,6 +17,7 @@ export function SelectedNode({ box, node, info, pills, taken, collapsed = [], le
           <rect className="sel" x={box.x - 4} y={box.y - 4} width={box.width + 8} height={box.height + 8} rx={8} />
           <rect className="box" x={box.x} y={box.y} width={box.width} height={box.height} rx={6} />
           <NodeLabels box={box} info={info} />
+          <AsyncBadge box={box} info={info} leftOut={collapsed.length > 0} />
           <LeftOutBadge box={box} collapsed={collapsed} taken={leftOutTaken} />
         </>
       )}

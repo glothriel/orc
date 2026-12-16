@@ -1,5 +1,6 @@
 // Side panel of a graph node: its node runs (pick one for its output, error,
 // agent prompt and the live transcript of its job) and, for a map, its items.
+import { AsyncDots } from './graph/AsyncDots'
 import { Fragment, useContext, useState } from 'react'
 import type { AsyncChild, DefNode, WorkflowRunDetail } from './api'
 import { asyncState, attentionOf, currentRun, isFailed, itemState, recoveredIn } from './attention'
@@ -53,6 +54,7 @@ export function NodePanel({ detail, node, openChat }: { detail: WorkflowRunDetai
             <code>{node.id}</code>
           </b>
           <span className="kind">{node.type}</span>
+          {node.type === 'async' && <AsyncDots states={[...kids].reverse().map(asyncState)} />}
           {budget && (
             <span className={'budget-badge' + (budget.exhausted ? ' full' : '')} title={`budget ${budget.name}`}>
               {budget.name} {budget.used}/{budget.max}
