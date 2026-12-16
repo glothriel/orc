@@ -86,6 +86,7 @@
   - [`github.pr_comment_added`](reference/events/github.pr_comment_added.md)
   - [`github.pr_conflicted`](reference/events/github.pr_conflicted.md)
   - [`github.pr_label_added`](reference/events/github.pr_label_added.md)
+  - [`github.pr_label_removed`](reference/events/github.pr_label_removed.md)
   - [`github.pr_merged`](reference/events/github.pr_merged.md)
   - [`github.pr_review_submitted`](reference/events/github.pr_review_submitted.md)
   - [`github.workflow_run_completed`](reference/events/github.workflow_run_completed.md)
