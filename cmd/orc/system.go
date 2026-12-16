@@ -150,7 +150,9 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	ints.onWorkflows(ctx, defs)
-	eng := engine.New(engine.Deps{Types: types, UnknownTypeHint: hint, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
+	// the reconcile is built after the engine (its router needs the host)
+	publisher := eventPublisherFunc(func(ctx context.Context, ev core.Event) error { return s.events.reconcile.Publish(ctx, ev) })
+	eng := engine.New(engine.Deps{Publisher: publisher, Types: types, UnknownTypeHint: hint, Defs: db.Workflows(), WorkflowRuns: workflowRuns, Reader: db.WorkflowRuns(), NodeRuns: pub.NodeRuns(db.NodeRuns()), Maps: maps,
 		Eval: eval, Jobs: dispatcher, Events: events.NewWaiter(db.Subscriptions(), db.Inbox(), results, pub.NodeRuns(db.NodeRuns()), clock), Clock: clock, Logger: logger})
 	poll, err := cpCfg.dbosPollInterval()
 	if err != nil {
@@ -161,6 +163,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	s.host = host
+	eng.Bind(host)
 	s.stopper = stopper{eng: eng, host: host}
 	s.events = newEventsRuntime(db, host, eventInterrupter{eng: eng, host: host}, ints, defs, eval, clock, logger)
 	s.chats = cp.NewChatService(cp.ChatDeps{Chats: db.Chats(), WorkflowRuns: db.WorkflowRuns(), NodeRuns: db.NodeRuns(), Jobs: db.Jobs(), Registry: registry,
@@ -355,3 +358,8 @@ type messageSenderFunc func(ctx context.Context, id, topic string, msg any) erro
 func (f messageSenderFunc) Send(ctx context.Context, id, topic string, msg any) error {
 	return f(ctx, id, topic, msg)
 }
+
+// eventPublisherFunc adapts a function to core.EventPublisher.
+type eventPublisherFunc func(ctx context.Context, ev core.Event) error
+
+func (f eventPublisherFunc) Publish(ctx context.Context, ev core.Event) error { return f(ctx, ev) }
