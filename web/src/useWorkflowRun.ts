@@ -1,7 +1,8 @@
-// Live workflow run detail: the SSE stream is opened first, the snapshot is
+// Live workflow run detail: the stream subscription is made first, the snapshot is
 // loaded at mount and again on every (re)connect; events that arrive while the snapshot is
 // loading are applied on top of it, so no change is lost.
 import { useEffect, useRef, useState } from 'react'
+import { subscribe } from './stream'
 import { type WorkflowRun, type WorkflowRunDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
 
 type Change =
@@ -43,7 +44,6 @@ export function useWorkflowRun(id: string): { detail: WorkflowRunDetail | null; 
     let closed = false
     let pending: Change[] | null = null
     let ctl: AbortController | null = null
-    const es = new EventSource(`/api/workflow-runs/${enc(id)}/stream`)
     const load = () => {
       ctl?.abort()
       ctl = new AbortController()
@@ -67,25 +67,28 @@ export function useWorkflowRun(id: string): { detail: WorkflowRunDetail | null; 
     const timer = window.setInterval(() => {
       if (!closed && runningRef.current) load()
     }, 5000)
-    es.onopen = () => {
-      setLive(true)
-      load()
-    }
-    es.onerror = () => setLive(false)
-    for (const kind of ['node_run', 'state', 'map', 'workflow run'] as const) {
-      es.addEventListener(kind, (ev) => {
-        const c = { kind, data: JSON.parse((ev as MessageEvent<string>).data) } as Change
+    const kinds = ['node_run', 'state', 'map', 'workflow run']
+    const unsubscribe = subscribe(`workflow_run:${id}`, {
+      onOpen: () => {
+        setLive(true)
+        load()
+      },
+      onError: () => setLive(false),
+      onMessage: (m) => {
+        if (!kinds.includes(m.event)) return
+        const kind = m.event as Change['kind']
+        const c = { kind, data: m.data } as Change
         if (pending) pending.push(c)
         else setDetail((d) => (d ? apply(d, c) : d))
         // a child's attention is not pushed: refetch when state or map change
         if (kind === 'state' || kind === 'map') load()
-      })
-    }
+      },
+    })
     return () => {
       closed = true
       window.clearInterval(timer)
       ctl?.abort()
-      es.close()
+      unsubscribe()
     }
   }, [id])
 

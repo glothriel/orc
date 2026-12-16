@@ -3,6 +3,7 @@
 // when a message is sent after a newer one exists.
 import { type FormEvent, useEffect, useState } from 'react'
 import { type ChatDetail, type ChatView, type SendChatResponse, enc, getJSON, postJSON } from './api'
+import { subscribe } from './stream'
 import { Status } from './components'
 import { Transcript } from './Transcript'
 
@@ -35,13 +36,17 @@ export function ChatModal({ run, node, chat: listed, onClose }: { run: string; n
         .catch((e: Error) => {
           if (!ctl.signal.aborted) setError(e.message)
         })
-    const es = new EventSource(`/api/chats/${enc(chatId)}/stream`)
-    es.addEventListener('chat', load)
+    const unsubscribe = subscribe(`chat:${chatId}`, {
+      onOpen: load,
+      onMessage: (m) => {
+        if (m.event === 'chat') load()
+      },
+    })
     load()
     const timer = window.setInterval(load, 10000)
     return () => {
       ctl.abort()
-      es.close()
+      unsubscribe()
       window.clearInterval(timer)
     }
   }, [chatId])
@@ -102,7 +107,7 @@ export function ChatModal({ run, node, chat: listed, onClose }: { run: string; n
                   return (
                     <section key={t.job_id} className="chat-turn">
                       {mark > 0 && <div className="turn-mark">node run #{mark}</div>}
-                      <Transcript jobId={t.job_id} />
+                      <Transcript jobId={t.job_id} running={!t.finished_at || t.finished_at.startsWith('0001-')} />
                       {t.status === 'running' && <p className="muted small">answering…</p>}
                       {t.error && <p className="error">{t.error}</p>}
                     </section>
@@ -112,7 +117,7 @@ export function ChatModal({ run, node, chat: listed, onClose }: { run: string; n
             </>
           )}
         </div>
-        {chat && error && <p className="error error-box small">{error}</p>}
+        {(chat || !chatId) && error && <p className="error error-box small">{error}</p>}
         {chatId && !chat ? null : ended ? (
           <p className="muted small modal-foot">The workflow run has ended: this chat is history, read-only.</p>
         ) : (

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -465,17 +466,30 @@ func (s *sseStream) next(t *testing.T) sseEvent {
 	}
 }
 
-func TestAPIStreamWorkflowRun(t *testing.T) {
+func TestAPIStreamWorkflowRunTopic(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	f.seed(t)
 	srv := httptest.NewServer(f.api)
 	t.Cleanup(srv.Close) // after the streams are cancelled (cleanups run last-in first-out)
-	s := openSSE(t, srv, "/api/workflow-runs/"+url.PathEscape("demo/1")+"/stream", nil)
+	s := openSSE(t, srv, "/api/stream?topic="+url.QueryEscape("workflow_run:demo/1"), nil)
 	ctx := context.Background()
+	next := func() sseEvent {
+		ev := s.next(t)
+		if ev.event != "message" {
+			return ev
+		}
+		var m struct {
+			Topic, Event string
+			Data         json.RawMessage
+		}
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &m))
+		require.Equal(t, "workflow_run:demo/1", m.Topic)
+		return sseEvent{event: m.Event, data: string(m.Data)}
+	}
 
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "other/2", NodeID: "x", Number: 1, Status: core.NodeRunRunning}))
 	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Number: 1, Status: core.NodeRunDone, Port: "done"}))
-	ev := s.next(t)
+	ev := next()
 	require.Equal(t, cp.EventNodeRun, ev.event, "other workflow runs are not streamed")
 	var run cp.NodeRunView
 	require.NoError(t, json.Unmarshal([]byte(ev.data), &run))
@@ -483,17 +497,17 @@ func TestAPIStreamWorkflowRun(t *testing.T) {
 	require.Equal(t, "done", run.Port)
 
 	require.NoError(t, f.writer.SaveState(ctx, core.WorkflowRunState{WorkflowRunID: "demo/1", Node: "end"}))
-	ev = s.next(t)
+	ev = next()
 	require.Equal(t, cp.EventState, ev.event)
 	require.Contains(t, ev.data, `"node":"end"`)
 
 	require.NoError(t, f.maps.Upsert(ctx, core.MapExpansion{WorkflowRunID: "demo/1", NodeID: "fan", Run: "task", Items: []core.MapItem{{Key: "T1", Status: core.MapItemFailed}}}))
-	ev = s.next(t)
+	ev = next()
 	require.Equal(t, cp.EventMap, ev.event)
 	require.Contains(t, ev.data, `"status":"failed"`)
 
 	require.NoError(t, f.writer.Finish(ctx, "demo/1", core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0.Add(time.Hour)}))
-	ev = s.next(t)
+	ev = next()
 	require.Equal(t, cp.EventWorkflowRun, ev.event)
 	var inst cp.WorkflowRunView
 	require.NoError(t, json.Unmarshal([]byte(ev.data), &inst))
@@ -505,44 +519,89 @@ func TestAPIStreamWorkflowRun(t *testing.T) {
 	require.Equal(t, "comment", s.next(t).event)
 }
 
-func TestAPIStreamJob(t *testing.T) {
+func TestAPIStreamTopics(t *testing.T) {
 	f := newAPIFixture(t, nil)
 	f.seed(t)
 	srv := httptest.NewServer(f.api)
-	t.Cleanup(srv.Close) // after the streams are cancelled (cleanups run last-in first-out)
-	path := "/api/jobs/" + url.PathEscape("demo/1/plan/1") + "/stream"
+	t.Cleanup(srv.Close)
 	ctx := context.Background()
+	const job = "demo/1/plan/1"
+	q := url.Values{}
+	q.Add("topic", "workflow_run:demo/1")
+	q.Add("topic", "job:"+job)
+	q.Add("after", job+":1")
+	s := openSSE(t, srv, "/api/stream?"+q.Encode(), nil)
 
-	s := openSSE(t, srv, path+"?after=1", nil)
-	for _, want := range []string{"2", "3"} {
-		ev := s.next(t)
-		require.Equal(t, cp.EventJob, ev.event)
-		require.Equal(t, want, ev.id, "stored events after ?after first")
+	type msg struct {
+		Topic, Event, ID string
+		Data             json.RawMessage
 	}
-	require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: "demo/1/plan/1", Seq: 4, Kind: "tool_call", Data: json.RawMessage(`{}`), At: t0}))
-	ev := s.next(t)
-	require.Equal(t, "4", ev.id)
-	var view cp.JobEventView
-	require.NoError(t, json.Unmarshal([]byte(ev.data), &view))
-	require.Equal(t, "tool_call", view.Kind)
+	read := func(st *sseStream) msg {
+		ev := st.next(t)
+		require.Equal(t, "message", ev.event)
+		var m msg
+		require.NoError(t, json.Unmarshal([]byte(ev.data), &m))
+		return m
+	}
+	for _, want := range []string{"2", "3"} {
+		m := read(s)
+		require.Equal(t, "job:"+job, m.Topic)
+		require.Equal(t, cp.EventJob, m.Event)
+		require.Equal(t, want, m.ID)
+	}
+	require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: job, Seq: 4, Kind: "tool_call", Data: json.RawMessage(`{}`), At: t0}))
+	require.Equal(t, "4", read(s).ID)
+	// a duplicate is dropped
+	f.hub.Publish(cp.JobEventsTopic(job), cp.Message{Event: cp.EventJob, ID: "4", Data: map[string]any{}})
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "demo/1", NodeID: "fan", Number: 1, Status: core.NodeRunDone, Port: "done"}))
+	m := read(s)
+	require.Equal(t, "workflow_run:demo/1", m.Topic)
+	require.Equal(t, cp.EventNodeRun, m.Event)
+	require.Contains(t, string(m.Data), `"node":"fan"`)
 
-	// a reconnecting EventSource resumes after Last-Event-ID
-	s2 := openSSE(t, srv, path, http.Header{"Last-Event-ID": []string{"3"}})
-	require.Equal(t, "4", s2.next(t).id)
+	// a subscriber that falls behind ends the stream
+	for i := 0; i < 1000; i++ {
+		f.hub.Publish(cp.WorkflowRunTopic("demo/1"), cp.Message{Event: cp.EventState, Data: map[string]any{}})
+	}
+	require.Eventually(t, func() bool {
+		for {
+			select {
+			case _, ok := <-s.events:
+				if !ok {
+					return true
+				}
+			default:
+				return false
+			}
+		}
+	}, 5*time.Second, 10*time.Millisecond)
 
-	// events published again (duplicates) are not sent twice
-	f.hub.Publish(cp.JobEventsTopic("demo/1/plan/1"), cp.Message{Event: cp.EventJob, ID: "4", Data: map[string]any{}})
-	f.hub.Publish(cp.JobEventsTopic("demo/1/plan/1"), cp.Message{Event: cp.EventJob, ID: "bad", Data: map[string]any{}})
-	require.NoError(t, f.jobEvents.Append(ctx, core.JobEvent{JobID: "demo/1/plan/1", Seq: 5, Kind: "agent_message", At: t0}))
-	ev = s2.next(t)
-	require.Equal(t, "5", ev.id)
-	require.Contains(t, ev.data, `"data":null`)
-
-	req := httptest.NewRequest(http.MethodGet, path+"?after=x", nil)
-	req.SetBasicAuth("admin", "pw")
-	rr := httptest.NewRecorder()
-	f.api.ServeHTTP(rr, req)
-	require.Equal(t, http.StatusBadRequest, rr.Code)
+	get := func(api *cp.API, query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/stream"+query, nil)
+		req.SetBasicAuth("admin", "pw")
+		rr := httptest.NewRecorder()
+		api.ServeHTTP(rr, req)
+		return rr
+	}
+	var many strings.Builder
+	for i := 0; i < 33; i++ {
+		many.WriteString("&topic=workflow_run:" + strconv.Itoa(i))
+	}
+	for query, cause := range map[string]string{
+		"":                        "no topic",
+		"?topic=bogus":            "malformed",
+		"?topic=nope:x":           "unknown",
+		"?topic=job:":             "malformed",
+		"?topic=chats":            "chats are not served",
+		"?topic=chat:c1":          "chats are not served",
+		"?topic=job:x&after=x":    "after",
+		"?topic=job:x&after=x:-1": "non-negative",
+		"?" + strings.TrimPrefix(many.String(), "&"): "too many",
+	} {
+		rr := get(f.api, query)
+		require.Equal(t, http.StatusBadRequest, rr.Code, query)
+		require.Contains(t, rr.Body.String(), cause, query)
+	}
 }
 
 func TestAPIStoreErrors(t *testing.T) {
@@ -587,7 +646,7 @@ func TestAPIStoreErrors(t *testing.T) {
 		{"job events", "/api/jobs/x/events", func(_ *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
 			e.EXPECT().After(gomock.Any(), "x", int64(0)).Return(nil, boom)
 		}},
-		{"job stream", "/api/jobs/x/stream", func(_ *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
+		{"job stream", "/api/stream?topic=job:x", func(_ *mocks.MockWorkflowRunReader, _ *mocks.MockWorkflowStore, _ *mocks.MockNodeRunStore, _ *mocks.MockMapStore, e *mocks.MockJobEventStore) {
 			e.EXPECT().After(gomock.Any(), "x", int64(0)).Return(nil, boom)
 		}},
 	} {
@@ -1049,4 +1108,15 @@ func TestUIConfigEndpoints(t *testing.T) {
 	noAuth := httptest.NewRecorder()
 	set.ServeHTTP(noAuth, httptest.NewRequest(http.MethodGet, "/api/ui", nil))
 	require.Equal(t, 401, noAuth.Code)
+}
+
+func TestAPIOldStreamsGone(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	for _, path := range []string{"/api/workflow-runs/demo%2F1/stream", "/api/jobs/demo%2F1%2Fplan%2F1/stream", "/api/chats/stream", "/api/chats/c1/stream"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.SetBasicAuth("admin", "pw")
+		rr := httptest.NewRecorder()
+		f.api.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusNotFound, rr.Code, path)
+	}
 }

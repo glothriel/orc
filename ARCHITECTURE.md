@@ -440,14 +440,13 @@ schema), terminates and interrupts them. Server-sent events push changes: `workf
 | `GET /api/workflow-runs[?status=&workflow=&archived=1&tree=1&page=&size=]`, `GET /api/workflow-runs/{id}` | a page of root workflow runs as `{items, total}` (with attention, links and the title rendered from the workflow's `title`; most recently updated first; `page` from 1, default 1; `size` default 15, at most 100; `total` counts all roots matching `archived`; a bad `page` or `size` gives 400, a page past the end empty `items`; `archived` applies before paging and the tree is built only for the page); `?parent=<id>` returns all its children in the same shape and ignores `page` and `size`; one workflow run with state, node runs, maps, workflow |
 | `POST /api/workflow-runs/{id}/terminate` | stop a running workflow run for good (section 3); the workflow run, 409 when it already ended |
 | `POST /api/workflow-runs/{id}/interrupt` | stop a running workflow run through its `interrupted` route (section 3); the workflow run, 409 when it already ended |
-| `GET /api/workflow-runs/{id}/stream` | SSE: `node_run`, `state`, `map`, `workflow run`, `chat` |
-| `GET /api/jobs/{id}/events`, `GET /api/jobs/{id}/stream` | a job's transcript (SSE `job_event`) |
+| `GET /api/stream?topic=<t>&topic=<t>...[&after=<job>:<seq>]` | one SSE connection for several topics: `workflow_run:<id>`, `job:<id>`, `chats`, `chat:<id>` (one URL-encoded `topic` parameter per topic, at most 32; the set is fixed per connection). Each message is the SSE event `message` with `{topic, event, id?, data}`, `data` being the payload of that topic. For a job topic the stored events after `after=<job>:<seq>` (one parameter per job, split at the last colon, default 0) come first, then live ones without duplicates. 400 naming the cause for no topic, a malformed or unknown topic, more than 32 topics, a bad `after`, or a chat topic while chats are not served; a subscriber that falls behind ends the stream |
+| `GET /api/jobs/{id}/events[?after=<seq>]` | the stored events of a job's transcript |
 | `GET /api/workers` | workers, connected or not |
 | `GET /api/plugins/ui` | plugin UI metadata: `version` and `links` (system, kind, label, icon path data) |
 | `POST /api/workflow-runs/{id}/chats` `{node, text}` | send a message to the chat of an `agent` node (created by the first one, moved to the newest node run): 202 `{chat_id, job_id}` (400 without text or snapshot session, 409 while answering or with the worker offline) |
 | `GET /api/workflow-runs/{id}/chats` | the chats of a workflow run with a message, one per node (newest change first) |
 | `GET /api/chats/{id}` | a chat with its turns, `worker_connected`, `accepts_feedback`, `moves_to` |
-| `GET /api/chats/stream`, `GET /api/chats/{id}/stream` | SSE `chat` on every chat change |
 
 The UI
 (React; the graph is laid out by ELK and drawn as SVG) is built by Vite into `cmd/orc/dist` and
