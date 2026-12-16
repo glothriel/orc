@@ -23,6 +23,7 @@
 
 ## Event types
 
+- [`async.finished`](events/async.finished.md): An async child workflow run ended, for its parent workflow run.
 - [`chat.feedback`](events/chat.feedback.md): A human's feedback, agreed with the agent of a side chat, for one workflow run.
 - [`cron.fired`](events/cron.fired.md): The fire of a cron trigger: the shape of input.event, not an event a workflow can wait for.
 

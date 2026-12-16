@@ -14,6 +14,9 @@ var eventsProse string
 //go:embed doc/chat.feedback.md
 var chatFeedbackProse string
 
+//go:embed doc/async.finished.md
+var asyncFinishedProse string
+
 //go:embed doc/cron.fired.md
 var cronFiredProse string
 
@@ -39,6 +42,19 @@ func coreDefinitions() core.Definitions {
 	defs.Prose = text(coreProse)
 	defs.EventsProse = text(eventsProse)
 	defs.Events = []core.EventDef{
+		{
+			Type:    core.EventAsyncFinished,
+			Summary: "An async child workflow run ended, for its parent workflow run.",
+			Data: []core.Field{
+				{Name: "status", Type: "string", Meaning: "the child's workflow run status: success, failed, terminated or interrupted"},
+				{Name: "output", Type: "object", Meaning: "the child's output; for an inline node the output of the inner node"},
+				{Name: "error", Type: "string", Meaning: "why the child ended failed, empty otherwise"},
+				{Name: "workflow_run_id", Type: "string", Meaning: "the id of the child workflow run"},
+				{Name: "node", Type: "string", Meaning: "the async node that started it"},
+				{Name: "node_run", Type: "integer", Meaning: "the number of the node run of the async node"},
+			},
+			Prose: text(asyncFinishedProse),
+		},
 		{
 			Type:    core.ChatFeedbackEvent,
 			Summary: "A human's feedback, agreed with the agent of a side chat, for one workflow run.",
