@@ -73,6 +73,7 @@
   - [`slack.reply`](reference/nodes/slack.reply.md)
   - [`wait`](reference/nodes/wait.md)
 - [Event types](reference/events/README.md)
+  - [`async.finished`](reference/events/async.finished.md)
   - [`chat.feedback`](reference/events/chat.feedback.md)
   - [`cron.fired`](reference/events/cron.fired.md)
   - [`discord.thread_message_added`](reference/events/discord.thread_message_added.md)

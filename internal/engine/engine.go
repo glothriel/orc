@@ -535,6 +535,44 @@ func joinErr(a, b string) string {
 	return a + "; " + b
 }
 
+// cancelUnstartedAsync cancels the async children that were started but have
+// not recorded their workflow run yet (the record is created by the child's
+// own first step), so a parent that ends at once leaves none behind. It
+// returns a message when that failed.
+func (r *run) cancelUnstartedAsync(ctx context.Context) string {
+	asyncNodes := map[string]bool{}
+	for _, n := range r.def.Nodes {
+		if n.Type == "async" {
+			asyncNodes[n.ID] = true
+		}
+	}
+	if len(asyncNodes) == 0 || r.e.d.NodeRuns == nil {
+		return ""
+	}
+	runs, err := r.e.d.NodeRuns.List(ctx, r.in.WorkflowRunID)
+	if err != nil {
+		return fmt.Sprintf("list node runs: %v", err)
+	}
+	for _, nr := range runs {
+		id, _ := nr.Output["workflow_run_id"].(string)
+		if !asyncNodes[nr.NodeID] || id == "" {
+			continue
+		}
+		if r.e.host == nil {
+			return fmt.Sprintf("terminate async child %s: no workflow host bound to the engine", id)
+		}
+		// cancel first: the child may record itself at any moment; whatever
+		// it recorded by now is terminated
+		if err := r.e.host.Cancel(ctx, id); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrWorkflowRunEnded) {
+			return fmt.Sprintf("terminate async child %s: %v", id, err)
+		}
+		if err := r.e.Terminate(ctx, r.e.host, id); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrWorkflowRunEnded) {
+			return fmt.Sprintf("terminate async child %s: %v", id, err)
+		}
+	}
+	return ""
+}
+
 // terminateAsync terminates the running async children of the workflow run
 // before its end is recorded (a step, replay-safe: a child that already
 // ended is skipped). It returns a message when that failed, which fails the
@@ -563,7 +601,7 @@ func (r *run) terminateAsync(ctx context.Context) (string, error) {
 				return fmt.Sprintf("terminate async child %s: %v", c.ID, err), nil
 			}
 		}
-		return "", nil
+		return r.cancelUnstartedAsync(ctx), nil
 	}, &msg)
 	if err != nil {
 		if ctx.Err() != nil {

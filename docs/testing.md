@@ -42,7 +42,7 @@ file order and share no state. `t.clock` is the fake clock of the test.
 ## `runWorkflow(name, options)`
 
 Loads the workflow `name`, validates it as `orc validate` does and runs it with
-the real `script`, `end`, `wait` and `map` nodes, the real event waiter and
+the real `script`, `end`, `wait`, `map` and `async` nodes, the real event waiter and
 router and in-memory stores. The clock is fake: no wall time passes.
 
 | Option | Meaning |
@@ -66,12 +66,12 @@ The result:
 | `output(node, n?)` | the output of node run `n` of the node (the last by default) |
 | `calls(node)` | what the fakes of the node received, one entry per node run |
 | `emitted` | the events published by fakes |
-| `children` | the child workflow runs of `map` nodes, with the same members |
+| `children` | the child workflow runs of `map` and `async` nodes, with the same members |
 | `stalled` | `null`, or `{node, number, events}`: the node run the workflow run waits in and the event types it waits for |
 
 ## Fakes
 
-A node of a type other than `end`, `script`, `wait` and `map` that has no fake
+A node of a type other than `end`, `script`, `wait`, `map` and `async` that has no fake
 fails the test (`no fake for node deploy (github.merge)`): a test never reaches
 an outside system, plugin node types included.
 
@@ -84,6 +84,8 @@ an outside system, plugin node types included.
 | `fake.fail(message)` | the node run fails with the message |
 | `fake.emit(event, {after})` | publishes the event when the node run `"<node>#<n>"` ends |
 | `fake.emit(event, {whenWaiting})` | publishes the event when the `wait` node run `"<node>#<n>"` subscribes |
+
+The inner node of an `async` node keeps its id in the child workflow run, so `fake.job("qa", ...)` fakes the job of the inner agent `qa`. Every child is a new workflow run, so its node runs are numbered from 1: a fake that must answer differently per child counts its calls itself.
 
 A **behavior** is a literal `{port, output, vars}`, a function returning one, or
 a `fake.sequence`. A node function gets `{node, number, params, input, vars,
