@@ -117,7 +117,7 @@ export function ChatModal({ run, node, chat: listed, onClose }: { run: string; n
             </>
           )}
         </div>
-        {chat && error && <p className="error error-box small">{error}</p>}
+        {(chat || !chatId) && error && <p className="error error-box small">{error}</p>}
         {chatId && !chat ? null : ended ? (
           <p className="muted small modal-foot">The workflow run has ended: this chat is history, read-only.</p>
         ) : (

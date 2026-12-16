@@ -100,6 +100,7 @@ export function route(method: string, path: string, search: string, scenarios: S
     case 'POST workflow-runs/{id}/chats': {
       const { node = '', text = '' } = (body ?? {}) as { node?: string; text?: string }
       if (!text.trim()) return fail(400, 'text is empty')
+      if (text.includes('FAIL')) return fail(502, 'the worker of this node does not answer: no session to fork')
       const existing = chats.find((c) => c.workflow_run_id === seg[1] && c.node === node)
       return { status: 202, body: { chat_id: existing?.id ?? 'chat-1', job_id: 'job-chat-new' } }
     }
