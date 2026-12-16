@@ -1120,3 +1120,48 @@ func TestAPIOldStreamsGone(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, rr.Code, path)
 	}
 }
+
+func TestAPIWorkflowRunAsyncs(t *testing.T) {
+	f := newAPIFixture(t, nil)
+	ctx := context.Background()
+	mk := func(r core.WorkflowRun) {
+		require.NoError(t, f.writer.Create(ctx, r))
+	}
+	mk(core.WorkflowRun{ID: "p/1", WorkflowName: "p", Status: core.WorkflowRunSuccess, CreatedAt: t0, UpdatedAt: t0})
+
+	var d cp.WorkflowRunDetail
+	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/p%2F1", &d))
+	require.NotNil(t, d.Asyncs)
+	require.Empty(t, d.Asyncs, "no children")
+
+	mk(core.WorkflowRun{ID: "p/1/a/1", ParentID: "p/1", ParentNode: "a", ParentNodeRun: 1, Async: true, Inline: true, ResultNode: "a",
+		WorkflowName: "p", Status: core.WorkflowRunSuccess, Output: map[string]any{"x": 1}, CreatedAt: t0.Add(time.Second), UpdatedAt: t0.Add(2 * time.Second)})
+	require.NoError(t, f.runs.Upsert(ctx, core.NodeRun{WorkflowRunID: "p/1/a/1", NodeID: "a", Number: 1, Status: core.NodeRunDone, StartedAt: t0}))
+	mk(core.WorkflowRun{ID: "p/1/a/2", ParentID: "p/1", ParentNode: "a", ParentNodeRun: 2, Async: true, Inline: true, ResultNode: "a",
+		WorkflowName: "p", Status: core.WorkflowRunRunning, CreatedAt: t0.Add(3 * time.Second), UpdatedAt: t0.Add(3 * time.Second)})
+	mk(core.WorkflowRun{ID: "p/1/b/1", ParentID: "p/1", ParentNode: "b", ParentNodeRun: 1, Async: true, WorkflowName: "task",
+		Status: core.WorkflowRunFailed, Error: "boom", CreatedAt: t0.Add(time.Second), UpdatedAt: t0.Add(time.Second)})
+	mk(core.WorkflowRun{ID: "p/1/m/k", ParentID: "p/1", ParentNode: "m", WorkflowName: "task", Status: core.WorkflowRunRunning, CreatedAt: t0, UpdatedAt: t0})
+
+	require.Equal(t, http.StatusOK, f.get(t, "/api/workflow-runs/p%2F1", &d))
+	require.Len(t, d.Asyncs, 3, "map children are not included")
+	by := map[string]cp.AsyncView{}
+	for _, a := range d.Asyncs {
+		by[a.ChildID] = a
+	}
+	one := by["p/1/a/1"]
+	require.Equal(t, "a", one.Node)
+	require.Equal(t, 1, one.NodeRun)
+	require.True(t, one.Inline)
+	require.Equal(t, "p/1/a/1/a/1", one.JobID)
+	require.Equal(t, map[string]any{"x": float64(1)}, one.Output)
+	require.Nil(t, one.Attention)
+	run := by["p/1/a/2"]
+	require.Equal(t, "running", run.Status)
+	require.Equal(t, "p/1/a/2", run.ChildID, "a running child without node runs does not fail the request")
+	require.Empty(t, run.JobID)
+	failed := by["p/1/b/1"]
+	require.False(t, failed.Inline)
+	require.Equal(t, "boom", failed.Error)
+	require.NotNil(t, failed.Attention)
+}
