@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -116,4 +117,96 @@ func TestTerminateMapChild(t *testing.T) {
 	require.Equal(t, core.WorkflowRunFailed, inst.Status)
 	require.Equal(t, "failed", h.state("p").Ports["fan"])
 	require.Equal(t, map[string]core.WorkflowRunStatus{"p/fan/a": core.WorkflowRunSuccess, "p/fan/b": core.WorkflowRunTerminated}, h.children("p"))
+}
+
+// startedControl is a workflow control for a child that is started but has
+// not recorded its workflow run yet: Cancel of a started ID succeeds, and
+// its gate runs at that moment (the child may record itself right then).
+type startedControl struct {
+	core.WorkflowControl
+	started map[string]bool
+	gate    func(id string)
+}
+
+func (c startedControl) Cancel(ctx context.Context, id string) error {
+	if !c.started[id] {
+		return c.WorkflowControl.Cancel(ctx, id) //nolint:wrapcheck // test double
+	}
+	if c.gate != nil {
+		c.gate(id)
+	}
+	return nil
+}
+
+// TestTerminateMapUnrecordedChild: a running item whose child has no workflow
+// run record is settled by its ChildID. A child the workflow host started is
+// cancelled and its item fails, also when its record appears at that moment
+// (it is terminated). A child the host does not know never started: the item
+// is pending again with the state it had before the start (Attempt and
+// ChildID of the previous attempt), for a first attempt and a retried one.
+func TestTerminateMapUnrecordedChild(t *testing.T) {
+	items := func() []core.MapItem {
+		return []core.MapItem{
+			{Key: "a", ChildID: "p/fan/a", Attempt: 1, Status: core.MapItemRunning},
+			{Key: "b", ChildID: "p/fan/b@2", Attempt: 2, Status: core.MapItemRunning},
+		}
+	}
+	type result struct {
+		status  core.MapItemStatus
+		attempt int
+		childID string
+	}
+	tests := []struct {
+		name    string
+		started bool
+		appears bool
+		want    map[string]result
+	}{
+		{"never started", false, false, map[string]result{
+			"a": {core.MapItemPending, 0, ""},
+			"b": {core.MapItemPending, 1, "p/fan/b"},
+		}},
+		{"started", true, false, map[string]result{
+			"a": {core.MapItemFailed, 1, "p/fan/a"},
+			"b": {core.MapItemFailed, 2, "p/fan/b@2"},
+		}},
+		{"started and recorded meanwhile", true, true, map[string]result{
+			"a": {core.MapItemFailed, 1, "p/fan/a"},
+			"b": {core.MapItemFailed, 2, "p/fan/b@2"},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.put(waitingDef())
+			h.start("p", "waiting", nil)
+			h.idle()
+			require.NoError(t, h.maps.Upsert(h.ctx, core.MapExpansion{WorkflowRunID: "p", NodeID: "fan", Items: items()}))
+			ctl := startedControl{WorkflowControl: h.host, started: map[string]bool{}}
+			if tt.started {
+				ctl.started["p/fan/a"], ctl.started["p/fan/b@2"] = true, true
+			}
+			if tt.appears {
+				ctl.gate = func(id string) {
+					require.NoError(t, h.inst.Create(h.ctx, core.WorkflowRun{ID: id, ParentID: "p", Status: core.WorkflowRunRunning}))
+				}
+			}
+			require.NoError(t, h.eng.Terminate(h.ctx, ctl, "p"))
+
+			exp, err := h.maps.Get(h.ctx, "p", "fan")
+			require.NoError(t, err)
+			got := map[string]result{}
+			for _, it := range exp.Items {
+				got[it.Key] = result{it.Status, it.Attempt, it.ChildID}
+			}
+			require.Equal(t, tt.want, got)
+			if tt.appears {
+				for _, id := range []string{"p/fan/a", "p/fan/b@2"} {
+					c, err := h.inst.Get(h.ctx, id)
+					require.NoError(t, err)
+					require.Equal(t, core.WorkflowRunTerminated, c.Status)
+				}
+			}
+		})
+	}
 }
