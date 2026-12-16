@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // RunInput is the input of the single durable workflow function.
 type RunInput struct {
@@ -252,6 +255,16 @@ type MapItem struct {
 	Attempt int
 	Status  MapItemStatus
 	Output  map[string]any
+}
+
+// MapChildID is the deterministic ID of the child workflow run of an attempt
+// of a map item: `<run>/<node>/<key>`, with `@N` from attempt 2.
+func MapChildID(runID, nodeID, key string, attempt int) string {
+	id := runID + "/" + nodeID + "/" + key
+	if attempt > 1 {
+		id = fmt.Sprintf("%s@%d", id, attempt)
+	}
+	return id
 }
 
 // ChildResult is sent by a finished child workflow run to its parent on the

@@ -180,11 +180,7 @@ func (s *scheduler) start(ctx context.Context, i int) error {
 
 // childID is the deterministic ID of the child workflow run of an attempt.
 func (s *scheduler) childID(key string, attempt int) string {
-	id := fmt.Sprintf("%s/%s/%s", s.x.WorkflowRun.WorkflowRunID, s.spec.ID, key)
-	if attempt > 1 {
-		id = fmt.Sprintf("%s@%d", id, attempt)
-	}
-	return id
+	return core.MapChildID(s.x.WorkflowRun.WorkflowRunID, s.spec.ID, key, attempt)
 }
 
 // inheritedImage renders the parent's effective workflow-level image (its own
