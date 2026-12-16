@@ -143,7 +143,7 @@ func TestValidate(t *testing.T) {
 			`node "n": role file prompts/ghost.md does not exist`,
 			`node "n": verdicts must be unique, non-empty and not "failed"`,
 			`node "n": result $ref schemas/none.json does not exist`,
-			`node "n": session must be continue(<agent node>), got "resume(impl)"`,
+			`node "n": session must be continue(<agent node>) or continue(vars.<name>), got "resume(impl)"`,
 		}},
 		{"agent result reserved ref", nodes.NewAgent(nil, ""), spec("agent", map[string]any{"prompt": "x", "result": map[string]any{"$ref": "schemas/reserved.json"}}),
 			[]string{`node "n": result schema declares fields set by orc: verdict, session_id`}},
