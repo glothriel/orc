@@ -135,17 +135,21 @@ func mergeWorkspace(def, node map[string]any) map[string]any {
 // workspaceRef converts a rendered workspace: repo/branch/from is the
 // first repository; every entry of repos is a repository name (read-only,
 // at the manifest base) or a map {repo, branch, from, mode}; mode
-// read-only applies to every repository.
+// read-only and snapshot apply to every repository.
 func workspaceRef(m map[string]any) (core.WorkspaceRef, error) {
 	ws := core.WorkspaceRef{}
-	readOnly := m["mode"] == "read-only"
+	mode, _ := m["mode"].(string)
+	if _, set := m["mode"]; set && mode != "read-only" && mode != "snapshot" {
+		return ws, fmt.Errorf("workspace.mode must be read-only or snapshot, got %v", m["mode"])
+	}
+	readOnly, snapshot := mode != "", mode == "snapshot"
 	if repo, _ := m["repo"].(string); repo != "" {
 		branch, _ := m["branch"].(string)
 		from, _ := m["from"].(string)
 		if branch == "" {
 			return ws, fmt.Errorf("workspace.branch is required with workspace.repo")
 		}
-		ws.Repos = append(ws.Repos, core.RepoRef{Repo: repo, Branch: branch, From: from, ReadOnly: readOnly})
+		ws.Repos = append(ws.Repos, core.RepoRef{Repo: repo, Branch: branch, From: from, ReadOnly: readOnly, Snapshot: snapshot})
 	}
 	if r, ok := m["repos"]; ok {
 		list, ok := r.([]any)
@@ -153,7 +157,7 @@ func workspaceRef(m map[string]any) (core.WorkspaceRef, error) {
 			return ws, fmt.Errorf("workspace.repos must render to a list, got %T", r)
 		}
 		for i, e := range list {
-			ref, err := repoEntry(e, readOnly)
+			ref, err := repoEntry(e, readOnly, snapshot)
 			if err != nil {
 				return ws, fmt.Errorf("workspace.repos[%d]: %w", i, err)
 			}
@@ -173,15 +177,15 @@ func workspaceRef(m map[string]any) (core.WorkspaceRef, error) {
 	return ws, nil
 }
 
-func repoEntry(e any, readOnly bool) (core.RepoRef, error) {
+func repoEntry(e any, readOnly, snapshot bool) (core.RepoRef, error) {
 	switch v := e.(type) {
 	case string:
 		if v == "" {
 			return core.RepoRef{}, fmt.Errorf("empty repository")
 		}
-		return core.RepoRef{Repo: v, ReadOnly: true}, nil
+		return core.RepoRef{Repo: v, ReadOnly: true, Snapshot: snapshot}, nil
 	case map[string]any:
-		ref := core.RepoRef{ReadOnly: readOnly}
+		ref := core.RepoRef{ReadOnly: readOnly, Snapshot: snapshot}
 		for k, val := range v {
 			s, ok := val.(string)
 			if !ok {
@@ -195,10 +199,14 @@ func repoEntry(e any, readOnly bool) (core.RepoRef, error) {
 			case "from":
 				ref.From = s
 			case "mode":
-				if s != "read-only" {
-					return ref, fmt.Errorf("mode must be read-only, got %q", s)
+				switch s {
+				case "read-only":
+					ref.ReadOnly = true
+				case "snapshot":
+					ref.ReadOnly, ref.Snapshot = true, true
+				default:
+					return ref, fmt.Errorf("mode must be read-only or snapshot, got %q", s)
 				}
-				ref.ReadOnly = true
 			default:
 				return ref, fmt.Errorf("unknown key %q", k)
 			}

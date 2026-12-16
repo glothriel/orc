@@ -109,6 +109,9 @@ message RepoRef {
   bool read_only = 4;
   // manifest, when set, replaces the repository's .orc/repo.yaml.
   string manifest = 5;
+  // snapshot is a detached read-only worktree of the local branch (or of the
+  // base without a branch); it implies read_only.
+  bool snapshot = 6;
 }
 
 message Job {

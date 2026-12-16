@@ -47,7 +47,9 @@ validate:
 ```
 
 A workspace of one repository has the variable too, with that one repository
-inside.
+inside. With `workspace.mode: snapshot` a repository is a detached read-only
+worktree of the sandbox's local branch: uncommitted edits of another worktree
+are not in it (see [workflows](workflows.md)).
 
 A `shell` node's `env` adds more variables to every command it runs (`setup`,
 `validate`, `cmd`); the values are templated. `ORC_*` names are rejected, so
