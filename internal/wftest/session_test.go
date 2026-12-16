@@ -30,7 +30,7 @@ func types(ran *atomic.Int32) wftest.TypesFactory {
 	return func(maps core.MapStore, defs core.WorkflowStore) (core.Lookup[core.NodeType], error) {
 		reg := core.NewRegistry[core.NodeType]()
 		for name, typ := range map[string]core.NodeType{
-			"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs),
+			"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs), "async": nodes.NewAsync(defs, reg),
 			"shell": nodes.NewShell(), "deploy": sideEffect{ran},
 		} {
 			if err := reg.Register(name, typ); err != nil {
@@ -358,4 +358,22 @@ func TestContinueBeforeTheNodeRanFailsWithAffinityLost(t *testing.T) {
 		wftest.JobFake{Node: "b", Behavior: wftest.JobLiteral(wftest.JobResult{})})
 	require.EqualValues(t, "failed", r.Status)
 	require.Empty(t, r.Calls["b"])
+}
+
+func TestAsyncRunChildFinishedEvent(t *testing.T) {
+	child := wf("child",
+		node("c", "deploy", ports("ok", "done", "failed", "done"), nil),
+		endNode("done"))
+	parent := wf("parent",
+		node("bg", "async", ports("started", "got", "failed", "end"), map[string]any{"run": "child"}),
+		node("got", "wait", ports(core.EventAsyncFinished, "end", "timeout", "end"), map[string]any{
+			"timeout": "1h", "event": []any{map[string]any{"type": core.EventAsyncFinished, "match": map[string]any{"node": "bg"}}}}),
+		endNode("end"))
+	_, r := start(t, wftest.Spec{Workflow: "parent", Workflows: []core.Workflow{parent, child}, Fakes: []wftest.Fake{
+		wftest.NodeFake{Type: "deploy", Behavior: wftest.NodeLiteral(wftest.NodeResult{Port: "ok"})}}})
+	require.NoError(t, r.Err())
+	require.Equal(t, core.WorkflowRunSuccess, r.Status)
+	require.Equal(t, []string{"bg", "got", "end"}, path(r.RunResult))
+	require.Len(t, r.Children, 1)
+	require.Equal(t, core.WorkflowRunSuccess, r.Children[0].Status)
 }

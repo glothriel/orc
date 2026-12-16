@@ -49,7 +49,7 @@ func newHarness(t *testing.T, opts ...option) *harness {
 		Types: func(maps core.MapStore, defs core.WorkflowStore) (core.Lookup[core.NodeType], error) {
 			h.types = core.NewRegistry[core.NodeType]()
 			for name, typ := range map[string]core.NodeType{
-				"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs),
+				"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs), "async": nodes.NewAsync(defs, h.types),
 			} {
 				if err := h.types.Register(name, typ); err != nil {
 					return nil, err //nolint:wrapcheck // test wiring

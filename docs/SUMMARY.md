@@ -42,6 +42,7 @@
 - [Agent rules](agents.md)
 - [Node types](reference/nodes/README.md)
   - [`agent`](reference/nodes/agent.md)
+  - [`async`](reference/nodes/async.md)
   - [`discord.create_thread`](reference/nodes/discord.create_thread.md)
   - [`discord.react`](reference/nodes/discord.react.md)
   - [`discord.reply`](reference/nodes/discord.reply.md)

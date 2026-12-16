@@ -241,3 +241,80 @@ func TestAsyncPublishInterruptedIsReturned(t *testing.T) {
 	require.ErrorIs(t, e.Terminate(ctx, h.host, "p/qa/2"), context.Canceled)
 	require.Empty(t, h.published())
 }
+
+func asyncNodeDef(name string, async core.NodeSpec) core.Workflow {
+	return core.Workflow{
+		Name: name, Hash: name + "-h", Vars: map[string]any{"seed": "s"}, Workspace: map[string]any{"repo": "r"},
+		Nodes: []core.NodeSpec{async,
+			{ID: "hold", Type: "wait", On: on("async.finished", "done", "timeout", "done"), Attrs: map[string]any{"event": []any{map[string]any{"type": core.EventAsyncFinished}}}},
+			{ID: "done", Type: "end", Attrs: map[string]any{"status": "success"}}},
+	}
+}
+
+// finishParent waits for the child, then releases the parent's hold: a
+// parent that ends first terminates its async children.
+func (h *harness) finishParent(child string) core.WorkflowRun {
+	h.t.Helper()
+	h.idle()
+	c := h.wait(child)
+	h.event("p", "hold", 1, core.Event{Type: core.EventAsyncFinished, WorkflowRun: "p"})
+	h.wait("p")
+	return c
+}
+
+// echoType is an inner node with fixed ports: its output is seed/input.n.
+type echoType struct{}
+
+func (echoType) Ports(core.NodeSpec) []string { return []string{"ok", "failed"} }
+func (echoType) Validate(core.NodeSpec, core.ValidationContext) []core.Problem {
+	return nil
+}
+func (echoType) Execute(_ context.Context, x core.ExecContext, _ core.NodeSpec) (core.Outcome, error) {
+	vars, _ := x.Env.Scope["vars"].(map[string]any)
+	in, _ := x.Env.Scope["input"].(map[string]any)
+	return core.Outcome{Port: "ok", Output: map[string]any{"output": fmt.Sprint(vars["seed"], "/", in["n"])}}, nil
+}
+
+func TestAsyncNodeInline(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.types.Register("echo", echoType{}))
+	h.put(asyncNodeDef("parent", core.NodeSpec{ID: "qa", Type: "async", On: on("started", "hold", "failed", "done"), Attrs: map[string]any{
+		"node": map[string]any{"type": "echo"},
+	}}))
+	h.start("p", "parent", map[string]any{"n": "7"})
+	child := h.finishParent("p/qa/1")
+	require.Equal(t, core.WorkflowRunSuccess, child.Status)
+	require.True(t, child.Async)
+	require.True(t, child.Inline)
+	require.Equal(t, "qa", child.ResultNode)
+	require.Equal(t, map[string]any{"output": "s/7"}, child.Output)
+	evs := h.published()
+	require.Len(t, evs, 1)
+	require.Equal(t, core.EventAsyncFinished, evs[0].Type)
+	require.Equal(t, "p", evs[0].WorkflowRun)
+	require.Equal(t, "p/qa/1", evs[0].DedupeKey)
+	require.Equal(t, map[string]any{"output": "s/7"}, roundTrip(t, evs[0].Data)["output"])
+	require.Equal(t, map[string]any{"workflow_run_id": "p/qa/1"}, h.state("p").Outputs["qa"])
+	st, err := h.defs.Latest(h.ctx, "parent/qa")
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"repo": "r", "mode": "snapshot"}, st.Workspace)
+}
+
+func TestAsyncNodeRun(t *testing.T) {
+	h := newHarness(t)
+	h.put(
+		core.Workflow{Name: "child", Hash: "c-h", Nodes: []core.NodeSpec{
+			{ID: "w", Type: "script", On: on("ok", "done"), Attrs: map[string]any{"code": `return { port: "ok", output: input.x }`}},
+			{ID: "done", Type: "end", Attrs: map[string]any{"status": "success"}},
+		}},
+		asyncNodeDef("parent", core.NodeSpec{ID: "bg", Type: "async", On: on("started", "hold"), Attrs: map[string]any{
+			"run": "child", "with": map[string]any{"x": "{{input.n}}"},
+		}}),
+	)
+	h.start("p", "parent", map[string]any{"n": "9"})
+	child := h.finishParent("p/bg/1")
+	require.True(t, child.Async)
+	require.False(t, child.Inline)
+	require.Empty(t, child.ResultNode)
+	require.Equal(t, map[string]any{"x": "9"}, child.Input)
+}
