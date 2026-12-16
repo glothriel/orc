@@ -1,5 +1,5 @@
 // Client-side helpers for the derived attention of a workflow run.
-import type { Attention, AttentionState, Failure, WorkflowRun, WorkflowRunDetail, MapItem, NodeRun } from './api'
+import type { Attention, AttentionState, Failure, WorkflowRun, WorkflowRunDetail, MapItem, NodeRun, AsyncChild } from './api'
 
 // attentionOf is the workflow run's attention, or one made from its status when
 // the CP sent none (a workflow run without state yet).
@@ -13,6 +13,12 @@ export function attentionOf(i: WorkflowRun): Attention {
 // runs, else its own status (a failed item's attention only says why).
 export function itemState(it: MapItem): string {
   return (it.status === 'running' && it.attention?.state) || it.status
+}
+
+// asyncState is the state of an async child: its attention while it runs,
+// else its status (as itemState).
+export function asyncState(c: AsyncChild): string {
+  return (c.status === 'running' && c.attention?.state) || c.status
 }
 
 // nodeAt is the attention's node, with its node run when it is a failed one.

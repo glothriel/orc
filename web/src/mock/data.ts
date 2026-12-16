@@ -10,6 +10,7 @@ import type {
   JobEvent,
   JobWorkspace,
   MapExpansion,
+  AsyncChild,
   NodeRun,
   State,
   Workflow,
@@ -43,6 +44,7 @@ type Fixture = {
   state: State | null
   node_runs: NodeRun[]
   maps: MapExpansion[]
+  asyncs?: AsyncChild[]
 }
 
 const REPOS: JobWorkspace['repos'] = [
@@ -318,13 +320,113 @@ fixtures.push({
   maps: [],
 })
 
-const workflows: Record<string, Workflow> = { feature: workflow, large: largeWorkflow, fan: fanWorkflow, defaults: defaultsWorkflow }
+// async nodes: one per child state, for the badges of the graph and the steps;
+// defaults.on sends `failed` of six nodes to `escalate`, so they have a left-out badge
+type ChildState = 'none' | 'working' | 'waiting' | 'blocked' | 'done' | 'failed' | 'terminated' | 'interrupted' | 'mixed' | 'many'
+const asyncGraphWorkflow = (name: string, childStates: ChildState[]): Workflow => ({
+  name,
+  hash: `h-${name}-1`,
+  nodes: [
+    { id: 'start', type: 'shell', ports: childStates.map((s) => 'to_' + s) },
+    ...childStates.map((s): DefNode => ({ id: 'child_' + s, type: 'async', ports: ['started', 'failed'] })),
+    { id: 'finish', type: 'end', ports: [] },
+    { id: 'escalate', type: 'end', ports: [] },
+  ],
+  edges: [
+    ...childStates.map((s): DefEdge => ({ from: 'start', port: 'to_' + s, to: 'child_' + s })),
+    ...childStates.map((s): DefEdge => ({ from: 'child_' + s, port: 'started', to: 'finish' })),
+    ...childStates.map((s): DefEdge => ({ from: 'child_' + s, port: 'failed', to: 'escalate' })),
+  ],
+  defaults: { on: { failed: 'escalate' } },
+})
+const asyncsA = asyncGraphWorkflow('asyncs-a', ['none', 'working', 'waiting', 'blocked', 'mixed', 'done'])
+const asyncsB = asyncGraphWorkflow('asyncs-b', ['failed', 'terminated', 'interrupted', 'many'])
+const ach = (id: string, node: string, n: number, status: string, extra: Partial<AsyncChild> = {}): AsyncChild => ({
+  node, node_run: n, child_id: `${id}.${node}.${n}`, status, created_at: ago(14 - n), updated_at: status === 'running' ? ago(0) : ago(9), inline: true, job_id: `job-child-${node}-${n}`, ...extra,
+})
+const att = (state: Attention['state'], reason?: string): Attention => ({ state, reason, node: 'develop', since: ago(3) })
+const asyncGraphRun = (id: string, wf: Workflow, asyncs: AsyncChild[]): Fixture => ({
+  run: run(id, 'glothriel/orc#59', 'running', { state: 'working', node: 'start', since: ago(14) }, { workflow: wf.name, workflow_hash: wf.hash }),
+  state: st('start'),
+  node_runs: [
+    nr('start', 1, 'done', 15, { port: 'to_none' }),
+    ...wf.nodes.filter((n) => n.type === 'async').flatMap((n) => Array.from({ length: n.id === 'child_none' ? 0 : n.id === 'child_many' ? 10 : n.id === 'child_mixed' ? 4 : 1 }, (_, i) => i + 1).map((k) => nr(n.id, k, 'done', 14 - k, { port: 'started' }))),
+  ],
+  maps: [],
+  asyncs,
+})
+fixtures.push(
+  asyncGraphRun('wr-asyncs-a', asyncsA, [
+    ach('wr-asyncs-a', 'child_working', 1, 'running', { attention: att('working') }),
+    ach('wr-asyncs-a', 'child_waiting', 1, 'running', { attention: att('waiting', 'waiting for a review') }),
+    ach('wr-asyncs-a', 'child_blocked', 1, 'running', { attention: att('blocked', 'the agent asked a question') }),
+    ach('wr-asyncs-a', 'child_mixed', 1, 'done'),
+    ach('wr-asyncs-a', 'child_mixed', 2, 'done'),
+    ach('wr-asyncs-a', 'child_mixed', 3, 'done'),
+    ach('wr-asyncs-a', 'child_mixed', 4, 'running', { attention: att('working') }),
+    ach('wr-asyncs-a', 'child_done', 1, 'done', { output: { verdict: 'approved' } }),
+  ]),
+  asyncGraphRun('wr-asyncs-b', asyncsB, [
+    ach('wr-asyncs-b', 'child_failed', 1, 'failed', { error: 'worker lost' }),
+    ach('wr-asyncs-b', 'child_terminated', 1, 'terminated'),
+    ach('wr-asyncs-b', 'child_interrupted', 1, 'interrupted'),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ach('wr-asyncs-b', 'child_many', n, n === 10 ? 'running' : n === 4 ? 'failed' : n === 7 ? 'terminated' : 'done', n === 10 ? { attention: att('working') } : {})),
+  ]),
+)
+
+// the node panel of an async node: one workflow per case, a `start` and a `review` node
+const panelWorkflow: Workflow = {
+  name: 'review-async',
+  hash: 'h-review-async-1',
+  nodes: [
+    { id: 'start', type: 'shell', ports: ['next'] },
+    { id: 'review', type: 'async', ports: ['started', 'failed'] },
+    { id: 'wait_review', type: 'wait', ports: ['async.finished'] },
+    { id: 'finish', type: 'end', ports: [] },
+  ],
+  edges: [
+    { from: 'start', port: 'next', to: 'review' },
+    { from: 'review', port: 'started', to: 'wait_review' },
+    { from: 'wait_review', port: 'async.finished', to: 'finish' },
+  ],
+}
+const panelRun = (id: string, runs: NodeRun[], asyncs: AsyncChild[]): Fixture => ({
+  run: run(id, 'glothriel/orc#59', 'running', { state: 'waiting', node: 'wait_review', since: ago(8) }, { workflow: 'review-async', workflow_hash: panelWorkflow.hash }),
+  state: st('wait_review'),
+  node_runs: [nr('start', 1, 'done', 20, { port: 'next' }), ...runs, nr('wait_review', 1, 'running', 8)],
+  maps: [],
+  asyncs,
+})
+const rev = (n: number, min: number) => nr('review', n, 'done', min, { port: 'started' })
+const pc = (id: string, n: number, status: string, extra: Partial<AsyncChild> = {}): AsyncChild => ({
+  node: 'review', node_run: n, child_id: `${id}.review.${n}`, status, created_at: ago(18 - n), updated_at: status === 'running' ? ago(0) : ago(5), inline: true, job_id: `job-child-${id}-${n}`, ...extra,
+})
+fixtures.push(
+  panelRun('wr-async-none', [rev(1, 12)], []),
+  panelRun('wr-async-running', [rev(1, 12)], [pc('wr-async-running', 1, 'running', { attention: att('working') })]),
+  panelRun('wr-async-failed', [rev(1, 12)], [pc('wr-async-failed', 1, 'failed', { error: 'agent exited: context deadline exceeded', output: { verdict: 'changes_requested' } })]),
+  panelRun('wr-async-run', [rev(1, 12)], [pc('wr-async-run', 1, 'done', { inline: false, job_id: undefined, output: { verdict: 'approved' } })]),
+  panelRun(
+    'wr-async-loop',
+    [1, 2, 3, 4, 5, 6].map((n) => rev(n, 18 - n * 2)),
+    [
+      pc('wr-async-loop', 1, 'done', { output: { verdict: 'changes_requested' } }),
+      pc('wr-async-loop', 2, 'failed', { error: 'worker lost' }),
+      pc('wr-async-loop', 3, 'done', { output: { verdict: 'changes_requested' } }),
+      pc('wr-async-loop', 4, 'terminated'),
+      pc('wr-async-loop', 5, 'done', { output: { verdict: 'approved' } }),
+      pc('wr-async-loop', 6, 'running', { attention: att('working') }),
+    ],
+  ),
+)
+
+const workflows: Record<string, Workflow> = { feature: workflow, large: largeWorkflow, fan: fanWorkflow, defaults: defaultsWorkflow, 'asyncs-a': asyncsA, 'asyncs-b': asyncsB, 'review-async': panelWorkflow }
 
 const byId = (id: string) => fixtures.find((f) => f.run.id === id)
 
 export function runDetail(id: string): WorkflowRunDetail | undefined {
   const f = byId(id)
-  return f && { workflow_run: f.run, state: f.state, workflow: workflows[f.run.workflow] ?? workflow, node_runs: f.node_runs, maps: f.maps }
+  return f && { workflow_run: f.run, state: f.state, workflow: workflows[f.run.workflow] ?? workflow, node_runs: f.node_runs, maps: f.maps, asyncs: f.asyncs ?? [] }
 }
 
 // the list in tree mode: roots with their descendants nested
