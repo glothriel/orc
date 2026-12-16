@@ -15,6 +15,7 @@ const (
 	EventMerged          = "github.pr_merged"
 	EventClosed          = "github.pr_closed"
 	EventLabelAdded      = "github.pr_label_added"
+	EventLabelRemoved    = "github.pr_label_removed"
 	EventCIFailed        = "github.pr_ci_failed"
 	EventCIPassed        = "github.pr_ci_passed"
 	EventConflicted      = "github.pr_conflicted"
@@ -23,6 +24,7 @@ const (
 // Event types of issues.
 const (
 	EventIssueLabelAdded   = "github.issue_label_added"
+	EventIssueLabelRemoved = "github.issue_label_removed"
 	EventIssueCommentAdded = "github.issue_comment_added"
 	EventIssueClosed       = "github.issue_closed"
 )
@@ -100,6 +102,11 @@ func (d *Differ) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]cor
 	var out []core.Event
 	for _, l := range newLabels(p.Labels, c.Labels) {
 		out = append(out, newEvent(EventLabelAdded, l+"@"+taken, c.LabeledBy[l], map[string]any{"label": l}))
+	}
+	if prev != nil {
+		for _, l := range newLabels(c.Labels, p.Labels) {
+			out = append(out, newEvent(EventLabelRemoved, l+"@"+taken, c.UnlabeledBy[l], map[string]any{"label": l}))
+		}
 	}
 	// Conflicts: dirty on the first read or turned dirty from a known state;
 	// unknown is never the event itself; the dedupe key keeps dirty, unknown, dirty on one commit to one event. The dedupe key
@@ -210,7 +217,7 @@ func newLabels(prev, cur []string) []string {
 	return out
 }
 
-// diffIssue computes github.issue_label_added, github.issue_comment_added and github.issue_closed; every
+// diffIssue computes github.issue_label_added, github.issue_label_removed, github.issue_comment_added and github.issue_closed; every
 // event's data carries the issue title and its body as description.
 func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) ([]core.Event, error) {
 	c, err := fromMap[issueState](cur.Data)
@@ -241,6 +248,9 @@ func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 	if prev == nil {
 		return out, nil
 	}
+	for _, l := range newLabels(c.Labels, p.Labels) {
+		out = append(out, newEvent(EventIssueLabelRemoved, l+"@"+taken, c.UnlabeledBy[l], map[string]any{"label": l}))
+	}
 	known := map[int64]bool{}
 	for _, cm := range p.Comments {
 		known[cm.ID] = true
@@ -265,8 +275,8 @@ func (d *Differ) diffIssue(prev *core.EntitySnapshot, cur core.EntitySnapshot) (
 func eventTypes() []string {
 	return []string{
 		EventReviewSubmitted, EventCommentAdded, EventMerged, EventClosed,
-		EventLabelAdded, EventCIFailed, EventCIPassed, EventConflicted,
-		EventIssueLabelAdded, EventIssueCommentAdded, EventIssueClosed,
+		EventLabelAdded, EventLabelRemoved, EventCIFailed, EventCIPassed, EventConflicted,
+		EventIssueLabelAdded, EventIssueLabelRemoved, EventIssueCommentAdded, EventIssueClosed,
 		EventWorkflowRunCompleted,
 	}
 }

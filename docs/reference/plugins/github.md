@@ -23,12 +23,14 @@
 - [`github.issue_closed`](../events/github.issue_closed.md): An issue turns from open to closed.
 - [`github.issue_comment_added`](../events/github.issue_comment_added.md): A new comment on an issue.
 - [`github.issue_label_added`](../events/github.issue_label_added.md): A label appears on an issue.
+- [`github.issue_label_removed`](../events/github.issue_label_removed.md): A label is removed from an issue.
 - [`github.pr_ci_failed`](../events/github.pr_ci_failed.md): CI of a pull request turned to failure, or is failure for a new head commit.
 - [`github.pr_ci_passed`](../events/github.pr_ci_passed.md): CI of a pull request turned to success, or is success for a new head commit.
 - [`github.pr_closed`](../events/github.pr_closed.md): A pull request is closed without merging.
 - [`github.pr_comment_added`](../events/github.pr_comment_added.md): A new comment on a pull request.
 - [`github.pr_conflicted`](../events/github.pr_conflicted.md): An open pull request got a merge conflict with its base (`mergeable_state` `dirty`), once per head commit.
 - [`github.pr_label_added`](../events/github.pr_label_added.md): A label appears on a pull request.
+- [`github.pr_label_removed`](../events/github.pr_label_removed.md): A label is removed from a pull request.
 - [`github.pr_merged`](../events/github.pr_merged.md): A pull request is merged.
 - [`github.pr_review_submitted`](../events/github.pr_review_submitted.md): A non-pending review is submitted on a pull request.
 - [`github.workflow_run_completed`](../events/github.workflow_run_completed.md): An attempt of a GitHub workflow run completed, with any conclusion.

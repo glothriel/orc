@@ -33,11 +33,14 @@ type prState struct {
 	MergeableState string   `json:"mergeable_state"`
 	MergedBy       actor    `json:"merged_by"`
 	Labels         []string `json:"labels"`
-	// LabeledBy is who added each label last (labelActors).
+	// LabeledBy is who added each label last (issueLabels).
 	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
-	Reviews   []rev            `json:"reviews"`
-	Comments  []comment        `json:"comments"`
-	CI        ci               `json:"ci"`
+	// UnlabeledBy is who removed each label no longer on the pull request
+	// last, for the labels that were ever removed (issueLabels).
+	UnlabeledBy map[string]actor `json:"unlabeled_by,omitempty"`
+	Reviews     []rev            `json:"reviews"`
+	Comments    []comment        `json:"comments"`
+	CI          ci               `json:"ci"`
 }
 
 type actor struct {
@@ -473,7 +476,7 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	labels, by, err := s.labelActors(ctx, repo, n, pr.Labels, pr.UpdatedAt)
+	labels, by, removedBy, err := s.issueLabels(ctx, repo, n, pr.Labels, pr.UpdatedAt)
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
@@ -482,7 +485,7 @@ func (s *Source) Fetch(ctx context.Context, ref core.EntityRef) (core.EntitySnap
 		mstate = *pr.MergeableState
 	}
 	st := prState{HeadSHA: pr.Head.SHA, MergeableState: mstate, Repo: repo, Number: n, State: pr.State, Merged: pr.Merged, MergedBy: s.actorOf(ctx, repo, pr.MergedBy),
-		Labels: labels, LabeledBy: by, Reviews: []rev{}, Comments: []comment{}, CI: checks}
+		Labels: labels, LabeledBy: by, UnlabeledBy: removedBy, Reviews: []rev{}, Comments: []comment{}, CI: checks}
 	byReview := map[int64][]revComment{}
 	for _, rc := range rcs {
 		line := 0
@@ -528,9 +531,12 @@ type issueState struct {
 	Title  string   `json:"title"`
 	Body   string   `json:"body"`
 	Labels []string `json:"labels"`
-	// LabeledBy is who added each label last (labelActors).
+	// LabeledBy is who added each label last (issueLabels).
 	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
-	Comments  []comment        `json:"comments"`
+	// UnlabeledBy is who removed each label no longer on the issue last,
+	// for the labels that were ever removed (issueLabels).
+	UnlabeledBy map[string]actor `json:"unlabeled_by,omitempty"`
+	Comments    []comment        `json:"comments"`
 	// ClosedBy is who closed the issue; empty while it is open or when
 	// GitHub names nobody.
 	ClosedBy actor `json:"closed_by,omitzero"`
@@ -545,42 +551,58 @@ const (
 	labelRetryWait = time.Second
 )
 
-// labelActors returns the labels of an issue or a pull request with who
-// added each one last, read from its labeled events. A label still without
-// one after the retries (renamed since, or listed late) has an empty
-// actor, which matches no author allowlist.
-func (s *Source) labelActors(ctx context.Context, repo string, n int, ls []label, updated time.Time) ([]string, map[string]actor, error) {
+// issueLabels returns the labels of an issue with who added each one last
+// and, for each label no longer on it whose latest label event is
+// unlabeled, who removed it. It walks the events of the issue once, in
+// order, and retries for the added labels.
+func (s *Source) issueLabels(ctx context.Context, repo string, n int, ls []label, updated time.Time) ([]string, map[string]actor, map[string]actor, error) {
 	labels := []string{}
-	if len(ls) == 0 {
-		return labels, nil, nil
+	for _, l := range ls {
+		labels = append(labels, l.Name)
 	}
-	last := map[string]actor{}
+	var added, removed map[string]actor
 	for try := 0; ; try++ {
 		events, err := list[issueEvent](ctx, s.c, fmt.Sprintf("/repos/%s/issues/%d/events", repo, n))
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
+		added, removed = map[string]actor{}, map[string]actor{}
 		for _, e := range events {
-			if e.Event == "labeled" && e.Label != nil {
-				last[e.Label.Name] = s.actorOf(ctx, repo, e.Actor)
+			if e.Label == nil {
+				continue
+			}
+			switch e.Event {
+			case "labeled":
+				added[e.Label.Name] = s.actorOf(ctx, repo, e.Actor)
+				delete(removed, e.Label.Name)
+			case "unlabeled":
+				removed[e.Label.Name] = s.actorOf(ctx, repo, e.Actor)
 			}
 		}
-		missing := slices.ContainsFunc(ls, func(l label) bool { _, ok := last[l.Name]; return !ok })
+		missing := slices.ContainsFunc(ls, func(l label) bool { _, ok := added[l.Name]; return !ok })
 		if !missing || try == labelRetries || s.clock.Now().Sub(updated) >= labelRecent {
 			break
 		}
 		select {
 		case <-ctx.Done():
-			return nil, nil, fmt.Errorf("label events of %s#%d: %w", repo, n, ctx.Err())
+			return nil, nil, nil, fmt.Errorf("label events of %s#%d: %w", repo, n, ctx.Err())
 		case <-s.clock.After(labelRetryWait):
 		}
 	}
-	by := map[string]actor{}
-	for _, l := range ls {
-		labels = append(labels, l.Name)
-		by[l.Name] = last[l.Name]
+	var by map[string]actor
+	if len(ls) > 0 {
+		by = map[string]actor{}
+		for _, l := range ls {
+			by[l.Name] = added[l.Name]
+		}
 	}
-	return labels, by, nil
+	for _, l := range ls {
+		delete(removed, l.Name)
+	}
+	if len(removed) == 0 {
+		removed = nil
+	}
+	return labels, by, removed, nil
 }
 
 func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string, n int, taken time.Time) (core.EntitySnapshot, error) {
@@ -593,11 +615,11 @@ func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	labels, by, err := s.labelActors(ctx, repo, n, is.Labels, is.UpdatedAt)
+	labels, by, removedBy, err := s.issueLabels(ctx, repo, n, is.Labels, is.UpdatedAt)
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: labels, LabeledBy: by, Comments: []comment{}}
+	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: labels, LabeledBy: by, UnlabeledBy: removedBy, Comments: []comment{}}
 	if is.State == "closed" && is.ClosedBy != nil {
 		st.ClosedBy = s.actorOf(ctx, repo, is.ClosedBy)
 	}

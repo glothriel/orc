@@ -497,26 +497,26 @@ func (g *GitHub) deleteLabel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !removeLabelLocked(th, r.PathValue("name")) {
+	if !g.removeLabelLocked(th, g.bot, r.PathValue("name")) {
 		writeErr(w, http.StatusNotFound, "Label does not exist")
 		return
 	}
 	writeJSON(w, http.StatusOK, []any{})
 }
 
-// listIssueEvents serves the labeled events of an issue or a pull
-// request, oldest first (the only event type the fake records).
+// listIssueEvents serves the labeled and unlabeled events of an issue or a
+// pull request, oldest first (the only event types the fake records).
 func (g *GitHub) listIssueEvents(w http.ResponseWriter, r *http.Request) {
 	th, _, ok := g.threadOf(w, r)
 	if !ok {
 		return
 	}
 	out := []any{}
-	for _, e := range *th.labeled {
+	for _, e := range *th.labelEvents {
 		if g.clock.Now().Sub(e.at) < g.labelEventLag {
 			continue
 		}
-		out = append(out, map[string]any{"id": e.id, "event": "labeled", "actor": userJSON(e.user),
+		out = append(out, map[string]any{"id": e.id, "event": e.kind, "actor": userJSON(e.user),
 			"label": map[string]any{"name": e.label}, "created_at": e.at.UTC().Format(time.RFC3339)})
 	}
 	writeJSON(w, http.StatusOK, page(r, out))

@@ -22,7 +22,7 @@ func eventWhat(typ string) (string, bool) {
 		return "a merge", true
 	case EventClosed, EventIssueClosed:
 		return "a close", true
-	case EventLabelAdded, EventIssueLabelAdded:
+	case EventLabelAdded, EventLabelRemoved, EventIssueLabelAdded, EventIssueLabelRemoved:
 		return "a label", true
 	case EventCIFailed:
 		return "a failed CI", true

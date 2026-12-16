@@ -132,6 +132,8 @@ whatever node they are in, the same interrupt as the UI button and
 nodes (or `defaults.on.interrupted`), see [Ports](#ports). Without `interrupt`
 nothing changes.
 
+To stop a workflow run when a label is taken off, name the removal event, for example `{ type: github.issue_label_removed, match: { label: "orc:spike" } }` (a removal of an issue label; the event types are in the [events reference](reference/events/README.md)).
+
 ### Node ids
 
 Ids match `^[a-z][a-z0-9-]*$` (lowercase, digits, dashes).

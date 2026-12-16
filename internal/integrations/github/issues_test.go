@@ -108,7 +108,7 @@ func TestLabelActor(t *testing.T) {
 
 	// re-added by someone else: the last labeled event wins; orc's own label is a bot's
 	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "agent")
-	e.gh.RemoveLabel("org/api", n, "agent")
+	e.gh.RemoveLabel("org/api", n, "agent", fake.User{Login: "bob"})
 	e.gh.AddLabel("org/api", n, fake.User{Login: "carol"}, "agent")
 	_, err := github.NewPullRequests(e.c).Ensure(context.Background(), core.PullRequestSpec{Repo: "org/api", Head: "h", Base: "main", Title: "x", Labels: []string{"stage:plan"}})
 	require.NoError(t, err)
@@ -176,7 +176,7 @@ func TestFakeIssueAPI(t *testing.T) {
 	_, ok = e.gh.Issue("org/api", 42)
 	require.False(t, ok)
 	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "agent")
-	e.gh.RemoveLabel("org/api", n, "agent")
+	e.gh.RemoveLabel("org/api", n, "agent", fake.User{Login: "bob"})
 	is, _ = e.gh.Issue("org/api", n)
 	require.Empty(t, is.Labels)
 	// labels through the API work on issues too
@@ -287,4 +287,49 @@ func TestIssueClosed(t *testing.T) {
 	evs, err = d.Diff(&closed, reopened)
 	require.NoError(t, err)
 	require.Empty(t, evs, "reopen emits nothing")
+}
+
+func TestIssueLabelRemoved(t *testing.T) {
+	e := newEnv(t)
+	d := github.NewDiffer("my-bot")
+	n := e.gh.AddIssue("org/api", "t", "b")
+	ref := core.EntityRef{Source: "github", Kind: "issue", ID: "org/api#1"}
+	fetch := func() core.EntitySnapshot {
+		t.Helper()
+		s, err := e.source().Fetch(context.Background(), ref)
+		require.NoError(t, err)
+		return s
+	}
+	diff := func(prev *core.EntitySnapshot, cur core.EntitySnapshot) []core.Event {
+		t.Helper()
+		evs, err := d.Diff(prev, cur)
+		require.NoError(t, err)
+		return evs
+	}
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "spike")
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "keep")
+	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "again")
+	first := fetch()
+	require.Equal(t, []string{"github.issue_label_added", "github.issue_label_added", "github.issue_label_added"}, types(diff(nil, first)), "the first read gives no removal")
+
+	e.clock.Advance(time.Minute)
+	e.gh.RemoveLabel("org/api", n, "spike", fake.User{Login: "bob"})
+	e.gh.RemoveLabel("org/api", n, "again", fake.User{Login: "bob"})
+	e.gh.AddLabel("org/api", n, fake.User{Login: "carol"}, "again")
+	second := fetch()
+	evs := diff(&first, second)
+	require.Equal(t, []string{"github.issue_label_removed"}, types(evs), "a re-added label is not a removal")
+	require.Equal(t, "spike", evs[0].Data["label"])
+	require.Equal(t, core.Actor{Login: "bob"}, evs[0].Actor)
+	require.Equal(t, "github:org/api#1:github.issue_label_removed:spike@2026-01-01T12:01:00Z", evs[0].DedupeKey)
+	require.Equal(t, evs[0].DedupeKey, diff(&first, fetch())[0].DedupeKey, "a second fetch of the same snapshot time dedupes")
+
+	// a removal by the bot is a bot's
+	e.clock.Advance(time.Minute)
+	_, err := github.NewPullRequests(e.c).Ensure(context.Background(), core.PullRequestSpec{Repo: "org/api", Head: "h", Base: "main", Title: "x"})
+	require.NoError(t, err)
+	e.gh.RemoveLabel("org/api", n, "keep", fake.User{Login: "my-bot", Bot: true})
+	evs = diff(&second, fetch())
+	require.Equal(t, []string{"github.issue_label_removed"}, types(evs))
+	require.True(t, evs[0].Actor.Bot)
 }

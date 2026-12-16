@@ -1,0 +1,1 @@
+The `subject` is `github:<repo>#<number>`. The actor is who removed the label, read from the `unlabeled` events of the pull request; without one the actor is empty, as for `github.pr_label_added`, and `author: humans` accepts it. A label removed and added again between two polls produces no event.
