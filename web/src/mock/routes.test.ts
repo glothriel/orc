@@ -190,3 +190,19 @@ test('GET /api/jobs/{id}/events gives the events after a seq', () => {
   assert.equal(all.body.length, 1)
   assert.deepEqual((get('/api/jobs/job-check/events', '?after=1') as { body: unknown[] }).body, [])
 })
+
+test('the async fixtures serve asyncs: running inline, failed run: child, loop, never run, 10 children', () => {
+  type A = { node: string; node_run: number; status: string; inline: boolean; job_id?: string; error?: string }
+  const asyncs = (id: string) => (get(`/api/workflow-runs/${id}`) as { body: { asyncs: A[] } }).body.asyncs
+  assert.deepEqual(asyncs('wr-async-none'), [])
+  const running = asyncs('wr-async-running')
+  assert.ok(running[0].inline && running[0].status === 'running' && running[0].job_id)
+  assert.ok(asyncs('wr-async-failed')[0].error)
+  const runChild = asyncs('wr-async-run')[0]
+  assert.ok(!runChild.inline && !runChild.job_id)
+  assert.equal(asyncs('wr-async-loop').length, 6)
+  assert.equal(asyncs('wr-asyncs-b').filter((c) => c.node === 'child_many').length, 10)
+  assert.deepEqual(asyncs('wr-cellmap'), [])
+  const events = (get(`/api/jobs/${running[0].job_id}/events`) as { body: unknown[] }).body
+  assert.ok(events.length > 0)
+})

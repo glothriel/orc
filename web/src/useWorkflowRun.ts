@@ -2,8 +2,8 @@
 // loaded at mount and again on every (re)connect; events that arrive while the snapshot is
 // loading are applied on top of it, so no change is lost.
 import { useEffect, useRef, useState } from 'react'
-import { subscribe } from './stream'
-import { type WorkflowRun, type WorkflowRunDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api'
+import { subscribe } from './stream.ts'
+import { type WorkflowRun, type WorkflowRunDetail, type MapExpansion, type NodeRun, type State, enc, getJSON } from './api.ts'
 
 type Change =
   | { kind: 'node_run'; data: NodeRun }
@@ -30,12 +30,18 @@ export function apply(d: WorkflowRunDetail, c: Change): WorkflowRunDetail {
   }
 }
 
+// shouldPoll says whether the detail needs the 5 s refresh: the workflow run
+// runs or any async child still runs (also after the parent has ended).
+export function shouldPoll(d: WorkflowRunDetail | null): boolean {
+  return !!d && (d.workflow_run.status === 'running' || (d.asyncs ?? []).some((c) => c.status === 'running'))
+}
+
 export function useWorkflowRun(id: string): { detail: WorkflowRunDetail | null; error: string; live: boolean } {
   const [detail, setDetail] = useState<WorkflowRunDetail | null>(null)
   const [error, setError] = useState('')
   const [live, setLive] = useState(false)
   const runningRef = useRef(false)
-  const running = detail?.workflow_run.status === 'running'
+  const running = shouldPoll(detail)
   useEffect(() => {
     runningRef.current = running
   }, [running])
@@ -63,7 +69,7 @@ export function useWorkflowRun(id: string): { detail: WorkflowRunDetail | null; 
     // load at mount: Firefox may delay `open`; onopen reloads after the
     // server has subscribed, so no event is lost
     load()
-    // the stream does not cover map children: poll while running
+    // the stream does not cover map or async children: poll while running
     const timer = window.setInterval(() => {
       if (!closed && runningRef.current) load()
     }, 5000)
