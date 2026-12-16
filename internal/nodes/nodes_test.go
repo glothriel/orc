@@ -502,7 +502,7 @@ func TestMapExpandStoreErrors(t *testing.T) {
 	require.ErrorContains(t, err, "disk full")
 
 	maps.EXPECT().Get(gomock.Any(), "i", "m").Return(core.MapExpansion{}, core.ErrNotFound)
-	maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
+	maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil).Times(3)
 	d2 := mocks.NewMockDurable(ctrl)
 	passThrough(d2)
 	d2.EXPECT().StartChild(gomock.Any(), core.RunInput{WorkflowRunID: "i/m/a", WorkflowHash: "h", Input: map[string]any{}, ParentID: "i", ParentNode: "m", Key: "a"}).
@@ -536,7 +536,7 @@ func TestMapSandboxOwner(t *testing.T) {
 			}).AnyTimes()
 			maps := mocks.NewMockMapStore(ctrl)
 			maps.EXPECT().Get(gomock.Any(), gomock.Any(), "m").Return(core.MapExpansion{}, core.ErrNotFound)
-			maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
+			maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil).Times(3)
 			defs := mocks.NewMockWorkflowStore(ctrl)
 			defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Workflow{Hash: "h"}, nil)
 			attrs := map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task"}
@@ -587,7 +587,7 @@ func TestMapChildImage(t *testing.T) {
 			}).AnyTimes()
 			maps := mocks.NewMockMapStore(ctrl)
 			maps.EXPECT().Get(gomock.Any(), gomock.Any(), "m").Return(core.MapExpansion{}, core.ErrNotFound)
-			maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil)
+			maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).Return(nil).Times(3)
 			defs := mocks.NewMockWorkflowStore(ctrl)
 			defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Workflow{Hash: "h"}, nil)
 			s := spec("map", map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task", "sandbox": tc.sandbox})
@@ -800,6 +800,55 @@ func TestAsyncExecuteTwiceStartsOneChild(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, started[0].WorkflowHash, w.Hash)
 			}
+		})
+	}
+}
+
+func TestMapRecordsItemBeforeStartingChild(t *testing.T) {
+	for _, fail := range []error{errors.New("host down"), core.ErrInterrupted} {
+		t.Run(fail.Error(), func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			d := mocks.NewMockDurable(ctrl)
+			passThrough(d)
+			ev := mocks.NewMockEvaluator(ctrl)
+			ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, env core.EvalEnv, v any) (any, error) {
+				if v == "{{items}}" {
+					return []any{"a"}, nil
+				}
+				if v == "{{item}}" {
+					return env.Scope["item"], nil
+				}
+				return v, nil
+			}).AnyTimes()
+			var stored []core.MapItem
+			maps := mocks.NewMockMapStore(ctrl)
+			maps.EXPECT().Get(gomock.Any(), gomock.Any(), "m").Return(core.MapExpansion{}, core.ErrNotFound)
+			maps.EXPECT().Upsert(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, e core.MapExpansion) error {
+				stored = append([]core.MapItem(nil), e.Items...)
+				return nil
+			}).AnyTimes()
+			defs := mocks.NewMockWorkflowStore(ctrl)
+			defs.EXPECT().Latest(gomock.Any(), "task").Return(core.Workflow{Hash: "h"}, nil)
+			s := spec("map", map[string]any{"items": "{{items}}", "key": "{{item}}", "run": "task"})
+			s.ID = "m"
+			x := core.ExecContext{WorkflowRun: core.RunInput{WorkflowRunID: "i"}, Prefix: "m#1", Durable: d, Eval: ev, Env: core.EvalEnv{Scope: map[string]any{}},
+				Interrupted: func(context.Context) (bool, error) { return false, nil }}
+			d.EXPECT().StartChild(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, core.RunInput) error {
+				require.Len(t, stored, 1)
+				require.Equal(t, core.MapItemRunning, stored[0].Status)
+				require.Equal(t, 1, stored[0].Attempt)
+				require.Equal(t, "i/m/a", stored[0].ChildID)
+				return fail
+			})
+			_, err := nodes.NewMap(maps, defs).Execute(context.Background(), x, s)
+			require.ErrorIs(t, err, fail)
+			if errors.Is(fail, core.ErrInterrupted) {
+				require.Equal(t, core.MapItemRunning, stored[0].Status)
+				return
+			}
+			require.Equal(t, core.MapItemPending, stored[0].Status)
+			require.Equal(t, 0, stored[0].Attempt)
+			require.Empty(t, stored[0].ChildID)
 		})
 	}
 }
