@@ -193,7 +193,6 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	a.mux.HandleFunc("GET /api/workflow-runs", a.listWorkflowRuns)
 	a.mux.HandleFunc("GET /api/workflow-runs/{id}", a.getWorkflowRun)
 	a.mux.HandleFunc("GET /api/stream", a.streamTopics)
-	a.mux.HandleFunc("GET /api/workflow-runs/{id}/stream", a.streamWorkflowRun)
 	if d.Archiver != nil {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/archive", a.archiveWorkflowRun("archive", d.Archiver.Archive))
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/unarchive", a.archiveWorkflowRun("unarchive", d.Archiver.Unarchive))
@@ -204,7 +203,6 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	}
 	a.mux.HandleFunc("GET /api/jobs/{id}/events", a.jobEvents)
 	a.mux.HandleFunc("GET /api/jobs/{id}/workspace", a.jobWorkspace)
-	a.mux.HandleFunc("GET /api/jobs/{id}/stream", a.streamJob)
 	a.mux.HandleFunc("GET /api/workers", a.listWorkers)
 	a.mux.HandleFunc("GET /api/plugins/ui", a.pluginUI)
 	a.mux.HandleFunc("GET /api/ui", a.uiConfig)
@@ -213,9 +211,7 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/chats", a.sendChat)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chats", a.listChats)
 		a.mux.HandleFunc("GET /api/workflow-runs/{id}/chat-targets", a.chatTargets)
-		a.mux.HandleFunc("GET /api/chats/stream", a.streamChats)
 		a.mux.HandleFunc("GET /api/chats/{chat}", a.getChat)
-		a.mux.HandleFunc("GET /api/chats/{chat}/stream", a.streamChat)
 	}
 	// every other path: the front, except unknown /api/ paths (a pattern
 	// "/api/" would hide the 405 of known paths)
