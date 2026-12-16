@@ -25,6 +25,7 @@ Every event type, by the plugin or the core that defines it.
 | [`github.issue_closed`](github.issue_closed.md) | An issue turns from open to closed. |
 | [`github.issue_comment_added`](github.issue_comment_added.md) | A new comment on an issue. |
 | [`github.issue_label_added`](github.issue_label_added.md) | A label appears on an issue. |
+| [`github.issue_label_removed`](github.issue_label_removed.md) | A label is removed from an issue. |
 | [`github.pr_ci_failed`](github.pr_ci_failed.md) | CI of a pull request turned to failure, or is failure for a new head commit. |
 | [`github.pr_ci_passed`](github.pr_ci_passed.md) | CI of a pull request turned to success, or is success for a new head commit. |
 | [`github.pr_closed`](github.pr_closed.md) | A pull request is closed without merging. |
@@ -102,8 +103,12 @@ Consequences of diffing:
   event (renamed since, or listed late: an entity updated within the last
   minute is looked up again up to 3 times, a second apart) has an empty
   actor: not a bot, so `author: humans` accepts it, but no login list does.
-  Jira labels carry no actor. Only added labels produce events (GitHub:
-  `github.pr_label_added`, `github.issue_label_added`; Jira has `jira.label_removed` too).
+  Jira labels carry no actor. A label removed from a GitHub issue gives
+  `github.issue_label_removed`, with who removed it last, read from the
+  issue's `unlabeled` events (none: an empty actor; a removal by orc is a bot's).
+  Removing a label of a pull request gives no event yet, and Jira has
+  `jira.label_removed`. Because events come from diffing two reads, a label
+  removed and added again between two polls produces no event.
 
 ## The event
 

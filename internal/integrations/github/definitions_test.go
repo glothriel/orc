@@ -57,6 +57,8 @@ func TestEventDataIsDeclared(t *testing.T) {
 		s.Comments = []comment{{ID: 3, Body: "hi", Author: alice}}
 		s.State, s.ClosedBy = "closed", alice
 	}))
+	labeledIssue := issue(func(s *issueState) { s.Labels = []string{"x"} })
+	diff(&labeledIssue, issue(func(s *issueState) { s.UnlabeledBy = map[string]actor{"x": alice} }))
 	diff(nil, snap(runRef, runState{Repo: "org/api", RunID: 7, RunAttempt: 1, URL: "u", Workflow: "build", Ref: "main", HeadSHA: "a", Status: "completed", Conclusion: "success"}))
 
 	defs := map[string]core.EventDef{}

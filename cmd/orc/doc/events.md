@@ -37,8 +37,12 @@ Consequences of diffing:
   event (renamed since, or listed late: an entity updated within the last
   minute is looked up again up to 3 times, a second apart) has an empty
   actor: not a bot, so `author: humans` accepts it, but no login list does.
-  Jira labels carry no actor. Only added labels produce events (GitHub:
-  `github.pr_label_added`, `github.issue_label_added`; Jira has `jira.label_removed` too).
+  Jira labels carry no actor. A label removed from a GitHub issue gives
+  `github.issue_label_removed`, with who removed it last, read from the
+  issue's `unlabeled` events (none: an empty actor; a removal by orc is a bot's).
+  Removing a label of a pull request gives no event yet, and Jira has
+  `jira.label_removed`. Because events come from diffing two reads, a label
+  removed and added again between two polls produces no event.
 
 ## The event
 

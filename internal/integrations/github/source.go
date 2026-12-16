@@ -530,7 +530,10 @@ type issueState struct {
 	Labels []string `json:"labels"`
 	// LabeledBy is who added each label last (labelActors).
 	LabeledBy map[string]actor `json:"labeled_by,omitempty"`
-	Comments  []comment        `json:"comments"`
+	// UnlabeledBy is who removed each label no longer on the issue last,
+	// for the labels that were ever removed (issueLabels).
+	UnlabeledBy map[string]actor `json:"unlabeled_by,omitempty"`
+	Comments    []comment        `json:"comments"`
 	// ClosedBy is who closed the issue; empty while it is open or when
 	// GitHub names nobody.
 	ClosedBy actor `json:"closed_by,omitzero"`
@@ -583,6 +586,60 @@ func (s *Source) labelActors(ctx context.Context, repo string, n int, ls []label
 	return labels, by, nil
 }
 
+// issueLabels returns the labels of an issue with who added each one last
+// and, for each label no longer on it whose latest label event is
+// unlabeled, who removed it. It walks the events of the issue once, in
+// order, and retries as labelActors does.
+func (s *Source) issueLabels(ctx context.Context, repo string, n int, ls []label, updated time.Time) ([]string, map[string]actor, map[string]actor, error) {
+	labels := []string{}
+	for _, l := range ls {
+		labels = append(labels, l.Name)
+	}
+	var added, removed map[string]actor
+	for try := 0; ; try++ {
+		events, err := list[issueEvent](ctx, s.c, fmt.Sprintf("/repos/%s/issues/%d/events", repo, n))
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		added, removed = map[string]actor{}, map[string]actor{}
+		for _, e := range events {
+			if e.Label == nil {
+				continue
+			}
+			switch e.Event {
+			case "labeled":
+				added[e.Label.Name] = s.actorOf(ctx, repo, e.Actor)
+				delete(removed, e.Label.Name)
+			case "unlabeled":
+				removed[e.Label.Name] = s.actorOf(ctx, repo, e.Actor)
+			}
+		}
+		missing := slices.ContainsFunc(ls, func(l label) bool { _, ok := added[l.Name]; return !ok })
+		if !missing || try == labelRetries || s.clock.Now().Sub(updated) >= labelRecent {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, nil, fmt.Errorf("label events of %s#%d: %w", repo, n, ctx.Err())
+		case <-s.clock.After(labelRetryWait):
+		}
+	}
+	var by map[string]actor
+	if len(ls) > 0 {
+		by = map[string]actor{}
+		for _, l := range ls {
+			by[l.Name] = added[l.Name]
+		}
+	}
+	for _, l := range ls {
+		delete(removed, l.Name)
+	}
+	if len(removed) == 0 {
+		removed = nil
+	}
+	return labels, by, removed, nil
+}
+
 func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string, n int, taken time.Time) (core.EntitySnapshot, error) {
 	base := fmt.Sprintf("/repos/%s/issues/%d", repo, n)
 	var is issue
@@ -593,11 +650,11 @@ func (s *Source) fetchIssue(ctx context.Context, ref core.EntityRef, repo string
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	labels, by, err := s.labelActors(ctx, repo, n, is.Labels, is.UpdatedAt)
+	labels, by, removedBy, err := s.issueLabels(ctx, repo, n, is.Labels, is.UpdatedAt)
 	if err != nil {
 		return core.EntitySnapshot{}, err
 	}
-	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: labels, LabeledBy: by, Comments: []comment{}}
+	st := issueState{Repo: repo, Number: n, State: is.State, Title: is.Title, Body: is.Body, Labels: labels, LabeledBy: by, UnlabeledBy: removedBy, Comments: []comment{}}
 	if is.State == "closed" && is.ClosedBy != nil {
 		st.ClosedBy = s.actorOf(ctx, repo, is.ClosedBy)
 	}
