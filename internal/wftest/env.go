@@ -93,14 +93,16 @@ func NewEnv(opts EnvOptions) (*Env, error) {
 		Eval: expr.New(0), Jobs: noJobs{}, Clock: e.Clock, MaxSteps: opts.MaxSteps,
 		Events: events.NewWaiter(e.Subs, e.Inbox, e.Host, e.NodeRuns, e.Clock),
 	}
+	e.Router = events.NewRouter(events.RouterDeps{
+		Subscriptions: e.Subs, Host: e.Host, Triggers: noTriggers{}, WorkflowRuns: e.Runs, Eval: e.Deps.Eval,
+	})
+	e.Deps.Publisher = events.NewReconcile(events.ReconcileDeps{Inbox: e.Inbox, Router: e.Router})
 	if opts.Override != nil {
 		opts.Override(&e.Deps)
 	}
 	eng = engine.New(e.Deps)
+	eng.Bind(e.Host)
 	e.Engine = eng
-	e.Router = events.NewRouter(events.RouterDeps{
-		Subscriptions: e.Subs, Host: e.Host, Triggers: noTriggers{}, WorkflowRuns: e.Runs, Eval: e.Deps.Eval,
-	})
 	return e, nil
 }
 

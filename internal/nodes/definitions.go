@@ -18,6 +18,9 @@ var scriptProse string
 //go:embed doc/map.md
 var mapProse string
 
+//go:embed doc/async.md
+var asyncProse string
+
 //go:embed doc/wait.md
 var waitProse string
 
@@ -53,6 +56,7 @@ func CoreDefinitions() core.Definitions {
 		Shell{}.Definition(),
 		Script{}.Definition(),
 		(&Map{}).Definition(),
+		(&Async{}).Definition(),
 		Wait{}.Definition(),
 		End{}.Definition(),
 		GitPush{}.Definition(),

@@ -44,6 +44,7 @@ func execCtx(t *testing.T, jobs core.JobDispatcher) core.ExecContext {
 		Env: core.EvalEnv{Scope: map[string]any{
 			"input": map[string]any{"issue": "ABC-1"},
 			"nodes": map[string]any{"impl": map[string]any{"session_id": "s-1", "worker": "e1"}, "half": map[string]any{"session_id": "s-2"}},
+			"vars":  map[string]any{"qa": map[string]any{"session_id": "s-7", "worker": "e7"}, "part": map[string]any{"session_id": "s-8"}},
 		}},
 		Durable: d, Jobs: jobs, Eval: expr.New(0),
 	}
@@ -143,6 +144,13 @@ func TestWorkspaceResolution(t *testing.T) {
 			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", ReadOnly: true}}}, ""},
 		{"node repo replaces the workflow's repos", map[string]any{"repos": []any{"org/web"}, "mode": "read-only"}, map[string]any{"repo": "org/api", "branch": "a"},
 			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "a", ReadOnly: true}}}, ""},
+		{"snapshot mode", nil, map[string]any{"mode": "snapshot", "repo": "org/a", "branch": "b"},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/a", Branch: "b", ReadOnly: true, Snapshot: true}}}, ""},
+		{"snapshot entry", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a", "mode": "snapshot"}}},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/a", ReadOnly: true, Snapshot: true}}}, ""},
+		{"snapshot string entry", nil, map[string]any{"mode": "snapshot", "repos": []any{"org/a"}},
+			core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/a", ReadOnly: true, Snapshot: true}}}, ""},
+		{"bad workspace mode", nil, map[string]any{"mode": "rw", "repos": []any{"org/a"}}, core.WorkspaceRef{}, "mode must be read-only or snapshot"},
 		{"writable entry without branch", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a"}}}, core.WorkspaceRef{}, "needs a branch"},
 		{"from without branch", nil, map[string]any{"repos": []any{map[string]any{"repo": "org/a", "mode": "read-only", "from": "x"}}}, core.WorkspaceRef{}, "from needs a branch"},
 		{"entry without repo", nil, map[string]any{"repos": []any{map[string]any{"branch": "b"}}}, core.WorkspaceRef{}, "repo is required"},
@@ -253,6 +261,38 @@ func TestAgentExecute(t *testing.T) {
 			require.ErrorContains(t, err, tt.want)
 		})
 	}
+}
+
+func TestAgentContinueVars(t *testing.T) {
+	ctx := context.Background()
+	run := func(t *testing.T, session string, inline bool) (map[string]any, error) {
+		jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
+		var params map[string]any
+		jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes().
+			DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+				require.NoError(t, json.Unmarshal(req.Params, &params))
+				return core.JobResult{Status: core.JobOK, Port: "done", Worker: "e7", Output: map[string]any{}}, nil
+			})
+		x := execCtx(t, jobs)
+		x.WorkflowRun.Inline = inline
+		_, err := nodes.NewAgent(fixedContract{}, "").Execute(ctx, x, spec("agent", map[string]any{"prompt": "x", "session": session}))
+		return params, err
+	}
+	p, err := run(t, "continue(vars.qa)", false)
+	require.NoError(t, err)
+	require.Equal(t, "s-7", p["session_id"])
+	require.Equal(t, "e7", p["worker"])
+	require.NotContains(t, p, "fork")
+	p, err = run(t, "continue(vars.qa)", true)
+	require.NoError(t, err)
+	require.Equal(t, true, p["fork"])
+	p, err = run(t, "continue(impl)", true)
+	require.NoError(t, err)
+	require.Equal(t, true, p["fork"], "an inline child forks every continue")
+	_, err = run(t, "continue(vars.part)", false)
+	require.ErrorIs(t, err, core.ErrAffinityLost)
+	_, err = run(t, "continue(vars.none)", false)
+	require.ErrorIs(t, err, core.ErrAffinityLost)
 }
 
 func TestJobImage(t *testing.T) {

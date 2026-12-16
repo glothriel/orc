@@ -318,3 +318,49 @@ func TestWaitPriorityTakesHighestFirst(t *testing.T) {
 	require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
 	require.Equal(t, []string{"m"}, h.state("i").Consumed)
 }
+
+// probeNode records the RunStartedAt of every node run it executes.
+type probeNode struct{ seen *[]time.Time }
+
+func (probeNode) Ports(core.NodeSpec) []string                                  { return []string{"done"} }
+func (probeNode) Validate(core.NodeSpec, core.ValidationContext) []core.Problem { return nil }
+func (p probeNode) Execute(_ context.Context, x core.ExecContext, _ core.NodeSpec) (core.Outcome, error) {
+	*p.seen = append(*p.seen, x.RunStartedAt)
+	return core.Outcome{Port: "done", Output: map[string]any{}}, nil
+}
+
+// TestRunStartedAtIsCreatedAtAfterReplay: the nodes get the creation time of
+// the workflow run, the journaled value of the init step, also when the
+// workflow run is replayed after a crash and the clock has moved on.
+func TestRunStartedAtIsCreatedAtAfterReplay(t *testing.T) {
+	setup := func(t *testing.T, seen *[]time.Time) *eventsHarness {
+		h := newEventsHarness(t)
+		require.NoError(t, h.types.Register("probe", probeNode{seen: seen}))
+		h.put(def("d", n("p1", "probe", on("done", "p2"), nil), n("p2", "probe", on("done", "done"), nil), end("done")))
+		return h
+	}
+	var cleanSeen []time.Time
+	clean := setup(t, &cleanSeen)
+	clean.start("i", "d", nil)
+	require.Equal(t, core.WorkflowRunSuccess, clean.wait("i").Status)
+	journal := clean.host.Journal("i")
+	require.Equal(t, "init", journal[0])
+	require.Len(t, cleanSeen, 2)
+	for i := range journal {
+		t.Run(fmt.Sprintf("%02d %s", i, journal[i]), func(t *testing.T) {
+			var seen []time.Time
+			h := setup(t, &seen)
+			h.host.CrashAfter("i", i)
+			h.start("i", "d", nil)
+			<-h.host.Crashed()
+			h.clock.Advance(time.Hour)
+			require.NoError(t, h.host.Launch(h.ctx))
+			inst := h.wait("i")
+			require.Equal(t, core.WorkflowRunSuccess, inst.Status, inst.Error)
+			require.NotEmpty(t, seen)
+			for _, got := range seen {
+				require.True(t, inst.CreatedAt.Equal(got), "RunStartedAt %v, CreatedAt %v", got, inst.CreatedAt)
+			}
+		})
+	}
+}

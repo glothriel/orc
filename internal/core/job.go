@@ -35,11 +35,18 @@ type WorkspaceRef struct {
 // manifest base, when the branch does not exist yet); ReadOnly then only
 // means that nothing is committed. Without Branch it must be ReadOnly and
 // is a detached checkout of the manifest base.
+//
+// Snapshot is a detached worktree at <workflow run>/snapshot/<repo>: of the
+// local branch of the sandbox's bare clone (commits only, no uncommitted
+// edits of another worktree), or of the manifest base without a branch.
+// Snapshot implies ReadOnly: a RepoRef with Snapshot and not ReadOnly is
+// invalid and the worker rejects it.
 type RepoRef struct {
 	Repo     string
 	Branch   string
 	From     string
 	ReadOnly bool
+	Snapshot bool
 	// Manifest, when set, is the manifest source (YAML) used instead of
 	// the repository's .orc/repo.yaml.
 	Manifest string

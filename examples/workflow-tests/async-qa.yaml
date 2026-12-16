@@ -1,0 +1,66 @@
+# A smoke QA that runs in the background while the work goes on. `qa` starts
+# an agent in an async child workflow run (a read-only snapshot of the branch)
+# and leaves through `started` at once. The review runs meanwhile. The wait
+# takes the result, `async.finished`, whenever it came, even if it came before
+# the wait was reached; the entry's `set` keeps it in `vars.qa`. A later agent
+# continues the QA agent's session held there (in an async child it forks).
+version: 1
+name: async-qa
+input:
+  type: object
+  required: [repo, branch, issue]
+  properties:
+    repo: { type: string }
+    branch: { type: string }
+    issue: { type: string }
+workspace: { repo: "{{input.repo}}", branch: "{{input.branch}}" }
+budgets:
+  fixes: { max: 2 }
+  reviews: { max: 3 }
+defaults: { on: { failed: bad, exhausted: bad } }
+
+nodes:
+  develop:
+    type: agent
+    prompt: "Implement {{input.issue}}."
+    on: { done: qa }
+  qa:
+    type: async
+    node:
+      type: agent
+      prompt: "Smoke-test the change for {{input.issue}} and report what you found."
+      verdicts: [passed, broken]
+    on: { started: review }
+  review:
+    type: agent
+    prompt: "Review the change for {{input.issue}}."
+    budget: reviews
+    verdicts: [approved, changes_requested]
+    on: { approved: wait-qa, changes_requested: develop }
+  wait-qa:
+    type: wait
+    event:
+      - type: async.finished
+        match: { node: qa }
+        set: { qa: "{{event.data.output}}", qa_status: "{{event.data.status}}" }
+    timeout: 1h
+    on: { async.finished: judge, timeout: bad }
+  judge:
+    type: script
+    # the verdict of the QA decides; a QA that failed or was terminated is
+    # continued only when it left a session (a crashed agent may have none)
+    code: |
+      const qa = vars.qa || {};
+      if (vars.qa_status === 'success') {
+        return { port: qa.verdict === 'passed' ? 'ok' : 'broken' };
+      }
+      return { port: qa.session_id && qa.worker ? 'broken' : 'lost' };
+    on: { ok: done, broken: fix, lost: bad }
+  fix:
+    type: agent
+    budget: fixes
+    session: continue(vars.qa)
+    prompt: "The smoke QA found problems. Fix them on the branch."
+    on: { done: qa }
+  done: { type: end }
+  bad: { type: end, status: failed }

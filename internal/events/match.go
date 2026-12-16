@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"orc/internal/core"
 )
@@ -44,6 +45,17 @@ func Matches(match map[string]any, ev core.Event) bool {
 	return true
 }
 
+// scanFrom returns where the inbox scans of a wait start: req.Since, or
+// the start of the workflow run when a filter is Whole.
+func scanFrom(req core.WaitRequest) time.Time {
+	for _, f := range req.Events {
+		if f.Whole && !req.RunStartedAt.IsZero() && req.RunStartedAt.Before(req.Since) {
+			return req.RunStartedAt
+		}
+	}
+	return req.Since
+}
+
 // Accepts reports whether a subscription receives an event: the
 // subscription has a filter of its type that matches, At is not before
 // Since, it is not excluded (already consumed), and a directed event
@@ -53,7 +65,7 @@ func Accepts(sub core.Subscription, ev core.Event) bool {
 		return false
 	}
 	f, ok := sub.Filter(ev.Type)
-	return ok && !ev.At.Before(sub.Since) && !slices.Contains(sub.Exclude, ev.DedupeKey) && Matches(f.Match, ev)
+	return ok && (f.Whole || !ev.At.Before(sub.Since)) && !slices.Contains(sub.Exclude, ev.DedupeKey) && Matches(f.Match, ev)
 }
 
 func matchValue(want, got any) bool {

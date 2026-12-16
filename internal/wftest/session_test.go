@@ -30,7 +30,7 @@ func types(ran *atomic.Int32) wftest.TypesFactory {
 	return func(maps core.MapStore, defs core.WorkflowStore) (core.Lookup[core.NodeType], error) {
 		reg := core.NewRegistry[core.NodeType]()
 		for name, typ := range map[string]core.NodeType{
-			"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs),
+			"end": nodes.NewEnd(), "script": nodes.NewScript(), "wait": nodes.NewWait(), "map": nodes.NewMap(maps, defs), "async": nodes.NewAsync(defs, reg),
 			"shell": nodes.NewShell(), "deploy": sideEffect{ran},
 		} {
 			if err := reg.Register(name, typ); err != nil {
@@ -358,4 +358,68 @@ func TestContinueBeforeTheNodeRanFailsWithAffinityLost(t *testing.T) {
 		wftest.JobFake{Node: "b", Behavior: wftest.JobLiteral(wftest.JobResult{})})
 	require.EqualValues(t, "failed", r.Status)
 	require.Empty(t, r.Calls["b"])
+}
+
+func TestAsyncRunChildFinishedEvent(t *testing.T) {
+	child := wf("child",
+		node("c", "deploy", ports("ok", "done", "failed", "done"), nil),
+		endNode("done"))
+	parent := wf("parent",
+		node("bg", "async", ports("started", "got", "failed", "end"), map[string]any{"run": "child"}),
+		node("got", "wait", ports(core.EventAsyncFinished, "end", "timeout", "end"), map[string]any{
+			"timeout": "1h", "event": []any{map[string]any{"type": core.EventAsyncFinished, "match": map[string]any{"node": "bg"}}}}),
+		endNode("end"))
+	_, r := start(t, wftest.Spec{Workflow: "parent", Workflows: []core.Workflow{parent, child}, Fakes: []wftest.Fake{
+		wftest.NodeFake{Type: "deploy", Behavior: wftest.NodeLiteral(wftest.NodeResult{Port: "ok"})}}})
+	require.NoError(t, r.Err())
+	require.Equal(t, core.WorkflowRunSuccess, r.Status)
+	require.Equal(t, []string{"bg", "got", "end"}, path(r.RunResult))
+	require.Len(t, r.Children, 1)
+	require.Equal(t, core.WorkflowRunSuccess, r.Children[0].Status)
+}
+
+// TestAsyncParentEndsTerminatesChild: the child waits for an event that never
+// comes; the parent goes on and ends, which terminates the child.
+func TestAsyncParentEndsTerminatesChild(t *testing.T) {
+	child := wf("child",
+		node("hold", "wait", ports("never", "done", "timeout", "done"), map[string]any{
+			"timeout": "100h", "event": []any{map[string]any{"type": "never"}}}),
+		endNode("done"))
+	parent := wf("parent",
+		node("bg", "async", ports("started", "end", "failed", "end"), map[string]any{"run": "child"}),
+		endNode("end"))
+	_, r := start(t, wftest.Spec{Workflow: "parent", Workflows: []core.Workflow{parent, child}})
+	require.NoError(t, r.Err())
+	require.Equal(t, core.WorkflowRunSuccess, r.Status)
+	// the child may not have recorded itself when the parent ended: then it was
+	// cancelled before it started and has no record; none is left running
+	for _, c := range r.Children {
+		require.Equal(t, core.WorkflowRunTerminated, c.Status)
+	}
+}
+
+// TestAsyncLoopToldApartByNodeRun: one async node started twice; each wait
+// takes the event of its own node run and each event is taken once.
+func TestAsyncLoopToldApartByNodeRun(t *testing.T) {
+	child := wf("child",
+		node("c", "deploy", ports("ok", "done", "failed", "done"), nil),
+		endNode("done"))
+	wait := func(id string, run int, next string) core.NodeSpec {
+		return node(id, "wait", ports(core.EventAsyncFinished, next, "timeout", "end"), map[string]any{
+			"timeout": "1h", "event": []any{map[string]any{"type": core.EventAsyncFinished,
+				"match": map[string]any{"node": "bg", "node_run": run}}}})
+	}
+	parent := wf("parent",
+		node("bg", "async", ports("started", "pick", "failed", "end"), map[string]any{"run": "child"}),
+		node("pick", "script", ports("first", "w1", "second", "w2", "failed", "end"), map[string]any{
+			"code": "const n = (vars.n || 0) + 1; return {port: n === 1 ? 'first' : 'second', vars: {n}}"}),
+		wait("w1", 1, "bg"),
+		wait("w2", 2, "end"),
+		endNode("end"))
+	_, r := start(t, wftest.Spec{Workflow: "parent", Workflows: []core.Workflow{parent, child}, Fakes: []wftest.Fake{
+		wftest.NodeFake{Type: "deploy", Behavior: wftest.NodeLiteral(wftest.NodeResult{Port: "ok"})}}})
+	require.NoError(t, r.Err())
+	require.Equal(t, core.WorkflowRunSuccess, r.Status)
+	require.Equal(t, []string{"bg", "pick", "w1", "bg", "pick", "w2", "end"}, path(r.RunResult))
+	require.Len(t, r.Children, 2)
 }

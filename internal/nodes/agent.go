@@ -12,7 +12,7 @@ import (
 	"orc/internal/core"
 )
 
-var continueRe = regexp.MustCompile(`^continue\(\s*([a-z][a-z0-9-]*)\s*\)$`)
+var continueRe = regexp.MustCompile(`^continue\(\s*(?:vars\.([A-Za-z_][A-Za-z0-9_]*)|([a-z][a-z0-9-]*))\s*\)$`)
 
 // ContractRenderer renders the decision contract appended to prompts.
 type ContractRenderer interface {
@@ -57,7 +57,7 @@ func agentDef() core.NodeDef {
 			{Name: "prompt", Kind: core.KindAny, Templated: true, Meaning: "the task: a template string, or `{file, with}` with a template file of the workflows directory and a mapping of extra scope variables"},
 			{Name: "verdicts", Kind: core.KindStringList, Default: "[done]", Meaning: "the decisions the agent chooses from, each a port; unique, non-empty, not `failed` or `limit`"},
 			{Name: "result", Kind: core.KindMap, Meaning: "JSON Schema of extra fields the agent returns, inline or `{$ref: schemas/x.json}`"},
-			{Name: "session", Kind: core.KindString, Meaning: "`continue(<agent node>)`: continues the session of another agent node on the same worker; a new session by default"},
+			{Name: "session", Kind: core.KindString, Meaning: "`continue(<agent node>)` or `continue(vars.<name>)`: continues the session of another agent node, or the one held by a variable, on the same worker; a new session by default"},
 			{Name: "agent", Kind: core.KindString, Default: DefaultAgent, Meaning: "which agent the worker starts"},
 			{Name: "commit", Kind: core.KindString, Templated: true, Default: "<node>#<number>", Meaning: "message of the commit of the turn's changes"},
 			{Name: "model", Kind: core.KindString, Templated: true, Meaning: "the model the agent runs with; the agent's default when absent"},
@@ -205,9 +205,12 @@ func checkPrompt(spec core.NodeSpec, vc core.ValidationContext) []core.Problem {
 func checkSession(spec core.NodeSpec, vc core.ValidationContext, s string) []core.Problem {
 	m := continueRe.FindStringSubmatch(s)
 	if m == nil {
-		return []core.Problem{problem(spec, "session", "session must be continue(<agent node>), got %q", s)}
+		return []core.Problem{problem(spec, "session", "session must be continue(<agent node>) or continue(vars.<name>), got %q", s)}
 	}
-	target := m[1]
+	target := m[2]
+	if m[1] != "" {
+		return nil // the variable is checked at run time
+	}
 	other, ok := vc.Node(target)
 	switch {
 	case target == spec.ID:
@@ -255,6 +258,10 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 			return core.Outcome{}, err
 		}
 		raw["session_id"], raw["worker"] = sessionID, worker
+		if x.WorkflowRun.Inline {
+			// the child of an inline async node never resumes the source in place
+			params["fork"] = true
+		}
 	}
 	schema, err := resultSchema(x, spec)
 	if err != nil {
@@ -290,12 +297,16 @@ func continuation(x core.ExecContext, session string) (string, string, error) {
 	if m == nil {
 		return "", "", fmt.Errorf("invalid session %q", session)
 	}
-	nodes, _ := x.Env.Scope["nodes"].(map[string]any)
-	prev, _ := nodes[m[1]].(map[string]any)
+	name, group, prevName := m[2], "nodes", m[2]
+	if m[1] != "" {
+		name, group, prevName = m[1], "vars", "vars."+m[1]
+	}
+	holder, _ := x.Env.Scope[group].(map[string]any)
+	prev, _ := holder[name].(map[string]any)
 	sessionID, _ := prev["session_id"].(string)
 	worker, _ := prev["worker"].(string)
 	if sessionID == "" || worker == "" {
-		return "", "", fmt.Errorf("continue(%s): no session or worker to continue: %w", m[1], core.ErrAffinityLost)
+		return "", "", fmt.Errorf("continue(%s): no session or worker to continue: %w", prevName, core.ErrAffinityLost)
 	}
 	return sessionID, worker, nil
 }

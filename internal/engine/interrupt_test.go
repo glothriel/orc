@@ -265,3 +265,19 @@ func TestInterruptHandlerAcrossRestart(t *testing.T) {
 	require.Equal(t, core.WorkflowRunInterrupted, inst.Status)
 	require.Equal(t, map[string]string{"w": core.PortInterrupted, "cleanup": "cleaned", "done": ""}, h.ports("i"))
 }
+
+// TestWaitSetVars: the set of the taken entry of a wait is merged into vars.
+func TestWaitSetVars(t *testing.T) {
+	h := newEventsHarness(t)
+	h.put(def("wf",
+		n("w", "wait", on("go", "done", "other", "done"), map[string]any{"event": []any{
+			map[string]any{"type": "go", "set": map[string]any{"got": "{{event.type}}"}},
+			map[string]any{"type": "other", "set": map[string]any{"wrong": "1"}},
+		}}),
+		end("done")))
+	h.start("s", "wf", nil)
+	h.idle()
+	h.event("s", "w", 1, core.Event{Type: "go"})
+	h.wait("s")
+	require.Equal(t, map[string]any{"got": "go"}, h.state("s").Vars)
+}

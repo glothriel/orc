@@ -40,10 +40,15 @@ func (f fakeJobs) Run(_ context.Context, _ core.Durable, req core.JobRequest) (c
 		for k, v := range r.Output {
 			out[k] = v
 		}
-		if id, _ := out["session_id"].(string); id == "" {
+		// like the real worker, a failed job has a session only when the
+		// behavior gives one (a crashed agent has none)
+		if id, _ := out["session_id"].(string); id == "" && res.Status == core.JobOK {
 			out["session_id"] = fmt.Sprintf("fake-session-%s-%d", req.Node, req.Number)
 		}
-		res.Output, res.Worker = out, "fake-worker"
+		res.Output = out
+		if _, ok := out["session_id"]; ok {
+			res.Worker = "fake-worker"
+		}
 	}
 	return res, nil
 }

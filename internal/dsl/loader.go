@@ -43,10 +43,10 @@ func (l *Loader) WithUnknownTypeHint(hint func(nodeType string) string) *Loader 
 }
 
 // WithEventTypes returns the loader rejecting an event type outside types
-// (and the core chat feedback event) in trigger.on, interrupt and wait
+// (and the core events chat.feedback and async.finished) in trigger.on, interrupt and wait
 // events. Without it the check is skipped.
 func (l *Loader) WithEventTypes(types []string) *Loader {
-	l.eventTypes = map[string]bool{core.ChatFeedbackEvent: true}
+	l.eventTypes = map[string]bool{core.ChatFeedbackEvent: true, core.EventAsyncFinished: true}
 	for _, t := range types {
 		l.eventTypes[t] = true
 	}

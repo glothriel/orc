@@ -56,7 +56,7 @@ In a `wait` output (`nodes.<wait id>`) an event is:
 | `data` | Type-specific payload (below). |
 | `dedupe_key` | Unique per change. |
 | `at` | When orc saw it (snapshot time). |
-| `workflow run` | Only on directed events (`chat.feedback`). |
+| `workflow run` | Only on directed events (`chat.feedback`, `async.finished`). |
 
 A **bot** actor is an account that is a bot: GitHub type `Bot`, the
 configured `bot_login`, or Jira's `bot_account_id`; **and** every comment that
@@ -64,7 +64,7 @@ carries orc's own marker, so orc's comments never wake a wait for humans even
 when orc posts with a person's token.
 ## Event type names
 
-Every event type starts with the name of the plugin that emits it, `<plugin>.<event>`, flat like `jira.label_added`; `chat.feedback` is the only one of the control plane itself, and `cron.fired` is not an event type a workflow can name (see its page). A workflow that names another type is rejected when it is loaded. The types are listed above, by the plugin or the core that defines them.
+Every event type starts with the name of the plugin that emits it, `<plugin>.<event>`, flat like `jira.label_added`; `chat.feedback` and `async.finished` are the only ones of the control plane itself, and `cron.fired` is not an event type a workflow can name (see its page). A workflow that names another type is rejected when it is loaded. The types are listed above, by the plugin or the core that defines them.
 
 ## `match`
 

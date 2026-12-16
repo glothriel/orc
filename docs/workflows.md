@@ -415,7 +415,7 @@ workspace:
 | `branch` | Branch to work on (writable). |
 | `from` | Starting point when the branch does not exist yet; default the manifest `base`. |
 | `repos` | A list of entries, or a template producing one. |
-| `mode` | Only `read-only`: nothing is committed. |
+| `mode` | `read-only` (nothing is committed) or `snapshot`. |
 
 An entry of `repos` is a repository string (read-only at its base) or a mapping
 with these keys:
@@ -423,12 +423,17 @@ with these keys:
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `repo` | yes | `org/name`. |
-| `branch` | one of `branch`, `mode` | Writable on this branch (read-only if `mode: read-only` is also given). |
+| `branch` | one of `branch`, `mode` | Writable on this branch (read-only if `mode: read-only` is also given; `mode: snapshot` with a branch is a detached snapshot of it). |
 | `from` | no | Start point of a new branch. |
-| `mode` | one of `branch`, `mode` | Only `read-only`. |
+| `mode` | one of `branch`, `mode` | `read-only` or `snapshot`. |
 
 Rules:
 
+- `mode: snapshot` is read-only on a detached worktree of the local branch of
+  the sandbox (at `snapshot/<org>__<repo>` of the workflow run), or of the base
+  without a branch. It sees commits only: **uncommitted edits** of the
+  workflow run that owns the branch are invisible. A branch the sandbox does
+  not have fails the job. The snapshot is removed with the workflow run.
 - A node that names repositories (`repo` or `repos`) **replaces** the
   workflow's set; other keys (such as `mode`) are merged.
 - With one repository the agent works in the worktree itself; with several, in
@@ -487,6 +492,36 @@ it and never sees it unless a human sends feedback.
   returns an error to the agent (which tells the human) and nothing is stored.
   The text is `nodes["wait-review"].data.text`; `data.chat_id`, `data.node` and `data.number`
   say where it came from.
+
+## Async nodes
+
+An [`async`](reference/nodes/async.md) node starts work in a **child workflow run** and goes on at once through the port `started`; it never waits for the result. The child's end comes back as the event [`async.finished`](reference/events/async.finished.md), which a `wait` takes. Use it for work whose result is needed later, such as a smoke QA that runs while the review goes on.
+
+```yaml
+qa:
+  type: async
+  node:
+    type: agent
+    prompt: "Smoke-test the change for {{input.issue}}."
+  on: { started: review }
+# ...
+wait-qa:
+  type: wait
+  event:
+    - type: async.finished
+      match: { node: qa }
+      set: { qa: "{{event.data.output}}", qa_status: "{{event.data.status}}" }
+  timeout: 1h
+  on: { async.finished: judge, timeout: bad }
+```
+
+The full workflow, with its `orc test` file, is [examples/workflow-tests/async-qa.yaml](https://github.com/glothriel/orc/blob/master/examples/workflow-tests/async-qa.yaml).
+
+- **Inline or a workflow.** `node:` runs one node in a read-only snapshot of the branch (nothing is committed or pushed, edits are lost with the child; see the workspace mode `snapshot` above); the child gets the parent's `input` and a copy of its `vars` and node outputs. `run:` starts a workflow with `with` as its `input`, as `map` does.
+- **Finding the event.** A `wait` takes `async.finished` events of the whole workflow run: one that came before the `wait` was reached, in any earlier node, is found. `match: {node: qa}` picks one async node and `node_run` one of its node runs (an async node in a loop starts one child per node run). A consumed event is never taken twice; events of the same type are taken oldest first.
+- **`status`.** `event.data.status` is the status of the child workflow run as it is: `success`, `failed`, `terminated` or `interrupted`. The `wait` leaves through the port `async.finished` for all of them; branch on `status` after it. `event.data.output` is the output of the inner node for `node:`, the output of the child for `run:`; `error` says why a child failed.
+- **Keeping the result.** `set` on the `event` entry puts values of the event into `vars` when that entry's event is taken. An agent in a later node continues the session of an inline agent with `session: continue(vars.qa)`, when `vars.qa` holds its `session_id` and `worker`; in a child of an inline async node it forks the session, anywhere else it resumes it.
+- **When the parent ends.** A workflow run that ends terminates its running async children; their status is `terminated`.
 
 ## A complete example
 

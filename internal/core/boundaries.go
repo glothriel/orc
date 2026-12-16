@@ -255,6 +255,12 @@ type EventWaiter interface {
 	Cancel(ctx context.Context, workflowRunID, subscriptionID string) error
 }
 
+// EventPublisher adds an event raised inside orc to the inbox and routes it;
+// an event with a known dedupe key is not published twice.
+type EventPublisher interface {
+	Publish(ctx context.Context, ev Event) error
+}
+
 // Clock is the only source of time.
 type Clock interface {
 	Now() time.Time

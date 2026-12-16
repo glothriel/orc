@@ -57,7 +57,9 @@ type agentParams struct {
 		Node     string `json:"node"`
 		Contract string `json:"contract"`
 	} `json:"prompt_parts"`
-	SessionID     string          `json:"session_id"`
+	SessionID string `json:"session_id"`
+	// Fork opens a new session forked from SessionID instead of resuming it
+	Fork          bool            `json:"fork"`
 	Verdicts      []string        `json:"verdicts"`
 	ResultSchema  json.RawMessage `json:"result_schema"`
 	CommitMessage string          `json:"commit_message"`
@@ -142,7 +144,11 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return failed(err)
 	}
 	defer cleanup()
-	session, err := a.agent.Open(ctx, core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, Model: p.Model, MCP: []core.MCPServer{orcMCP(grant)}})
+	spec := core.AgentSpec{Agent: p.Agent, Sandbox: sb, Cwd: ws.Path, Env: agentEnv(grant, ws), SessionID: p.SessionID, Model: p.Model, MCP: []core.MCPServer{orcMCP(grant)}}
+	if p.Fork && p.SessionID != "" {
+		spec.SessionID, spec.ForkFrom = "", p.SessionID
+	}
+	session, err := a.agent.Open(ctx, spec)
 	if err != nil {
 		return failed(err)
 	}
@@ -197,12 +203,16 @@ func withEffects(output map[string]any, log *core.EffectLog) {
 }
 
 // promptError turns a failed prompt into the job's outcome: with on_limit a
-// limit leaves through the port limit (nothing is committed), anything else is
-// the job error.
+// limit leaves through the port limit (nothing is committed), anything else
+// fails the job, with the session id.
 func (a *Agent) promptError(ctx context.Context, err error, p agentParams, session core.AgentSession, prompt string, effects *core.EffectLog, sink core.ProgressSink) (core.JobResult, error) {
 	var limit *core.RateLimitError
 	if !p.OnLimit || !errors.As(err, &limit) {
-		return core.JobResult{}, err
+		// the session was opened: its id goes with the failure, so that a later
+		// agent can continue it
+		output := map[string]any{"session_id": session.ID(), "prompt": prompt}
+		withEffects(output, effects)
+		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: output}, nil
 	}
 	resetsAt := ""
 	if !limit.ResetsAt.IsZero() {

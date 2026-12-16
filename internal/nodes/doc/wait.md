@@ -20,6 +20,19 @@ Limits:
 - Starvation: while higher-priority events keep coming, lower-priority events stay pending and are not taken.
 - Stale events: a lower-priority event that lost stays pending; it is not dropped and a later wait can still take it, even if it is no longer relevant.
 
+## Set
+
+`set` on an `event` entry is a mapping of templates rendered with the taken event as `event` (plus `vars`, `input` and `nodes`) and merged into `vars` when the wait takes an event of that entry; entries that were not taken set nothing.
+
+```yaml
+event:
+  - type: async.finished
+    match: { node: qa }
+    set: { qa_session: "{{event.data.session}}" }
+```
+
+`set` must be a mapping and is not allowed with `batch`; both fail validation at load. A template that fails to render leaves the wait through `failed`.
+
 ## Batch
 
 Without `batch` a wait takes one event. With it, a wait that takes its first event also takes the other pending events of the same type (the same `event` entry), oldest `at` first, up to `max`.

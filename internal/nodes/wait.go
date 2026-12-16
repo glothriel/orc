@@ -25,7 +25,7 @@ func waitDef() core.NodeDef {
 		Summary: "Waits for an event delivered by a webhook or a poller and leaves through the port named after the event type. With only a `timeout` it is a durable timer. The wait survives control plane restarts.",
 		Where:   whereControlPlane,
 		Keys: []core.Key{
-			{Name: "event", Kind: core.KindAny, Templated: true, Meaning: "list of `{type, match, priority}`: the events that end the wait; `type` is required and unique, `match` (a mapping) filters, `priority` ranks the entry; required when `timeout` is absent"},
+			{Name: "event", Kind: core.KindAny, Templated: true, Meaning: "list of `{type, match, priority, set}`: the events that end the wait; `type` is required and unique, `match` (a mapping) filters, `priority` ranks the entry, `set` (a mapping of templates, not with `batch`) is merged into `vars` when the entry's event is taken; required when `timeout` is absent"},
 			{Name: "timeout", Kind: core.KindDuration, Templated: true, Meaning: "adds the port `timeout`; a static value is checked at load, a template is rendered when the node run starts; 0 or less leaves through `timeout` at once; without it the wait lasts for ever"},
 			{Name: "batch", Kind: core.KindAny, Meaning: "`{max, quiet, max_delay}`, static values: one wake-up takes several events of the same type"},
 		},
@@ -105,8 +105,8 @@ func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Proble
 			continue
 		}
 		for k := range m {
-			if k != "type" && k != "match" && k != "priority" {
-				probs = append(probs, problem(spec, "event", "event[%d]: unknown key %q (type, match, priority)", i, k))
+			if k != "type" && k != "match" && k != "priority" && k != "set" {
+				probs = append(probs, problem(spec, "event", "event[%d]: unknown key %q (type, match, priority, set)", i, k))
 			}
 		}
 		t, _ := m["type"].(string)
@@ -121,6 +121,13 @@ func (Wait) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Proble
 		seen[t] = true
 		if p, has := m["priority"]; has && !validPriority(p) {
 			probs = append(probs, problem(spec, "event", "event[%d]: priority must be an integer or a template (a string with {{)", i))
+		}
+		if st, has := m["set"]; has {
+			if _, ok := st.(map[string]any); !ok {
+				probs = append(probs, problem(spec, "event", "event[%d]: set must be a mapping", i))
+			} else if _, batch := spec.Attrs["batch"]; batch {
+				probs = append(probs, problem(spec, "event", "event[%d]: set is not allowed with batch", i))
+			}
 		}
 		if mt, has := m["match"]; has {
 			if _, ok := mt.(map[string]any); !ok {
@@ -285,6 +292,7 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		Since:          x.EventsSince,
 		Exclude:        x.Consumed,
 		Pending:        x.Pending,
+		RunStartedAt:   x.RunStartedAt,
 		Batch:          parseBatch(spec.Attrs["batch"]),
 	}
 	if t, ok := spec.Attrs["timeout"].(string); ok {
@@ -335,7 +343,7 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 			return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 		}
 		for _, e := range rendered {
-			req.Events = append(req.Events, core.EventFilter{Type: e.Type, Match: e.Match})
+			req.Events = append(req.Events, core.EventFilter{Type: e.Type, Match: e.Match, Whole: e.Type == core.EventAsyncFinished})
 		}
 	}
 	res, err := x.Events.Wait(ctx, x.Durable, req)
@@ -369,7 +377,27 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		out["events"] = list
 	}
 	ev := taken[len(taken)-1]
-	return core.Outcome{Port: port, Output: out, Event: &ev, Events: slices.Clone(res.Events), Leftover: res.Leftover, Waited: waited}, nil
+	oc := core.Outcome{Port: port, Output: out, Event: &ev, Events: slices.Clone(res.Events), Leftover: res.Leftover, Waited: waited}
+	for _, e := range eventEntries(spec.Attrs["event"]) {
+		set, ok := e["set"].(map[string]any)
+		if t, _ := e["type"].(string); !ok || len(set) == 0 || t != port {
+			continue
+		}
+		var vars map[string]any
+		if err := x.Durable.Step(ctx, x.Prefix+"/set", func(ctx context.Context) (any, error) {
+			v, err := x.Eval.Render(ctx, withScope(x.Env, map[string]any{"event": out}), any(set))
+			if err != nil {
+				return nil, fmt.Errorf("render set: %w", err)
+			}
+			return v, nil
+		}, &vars); err != nil {
+			oc.Port = PortFailed
+			oc.Output = map[string]any{"error": fmt.Sprintf("node %s: %v", spec.ID, err)}
+			return oc, nil
+		}
+		oc.Vars = vars
+	}
+	return oc, nil
 }
 
 // eventMap is the JSON form of an event, as the output of a wait.

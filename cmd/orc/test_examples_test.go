@@ -13,5 +13,5 @@ func TestWorkflowTestExamples(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := run([]string{"orc", "test", "../../examples/workflow-tests"}, &out, &errOut)
 	require.Equal(t, 0, code, out.String()+errOut.String())
-	require.Contains(t, out.String(), "6 passed, 0 failed")
+	require.Contains(t, out.String(), "10 passed, 0 failed")
 }

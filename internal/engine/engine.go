@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -44,12 +45,21 @@ type Deps struct {
 	Reader core.WorkflowRunReader
 	// Maps settles the map items of a terminated workflow run (Terminate).
 	Maps core.MapStore
+	// Publisher publishes async.finished when an async child ends; without
+	// one the event is not published.
+	Publisher core.EventPublisher
 }
 
 // Engine interprets workflows.
 type Engine struct {
-	d Deps
+	d    Deps
+	host core.WorkflowControl
 }
+
+// Bind gives the engine the host that runs its workflows, which it needs to
+// terminate the async children of a workflow run that ends. The host is
+// built from the engine, so it is bound afterwards.
+func (e *Engine) Bind(host core.WorkflowControl) { e.host = host }
 
 // New returns an engine.
 func New(d Deps) *Engine {
@@ -75,6 +85,8 @@ type run struct {
 	// subscribed (Outcome.Waited): the next node run's start is the end of
 	// that wait (WorkflowRunState.WaitEnded).
 	waited string
+	// createdAt is WorkflowRun.CreatedAt, returned by the init step.
+	createdAt time.Time
 }
 
 // RunWorkflowRun is the durable workflow function. It returns an error only
@@ -109,6 +121,12 @@ func (e *Engine) RunWorkflowRun(ctx context.Context, d core.Durable, in core.Run
 		Ports:         map[string]string{},
 		WaitEnded:     map[string]time.Time{},
 	}
+	if in.Scope != nil {
+		maps.Copy(r.st.Vars, copyMap(in.Scope.Vars))
+		for k, v := range in.Scope.Outputs {
+			r.st.Outputs[k] = copyMap(v)
+		}
+	}
 	if in.TriggerKey != "" {
 		// the event that started the workflow run is not one to wait for
 		r.st.Consumed = []string{in.TriggerKey}
@@ -121,22 +139,23 @@ func (e *Engine) RunWorkflowRun(ctx context.Context, d core.Durable, in core.Run
 
 func (r *run) init(ctx context.Context) error {
 	return r.d.Step(ctx, "init", func(ctx context.Context) (any, error) {
-		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun()); err != nil {
+		now := r.e.d.Clock.Now()
+		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun(now)); err != nil {
 			return nil, fmt.Errorf("create workflow run: %w", err)
 		}
 		if err := r.e.d.WorkflowRuns.SaveState(ctx, r.st); err != nil {
 			return nil, fmt.Errorf("save state: %w", err)
 		}
-		return nil, nil
-	}, nil)
+		return now, nil
+	}, &r.createdAt)
 }
 
 // workflow run is the workflow run record created at start.
-func (r *run) workflowRun() core.WorkflowRun {
-	now := r.e.d.Clock.Now()
+func (r *run) workflowRun(now time.Time) core.WorkflowRun {
 	return core.WorkflowRun{
 		ID: r.in.WorkflowRunID, WorkflowName: r.def.Name, WorkflowHash: r.in.WorkflowHash,
 		ParentID: r.in.ParentID, ParentNode: r.in.ParentNode, Key: r.in.Key, SandboxRunID: r.in.SandboxRunID,
+		Async: r.in.Async, ParentNodeRun: r.in.ParentNodeRun, Inline: r.in.Inline, ResultNode: r.in.ResultNode,
 		Subject: r.in.Subject, Input: r.in.Input, Status: core.WorkflowRunRunning,
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -325,7 +344,7 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, number int, prefi
 	}
 	x := core.ExecContext{
 		WorkflowRun: r.in, Workflow: r.def, Node: spec.ID, Number: number, Prefix: prefix,
-		StartedAt: started, EventsSince: since, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
+		StartedAt: started, EventsSince: since, RunStartedAt: r.createdAt, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
 		Durable: interruptible{Durable: r.d, r: r}, Jobs: r.e.d.Jobs, Events: r.e.d.Events, Eval: r.e.d.Eval,
 		Interrupted: r.interrupted,
 	}
@@ -445,6 +464,11 @@ type finishResult struct {
 // the parent. It runs on every exit path.
 func (r *run) finish(ctx context.Context, status core.WorkflowRunStatus, errMsg string) error {
 	res := finishResult{Status: status, Error: errMsg}
+	if msg, err := r.terminateAsync(ctx); err != nil {
+		return err
+	} else if msg != "" {
+		res = finishResult{Status: core.WorkflowRunFailed, Error: joinErr(errMsg, msg)}
+	}
 	err := r.d.Step(ctx, "finish", func(ctx context.Context) (any, error) {
 		out := res
 		if out.Status == core.WorkflowRunSuccess && len(r.def.Output) > 0 {
@@ -455,8 +479,14 @@ func (r *run) finish(ctx context.Context, status core.WorkflowRunStatus, errMsg 
 				out.Output = m
 			}
 		}
+		if rn := r.in.ResultNode; rn != "" {
+			out.Output = copyMap(r.st.Outputs[rn])
+			if msg, ok := out.Output["error"].(string); ok && out.Error == "" && out.Status != core.WorkflowRunSuccess {
+				out.Error = msg
+			}
+		}
 		// the workflow run may end before init (workflow not loadable)
-		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun()); err != nil {
+		if err := r.e.d.WorkflowRuns.Create(ctx, r.workflowRun(r.e.d.Clock.Now())); err != nil {
 			return nil, fmt.Errorf("create workflow run: %w", err)
 		}
 		end := core.WorkflowRunEnd{Status: out.Status, Output: out.Output, Error: out.Error, At: r.e.d.Clock.Now()}
@@ -479,12 +509,123 @@ func (r *run) finish(ctx context.Context, status core.WorkflowRunStatus, errMsg 
 	if r.in.ParentID == "" {
 		return nil
 	}
+	if r.in.Async {
+		created := r.createdAt
+		if created.IsZero() {
+			created = r.e.d.Clock.Now()
+		}
+		child := r.workflowRun(created)
+		child.Status, child.Output, child.Error = res.Status, res.Output, res.Error
+		return r.e.publishAsyncFinished(ctx, child)
+	}
 	msg := core.ChildResult{WorkflowRunID: r.in.WorkflowRunID, Key: r.in.Key, Status: res.Status, Output: res.Output, Error: res.Error}
 	if err := r.d.Send(ctx, r.in.ParentID, core.TopicChild, msg); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("interrupted: %w", ctx.Err())
 		}
 		r.e.d.Logger.Error("notify parent failed", "workflow_run", r.in.WorkflowRunID, "error", err)
+	}
+	return nil
+}
+
+func joinErr(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
+}
+
+// cancelUnstartedAsync cancels the async children that were started but have
+// not recorded their workflow run yet (the record is created by the child's
+// own first step), so a parent that ends at once leaves none behind. It
+// returns a message when that failed.
+func (r *run) cancelUnstartedAsync(ctx context.Context) string {
+	asyncNodes := map[string]bool{}
+	for _, n := range r.def.Nodes {
+		if n.Type == "async" {
+			asyncNodes[n.ID] = true
+		}
+	}
+	if len(asyncNodes) == 0 || r.e.d.NodeRuns == nil {
+		return ""
+	}
+	runs, err := r.e.d.NodeRuns.List(ctx, r.in.WorkflowRunID)
+	if err != nil {
+		return fmt.Sprintf("list node runs: %v", err)
+	}
+	for _, nr := range runs {
+		id, _ := nr.Output["workflow_run_id"].(string)
+		if !asyncNodes[nr.NodeID] || id == "" {
+			continue
+		}
+		if r.e.host == nil {
+			return fmt.Sprintf("terminate async child %s: no workflow host bound to the engine", id)
+		}
+		// cancel first: the child may record itself at any moment; whatever
+		// it recorded by now is terminated
+		if err := r.e.host.Cancel(ctx, id); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrWorkflowRunEnded) {
+			return fmt.Sprintf("terminate async child %s: %v", id, err)
+		}
+		if err := r.e.Terminate(ctx, r.e.host, id); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrWorkflowRunEnded) {
+			return fmt.Sprintf("terminate async child %s: %v", id, err)
+		}
+	}
+	return ""
+}
+
+// terminateAsync terminates the running async children of the workflow run
+// before its end is recorded (a step, replay-safe: a child that already
+// ended is skipped). It returns a message when that failed, which fails the
+// workflow run; the error is only an interruption of the execution.
+func (r *run) terminateAsync(ctx context.Context) (string, error) {
+	var msg string
+	err := r.d.Step(ctx, "finish/async", func(ctx context.Context) (any, error) {
+		if r.e.d.Reader == nil {
+			return "", nil
+		}
+		children, err := r.e.d.Reader.List(ctx, core.WorkflowRunFilter{ParentID: r.in.WorkflowRunID, Status: core.WorkflowRunRunning})
+		if err != nil {
+			return fmt.Sprintf("list async children: %v", err), nil
+		}
+		for _, c := range children {
+			if !c.Async {
+				continue
+			}
+			if r.e.host == nil {
+				return fmt.Sprintf("terminate async child %s: no workflow host bound to the engine", c.ID), nil
+			}
+			if err := r.e.Terminate(ctx, r.e.host, c.ID); err != nil && !errors.Is(err, core.ErrWorkflowRunEnded) {
+				if ctx.Err() != nil {
+					return nil, fmt.Errorf("terminate async child: %w", ctx.Err())
+				}
+				return fmt.Sprintf("terminate async child %s: %v", c.ID, err), nil
+			}
+		}
+		return r.cancelUnstartedAsync(ctx), nil
+	}, &msg)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("interrupted: %w", ctx.Err())
+		}
+		return fmt.Sprintf("terminate async children: %v", err), nil
+	}
+	return msg, nil
+}
+
+// publishAsyncFinished publishes async.finished for an ended async child; a
+// failure is logged, as the end of the child is recorded already, except an
+// interruption of the execution, which is returned so that a replay publishes
+// again. A replay publishes nothing twice: the dedupe key is the child's id.
+func (e *Engine) publishAsyncFinished(ctx context.Context, child core.WorkflowRun) error {
+	if e.d.Publisher == nil {
+		e.d.Logger.Warn("async child ended: no event publisher", "workflow_run", child.ID)
+		return nil
+	}
+	if err := e.d.Publisher.Publish(ctx, core.AsyncFinishedEvent(child, e.d.Clock.Now())); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("interrupted: %w", ctx.Err())
+		}
+		e.d.Logger.Error("publish async.finished failed", "workflow_run", child.ID, "error", err)
 	}
 	return nil
 }
@@ -564,6 +705,12 @@ func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id strin
 		inst.Status, inst.Output, inst.Error = end.Status, end.Output, end.Error
 	}
 	if inst.ParentID == "" {
+		return nil
+	}
+	if inst.Async {
+		if err := e.publishAsyncFinished(ctx, inst); err != nil {
+			return fmt.Errorf("terminate %s: %w", id, err)
+		}
 		return nil
 	}
 	msg := core.ChildResult{WorkflowRunID: id, Key: inst.Key, Status: inst.Status, Output: inst.Output, Error: inst.Error}

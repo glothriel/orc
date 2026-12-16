@@ -460,8 +460,8 @@ func (v *validator) workspace(p ypair, what string) map[string]any {
 				v.repoEntry(it)
 			}
 		case "mode":
-			if s, _ := q.val.scalar.(string); s != "read-only" {
-				v.add(q.line, "workspace.mode must be read-only")
+			if s, _ := q.val.scalar.(string); s != "read-only" && s != "snapshot" {
+				v.add(q.line, "workspace.mode must be read-only or snapshot")
 			}
 		default:
 			v.add(q.line, "unknown key %q in workspace", q.key)
@@ -484,8 +484,8 @@ func (v *validator) repoEntry(n *ynode) {
 			case "repo", "branch", "from":
 				v.str(q, "workspace.repos entry "+q.key)
 			case "mode":
-				if s, _ := q.val.scalar.(string); s != "read-only" {
-					v.add(q.line, "workspace.repos entry mode must be read-only")
+				if s, _ := q.val.scalar.(string); s != "read-only" && s != "snapshot" {
+					v.add(q.line, "workspace.repos entry mode must be read-only or snapshot")
 				}
 			default:
 				v.add(q.line, "unknown key %q in workspace.repos entry", q.key)

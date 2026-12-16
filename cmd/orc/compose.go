@@ -47,6 +47,9 @@ func newNodeTypes(d deps) (*core.Registry[core.NodeType], error) {
 			return nil, err
 		}
 	}
+	if err := reg.Register("async", nodes.NewAsync(d.defs, reg)); err != nil {
+		return nil, err
+	}
 	type entry struct {
 		name string
 		typ  core.NodeType

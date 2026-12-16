@@ -7,6 +7,7 @@ Every node type of a workflow, by name.
 | Type | Defined by | Summary |
 | --- | --- | --- |
 | [`agent`](agent.md) | core | Runs one turn of a coding agent (over ACP) on a worker, in the workspace of the workflow run. The agent reports through orc's tool server; whatever it changed in the writable repositories is committed when the turn ends. |
+| [`async`](async.md) | core | Starts one node or a workflow in a child workflow run and goes on at once; the result comes back as the event `async.finished`. |
 | [`discord.create_thread`](discord.create_thread.md) | discord | Posts a message in a Discord channel and opens a thread on it, at most once per node run. |
 | [`discord.react`](discord.react.md) | discord | Swaps the emoji reactions of the bot on a Discord message in one node run. |
 | [`discord.reply`](discord.reply.md) | discord | Posts a message into a Discord thread, at most once per node run. |

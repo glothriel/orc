@@ -10,6 +10,7 @@
 ## Node types
 
 - [`agent`](nodes/agent.md): Runs one turn of a coding agent (over ACP) on a worker, in the workspace of the workflow run. The agent reports through orc's tool server; whatever it changed in the writable repositories is committed when the turn ends.
+- [`async`](nodes/async.md): Starts one node or a workflow in a child workflow run and goes on at once; the result comes back as the event `async.finished`.
 - [`end`](nodes/end.md): Ends the workflow run with a status.
 - [`git.push`](nodes/git.push.md): Commits what is left in the workspace's repository (when it is dirty or a merge is pending) and pushes its branch.
 - [`git.rebase`](nodes/git.rebase.md): Squashes the branch's own work (commits and uncommitted changes) into one commit with `message` and rebases it onto `origin/<onto>`.
@@ -22,6 +23,7 @@
 
 ## Event types
 
+- [`async.finished`](events/async.finished.md): An async child workflow run ended, for its parent workflow run.
 - [`chat.feedback`](events/chat.feedback.md): A human's feedback, agreed with the agent of a side chat, for one workflow run.
 - [`cron.fired`](events/cron.fired.md): The fire of a cron trigger: the shape of input.event, not an event a workflow can wait for.
 

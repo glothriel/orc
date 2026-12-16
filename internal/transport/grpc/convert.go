@@ -41,7 +41,7 @@ func fromPBSkills(skills []*pb.Skill) []core.Skill {
 func toPBWorkspace(ws core.WorkspaceRef) *pb.Workspace {
 	out := &pb.Workspace{}
 	for _, r := range ws.Repos {
-		out.Repos = append(out.Repos, &pb.RepoRef{Repo: r.Repo, Branch: r.Branch, From: r.From, ReadOnly: r.ReadOnly, Manifest: r.Manifest})
+		out.Repos = append(out.Repos, &pb.RepoRef{Repo: r.Repo, Branch: r.Branch, From: r.From, ReadOnly: r.ReadOnly, Snapshot: r.Snapshot, Manifest: r.Manifest})
 	}
 	return out
 }
@@ -49,7 +49,7 @@ func toPBWorkspace(ws core.WorkspaceRef) *pb.Workspace {
 func fromPBWorkspace(ws *pb.Workspace) core.WorkspaceRef {
 	var out core.WorkspaceRef
 	for _, r := range ws.GetRepos() {
-		out.Repos = append(out.Repos, core.RepoRef{Repo: r.GetRepo(), Branch: r.GetBranch(), From: r.GetFrom(), ReadOnly: r.GetReadOnly(), Manifest: r.GetManifest()})
+		out.Repos = append(out.Repos, core.RepoRef{Repo: r.GetRepo(), Branch: r.GetBranch(), From: r.GetFrom(), ReadOnly: r.GetReadOnly(), Snapshot: r.GetSnapshot(), Manifest: r.GetManifest()})
 	}
 	return out
 }

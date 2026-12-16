@@ -399,3 +399,60 @@ func TestAcquireFailsAtOnceOnPermanentFailure(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, 1, fx.network)
 }
+
+func TestSnapshotOfLocalBranch(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	// the owner's writable worktree creates the local branch
+	w, relW, err := g.Acquire(ctx, "owner", "owner", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat"}}})
+	require.NoError(t, err)
+	relW()
+	cmds := [][]string{{"add", "-A"}, {"-c", "user.name=a", "-c", "user.email=a@b", "commit", "-m", "x", "--allow-empty"}}
+	require.NoError(t, os.WriteFile(filepath.Join(w.Path, "committed.txt"), []byte("c"), 0o644))
+	for _, c := range cmds {
+		out, err := exec.Command("git", append([]string{"-C", w.Path}, c...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(w.Path, "dirty.txt"), []byte("d"), 0o644))
+
+	s, relS, err := g.Acquire(ctx, "owner", "run-s", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", ReadOnly: true, Snapshot: true}}})
+	require.NoError(t, err)
+	defer relS()
+	require.True(t, s.Repos[0].ReadOnly)
+	require.Contains(t, s.Repos[0].Path, filepath.Join("work", workspace.RunDir("run-s"), "snapshot", "org__repo"))
+	require.FileExists(t, filepath.Join(s.Path, "committed.txt"))
+	require.NoFileExists(t, filepath.Join(s.Path, "dirty.txt"))
+	head, err := exec.Command("git", "-C", s.Path, "symbolic-ref", "-q", "HEAD").CombinedOutput()
+	require.Error(t, err, "detached: %s", head)
+
+	// a second workflow run has its own snapshot; release removes only its own
+	s2, relS2, err := g.Acquire(ctx, "owner", "run-t", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", ReadOnly: true, Snapshot: true}}})
+	require.NoError(t, err)
+	defer relS2()
+	require.NotEqual(t, s.Path, s2.Path)
+	require.NoError(t, g.Release(ctx, "owner", "run-s"))
+	require.NoDirExists(t, s.Path)
+	require.DirExists(t, s2.Path)
+	require.DirExists(t, w.Path)
+}
+
+func TestSnapshotMissingBranch(t *testing.T) {
+	g := newGit(t)
+	_, _, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "nope", ReadOnly: true, Snapshot: true}}})
+	require.ErrorIs(t, err, core.ErrNotFound)
+}
+
+func TestSnapshotWithoutBranchIsNotBase(t *testing.T) {
+	g := newGit(t)
+	ws, rel, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", ReadOnly: true, Snapshot: true}}})
+	require.NoError(t, err)
+	defer rel()
+	require.Contains(t, ws.Path, filepath.Join("snapshot", "org__repo"))
+	require.NotContains(t, ws.Path, filepath.Join("base", "org__repo"))
+}
+
+func TestSnapshotNotReadOnlyRejected(t *testing.T) {
+	g := newGit(t)
+	_, _, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Snapshot: true}}})
+	require.ErrorContains(t, err, "snapshot must be read-only")
+}
