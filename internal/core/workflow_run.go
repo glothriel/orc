@@ -21,6 +21,25 @@ type RunInput struct {
 	// Image is the image inherited from the parent workflow run (the
 	// parent's workflow-level sandbox.image); empty means none.
 	Image string `json:",omitempty"`
+	// Async marks an async child: its end is published as the event
+	// async.finished (directed to the parent) instead of a TopicChild
+	// message. ParentNodeRun is the node run of ParentNode that started it.
+	Async         bool `json:",omitempty"`
+	ParentNodeRun int  `json:",omitempty"`
+	// Inline marks the child of an inline async node (the one-node
+	// workflow built from `node:`).
+	Inline bool `json:",omitempty"`
+	// ResultNode is the node whose output is the output of the workflow run
+	// when set; its "error" is the end error of a failed workflow run.
+	ResultNode string `json:",omitempty"`
+	// Scope seeds the vars and node outputs of the workflow run.
+	Scope *Scope `json:",omitempty"`
+}
+
+// Scope is the vars and node outputs a child workflow run starts with.
+type Scope struct {
+	Vars    map[string]any            `json:",omitempty"`
+	Outputs map[string]map[string]any `json:",omitempty"`
 }
 
 // SandboxOwner returns the ID of the workflow run that owns the sandbox of
@@ -67,8 +86,13 @@ type WorkflowRun struct {
 	Archived bool `json:",omitempty"`
 	// SandboxRunID is the sandbox owner; empty means the run itself.
 	SandboxRunID string `json:",omitempty"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Async, ParentNodeRun, Inline and ResultNode are the markers of RunInput.
+	Async         bool   `json:",omitempty"`
+	ParentNodeRun int    `json:",omitempty"`
+	Inline        bool   `json:",omitempty"`
+	ResultNode    string `json:",omitempty"`
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // SandboxOwner returns the ID of the workflow run that owns the sandbox of

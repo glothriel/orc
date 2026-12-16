@@ -139,3 +139,25 @@ type PollCursor struct {
 	Name string
 	At   time.Time
 }
+
+// EventAsyncFinished is the type of the event an async child workflow run
+// publishes when it ends, directed to its parent workflow run.
+const EventAsyncFinished = "async.finished"
+
+// AsyncFinishedEvent builds the event async.finished from the record of an
+// ended async child workflow run: directed to the parent, with the child's
+// id as dedupe key. Data: status (the child's workflow run status), output,
+// error, workflow_run_id, node (the async node) and node_run.
+func AsyncFinishedEvent(child WorkflowRun, at time.Time) Event {
+	output := child.Output
+	if output == nil {
+		output = map[string]any{}
+	}
+	return Event{
+		Type: EventAsyncFinished, Subject: child.Subject, DedupeKey: child.ID, At: at, WorkflowRun: child.ParentID,
+		Data: map[string]any{
+			"status": string(child.Status), "output": output, "error": child.Error,
+			"workflow_run_id": child.ID, "node": child.ParentNode, "node_run": child.ParentNodeRun,
+		},
+	}
+}
