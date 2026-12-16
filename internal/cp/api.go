@@ -192,6 +192,7 @@ func NewAPI(d APIDeps, cfg APIConfig) *API {
 	a.mux.HandleFunc("POST /api/workflow-runs", a.startWorkflowRun)
 	a.mux.HandleFunc("GET /api/workflow-runs", a.listWorkflowRuns)
 	a.mux.HandleFunc("GET /api/workflow-runs/{id}", a.getWorkflowRun)
+	a.mux.HandleFunc("GET /api/stream", a.streamTopics)
 	a.mux.HandleFunc("GET /api/workflow-runs/{id}/stream", a.streamWorkflowRun)
 	if d.Archiver != nil {
 		a.mux.HandleFunc("POST /api/workflow-runs/{id}/archive", a.archiveWorkflowRun("archive", d.Archiver.Archive))
