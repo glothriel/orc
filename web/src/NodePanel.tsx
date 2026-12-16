@@ -31,7 +31,7 @@ export function NodePanel({ detail, node, openChat }: { detail: WorkflowRunDetai
     detail.workflow_run.status === 'running' && typeof output?.chat_session_id === 'string' && output.chat_session_id !== ''
   const canChat = hasChat || canStart
   // one stream of the job's events for the setup block and the transcript
-  const stream = useJobEvents(run?.job_id ?? null)
+  const stream = useJobEvents(run?.job_id ?? null, !!run && (!run.finished_at || run.finished_at.startsWith('0001-')))
 
   return (
     <div className="node-panel">

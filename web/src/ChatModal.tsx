@@ -107,7 +107,7 @@ export function ChatModal({ run, node, chat: listed, onClose }: { run: string; n
                   return (
                     <section key={t.job_id} className="chat-turn">
                       {mark > 0 && <div className="turn-mark">node run #{mark}</div>}
-                      <Transcript jobId={t.job_id} />
+                      <Transcript jobId={t.job_id} running={!t.finished_at || t.finished_at.startsWith('0001-')} />
                       {t.status === 'running' && <p className="muted small">answering…</p>}
                       {t.error && <p className="error">{t.error}</p>}
                     </section>
