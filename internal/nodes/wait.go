@@ -292,6 +292,7 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 		Since:          x.EventsSince,
 		Exclude:        x.Consumed,
 		Pending:        x.Pending,
+		RunStartedAt:   x.RunStartedAt,
 		Batch:          parseBatch(spec.Attrs["batch"]),
 	}
 	if t, ok := spec.Attrs["timeout"].(string); ok {
@@ -342,7 +343,7 @@ func (Wait) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec)
 			return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 		}
 		for _, e := range rendered {
-			req.Events = append(req.Events, core.EventFilter{Type: e.Type, Match: e.Match})
+			req.Events = append(req.Events, core.EventFilter{Type: e.Type, Match: e.Match, Whole: e.Type == core.EventAsyncFinished})
 		}
 	}
 	res, err := x.Events.Wait(ctx, x.Durable, req)

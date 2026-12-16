@@ -41,9 +41,6 @@ func newWaitFixture(t *testing.T) *waitFixture {
 		if in.Input["none"] == true {
 			req.Events = nil
 		}
-		if m, ok := in.Input["match"].(map[string]any); ok && req.Events != nil {
-			req.Events[0].Match = m
-		}
 		if tm, ok := in.Input["timeout"].(float64); ok {
 			req.Timeout = time.Duration(tm) * time.Minute
 		}
@@ -64,12 +61,22 @@ func newWaitFixture(t *testing.T) *waitFixture {
 				req.Events = append(req.Events, core.EventFilter{Type: ty})
 			}
 		}
+		if m, ok := in.Input["match"].(map[string]any); ok && req.Events != nil {
+			req.Events[0].Match = m
+		}
 		if pr, ok := in.Input["priority"].(map[string]int); ok {
 			req.Priority = func(ev core.Event) (int, error) {
 				if ev.DedupeKey == "bad" {
 					return 0, errors.New("event[0] a: priority: x is not an integer")
 				}
 				return pr[ev.Type], nil
+			}
+		}
+		if in.Input["whole"] == true {
+			// the workflow run was created 10 minutes before the wait's window
+			req.RunStartedAt = t0.Add(-10 * time.Minute)
+			for i := range req.Events {
+				req.Events[i].Whole = req.Events[i].Type == "async.finished"
 			}
 		}
 		if x, ok := in.Input["exclude"].([]string); ok {
@@ -577,4 +584,89 @@ func TestWaitPriorityBatchType(t *testing.T) {
 	require.Equal(t, []string{"m"}, keys(res.Events))
 	require.False(t, res.FromPending)
 	require.Empty(t, res.Leftover, "pending of the other type stays pending")
+}
+
+func asyncFinished(key, node string, at time.Time) core.Event {
+	return core.Event{Type: core.EventAsyncFinished, Subject: "github:org/api#1", DedupeKey: key, At: at,
+		Data: map[string]any{"node": node, "status": "success"}}
+}
+
+func addEvents(t *testing.T, f *waitFixture, evs ...core.Event) {
+	t.Helper()
+	for _, e := range evs {
+		_, err := f.inbox.Add(context.Background(), e)
+		require.NoError(t, err)
+	}
+}
+
+func TestWholeReplaysEventsOfEarlierNodes(t *testing.T) {
+	// 5 minutes before the wait's window (before an earlier node) and 1
+	// minute before it (between nodes); a plain event at the same time is not
+	// taken.
+	for name, at := range map[string]time.Time{"before an earlier node": t0.Add(-5 * time.Minute), "between nodes": t0.Add(-time.Minute)} {
+		t.Run(name, func(t *testing.T) {
+			f := newWaitFixture(t)
+			addEvents(t, f, comment("plain", at.Add(time.Second), false), asyncFinished("a1", "qa", at))
+			f.start(t, "w1", map[string]any{"whole": true, "types": []string{"github.pr_comment_added", "async.finished"}})
+			res := <-f.results
+			require.Equal(t, "a1", res.Event.DedupeKey)
+			require.Empty(t, res.Leftover, "the plain event is not accepted")
+		})
+	}
+}
+
+func TestWholeNotBeforeRunStart(t *testing.T) {
+	f := newWaitFixture(t)
+	addEvents(t, f, asyncFinished("ancient", "qa", t0.Add(-time.Hour)))
+	f.start(t, "w1", map[string]any{"whole": true, "types": []string{"async.finished"}, "timeout": 1.0})
+	require.NoError(t, f.host.WaitIdle(context.Background()))
+	f.clock.Advance(time.Minute)
+	// the scan starts at the creation of the workflow run: an older event is
+	// not scanned
+	require.True(t, (<-f.results).TimedOut)
+}
+
+func TestWholeEventAfterSubscribing(t *testing.T) {
+	f := newWaitFixture(t)
+	f.start(t, "w1", map[string]any{"whole": true, "types": []string{"async.finished"}})
+	require.NoError(t, f.host.WaitIdle(context.Background()))
+	ev := asyncFinished("a2", "qa", t0.Add(time.Minute))
+	ev.WorkflowRun = "w1"
+	require.NoError(t, f.router.Route(context.Background(), ev))
+	require.Equal(t, "a2", (<-f.results).Event.DedupeKey)
+}
+
+func TestWholeTwoTypesEitherOrder(t *testing.T) {
+	for name, order := range map[string][2]string{"async first": {"async.finished", "github.pr_comment_added"}, "async second": {"github.pr_comment_added", "async.finished"}} {
+		t.Run(name, func(t *testing.T) {
+			f := newWaitFixture(t)
+			addEvents(t, f, asyncFinished("a1", "qa", t0.Add(-5*time.Minute)))
+			f.start(t, "w1", map[string]any{"whole": true, "types": []string{order[0], order[1]}})
+			require.Equal(t, "a1", (<-f.results).Event.DedupeKey)
+		})
+	}
+}
+
+func TestWholeMatchOnNode(t *testing.T) {
+	f := newWaitFixture(t)
+	addEvents(t, f, asyncFinished("a-lint", "lint", t0.Add(-5*time.Minute)), asyncFinished("a-qa", "qa", t0.Add(-4*time.Minute)))
+	f.start(t, "w1", map[string]any{"whole": true, "types": []string{"async.finished"}, "match": map[string]any{"node": "qa"}})
+	require.Equal(t, "a-qa", (<-f.results).Event.DedupeKey)
+}
+
+func TestWholeConsumedNotTakenAgain(t *testing.T) {
+	f := newWaitFixture(t)
+	addEvents(t, f, asyncFinished("a1", "qa", t0.Add(-5*time.Minute)), asyncFinished("a2", "qa", t0.Add(-4*time.Minute)))
+	f.start(t, "w1", map[string]any{"whole": true, "types": []string{"async.finished"}, "exclude": []string{"a1"}})
+	require.Equal(t, "a2", (<-f.results).Event.DedupeKey)
+}
+
+func TestWholeReplayAfterRestart(t *testing.T) {
+	f := newWaitFixture(t)
+	addEvents(t, f, asyncFinished("a1", "qa", t0.Add(-5*time.Minute)))
+	f.start(t, "w1", map[string]any{"whole": true, "types": []string{"async.finished"}})
+	first := <-f.results
+	// the same journal replays to the same event
+	require.Equal(t, []string{"w#1/subscribe", "w#1/unsubscribe"}, f.host.Journal("w1"))
+	require.Equal(t, "a1", first.Event.DedupeKey)
 }

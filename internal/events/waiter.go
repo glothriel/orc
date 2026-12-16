@@ -75,7 +75,7 @@ func (w *Waiter) Wait(ctx context.Context, d core.Durable, req core.WaitRequest)
 		if err := w.markSubscribed(ctx, req); err != nil {
 			return nil, err
 		}
-		evs, err := w.inbox.Since(ctx, req.Since)
+		evs, err := w.inbox.Since(ctx, scanFrom(req))
 		if err != nil {
 			return nil, fmt.Errorf("subscribe: %w", err)
 		}
@@ -123,7 +123,7 @@ func (w *Waiter) unsubscribe(ctx context.Context, d core.Durable, req core.WaitR
 		if err := w.subs.Remove(ctx, req.SubscriptionID); err != nil {
 			return nil, fmt.Errorf("unsubscribe: %w", err)
 		}
-		evs, err := w.inbox.Since(ctx, req.Since)
+		evs, err := w.inbox.Since(ctx, scanFrom(req))
 		if err != nil {
 			return nil, fmt.Errorf("unsubscribe: %w", err)
 		}
@@ -152,7 +152,7 @@ func (w *Waiter) subscribeAll(ctx context.Context, d core.Durable, req core.Wait
 		if err := w.markSubscribed(ctx, req); err != nil {
 			return nil, err
 		}
-		evs, err := w.inbox.Since(ctx, req.Since)
+		evs, err := w.inbox.Since(ctx, scanFrom(req))
 		if err != nil {
 			return nil, fmt.Errorf("subscribe: %w", err)
 		}
@@ -381,7 +381,7 @@ func (w *Waiter) waitBatch(ctx context.Context, d core.Durable, req core.WaitReq
 		if err := w.subs.Remove(ctx, req.SubscriptionID); err != nil {
 			return nil, fmt.Errorf("unsubscribe: %w", err)
 		}
-		evs, err := w.inbox.Since(ctx, req.Since)
+		evs, err := w.inbox.Since(ctx, scanFrom(req))
 		if err != nil {
 			return nil, fmt.Errorf("unsubscribe: %w", err)
 		}
