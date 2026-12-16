@@ -108,7 +108,7 @@ func TestLabelActor(t *testing.T) {
 
 	// re-added by someone else: the last labeled event wins; orc's own label is a bot's
 	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "agent")
-	e.gh.RemoveLabel("org/api", n, "agent")
+	e.gh.RemoveLabel("org/api", n, "agent", fake.User{Login: "bob"})
 	e.gh.AddLabel("org/api", n, fake.User{Login: "carol"}, "agent")
 	_, err := github.NewPullRequests(e.c).Ensure(context.Background(), core.PullRequestSpec{Repo: "org/api", Head: "h", Base: "main", Title: "x", Labels: []string{"stage:plan"}})
 	require.NoError(t, err)
@@ -176,7 +176,7 @@ func TestFakeIssueAPI(t *testing.T) {
 	_, ok = e.gh.Issue("org/api", 42)
 	require.False(t, ok)
 	e.gh.AddLabel("org/api", n, fake.User{Login: "alice"}, "agent")
-	e.gh.RemoveLabel("org/api", n, "agent")
+	e.gh.RemoveLabel("org/api", n, "agent", fake.User{Login: "bob"})
 	is, _ = e.gh.Issue("org/api", n)
 	require.Empty(t, is.Labels)
 	// labels through the API work on issues too
