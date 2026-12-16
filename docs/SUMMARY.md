@@ -79,6 +79,7 @@
   - [`github.issue_closed`](reference/events/github.issue_closed.md)
   - [`github.issue_comment_added`](reference/events/github.issue_comment_added.md)
   - [`github.issue_label_added`](reference/events/github.issue_label_added.md)
+  - [`github.issue_label_removed`](reference/events/github.issue_label_removed.md)
   - [`github.pr_ci_failed`](reference/events/github.pr_ci_failed.md)
   - [`github.pr_ci_passed`](reference/events/github.pr_ci_passed.md)
   - [`github.pr_closed`](reference/events/github.pr_closed.md)
