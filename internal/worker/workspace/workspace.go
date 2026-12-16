@@ -100,13 +100,21 @@ func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string, repo
 // <workflow run>/<org__repo> (shared by every job of the workflow run in that
 // repository); a read-only repository without a branch is a detached
 // checkout of the manifest base (by default the remote's default branch)
-// at <workflow run>/base/<org__repo>. A single
+// at <workflow run>/base/<org__repo>. A snapshot repository (Snapshot, which
+// implies ReadOnly) is a detached worktree of the local branch of the bare
+// clone, or of the base without a branch, at <workflow run>/snapshot/<org__repo>.
+// A single
 // repository is the job's working directory itself; several are linked
 // into <workflow run>/views/<key>/<org__repo>. Root is that view for
 // every size (a single repository's view holds one link).
 func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef) (core.WorkspaceDir, func(), error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, nil, fmt.Errorf("workspace without repositories")
+	}
+	for _, r := range ref.Repos {
+		if r.Snapshot && !r.ReadOnly {
+			return core.WorkspaceDir{}, nil, fmt.Errorf("workspace: %s: a snapshot must be read-only", r.Repo)
+		}
 	}
 	w, done, err := g.open(ctx, sandboxRunID, workflowRunID, repoNames(ref))
 	if err != nil {
@@ -125,9 +133,12 @@ func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, r
 	ws := core.WorkspaceDir{}
 	for i, r := range ref.Repos {
 		var rd core.RepoDir
-		if r.Branch != "" {
+		switch {
+		case r.Snapshot:
+			rd, err = w.snapshot(ctx, paths[i], r)
+		case r.Branch != "":
 			rd, err = w.onBranch(ctx, paths[i], r)
-		} else {
+		default:
 			rd, err = w.atBase(ctx, paths[i], r)
 		}
 		if err != nil {
@@ -151,6 +162,9 @@ func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, r
 
 // repoPath is where the worktree of a workspace repository lives.
 func repoPath(dir string, r core.RepoRef) string {
+	if r.Snapshot {
+		return path.Join(dir, "snapshot", safe(r.Repo))
+	}
 	if r.Branch == "" {
 		return path.Join(dir, "base", safe(r.Repo))
 	}
@@ -204,26 +218,11 @@ func (g *Git) ChatSnapshot(ctx context.Context, sandboxRunID, workflowRunID, cha
 	var ws core.WorkspaceDir
 	for _, r := range ref.Repos {
 		wt := path.Join(dir, safe(r.Repo))
-		if _, err := w.syncAndAdd(ctx, r.Repo, wt, func(bare string) ([]string, error) {
-			if r.Branch == "" {
-				base, err := w.base(ctx, bare, r)
-				if err != nil {
-					return nil, err
-				}
-				return []string{"worktree", "add", "--detach", wt, "origin/" + base}, nil
-			}
-			if !w.hasRef(ctx, bare, "refs/heads/"+r.Branch) {
-				return nil, fmt.Errorf("%s: branch %s is not on this worker: %w", r.Repo, r.Branch, core.ErrNotFound)
-			}
-			return []string{"worktree", "add", "--detach", wt, r.Branch}, nil
-		}); err != nil {
-			return core.WorkspaceDir{}, err
-		}
-		m, err := w.manifest(ctx, wt, r)
+		rd, err := w.snapshot(ctx, wt, r)
 		if err != nil {
 			return core.WorkspaceDir{}, err
 		}
-		ws.Repos = append(ws.Repos, core.RepoDir{Repo: r.Repo, Branch: r.Branch, Path: wt, Manifest: m, ReadOnly: true})
+		ws.Repos = append(ws.Repos, rd)
 	}
 	ws.Root = dir
 	ws.Path = dir
@@ -331,6 +330,32 @@ func (w *inst) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.
 		}
 	}
 	return core.RepoDir{Repo: ref.Repo, Branch: ref.Branch, Path: wt, Manifest: m, ReadOnly: ref.ReadOnly}, nil
+}
+
+// snapshot prepares a detached, read-only worktree at wt: of the local branch
+// of the bare clone, or of the manifest base without a branch. A branch the
+// bare clone lacks is core.ErrNotFound.
+func (w *inst) snapshot(ctx context.Context, wt string, ref core.RepoRef) (core.RepoDir, error) {
+	if _, err := w.syncAndAdd(ctx, ref.Repo, wt, func(bare string) ([]string, error) {
+		if ref.Branch == "" {
+			base, err := w.base(ctx, bare, ref)
+			if err != nil {
+				return nil, err
+			}
+			return []string{"worktree", "add", "--detach", wt, "origin/" + base}, nil
+		}
+		if !w.hasRef(ctx, bare, "refs/heads/"+ref.Branch) {
+			return nil, fmt.Errorf("%s: branch %s is not on this worker: %w", ref.Repo, ref.Branch, core.ErrNotFound)
+		}
+		return []string{"worktree", "add", "--detach", wt, ref.Branch}, nil
+	}); err != nil {
+		return core.RepoDir{}, err
+	}
+	m, err := w.manifest(ctx, wt, ref)
+	if err != nil {
+		return core.RepoDir{}, err
+	}
+	return core.RepoDir{Repo: ref.Repo, Branch: ref.Branch, Path: wt, Manifest: m, ReadOnly: true}, nil
 }
 
 // atBase prepares a detached, read-only checkout of the manifest base.

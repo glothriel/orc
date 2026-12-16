@@ -854,7 +854,10 @@ type RepoRef struct {
 	From     string                 `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`
 	ReadOnly bool                   `protobuf:"varint,4,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
 	// manifest, when set, replaces the repository's .orc/repo.yaml.
-	Manifest      string `protobuf:"bytes,5,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	Manifest string `protobuf:"bytes,5,opt,name=manifest,proto3" json:"manifest,omitempty"`
+	// snapshot is a detached read-only worktree of the local branch (or of the
+	// base without a branch); it implies read_only.
+	Snapshot      bool `protobuf:"varint,6,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -922,6 +925,13 @@ func (x *RepoRef) GetManifest() string {
 		return x.Manifest
 	}
 	return ""
+}
+
+func (x *RepoRef) GetSnapshot() bool {
+	if x != nil {
+		return x.Snapshot
+	}
+	return false
 }
 
 type Job struct {
@@ -1210,13 +1220,14 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"2\n" +
 	"\tWorkspace\x12%\n" +
-	"\x05repos\x18\x01 \x03(\v2\x0f.orc.v1.RepoRefR\x05repos\"\x82\x01\n" +
+	"\x05repos\x18\x01 \x03(\v2\x0f.orc.v1.RepoRefR\x05repos\"\x9e\x01\n" +
 	"\aRepoRef\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
 	"\x04from\x18\x03 \x01(\tR\x04from\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
-	"\bmanifest\x18\x05 \x01(\tR\bmanifest\"\xe7\x02\n" +
+	"\bmanifest\x18\x05 \x01(\tR\bmanifest\x12\x1a\n" +
+	"\bsnapshot\x18\x06 \x01(\bR\bsnapshot\"\xe7\x02\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fworkflow_run_id\x18\x02 \x01(\tR\rworkflowRunId\x12\x12\n" +

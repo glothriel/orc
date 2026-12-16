@@ -415,7 +415,7 @@ workspace:
 | `branch` | Branch to work on (writable). |
 | `from` | Starting point when the branch does not exist yet; default the manifest `base`. |
 | `repos` | A list of entries, or a template producing one. |
-| `mode` | Only `read-only`: nothing is committed. |
+| `mode` | `read-only` (nothing is committed) or `snapshot`. |
 
 An entry of `repos` is a repository string (read-only at its base) or a mapping
 with these keys:
@@ -423,12 +423,17 @@ with these keys:
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `repo` | yes | `org/name`. |
-| `branch` | one of `branch`, `mode` | Writable on this branch (read-only if `mode: read-only` is also given). |
+| `branch` | one of `branch`, `mode` | Writable on this branch (read-only if `mode: read-only` is also given; `mode: snapshot` with a branch is a detached snapshot of it). |
 | `from` | no | Start point of a new branch. |
-| `mode` | one of `branch`, `mode` | Only `read-only`. |
+| `mode` | one of `branch`, `mode` | `read-only` or `snapshot`. |
 
 Rules:
 
+- `mode: snapshot` is read-only on a detached worktree of the local branch of
+  the sandbox (at `snapshot/<org>__<repo>` of the workflow run), or of the base
+  without a branch. It sees commits only: **uncommitted edits** of the
+  workflow run that owns the branch are invisible. A branch the sandbox does
+  not have fails the job. The snapshot is removed with the workflow run.
 - A node that names repositories (`repo` or `repos`) **replaces** the
   workflow's set; other keys (such as `mode`) are merged.
 - With one repository the agent works in the worktree itself; with several, in
