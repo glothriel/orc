@@ -76,6 +76,10 @@ func (e *Egress) Egress(ctx context.Context, workerID, proxy string, access core
 		req.Header.Del(h)
 	}
 	req.RequestURI = ""
+	if err := CheckPath(req.URL); err != nil {
+		e.logger.Warn("egress refused", "worker", workerID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
+	}
 	if err := up.Prepare(ctx, workerID, access, req); err != nil {
 		if errors.Is(err, ErrScript) && !errors.Is(err, ErrRefused) {
 			e.logger.Warn("egress script failed", "worker", workerID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
@@ -308,4 +312,27 @@ func pushRefs(r io.Reader) ([]string, error) {
 		refs = append(refs, f[2])
 	}
 	return nil, fmt.Errorf("%w: more than %d ref updates", errBadPush, maxPushCommands)
+}
+
+// CheckPath refuses a request path with a ".." segment, in any
+// percent-encoding (%2e%2e, ..%2f): a proxy's path check, and an upstream
+// that normalizes paths, would disagree about where it points. Egress runs it
+// before every proxy's Prepare.
+func CheckPath(u *url.URL) error {
+	for _, p := range []string{u.Path, u.EscapedPath(), u.RawPath} {
+		// Decode until stable, so %252e%252e is caught too.
+		for range 3 {
+			d, err := url.PathUnescape(p)
+			if err != nil || d == p {
+				break
+			}
+			p = d
+		}
+		for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+			if seg == ".." {
+				return fmt.Errorf("%w: the path has a .. segment", ErrRefused)
+			}
+		}
+	}
+	return nil
 }

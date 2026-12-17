@@ -377,7 +377,7 @@ func (w *workerCapability) call(ctx context.Context, params map[string]any, tool
 	m := w.p.workerModule
 	var rt *goja.Runtime
 	bind := func(r *goja.Runtime) error { rt = r; return nil }
-	fetch := m.Helper(func(call goja.FunctionCall) goja.Value {
+	fetch := m.Helper(func() *goja.Runtime { return rt }, func(call goja.FunctionCall) goja.Value {
 		v, err := w.tunnelFetch(ctx, rt, call)
 		return settled(rt, v, err)
 	})

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/dop251/goja"
+
 	"orc/internal/core"
 	"orc/internal/cp"
 )
@@ -53,8 +55,10 @@ func (px *scriptProxy) Prepare(ctx context.Context, _ string, _ core.SandboxAcce
 }
 
 // prepareNested is Prepare for a caller inside a call of the module.
-func (px *scriptProxy) prepareNested(ctx context.Context, req *http.Request) error {
-	return px.prepareWith(ctx, req, px.h.invokeNested)
+func (px *scriptProxy) prepareNested(ctx context.Context, rt *goja.Runtime, req *http.Request) error {
+	return px.prepareWith(ctx, req, func(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error) {
+		return px.h.invokeNested(ctx, rt, export, path, mk)
+	})
 }
 
 type invokeFunc func(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error)

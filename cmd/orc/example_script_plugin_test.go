@@ -20,11 +20,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/engine"
 	"orc/internal/expr"
 	"orc/internal/plugin"
 	"orc/internal/scriptplugin"
 	"orc/internal/secret"
 	sysmem "orc/internal/sys/memory"
+	"orc/internal/wftest"
 )
 
 const lokiExample = "../../examples/script-plugin-loki"
@@ -215,4 +217,75 @@ func TestValidateChecksWorkerPluginConfig(t *testing.T) {
 	require.Equal(t, 0, code, out)
 	code, out = validate("") // no worker.yaml: skipped
 	require.Equal(t, 0, code, out)
+}
+
+// agentJobs is the job dispatcher of the workflow run test: it records the
+// job of the agent node and answers with the verdict done.
+type agentJobs struct {
+	mu   sync.Mutex
+	reqs []core.JobRequest
+}
+
+func (a *agentJobs) Run(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.reqs = append(a.reqs, req)
+	return core.JobResult{Status: core.JobOK, Port: "done", Output: map[string]any{}}, nil
+}
+
+func (*agentJobs) Cancel(context.Context, string) error { return nil }
+
+// TestScriptPluginLokiExampleRuns runs the workflow of the example on the
+// engine, with the real loki.query node and the real agent node (the job is
+// answered by a fake), so a template or a workspace the node cannot use fails
+// here and not only in production.
+func TestScriptPluginLokiExampleRuns(t *testing.T) {
+	scripts, err := loadScriptPlugins(lokiExample + "/plugins")
+	require.NoError(t, err)
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"result":[{"values":[["1","boom"],["2","bang"]]}]}}`))
+	}))
+	defer loki.Close()
+	t.Setenv("LOKI_API_KEY", "k")
+	t.Setenv("LOKI_HOOK_SECRET", "s3cret")
+	cfg := map[string]any{"url": loki.URL, "api_key": "env:LOKI_API_KEY", "webhook_secret": "env:LOKI_HOOK_SECRET"}
+	clock := sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	built, err := scripts[0].Build(plugin.PluginDeps{Clock: clock, Secrets: secret.NewResolver(clock)}, nodeDecoder("loki", cfg))
+	require.NoError(t, err)
+
+	off := newOffline()
+	off.d.plugins = map[string]core.NodeType{"loki.query": built.NodeTypes["loki.query"]}
+	off.eventTypes = append(off.eventTypes, "loki.alert")
+	types, err := newNodeTypes(off.d)
+	require.NoError(t, err)
+	defs, probs, err := off.loader(types).LoadDir(lokiExample + "/workflows")
+	require.NoError(t, err)
+	require.Empty(t, probs)
+	require.Len(t, defs, 1)
+
+	jobs := &agentJobs{}
+	env, err := wftest.NewEnv(wftest.EnvOptions{
+		Types:    off.types,
+		Override: func(d *engine.Deps) { d.Jobs = jobs },
+	})
+	require.NoError(t, err)
+	defer func() { _ = env.Close() }()
+	ctx := context.Background()
+	require.NoError(t, env.Defs.Put(ctx, defs[0]))
+	def, err := env.Defs.Latest(ctx, "loki-triage")
+	require.NoError(t, err)
+	input := map[string]any{"event": map[string]any{"data": map[string]any{
+		"rule": "HighErrorRate", "labels": map[string]any{"service": "api"},
+	}}}
+	require.NoError(t, env.Host.Start(ctx, core.RunInput{WorkflowRunID: "wf-1", WorkflowHash: def.Hash, Input: input}))
+	done, err := env.Host.Done("wf-1")
+	require.NoError(t, err)
+	<-done
+	require.NoError(t, env.Host.Result("wf-1"))
+	run, err := env.Runs.Get(ctx, "wf-1")
+	require.NoError(t, err)
+	require.Equal(t, core.WorkflowRunSuccess, run.Status)
+	require.Len(t, jobs.reqs, 1)
+	require.Contains(t, string(jobs.reqs[0].Params), "boom")
+	require.Len(t, jobs.reqs[0].Workspace.Repos, 1)
 }

@@ -102,8 +102,10 @@ func TestModuleDenyAndTimeout(t *testing.T) {
 
 func TestModuleHelperNotCounted(t *testing.T) {
 	m, _ := LoadModule("m.js", `export function f() { return slow(); }`)
-	bind := func(rt *goja.Runtime) error {
-		return rt.Set("slow", m.Helper(func(goja.FunctionCall) goja.Value {
+	var rt *goja.Runtime
+	bind := func(r *goja.Runtime) error {
+		rt = r
+		return r.Set("slow", m.Helper(func() *goja.Runtime { return rt }, func(goja.FunctionCall) goja.Value {
 			time.Sleep(150 * time.Millisecond)
 			return rt.ToValue("ok")
 		}))
@@ -129,7 +131,39 @@ func TestModuleConcurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got, _ := call(m, "counter"); got != int64(21) {
+	if got := sum.Load(); got != 20 {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestModuleCallsDoNotWaitForEachOther(t *testing.T) {
+	m, err := LoadModule("m.js", `export function f() { return block(); }
+export function g() { return 7; }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		var rt *goja.Runtime
+		_, err := m.Call(context.Background(), time.Second, "f", func(r *goja.Runtime) error {
+			rt = r
+			return r.Set("block", m.Helper(func() *goja.Runtime { return rt }, func(goja.FunctionCall) goja.Value {
+				close(started)
+				<-release
+				return goja.Undefined()
+			}))
+		})
+		done <- err
+	}()
+	<-started
+	got, err := call(m, "g")
+	if err != nil || got != int64(7) {
+		t.Fatalf("%v %v", got, err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
