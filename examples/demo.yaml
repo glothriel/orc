@@ -16,8 +16,9 @@ input:
   required: [subject, event]
 vars:
   repositories:
-    - { repo: org/api, description: The backend API }
-    - { repo: org/web, description: The web frontend }
+    - { repo: demo/api, description: The backend API }
+    - { repo: demo/web, description: The web frontend }
+    - { repo: demo/worker, description: The background worker }
   tasks: []
 defaults: { on: { failed: bad } }
 # the planner sees every repository of the list, read-only
