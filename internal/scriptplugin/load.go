@@ -194,6 +194,10 @@ func (p *scriptPlugin) loadCP() error {
 			return fmt.Errorf("%s: proxies.%s must be an object", path, key)
 		}
 		p.proxies = append(p.proxies, full)
+		if p.proxyKeys == nil {
+			p.proxyKeys = map[string]string{}
+		}
+		p.proxyKeys[full] = key
 	}
 	nodes, err := objectExport(m, path, "nodes")
 	if err != nil {

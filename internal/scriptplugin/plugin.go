@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"orc/internal/core"
+	"orc/internal/cp"
 	"orc/internal/plugin"
 	"orc/internal/script"
 	"orc/internal/secret"
@@ -39,7 +40,9 @@ type scriptPlugin struct {
 	config  *schema
 	events  []eventType
 	proxies []string
-	nodes   []nodeType
+	// proxyKeys maps the full name of a proxy to its key in the export.
+	proxyKeys map[string]string
+	nodes     []nodeType
 
 	// the worker file
 	workerModule   *script.Module
@@ -54,18 +57,24 @@ func (p *scriptPlugin) Name() string { return p.name }
 
 // decode decodes plugins.<name> of orc.yaml against the configSchema.
 func (p *scriptPlugin) decode(cfg plugin.Decoder, refs *secret.Checker) (map[string]any, error) {
+	out, _, err := p.decodeRefs(cfg, refs)
+	return out, err
+}
+
+// decodeRefs is decode that also returns the refs of the config.
+func (p *scriptPlugin) decodeRefs(cfg plugin.Decoder, refs *secret.Checker) (map[string]any, []string, error) {
 	if p.module == nil {
-		return nil, fmt.Errorf("config: plugins.%s: the plugin has no control plane file %s", p.name, p.name+cpSuffix)
+		return nil, nil, fmt.Errorf("config: plugins.%s: the plugin has no control plane file %s", p.name, p.name+cpSuffix)
 	}
 	var raw map[string]any
 	if err := cfg.Decode(&raw); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out, err := p.config.decode(raw, refs)
+	out, found, err := p.config.decode(raw, refs)
 	if err != nil {
-		return nil, fmt.Errorf("config: plugins.%s: %w", p.name, err)
+		return nil, nil, fmt.Errorf("config: plugins.%s: %w", p.name, err)
 	}
-	return out, nil
+	return out, found, nil
 }
 
 // Check decodes the config against the configSchema and checks its refs.
@@ -74,13 +83,30 @@ func (p *scriptPlugin) Check(cfg plugin.Decoder, refs *secret.Checker) error {
 	return err
 }
 
-// Build checks the config. The contribution is the static one; the parts
-// that run the script come with the tasks that add them.
-func (p *scriptPlugin) Build(_ plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
-	if _, err := p.decode(cfg, nil); err != nil {
+// Build checks the config and adds the parts that run the script: the
+// proxies and the hook.
+func (p *scriptPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
+	conf, refs, err := p.decodeRefs(cfg, nil)
+	if err != nil {
 		return plugin.Contribution{}, err
 	}
-	return p.Offline(cfg), nil
+	c := p.Offline(cfg)
+	h := newHost(p, deps, conf, refs)
+	if len(p.proxies) > 0 {
+		c.Proxies = map[string]cp.Proxy{}
+		for _, full := range p.proxies {
+			px, err := h.newProxy(full)
+			if err != nil {
+				return plugin.Contribution{}, err
+			}
+			c.Proxies[full] = px
+		}
+		h.proxies = c.Proxies
+	}
+	if p.module.Has("hook") && !p.module.Has("poll") {
+		c.Hook = &scriptHook{host: h}
+	}
+	return c, nil
 }
 
 // Offline lists the prefixed event types and proxy names and the
