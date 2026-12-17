@@ -222,6 +222,16 @@ func (a *Async) concurrency(x core.ExecContext, spec core.NodeSpec) (*core.Concu
 }
 
 func (a *Async) start(ctx context.Context, x core.ExecContext, in core.RunInput) (core.Outcome, error) {
+	if c := in.Concurrency; c != nil && c.OnLimit == core.ConcurrencyCancel {
+		if x.Displace == nil {
+			return core.Outcome{}, fmt.Errorf("node %s: displace is not available", in.ParentNode)
+		}
+		if err := x.Durable.Step(ctx, x.Prefix+"/displace", func(ctx context.Context) (any, error) {
+			return true, x.Displace(ctx, in.ParentNode, x.Number, in.WorkflowRunID)
+		}, new(bool)); err != nil {
+			return core.Outcome{}, fmt.Errorf("node %s: %w", in.ParentNode, err)
+		}
+	}
 	if err := x.Durable.StartChild(ctx, in); err != nil {
 		return core.Outcome{}, fmt.Errorf("start child %s: %w", in.WorkflowRunID, err)
 	}

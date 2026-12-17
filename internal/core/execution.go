@@ -83,6 +83,11 @@ type ExecContext struct {
 	// a pending one (durably), for nodes that decide something without
 	// waiting (map: start no more items).
 	Interrupted func(ctx context.Context) (bool, error)
+	// Displace ends the unfinished async child of the node nodeID in this
+	// workflow run before the child byChildID of node run number starts
+	// (async with concurrency on_limit cancel); not durable, the node wraps
+	// it in a step.
+	Displace func(ctx context.Context, nodeID string, number int, byChildID string) error
 }
 
 // Outcome is the result of executing a node.
