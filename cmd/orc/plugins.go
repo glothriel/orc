@@ -180,7 +180,7 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 		if !ok {
 			continue
 		}
-		c, err := reg.Build(name, deps, nodeDecoder(name, node))
+		c, err := reg.Build(name, deps, nodeDecoder(name, node), nil)
 		if err != nil {
 			return nil, err
 		}
