@@ -347,6 +347,9 @@ func (r *run) execute(ctx context.Context, spec core.NodeSpec, number int, prefi
 		StartedAt: started, EventsSince: since, RunStartedAt: r.createdAt, Consumed: slices.Clone(r.st.Consumed), Pending: slices.Clone(r.st.Pending), Env: r.env(),
 		Durable: interruptible{Durable: r.d, r: r}, Jobs: r.e.d.Jobs, Events: r.e.d.Events, Eval: r.e.d.Eval,
 		Interrupted: r.interrupted,
+		Displace: func(ctx context.Context, nodeID string, number int, byChildID string) error {
+			return r.e.Displace(ctx, r.in, nodeID, number, byChildID)
+		},
 	}
 	out, err := typ.Execute(ctx, x, spec)
 	if err := r.check(ctx, err); err != nil {
@@ -658,6 +661,12 @@ func (e *Engine) end(ctx context.Context, id string, end core.WorkflowRunEnd, st
 // for its parent's map. ErrWorkflowRunEnded when the workflow run already ended;
 // calling it again while a termination is in progress completes it.
 func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id string) error {
+	return e.terminate(ctx, w, id, "")
+}
+
+// terminate is Terminate with a reason, which becomes the Error of the end
+// (the children of the workflow run get none).
+func (e *Engine) terminate(ctx context.Context, w core.WorkflowControl, id, reason string) error {
 	inst, err := e.d.Reader.Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("terminate %s: %w", id, err)
@@ -675,7 +684,7 @@ func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id strin
 		return fmt.Errorf("terminate %s: children: %w", id, err)
 	}
 	for _, c := range children {
-		if err := e.Terminate(ctx, w, c.ID); err != nil && !errors.Is(err, core.ErrWorkflowRunEnded) {
+		if err := e.terminate(ctx, w, c.ID, ""); err != nil && !errors.Is(err, core.ErrWorkflowRunEnded) {
 			return err
 		}
 	}
@@ -698,7 +707,7 @@ func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id strin
 		case !errors.Is(err, core.ErrNotFound):
 			return fmt.Errorf("terminate %s: %w", id, err)
 		}
-		end := core.WorkflowRunEnd{Status: core.WorkflowRunTerminated, At: e.d.Clock.Now()}
+		end := core.WorkflowRunEnd{Status: core.WorkflowRunTerminated, Error: reason, At: e.d.Clock.Now()}
 		if err := e.end(ctx, id, end, st); err != nil {
 			return fmt.Errorf("terminate %s: %w", id, err)
 		}
@@ -716,6 +725,82 @@ func (e *Engine) Terminate(ctx context.Context, w core.WorkflowControl, id strin
 	msg := core.ChildResult{WorkflowRunID: id, Key: inst.Key, Status: inst.Status, Output: inst.Output, Error: inst.Error}
 	if err := w.Send(ctx, inst.ParentID, core.TopicChild, msg); err != nil && !errors.Is(err, core.ErrNotFound) {
 		return fmt.Errorf("terminate %s: notify parent: %w", id, err)
+	}
+	return nil
+}
+
+// Displace ends the unfinished async child of node nodeID in the workflow
+// run parent, before the child byChildID of node run number starts: the
+// running recorded children of the node, and the child of the latest earlier
+// node run that has a workflow_run_id (it may not have recorded itself yet).
+// Each is cancelled and ends terminated with the error "displaced by
+// <byChildID>", publishing async.finished; one that ended already is
+// skipped, so a replay displaces nothing twice.
+func (e *Engine) Displace(ctx context.Context, parent core.RunInput, nodeID string, number int, byChildID string) error {
+	if e.host == nil {
+		return errors.New("displace: no workflow host bound to the engine")
+	}
+	var ids []string
+	children, err := e.d.Reader.List(ctx, core.WorkflowRunFilter{ParentID: parent.WorkflowRunID, Status: core.WorkflowRunRunning})
+	if err != nil {
+		return fmt.Errorf("displace: list children: %w", err)
+	}
+	for _, c := range children {
+		if c.Async && c.ParentNode == nodeID && c.ID != byChildID {
+			ids = append(ids, c.ID)
+		}
+	}
+	runs, err := e.d.NodeRuns.List(ctx, parent.WorkflowRunID)
+	if err != nil {
+		return fmt.Errorf("displace: list node runs: %w", err)
+	}
+	prev, prevID := 0, ""
+	for _, nr := range runs {
+		id, _ := nr.Output["workflow_run_id"].(string)
+		if nr.NodeID == nodeID && nr.Number < number && nr.Number > prev && id != "" {
+			prev, prevID = nr.Number, id
+		}
+	}
+	if prevID != "" && !slices.Contains(ids, prevID) {
+		ids = append(ids, prevID)
+	}
+	reason := "displaced by " + byChildID
+	for _, id := range ids {
+		// cancel first: the child may record itself at any moment
+		if err := e.host.Cancel(ctx, id); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrWorkflowRunEnded) {
+			return fmt.Errorf("displace %s: %w", id, err)
+		}
+		inst, err := e.d.Reader.Get(ctx, id)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+			now := e.d.Clock.Now()
+			inst = core.WorkflowRun{
+				ID: id, ParentID: parent.WorkflowRunID, ParentNode: nodeID, SandboxRunID: parent.SandboxRunID,
+				Async: true, ParentNodeRun: prev, Subject: parent.Subject, Status: core.WorkflowRunRunning,
+				CreatedAt: now, UpdatedAt: now,
+			}
+			if err := e.d.WorkflowRuns.Create(ctx, inst); err != nil {
+				return fmt.Errorf("displace %s: %w", id, err)
+			}
+		case err != nil:
+			return fmt.Errorf("displace %s: %w", id, err)
+		case inst.Status != core.WorkflowRunRunning:
+			continue
+		}
+		if err := e.terminate(ctx, lenientCancel{e.host}, id, reason); err != nil && !errors.Is(err, core.ErrWorkflowRunEnded) {
+			return fmt.Errorf("displace %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// lenientCancel is a host whose Cancel accepts a workflow that is not there
+// (a child that was started but is not known to the host yet).
+type lenientCancel struct{ core.WorkflowControl }
+
+func (l lenientCancel) Cancel(ctx context.Context, id string) error {
+	if err := l.WorkflowControl.Cancel(ctx, id); err != nil && !errors.Is(err, core.ErrNotFound) {
+		return err
 	}
 	return nil
 }

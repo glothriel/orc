@@ -318,3 +318,91 @@ func TestAsyncNodeRun(t *testing.T) {
 	require.Empty(t, child.ResultNode)
 	require.Equal(t, map[string]any{"x": "9"}, child.Input)
 }
+
+// cancelParent loops: the async node qa (cancel-in-progress) starts a child,
+// then waits for "next" and starts the next one.
+func cancelParent() core.Workflow {
+	return def("cancelp",
+		n("qa", "async", on("started", "gap", "failed", "done"), map[string]any{
+			"run": "child", "concurrency": map[string]any{"max": 1, "on_limit": "cancel"},
+		}),
+		n("gap", "wait", on("next", "qa"), map[string]any{"event": []any{map[string]any{"type": "next"}}}),
+		end("done"))
+}
+
+func TestAsyncCancelDisplacesRunningChild(t *testing.T) {
+	h := newHarness(t)
+	h.put(cancelParent(), waitingChild())
+	h.start("p", "cancelp", nil)
+	h.idle()
+	require.Equal(t, map[string]core.WorkflowRunStatus{"p/qa/1": core.WorkflowRunRunning}, h.children("p"))
+	require.Empty(t, h.published(), "nothing to displace for the first child")
+	h.event("p", "gap", 1, core.Event{Type: "next", Data: map[string]any{}})
+	h.idle()
+	require.Equal(t, map[string]core.WorkflowRunStatus{"p/qa/1": core.WorkflowRunTerminated, "p/qa/2": core.WorkflowRunRunning}, h.children("p"))
+	first, err := h.inst.Get(h.ctx, "p/qa/1")
+	require.NoError(t, err)
+	require.Equal(t, "displaced by p/qa/2", first.Error)
+	evs := h.published()
+	require.Len(t, evs, 1)
+	require.Equal(t, core.EventAsyncFinished, evs[0].Type)
+	require.Equal(t, "p", evs[0].WorkflowRun)
+	require.Equal(t, "p/qa/1", evs[0].DedupeKey)
+	data := asyncData("p/qa/1", core.WorkflowRunTerminated, nil, "displaced by p/qa/2")
+	data["node_run"] = float64(1)
+	require.Equal(t, data, roundTrip(t, evs[0].Data))
+}
+
+func (h *harness) parentRecord(id string) core.RunInput {
+	h.t.Helper()
+	now := h.clock.Now()
+	require.NoError(h.t, h.inst.Create(h.ctx, core.WorkflowRun{ID: id, Status: core.WorkflowRunRunning, Subject: "jira:ABC-1", CreatedAt: now, UpdatedAt: now}))
+	return core.RunInput{WorkflowRunID: id, Subject: "jira:ABC-1"}
+}
+
+func (h *harness) nodeRun(parent, node string, number int, port string, output map[string]any) {
+	h.t.Helper()
+	require.NoError(h.t, h.runs.Upsert(h.ctx, core.NodeRun{
+		WorkflowRunID: parent, NodeID: node, Number: number, Status: core.NodeRunDone, Port: port, Output: output,
+	}))
+}
+
+func TestAsyncDisplaceUnrecordedChild(t *testing.T) {
+	h := newHarness(t)
+	parent := h.parentRecord("p")
+	h.nodeRun("p", "qa", 1, "started", map[string]any{"workflow_run_id": "p/qa/1"})
+	require.NoError(t, h.eng.Displace(h.ctx, parent, "qa", 2, "p/qa/2"))
+	got, err := h.inst.Get(h.ctx, "p/qa/1")
+	require.NoError(t, err)
+	require.Equal(t, core.WorkflowRunTerminated, got.Status)
+	require.Equal(t, "displaced by p/qa/2", got.Error)
+	require.True(t, got.Async)
+	require.Equal(t, "p", got.ParentID)
+	evs := h.published()
+	require.Len(t, evs, 1)
+	require.Equal(t, "terminated", evs[0].Data["status"])
+	require.Equal(t, "displaced by p/qa/2", evs[0].Data["error"])
+	// a replay displaces nothing twice
+	require.NoError(t, h.eng.Displace(h.ctx, parent, "qa", 2, "p/qa/2"))
+	require.Len(t, h.published(), 1)
+}
+
+func TestAsyncDisplaceNoCandidate(t *testing.T) {
+	h := newHarness(t)
+	parent := h.parentRecord("p")
+	h.nodeRun("p", "qa", 1, "failed", map[string]any{"error": "boom"})
+	require.NoError(t, h.eng.Displace(h.ctx, parent, "qa", 2, "p/qa/2"))
+	require.Empty(t, h.published())
+	require.Empty(t, h.children("p"))
+}
+
+func TestAsyncDisplaceSkipsFailedNodeRuns(t *testing.T) {
+	h := newHarness(t)
+	parent := h.parentRecord("p")
+	h.nodeRun("p", "qa", 1, "started", map[string]any{"workflow_run_id": "p/qa/1"})
+	h.nodeRun("p", "qa", 2, "failed", map[string]any{"error": "boom"})
+	require.NoError(t, h.eng.Displace(h.ctx, parent, "qa", 3, "p/qa/3"))
+	got, err := h.inst.Get(h.ctx, "p/qa/1")
+	require.NoError(t, err)
+	require.Equal(t, core.WorkflowRunTerminated, got.Status)
+}

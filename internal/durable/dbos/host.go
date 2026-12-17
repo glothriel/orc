@@ -55,6 +55,9 @@ type Host struct {
 	// running are the executions of this process, by workflow run, so Cancel
 	// can interrupt one.
 	running map[string]*execution
+	// queues are the queues of children with a concurrency, by max, filled
+	// lazily by queueFor.
+	queues map[int]dbos.Queue
 }
 
 // execution is a running workflow function of this process.
@@ -94,7 +97,7 @@ func New(ctx context.Context, cfg Config, wf core.WorkflowFunc) (*Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dbos context: %w", err)
 	}
-	h := &Host{ctx: dctx, running: map[string]*execution{}}
+	h := &Host{ctx: dctx, running: map[string]*execution{}, queues: map[int]dbos.Queue{}}
 	h.fn = func(wctx dbos.Context, in core.RunInput) (string, error) {
 		// a context of our own: DBOS's cancellation only stops a workflow
 		// at its next step, a parked Recv would not notice it
@@ -354,6 +357,31 @@ func (d *durable) StartChild(_ context.Context, in core.RunInput) error {
 	if d.isDiverged() {
 		return fmt.Errorf("start child %s: %w", in.WorkflowRunID, core.ErrNondeterminism)
 	}
-	_, err := dbos.RunWorkflow(dbos.WithoutCancel(d.ctx), d.h.fn, in, dbos.WithWorkflowID(in.WorkflowRunID))
+	opts := []dbos.WorkflowOption{dbos.WithWorkflowID(in.WorkflowRunID)}
+	if c := in.Concurrency; c != nil {
+		q, err := d.h.queueFor(c.Max)
+		if err != nil {
+			return fmt.Errorf("start child %s: %w", in.WorkflowRunID, err)
+		}
+		opts = append(opts, dbos.WithQueue(q), dbos.WithQueuePartitionKey(c.Partition))
+	}
+	_, err := dbos.RunWorkflow(dbos.WithoutCancel(d.ctx), d.h.fn, in, opts...)
 	return d.check("start child "+in.WorkflowRunID, err)
+}
+
+// queueFor returns the queue that runs at most max workflows per partition,
+// registering it on first use. The queue is persisted, so children waiting in
+// it start after a restart.
+func (h *Host) queueFor(max int) (dbos.Queue, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if q, ok := h.queues[max]; ok {
+		return q, nil
+	}
+	q, err := dbos.RegisterQueue(h.ctx, fmt.Sprintf("async-max-%d", max), dbos.WithPartitionConcurrency(max))
+	if err != nil {
+		return nil, fmt.Errorf("register queue for max %d: %w", max, err)
+	}
+	h.queues[max] = q
+	return q, nil
 }

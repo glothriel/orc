@@ -3,6 +3,7 @@
 import { AsyncDots } from './graph/AsyncDots'
 import { Fragment, useContext, useState } from 'react'
 import type { AsyncChild, DefNode, WorkflowRunDetail } from './api'
+import { nodeRunInfo } from './graph/nodeRuns'
 import { asyncState, attentionOf, currentRun, isFailed, itemState, recoveredIn } from './attention'
 import { nodeBudget } from './budgets'
 import { EffectList, JSONView, Link, LinkIcon, Status, Time } from './components'
@@ -54,7 +55,7 @@ export function NodePanel({ detail, node, openChat }: { detail: WorkflowRunDetai
             <code>{node.id}</code>
           </b>
           <span className="kind">{node.type}</span>
-          {node.type === 'async' && <AsyncDots states={[...kids].reverse().map(asyncState)} />}
+          {node.type === 'async' && <AsyncDots states={nodeRunInfo(detail).nodes.get(node.id)?.asyncChildren ?? []} />}
           {budget && (
             <span className={'budget-badge' + (budget.exhausted ? ' full' : '')} title={`budget ${budget.name}`}>
               {budget.name} {budget.used}/{budget.max}

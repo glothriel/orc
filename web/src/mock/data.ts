@@ -374,6 +374,34 @@ fixtures.push(
   ]),
 )
 
+// an async node with concurrency: two children began, two wait for a slot
+const queuedWorkflow: Workflow = {
+  name: 'asyncs-queued',
+  hash: 'h-asyncs-queued-1',
+  nodes: [
+    { id: 'start', type: 'shell', ports: ['next'] },
+    { id: 'child_limited', type: 'async', ports: ['started', 'failed'], attrs: { concurrency: 2 } },
+    { id: 'finish', type: 'end', ports: [] },
+  ],
+  edges: [
+    { from: 'start', port: 'next', to: 'child_limited' },
+    { from: 'child_limited', port: 'started', to: 'finish' },
+  ],
+}
+fixtures.push({
+  run: run('wr-asyncs-queued', 'glothriel/orc#66', 'running', { state: 'working', node: 'start', since: ago(14) }, { workflow: queuedWorkflow.name, workflow_hash: queuedWorkflow.hash }),
+  state: st('start'),
+  node_runs: [
+    nr('start', 1, 'done', 15, { port: 'next' }),
+    ...[1, 2, 3, 4].map((k) => nr('child_limited', k, 'done', 14 - k, { port: 'started' })),
+  ],
+  maps: [],
+  asyncs: [
+    ach('wr-asyncs-queued', 'child_limited', 1, 'done'),
+    ach('wr-asyncs-queued', 'child_limited', 2, 'running', { attention: att('working') }),
+  ],
+})
+
 // the node panel of an async node: one workflow per case, a `start` and a `review` node
 const panelWorkflow: Workflow = {
   name: 'review-async',
@@ -420,7 +448,7 @@ fixtures.push(
   ),
 )
 
-const workflows: Record<string, Workflow> = { feature: workflow, large: largeWorkflow, fan: fanWorkflow, defaults: defaultsWorkflow, 'asyncs-a': asyncsA, 'asyncs-b': asyncsB, 'review-async': panelWorkflow }
+const workflows: Record<string, Workflow> = { feature: workflow, large: largeWorkflow, fan: fanWorkflow, defaults: defaultsWorkflow, 'asyncs-a': asyncsA, 'asyncs-b': asyncsB, 'asyncs-queued': queuedWorkflow, 'review-async': panelWorkflow }
 
 const byId = (id: string) => fixtures.find((f) => f.run.id === id)
 
