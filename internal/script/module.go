@@ -2,6 +2,7 @@ package script
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -39,7 +40,34 @@ type Module struct {
 type instance struct {
 	rt  *goja.Runtime
 	clk *clock // the clock of the call in progress; set only while it runs
+
+	// thaw parses JSON text into a deeply frozen value; it holds the
+	// runtime's own JSON.parse and Object.freeze from before the module ran.
+	thaw goja.Callable
 }
+
+// readOnly marks an argument of a call: the function gets a deeply frozen
+// JavaScript copy of the value.
+type readOnly struct{ v any }
+
+// ReadOnly wraps v as a call argument for Call, CallPath, CallExpr and
+// CallNested. The function receives a copy made for that call from plain
+// JavaScript objects (through JSON), deeply frozen, so a write to it at any
+// depth throws a TypeError and no call can reach another one's value. A value
+// that does not marshal to JSON makes the call return an error.
+func ReadOnly(v any) any { return readOnly{v: v} }
+
+const thawSrc = `(function () {
+	const parse = JSON.parse, freeze = Object.freeze;
+	const deep = (v) => {
+		if (v !== null && typeof v === "object") {
+			for (const k of Object.keys(v)) deep(v[k]);
+			freeze(v);
+		}
+		return v;
+	};
+	return (text) => deep(parse(text));
+})()`
 
 // LoadModule runs source once (top level code included) under Deny and
 // collects its exports. label names the module in errors. Any other
@@ -76,9 +104,14 @@ func (m *Module) newInstance() (*instance, error) {
 		return nil, fmt.Errorf("%s: %w", m.label, err)
 	}
 	in := &instance{rt: rt}
+	tv, err := rt.RunString(thawSrc)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", m.label, err)
+	}
+	in.thaw, _ = goja.AssertFunction(tv)
 	clk := newClock(rt, time.Second)
 	in.clk = clk
-	_, err := rt.RunProgram(m.prog)
+	_, err = rt.RunProgram(m.prog)
 	clk.finish()
 	in.clk = nil
 	rt.ClearInterrupt()
@@ -242,13 +275,39 @@ func (m *Module) callFn(rt *goja.Runtime, name string, path []string, args []any
 	}
 	gargs := make([]goja.Value, len(args))
 	for i, a := range args {
-		gargs[i] = rt.ToValue(a)
+		ro, ok := a.(readOnly)
+		if !ok {
+			gargs[i] = rt.ToValue(a)
+			continue
+		}
+		fv, err := m.freeze(rt, ro.v)
+		if err != nil {
+			return nil, fmt.Errorf("%s: read-only argument %d: %w", m.label, i, err)
+		}
+		gargs[i] = fv
 	}
 	v, err := fn(this, gargs...)
 	if err != nil {
 		return nil, m.mapError(err)
 	}
 	return v, nil
+}
+
+// freeze turns v into a deeply frozen JavaScript value on rt.
+func (m *Module) freeze(rt *goja.Runtime, v any) (goja.Value, error) {
+	in := m.instanceOf(rt)
+	if in == nil || in.thaw == nil {
+		return nil, errors.New("no runtime of the module")
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("marshal: %w", err)
+	}
+	out, err := in.thaw(goja.Undefined(), rt.ToValue(string(b)))
+	if err != nil {
+		return nil, m.mapError(err)
+	}
+	return out, nil
 }
 
 func (m *Module) invoke(ctx context.Context, timeout time.Duration, name string, path []string, bind func(rt *goja.Runtime) error, args []any) (any, error) {
