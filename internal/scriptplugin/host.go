@@ -73,6 +73,9 @@ type env struct {
 	ctx    context.Context
 	rt     *goja.Runtime
 	refuse error
+	// once limits fetch to one call (a node's run).
+	once    bool
+	fetched bool
 }
 
 // invoke calls export.path of the control plane file with the plugin's
@@ -151,6 +154,16 @@ func (e *env) hmacFn() func(goja.FunctionCall) goja.Value {
 // any status and rejects on a transport error.
 func (e *env) fetchFn() func(goja.FunctionCall) goja.Value {
 	return e.h.p.module.Helper(func(call goja.FunctionCall) goja.Value {
+		proxy := e.arg(call, 0)
+		if _, ok := e.h.proxies[proxy]; !ok {
+			e.throw(fmt.Errorf("fetch: %q is not a proxy of the plugin %q", proxy, e.h.p.name))
+		}
+		if e.once {
+			if e.fetched {
+				e.throw(errors.New("fetch: a node run may call fetch only once"))
+			}
+			e.fetched = true
+		}
 		promise, resolve, reject := e.rt.NewPromise()
 		res, err := e.h.fetch(e.ctx, e.arg(call, 0), e.arg(call, 1), call.Argument(2).Export())
 		if err != nil {

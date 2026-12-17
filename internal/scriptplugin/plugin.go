@@ -17,9 +17,10 @@ type eventType struct {
 }
 
 type nodeType struct {
-	full   string
-	params *schema
-	ports  []string
+	full    string
+	params  *schema
+	ports   []string
+	summary string
 }
 
 type capability struct {
@@ -103,6 +104,10 @@ func (p *scriptPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin
 		}
 		h.proxies = c.Proxies
 	}
+	c.NodeTypes = map[string]core.NodeType{}
+	for _, n := range p.nodes {
+		c.NodeTypes[n.full] = &scriptNode{p: p, n: n, host: h}
+	}
 	if p.module.Has("hook") && !p.module.Has("poll") {
 		c.Hook = &scriptHook{host: h}
 	}
@@ -121,6 +126,12 @@ func (p *scriptPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	}
 	c.ProxyNames = append([]string{}, p.proxies...)
 	c.Definitions = p.definitions()
+	if len(p.nodes) > 0 {
+		c.NodeTypes = map[string]core.NodeType{}
+		for _, n := range p.nodes {
+			c.NodeTypes[n.full] = &scriptNode{p: p, n: n}
+		}
+	}
 	return c
 }
 
@@ -145,6 +156,9 @@ func (p *scriptPlugin) definitions() core.Definitions {
 	}
 	for _, n := range p.proxies {
 		d.Proxies = append(d.Proxies, core.ProxyDef{Name: n, Summary: "A proxy of the " + p.name + " script plugin."})
+	}
+	for _, n := range p.nodes {
+		d.Nodes = append(d.Nodes, n.def(p.name))
 	}
 	if p.module != nil {
 		d.Configs = append(d.Configs, core.ConfigDef{File: "orc.yaml", Path: "plugins." + p.name,
