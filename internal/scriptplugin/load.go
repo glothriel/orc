@@ -87,7 +87,12 @@ func loadModule(path string, allowed []string) (*script.Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("plugins_dir: %w", err)
 	}
-	m, err := script.LoadModule(path, string(src))
+	return loadModuleSource(path, string(src), allowed)
+}
+
+// loadModuleSource loads the source of a file labelled path.
+func loadModuleSource(path, src string, allowed []string) (*script.Module, error) {
+	m, err := script.LoadModule(path, src)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +139,12 @@ func loadPlugin(name, cpPath, workerPath string) (*scriptPlugin, error) {
 		}
 	}
 	if workerPath != "" {
-		if err := p.loadWorker(); err != nil {
+		src, err := os.ReadFile(workerPath)
+		if err != nil {
+			return nil, fmt.Errorf("plugins_dir: %w", err)
+		}
+		p.workerSource = string(src)
+		if err := p.loadWorker(p.workerSource); err != nil {
 			return nil, err
 		}
 	}
@@ -233,9 +243,10 @@ func (p *scriptPlugin) loadCP() error {
 	return nil
 }
 
-func (p *scriptPlugin) loadWorker() error {
+// loadWorker loads the worker file, read from workerPath into src.
+func (p *scriptPlugin) loadWorker(src string) error {
 	path := p.workerPath
-	m, err := loadModule(path, workerExports())
+	m, err := loadModuleSource(path, src, workerExports())
 	if err != nil {
 		return err
 	}
@@ -296,6 +307,7 @@ func (p *scriptPlugin) loadWorker() error {
 			return fmt.Errorf("%s: sandboxProxies.%s must be an object with an env function", path, key)
 		}
 		p.sandboxProxies = append(p.sandboxProxies, full)
+		p.sandboxKeys = append(p.sandboxKeys, sandboxKey{key: key, hasEnv: sp["env"] != nil})
 	}
 	return nil
 }

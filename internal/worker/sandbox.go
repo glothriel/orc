@@ -57,6 +57,9 @@ type GatewayDriver struct {
 	Tunnel core.EgressTunnel
 	// Proxies are the gateways to the CP's proxies.
 	Proxies []Proxy
+	// Dynamic, when set, returns more gateways, read when a sandbox starts
+	// (the proxies of script plugins, which a sync replaces).
+	Dynamic func() []Proxy
 	// Local are the gateways the worker serves itself, by name.
 	Local  map[string]core.LocalGateway
 	Logger *slog.Logger
@@ -83,11 +86,15 @@ func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, open fun
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	proxies := make([]string, len(d.Proxies))
-	envs := make(map[string]func(url, token string) (map[string]string, error), len(d.Proxies))
+	all := d.Proxies
+	if d.Dynamic != nil {
+		all = slices.Concat(all, d.Dynamic())
+	}
+	proxies := make([]string, len(all))
+	envs := make(map[string]func(url, token string) (map[string]string, error), len(all))
 	noToken := map[string]bool{}
 	var ports map[string]int
-	for i, p := range d.Proxies {
+	for i, p := range all {
 		proxies[i] = p.Name
 		envs[p.Name] = p.Env
 		noToken[p.Name] = p.NoToken

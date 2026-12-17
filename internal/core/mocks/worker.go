@@ -186,6 +186,21 @@ func (mr *MockCPClientMockRecorder) Connect(ctx, reg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Connect", reflect.TypeOf((*MockCPClient)(nil).Connect), ctx, reg)
 }
 
+// PluginBundles mocks base method.
+func (m *MockCPClient) PluginBundles(ctx context.Context, have map[string]string) ([]core.PluginBundle, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PluginBundles", ctx, have)
+	ret0, _ := ret[0].([]core.PluginBundle)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PluginBundles indicates an expected call of PluginBundles.
+func (mr *MockCPClientMockRecorder) PluginBundles(ctx, have any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PluginBundles", reflect.TypeOf((*MockCPClient)(nil).PluginBundles), ctx, have)
+}
+
 // Recv mocks base method.
 func (m *MockCPClient) Recv(ctx context.Context) (core.CPMessage, error) {
 	m.ctrl.T.Helper()
@@ -213,6 +228,81 @@ func (m *MockCPClient) Send(ctx context.Context, msg core.WorkerMessage) error {
 func (mr *MockCPClientMockRecorder) Send(ctx, msg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Send", reflect.TypeOf((*MockCPClient)(nil).Send), ctx, msg)
+}
+
+// MockPluginBundleHandler is a mock of PluginBundleHandler interface.
+type MockPluginBundleHandler struct {
+	ctrl     *gomock.Controller
+	recorder *MockPluginBundleHandlerMockRecorder
+	isgomock struct{}
+}
+
+// MockPluginBundleHandlerMockRecorder is the mock recorder for MockPluginBundleHandler.
+type MockPluginBundleHandlerMockRecorder struct {
+	mock *MockPluginBundleHandler
+}
+
+// NewMockPluginBundleHandler creates a new mock instance.
+func NewMockPluginBundleHandler(ctrl *gomock.Controller) *MockPluginBundleHandler {
+	mock := &MockPluginBundleHandler{ctrl: ctrl}
+	mock.recorder = &MockPluginBundleHandlerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockPluginBundleHandler) EXPECT() *MockPluginBundleHandlerMockRecorder {
+	return m.recorder
+}
+
+// PluginBundles mocks base method.
+func (m *MockPluginBundleHandler) PluginBundles(ctx context.Context, have map[string]string) ([]core.PluginBundle, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PluginBundles", ctx, have)
+	ret0, _ := ret[0].([]core.PluginBundle)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PluginBundles indicates an expected call of PluginBundles.
+func (mr *MockPluginBundleHandlerMockRecorder) PluginBundles(ctx, have any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PluginBundles", reflect.TypeOf((*MockPluginBundleHandler)(nil).PluginBundles), ctx, have)
+}
+
+// MockPluginBundleServer is a mock of PluginBundleServer interface.
+type MockPluginBundleServer struct {
+	ctrl     *gomock.Controller
+	recorder *MockPluginBundleServerMockRecorder
+	isgomock struct{}
+}
+
+// MockPluginBundleServerMockRecorder is the mock recorder for MockPluginBundleServer.
+type MockPluginBundleServerMockRecorder struct {
+	mock *MockPluginBundleServer
+}
+
+// NewMockPluginBundleServer creates a new mock instance.
+func NewMockPluginBundleServer(ctrl *gomock.Controller) *MockPluginBundleServer {
+	mock := &MockPluginBundleServer{ctrl: ctrl}
+	mock.recorder = &MockPluginBundleServerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockPluginBundleServer) EXPECT() *MockPluginBundleServerMockRecorder {
+	return m.recorder
+}
+
+// HandlePluginBundles mocks base method.
+func (m *MockPluginBundleServer) HandlePluginBundles(h core.PluginBundleHandler) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "HandlePluginBundles", h)
+}
+
+// HandlePluginBundles indicates an expected call of HandlePluginBundles.
+func (mr *MockPluginBundleServerMockRecorder) HandlePluginBundles(h any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HandlePluginBundles", reflect.TypeOf((*MockPluginBundleServer)(nil).HandlePluginBundles), h)
 }
 
 // MockProgressSink is a mock of ProgressSink interface.

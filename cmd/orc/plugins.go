@@ -27,6 +27,8 @@ import (
 	"orc/internal/scriptplugin"
 	"orc/internal/secret"
 	"orc/internal/sys"
+	"orc/internal/worker"
+	"orc/internal/worker/handlers"
 )
 
 // bundledPlugins is every plugin built into orc: one line each.
@@ -194,14 +196,52 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 	return out, nil
 }
 
+// bundledNodes returns the entries of the plugins: of worker.yaml that
+// name a bundled plugin. The other names are script plugins, which the worker
+// loads from the bundles it gets from the control plane: nothing is decoded
+// for them at start.
+func bundledNodes(reg *plugin.Registry, cfg map[string]any) map[string]any {
+	out := map[string]any{}
+	for name, node := range cfg {
+		if _, ok := reg.Get(name); ok {
+			out[name] = node
+		}
+	}
+	return out
+}
+
+// isBundled reports whether name is a bundled plugin.
+func isBundled(name string) bool {
+	_, ok := newPluginRegistry(nil).Get(name)
+	return ok
+}
+
+// capabilityLookup finds a capability among the bundled plugins' (caps) and
+// the script plugins' (the set).
+func capabilityLookup(caps map[string]core.Capability, scripts *scriptplugin.WorkerSet) handlers.CapabilityLookup {
+	return func(name string) (core.Capability, error) {
+		if c, ok := caps[name]; ok {
+			return c, nil
+		}
+		return scripts.Capability(name)
+	}
+}
+
+// scriptProxies are the gateways of the script plugins' sandbox proxies.
+func scriptProxies(scripts *scriptplugin.WorkerSet) []worker.Proxy {
+	var out []worker.Proxy
+	for _, px := range scripts.SandboxProxies() {
+		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken})
+	}
+	return out
+}
+
 // workerPlugins checks the plugins: of worker.yaml and returns the capabilities
 // an agent node can grant, by name, and the proxy names they read. Only
 // configured plugins contribute. tunnel is nil when only checking.
 func workerPlugins(cfg map[string]any, tunnel core.EgressTunnel) (map[string]core.Capability, []string, error) {
 	reg := newPluginRegistry(nil)
-	if err := checkPluginNames(reg, cfg); err != nil {
-		return nil, nil, err
-	}
+	cfg = bundledNodes(reg, cfg)
 	caps := map[string]core.Capability{}
 	var proxies []string
 	for _, name := range reg.Names() {
@@ -353,9 +393,7 @@ type sandboxPlugins struct {
 // error.
 func workerSandboxPlugins(cfg map[string]any) (sandboxPlugins, error) {
 	reg := newPluginRegistry(nil)
-	if err := checkPluginNames(reg, cfg); err != nil {
-		return sandboxPlugins{}, err
-	}
+	cfg = bundledNodes(reg, cfg)
 	out := sandboxPlugins{byPlugin: map[string][]string{}}
 	var gitHosts []string
 	for _, name := range reg.Names() {

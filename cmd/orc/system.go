@@ -19,6 +19,7 @@ import (
 	"orc/internal/engine"
 	"orc/internal/events"
 	"orc/internal/expr"
+	"orc/internal/scriptplugin"
 	"orc/internal/secret"
 	"orc/internal/store/sqlite"
 	"orc/internal/sys"
@@ -88,6 +89,7 @@ func newSystem(ctx context.Context, cpCfg cpConfig, workerCfg workerConfig, logg
 type cpTransport interface {
 	core.WorkerServer
 	core.EgressServer
+	core.PluginBundleServer
 }
 
 func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, logger *slog.Logger) (*system, error) {
@@ -136,6 +138,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger, HandWritten: sortedKeys(cpCfg.Proxies), CheckEgress: egressChecker(cpCfg), Skills: skills})
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
+	server.HandlePluginBundles(scriptplugin.Bundles(cpCfg.script, logger))
 	maps := pub.Maps(db.Maps())
 	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), title: uiTitle(cpCfg, slog.New(slog.DiscardHandler)), plugins: ints.pluginTypes}
 	types, err := newNodeTypes(nd)
@@ -223,8 +226,13 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 	if err != nil {
 		return err
 	}
-	sandboxes := worker.NewWorkflowRunSandboxes(worker.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
-		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger},
+	scripts := scriptplugin.NewWorkerSet(egress, workerCfg.Plugins, isBundled, logger)
+	gateways := worker.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
+		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger}
+	if workerCfg.Sandbox.Driver == "firecracker" {
+		gateways.Dynamic = func() []worker.Proxy { return scriptProxies(scripts) }
+	}
+	sandboxes := worker.NewWorkflowRunSandboxes(gateways,
 		worker.PoolConfig{Images: workerCfg.Sandbox.imageNames(), WorkerID: workerCfg.ID, MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
 	ws := workspace.New(sandboxes, workerCfg.GitURL, gitProxy, workspace.Identity{Name: workerCfg.GitIdentity.Name, Email: workerCfg.GitIdentity.Email}, dsl.ParseManifest)
 	cpProxies, err := workerCPProxies(workerCfg)
@@ -232,12 +240,12 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 		return err
 	}
 	feedback := &feedbackForwarder{}
-	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, gitProxy, workerCfg, logger)
+	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, scripts, gitProxy, workerCfg, logger)
 	if err != nil {
 		return err
 	}
 	e := worker.New(worker.Config{ID: workerCfg.ID, Version: version, Repos: workerCfg.Repos, Agents: agents, Root: workerCfg.Root, MaxJobs: workerCfg.MaxJobs, Sandboxes: recovered, Proxies: cpProxies, Images: workerCfg.Sandbox.imageNames()},
-		worker.Deps{Client: client, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
+		worker.Deps{Client: client, Plugins: scripts, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.worker = e
 	s.background(e.Run)
 	return nil
@@ -286,7 +294,7 @@ func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeT
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agents.
-func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, gitProxy string, cfg workerConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, scripts *scriptplugin.WorkerSet, gitProxy string, cfg workerConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	agentCfgs := map[string]acp.AgentConfig{}
 	for name, r := range cfg.Agents {
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
@@ -301,7 +309,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 	if err != nil {
 		return nil, nil, err
 	}
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, caps, result.Reminder, base, agentEgress, handlers.SkillSet{Names: cfg.Skills, Loader: skills.Loader{Pool: cfg.skills, Names: cfg.Skills}, Layout: acp.SkillLayoutOf})
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, capabilityLookup(caps, scripts), result.Reminder, base, agentEgress, handlers.SkillSet{Names: cfg.Skills, Loader: skills.Loader{Pool: cfg.skills, Names: cfg.Skills}, Layout: acp.SkillLayoutOf})
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string

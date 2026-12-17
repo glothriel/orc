@@ -469,3 +469,20 @@ func TestGatewayForbiddenNamesEntry(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
 	require.Contains(t, string(body), "sandbox.egress.anthropic")
 }
+
+// TestSandboxDynamicProxies: the gateways a sync replaces are read when a
+// sandbox starts; a running sandbox keeps its own.
+func TestSandboxDynamicProxies(t *testing.T) {
+	ctx := context.Background()
+	dynamic := []worker.Proxy{proxy(t, "loki", `return { LOKI_ADDR: url }`)}
+	drv := &loopSandbox{}
+	sbs := worker.GatewayDriver{Driver: drv, Proxies: []worker.Proxy{proxy(t, "git", gitEnv)}, Dynamic: func() []worker.Proxy { return dynamic }}
+	first, err := sbs.Create(ctx, core.SandboxSpec{ID: "sb1"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"git", "loki"}, drv.spec.Gateways)
+	dynamic = nil
+	_, err = sbs.Create(ctx, core.SandboxSpec{ID: "sb2"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"git"}, drv.spec.Gateways)
+	require.NoError(t, first.Destroy(ctx))
+}

@@ -1,0 +1,214 @@
+package scriptplugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"orc/internal/core"
+)
+
+const lokiWorker = `
+export const configSchema = {
+  type: "object", additionalProperties: false,
+  properties: { max_lines: { type: "integer", default: 2 } },
+};
+export const capabilities = {
+  logs: {
+    params: { type: "object", additionalProperties: false, required: ["service"],
+      properties: { service: { type: "string" } } },
+    proxies: ["loki"],
+    tools: (p, cfg) => [{
+      name: "query_logs",
+      description: "Logs of " + p.service,
+      inputSchema: { type: "object", properties: { minutes: { type: "integer" } } },
+      async call({ minutes = 5 }, { tunnel }) {
+        const r = await tunnel.fetch("loki", "/q?svc=" + p.service + "&m=" + minutes);
+        return r.json().lines.slice(-cfg.max_lines).join("\n") + "|" + r.status + "|" + r.headers["x-seen"];
+      },
+    }, {
+      name: "other",
+      description: "reads another proxy",
+      async call(args, { tunnel }) { return (await tunnel.fetch("github", "/x")).text(); },
+    }],
+  },
+};
+export const sandboxProxies = { loki: { env: (url, token) => ({ LOKI_ADDR: url, LOKI_TOKEN: token }) } };
+`
+
+// fakeClient is a core.CPClient that answers PluginBundles from files.
+type fakeClient struct {
+	core.CPClient
+	files map[string]string
+	err   error
+	calls []map[string]string
+}
+
+func (f *fakeClient) PluginBundles(_ context.Context, have map[string]string) ([]core.PluginBundle, error) {
+	f.calls = append(f.calls, have)
+	if f.err != nil {
+		return nil, f.err
+	}
+	var out []core.PluginBundle
+	for name, h := range have {
+		src, ok := f.files[name]
+		switch {
+		case !ok:
+			out = append(out, core.PluginBundle{Name: name, Error: "no worker file"})
+		case sum(src) != h:
+			out = append(out, core.PluginBundle{Name: name, Source: src, SHA256: sum(src)})
+		}
+	}
+	return out, nil
+}
+
+type fakeTunnel struct {
+	reqs []*http.Request
+	acc  []core.SandboxAccess
+}
+
+func (f *fakeTunnel) RoundTrip(_ context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+	f.reqs = append(f.reqs, req)
+	f.acc = append(f.acc, access)
+	if proxy != "loki" {
+		return nil, errors.New("unreachable")
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{"X-Seen": {"yes"}}, Body: io.NopCloser(strings.NewReader(`{"lines":["a","b","c"]}`))}, nil
+}
+
+func newSet(tunnel core.EgressTunnel, cfg map[string]any) *WorkerSet {
+	return NewWorkerSet(tunnel, cfg, func(n string) bool { return n == "github" }, nil)
+}
+
+func TestWorkerSetSyncAndCapability(t *testing.T) {
+	ctx := context.Background()
+	tun := &fakeTunnel{}
+	set := newSet(tun, map[string]any{"loki": map[string]any{}, "github": map[string]any{}})
+	client := &fakeClient{files: map[string]string{"loki": lokiWorker}}
+	require.NoError(t, set.Sync(ctx, client))
+	require.Equal(t, []map[string]string{{"loki": ""}}, client.calls, "a bundled plugin is not asked for")
+	require.Equal(t, []string{"loki"}, set.Proxies())
+
+	c, err := set.Capability("loki.logs")
+	require.NoError(t, err)
+	require.Equal(t, "loki.logs", c.Name())
+	_, err = c.Tools(json.RawMessage(`{}`))
+	require.ErrorContains(t, err, "service")
+	_, err = c.Tools(json.RawMessage(`{"service":"a","extra":1}`))
+	require.Error(t, err)
+
+	tools, err := c.Tools(json.RawMessage(`{"service":"api"}`))
+	require.NoError(t, err)
+	require.Len(t, tools, 2)
+	require.Equal(t, "query_logs", tools[0].Name)
+	require.Contains(t, string(tools[0].InputSchema), "minutes")
+	require.JSONEq(t, `{"type":"object"}`, string(tools[1].InputSchema))
+	out, err := tools[0].Call(ctx, json.RawMessage(`{"minutes":7}`))
+	require.NoError(t, err)
+	require.Equal(t, "b\nc|200|yes", out, "the default of max_lines is 2")
+	require.Equal(t, "/q?svc=api&m=7", tun.reqs[0].URL.RequestURI())
+	require.Equal(t, map[string]map[string]any{"loki": {}}, tun.acc[0].Egress)
+
+	_, err = tools[1].Call(ctx, nil)
+	require.ErrorContains(t, err, `the proxy "github" is not declared`)
+	require.Len(t, tun.reqs, 1)
+
+	c, err = set.Capability("github.x")
+	require.NoError(t, err)
+	require.Nil(t, c, "a bundled name is not the set's")
+	_, err = set.Capability("loki.ghost")
+	require.ErrorContains(t, err, "no such capability")
+
+	px := set.SandboxProxies()
+	require.Len(t, px, 1)
+	require.Equal(t, "loki", px[0].Name)
+	env, err := px[0].Env("http://127.0.0.1:1", "tok")
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"LOKI_ADDR": "http://127.0.0.1:1", "LOKI_TOKEN": "tok"}, env)
+}
+
+func TestWorkerSetSyncHashesAndSwap(t *testing.T) {
+	ctx := context.Background()
+	set := newSet(nil, map[string]any{"loki": nil})
+	client := &fakeClient{files: map[string]string{"loki": lokiWorker}}
+	require.NoError(t, set.Sync(ctx, client))
+	require.NoError(t, set.Sync(ctx, client))
+	require.Equal(t, sum(lokiWorker), client.calls[1]["loki"], "the second sync sends the hash held")
+	_, err := set.Capability("loki.logs")
+	require.NoError(t, err, "an equal hash keeps the plugin")
+
+	// a changed file replaces the plugin
+	client.files["loki"] = strings.Replace(lokiWorker, `logs: {`, `logs2: {`, 1)
+	require.NoError(t, set.Sync(ctx, client))
+	_, err = set.Capability("loki.logs")
+	require.ErrorContains(t, err, "no such capability")
+	c, err := set.Capability("loki.logs2")
+	require.NoError(t, err)
+	require.NotNil(t, c)
+}
+
+func TestWorkerSetDropsAPlugin(t *testing.T) {
+	ctx := context.Background()
+	cfg := map[string]any{"loki": map[string]any{}, "nofile": nil, "broken": nil, "badcfg": map[string]any{"nope": 1}, "ref": nil, "Bad": nil}
+	client := &fakeClient{files: map[string]string{
+		"loki":   lokiWorker,
+		"broken": `export const capabilities = {`,
+		"badcfg": `export const configSchema = {type: "object", additionalProperties: false, properties: {}};`,
+		"ref":    `export const configSchema = {type: "object", properties: {k: {type: "string", format: "ref"}}};`,
+		"Bad":    lokiWorker,
+	}}
+	set := newSet(nil, cfg)
+	require.NoError(t, set.Sync(ctx, client))
+	_, err := set.Capability("loki.logs")
+	require.NoError(t, err, "the others keep working")
+	for name, want := range map[string]string{"nofile": "no worker file", "broken": "broken.worker.js", "badcfg": "plugins.badcfg", "ref": "holds no secrets", "Bad": "lower-case"} {
+		_, err := set.Capability(name + ".logs")
+		require.ErrorContains(t, err, "is not loaded on this worker", name)
+		require.ErrorContains(t, err, want, name)
+	}
+	require.Equal(t, []string{"loki"}, set.Proxies())
+}
+
+func TestWorkerSetFailedSyncKeepsTheSet(t *testing.T) {
+	ctx := context.Background()
+	set := newSet(nil, map[string]any{"loki": nil})
+	client := &fakeClient{files: map[string]string{"loki": lokiWorker}}
+	require.NoError(t, set.Sync(ctx, client))
+	client.err = errors.New("down")
+	require.ErrorContains(t, set.Sync(ctx, client), "down")
+	c, err := set.Capability("loki.logs")
+	require.NoError(t, err)
+	require.NotNil(t, c)
+}
+
+func TestWorkerSetNothingWanted(t *testing.T) {
+	client := &fakeClient{}
+	set := newSet(nil, map[string]any{"github": nil})
+	require.NoError(t, set.Sync(context.Background(), client))
+	require.Empty(t, client.calls, "no plugin to ask for: no call")
+}
+
+func TestBundles(t *testing.T) {
+	dir := writeDir(t, map[string]string{"loki.js": `export const configSchema = {type: "object"};`, "loki.worker.js": lokiWorker, "cponly.js": ``})
+	ps, err := Load(dir)
+	require.NoError(t, err)
+	h := Bundles(ps, nil)
+	ctx := context.Background()
+	got, err := h.PluginBundles(ctx, map[string]string{"loki": "", "cponly": "", "ghost": ""})
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	require.Equal(t, core.PluginBundle{Name: "cponly", Error: "plugins_dir has no cponly.worker.js"}, got[0])
+	require.Equal(t, "ghost", got[1].Name)
+	require.NotEmpty(t, got[1].Error)
+	require.Equal(t, core.PluginBundle{Name: "loki", Source: lokiWorker, SHA256: sum(lokiWorker)}, got[2])
+
+	got, err = h.PluginBundles(ctx, map[string]string{"loki": sum(lokiWorker)})
+	require.NoError(t, err)
+	require.Empty(t, got, "an equal hash gets no bundle")
+}

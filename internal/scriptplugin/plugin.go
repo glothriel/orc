@@ -46,10 +46,18 @@ type scriptPlugin struct {
 	nodes     []nodeType
 
 	// the worker file
+	workerSource   string
 	workerModule   *script.Module
 	workerConfig   *schema
 	capabilities   []capability
 	sandboxProxies []string
+	// sandboxKeys is parallel to sandboxProxies: the export key of each.
+	sandboxKeys []sandboxKey
+}
+
+type sandboxKey struct {
+	key    string
+	hasEnv bool
 }
 
 var _ plugin.Plugin = (*scriptPlugin)(nil)
