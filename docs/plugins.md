@@ -65,6 +65,67 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 
 The control plane never sends its own file. A worker that has `plugins.<name>` for a name that is not bundled asks the control plane for `<name>.worker.js` through `WorkerService.PluginBundles` before it connects, sending the hash it holds; the control plane answers only what differs. The worker loads the bundle, checks its config against the schema, and registers the capability and the proxies it needs. A bundle that does not load or a config that fails the schema drops that plugin on that worker with a log line; the others keep working. A worker syncs at each connect, so a changed worker file reaches a worker when it reconnects.
 
+## Extensions
+
+An extension adds a node, a polling trigger or a webhook interpreter to the bundled `github` or `jira` plugin without a Go change. It is one JavaScript module written inline in `orc.yaml`, under `plugins.<name>.scripts`, by key (lower-case letters, digits, `_` and `-`):
+
+```yaml
+plugins:
+  github:
+    token: "env:GITHUB_TOKEN"
+    webhook_secret: "env:GITHUB_WEBHOOK_SECRET"
+    scripts:
+      user-issues: |
+        export const nodes = {
+          list: {
+            params: { type: "object", properties: { user: { type: "string" } }, required: ["user"] },
+            ports: ["found", "empty"],
+            run: async (cfg, params, { fetch }) => {
+              const r = await fetch("github", "/search/issues?q=is:open+assignee:" + params.user);
+              const items = r.json().items;
+              return { port: items.length ? "found" : "empty", output: { items } };
+            },
+          },
+        };
+```
+
+`scripts` is a reserved key of `plugins.<name>`: the control plane takes it off before the plugin decodes the rest. A plugin without a script client (today only `github` and `jira` have one) rejects it with an error naming the plugin; so does a script plugin whose `configSchema` declares `scripts`.
+
+### Exports
+
+A module has the exports of a [script plugin](#exports) file, with the same checks: `nodes`, `eventTypes`, `poll`, `diff`, `fetch` and `hook`. `proxies`, `configSchema` and any other export are load errors.
+
+- The key names only the module. Node types are `<name>.<bare>` (`github.list`), event types `<name>.<bare>` and subjects `<name>:*`. A node or event type that another extension or the plugin already has is an error naming both.
+- An extension with `poll` gets its own source `<name>.<key>` with its own snapshots and poll state. One with only `hook` is served at `/hooks/<name>.<key>`. The plugin's own source and hook are untouched.
+- `cfg` is an empty read-only object and there is no `secret()`: an extension reads no config and no secret.
+
+### Script client
+
+`fetch(client, path, opts)` reaches only the plugin's script client: `github` (the GitHub REST API at `api_url`, with the plugin's token) or `jira` (the Jira REST API, with its credentials). Unlike the plugin's proxies, which are narrow allow-lists for sandboxes, the script client accepts any method and path; the control plane adds the credentials, so a script never sees a token, and the token's scopes are the limit. The host is pinned, and a path that is not absolute or has a `..` segment, percent-encoded or not, is refused. The limits are those of script plugins, including one `fetch` per node run. The script client is never granted to a job.
+
+### Hook authentication
+
+A plugin with a script client names the ref of its own webhook secret: `webhook_secret` for github, `webhook_token` for jira. A hook of an extension gets `webhookSecret()`, which resolves it, and `hmacSha256(key, body)`. Without that ref set, the control plane answers every delivery to an extension hook with 401 before the script runs. With it, the script must verify the delivery itself:
+
+```yaml
+      issues-hook: |
+        export function hook(cfg, { headers, body, webhookSecret, hmacSha256 }) {
+          const want = "sha256=" + hmacSha256(webhookSecret(), body);
+          if (headers["x-hub-signature-256"] !== want) return { status: 401 };
+          return { events: [] };
+        }
+```
+
+For Jira, compare the token the delivery carries (the path or a header) with `webhookSecret()`.
+
+### Cursor and restart
+
+The cursor, the second argument of `poll.run`, is kept in memory by the control plane and is null again after a restart, so `poll.run` must be idempotent. What persists are the poller's state and the snapshots by source `<name>.<key>`: `diff(prev, cur)` against them is the dedupe. A changed script that keeps its key diffs against the old snapshots; a removed extension leaves unused rows that nothing reads. A poll that errors or times out is logged and retried at the next interval, with the cursor unchanged.
+
+### Load errors and validation
+
+A load error (syntax, exports, schema, clash) fails the start of the control plane and `orc validate --config`, naming `plugins.<name>.scripts.<key>`. `orc validate --config` also knows the node and event types of the configured extensions, so a workflow may use an extension node or trigger on its event type; without `--config` they are unknown. A node run that errors fails that node run. The scripts are read once at start: a change needs a restart.
+
 ## The contract
 
 A plugin implements `plugin.Plugin` (`internal/plugin`):
