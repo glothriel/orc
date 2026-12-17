@@ -77,6 +77,14 @@ func Check(name string, c Contribution) (Contribution, error) {
 	if c.SecretStore != nil && name == secret.EnvStore {
 		return c, fmt.Errorf("plugin %q: the store %q is built in", name, secret.EnvStore)
 	}
+	for n := range c.ScriptClients {
+		if err := checkClientName(name, n); err != nil {
+			return c, err
+		}
+	}
+	if c.HookSecret != "" && len(c.ScriptClients) == 0 {
+		return c, fmt.Errorf("plugin %q: a hook secret needs a script client", name)
+	}
 	for t := range c.NodeTypes {
 		if !strings.HasPrefix(t, name+".") {
 			return c, fmt.Errorf("plugin %q: node type %q must start with %q", name, t, name+".")
@@ -129,6 +137,28 @@ func Check(name string, c Contribution) (Contribution, error) {
 	if c.Hook != nil {
 		c.Hook = &namedHook{name: name, inner: c.Hook, declared: declared}
 	}
+	if len(c.Extensions) > 0 {
+		exts := make([]Extension, len(c.Extensions))
+		seen := map[string]bool{}
+		for i, e := range c.Extensions {
+			if e.Key == "" || seen[e.Key] {
+				return c, fmt.Errorf("plugin %q: extension key %q is empty or used twice", name, e.Key)
+			}
+			seen[e.Key] = true
+			if (e.Source == nil) != (e.Differ == nil) {
+				return c, fmt.Errorf("plugin %q: extension %q: source and differ are contributed together", name, e.Key)
+			}
+			if e.Source != nil {
+				e.Source = &namedSource{name: name + "." + e.Key, inner: e.Source}
+				e.Differ = &namedDiffer{name: name, inner: e.Differ, declared: declared}
+			}
+			if e.Hook != nil {
+				e.Hook = &namedHook{name: name, inner: e.Hook, declared: declared}
+			}
+			exts[i] = e
+		}
+		c.Extensions = exts
+	}
 	if c.Listen != nil {
 		c.Listen = namedListen(name, c.Listen)
 	}
@@ -154,6 +184,15 @@ func namedListen(name string, listen func(context.Context, func(core.EntityRef))
 func checkProxyName(plugin, proxy string) error {
 	if proxy != plugin && !strings.HasPrefix(proxy, plugin+"-") {
 		return fmt.Errorf("plugin %q: proxy %q must equal %q or start with %q", plugin, proxy, plugin, plugin+"-")
+	}
+	return nil
+}
+
+// checkClientName reports a script client name that is neither the plugin's
+// name nor starts with "<name>-".
+func checkClientName(plugin, client string) error {
+	if client != plugin && !strings.HasPrefix(client, plugin+"-") {
+		return fmt.Errorf("plugin %q: script client %q must equal %q or start with %q", plugin, client, plugin, plugin+"-")
 	}
 	return nil
 }
@@ -186,8 +225,11 @@ func CheckProxyClashes(byPlugin map[string][]string, handWritten []string) error
 }
 
 // Build builds the named plugin and checks its contribution (see Check);
-// the plugin is built with deps and cfg.
-func (r *Registry) Build(name string, deps PluginDeps, cfg Decoder) (Contribution, error) {
+// the plugin is built with deps and cfg. With ext (nil for none) the
+// extensions of the plugin are built over its script clients, their node
+// and event types are merged into the contribution and Check runs once on
+// the whole. ext on a plugin without script clients is an error.
+func (r *Registry) Build(name string, deps PluginDeps, cfg Decoder, ext ExtensionBuilder) (Contribution, error) {
 	p, ok := r.Get(name)
 	if !ok {
 		return Contribution{}, fmt.Errorf("plugin %q: %w", name, core.ErrNotFound)
@@ -196,7 +238,67 @@ func (r *Registry) Build(name string, deps PluginDeps, cfg Decoder) (Contributio
 	if err != nil {
 		return Contribution{}, err
 	}
+	if ext != nil {
+		if len(c.ScriptClients) == 0 {
+			return Contribution{}, fmt.Errorf("plugin %q: has no script client, so it takes no scripts", name)
+		}
+		exts, err := ext(name, deps, c)
+		if err != nil {
+			return Contribution{}, err
+		}
+		if c, err = mergeExtensions(name, c, exts); err != nil {
+			return Contribution{}, err
+		}
+	}
 	return Check(name, c)
+}
+
+// mergeExtensions sets the extensions of c and merges their node and event
+// types into it; a type that two owners declare is an error naming both.
+func mergeExtensions(name string, c Contribution, exts []Extension) (Contribution, error) {
+	nodeOwner := map[string]string{}
+	for t := range c.NodeTypes {
+		nodeOwner[t] = "the plugin"
+	}
+	eventOwner := map[string]string{}
+	for _, t := range c.EventTypes {
+		eventOwner[t] = "the plugin"
+	}
+	nodeTypes := make(map[string]core.NodeType, len(c.NodeTypes))
+	for t, nt := range c.NodeTypes {
+		nodeTypes[t] = nt
+	}
+	eventTypes := append([]string(nil), c.EventTypes...)
+	for _, e := range exts {
+		who := fmt.Sprintf("extension %q", e.Key)
+		for _, t := range sortedNodeTypes(e.NodeTypes) {
+			if prev, ok := nodeOwner[t]; ok {
+				return c, fmt.Errorf("plugin %q: node type %q of %s clashes with %s", name, t, who, prev)
+			}
+			nodeOwner[t] = who
+			nodeTypes[t] = e.NodeTypes[t]
+		}
+		for _, t := range e.EventTypes {
+			if prev, ok := eventOwner[t]; ok {
+				return c, fmt.Errorf("plugin %q: event type %q of %s clashes with %s", name, t, who, prev)
+			}
+			eventOwner[t] = who
+			eventTypes = append(eventTypes, t)
+		}
+	}
+	c.Extensions = exts
+	c.NodeTypes = nodeTypes
+	c.EventTypes = eventTypes
+	return c, nil
+}
+
+func sortedNodeTypes(m map[string]core.NodeType) []string {
+	out := make([]string, 0, len(m))
+	for t := range m {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // namedSource errors on an EntityRef of another source.

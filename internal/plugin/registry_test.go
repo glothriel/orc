@@ -337,3 +337,123 @@ func TestCheckWrapsHook(t *testing.T) {
 		})
 	}
 }
+
+type oneEventHook struct{ ev core.Event }
+
+func (h oneEventHook) ServeHook(http.ResponseWriter, *http.Request, string) core.HookResult {
+	return core.HookResult{Events: []core.Event{h.ev}}
+}
+
+func clientPlugin(c Contribution) fakePlugin {
+	c.ScriptClients = map[string]cp.Proxy{"acme": nil}
+	c.HookSecret = "env:ACME_HOOK"
+	return fakePlugin{name: "acme", c: c}
+}
+
+func buildWith(t *testing.T, p fakePlugin, exts ...Extension) (Contribution, error) {
+	t.Helper()
+	r := NewRegistry()
+	if err := r.Add(p); err != nil {
+		t.Fatal(err)
+	}
+	return r.Build("acme", PluginDeps{}, nil, func(string, PluginDeps, Contribution) ([]Extension, error) { return exts, nil })
+}
+
+func TestBuildMergesExtensions(t *testing.T) {
+	p := clientPlugin(Contribution{
+		NodeTypes:  map[string]core.NodeType{"acme.base": nodeStub{}},
+		EventTypes: []string{"acme.base"},
+	})
+	c, err := buildWith(t, p,
+		Extension{Key: "one", Source: fakeSource{ref: core.EntityRef{Source: "acme.one"}}, Differ: fakeDiffer{subject: "acme:1"},
+			PollInterval: 5, NodeTypes: map[string]core.NodeType{"acme.list": nodeStub{}}, EventTypes: []string{"acme.changed"}},
+		Extension{Key: "two", Hook: oneEventHook{ev: core.Event{Type: "acme.changed", Subject: "acme:2"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.NodeTypes["acme.list"]; !ok || len(c.NodeTypes) != 2 {
+		t.Errorf("node types: %v", c.NodeTypes)
+	}
+	if len(c.EventTypes) != 2 || len(c.Extensions) != 2 {
+		t.Errorf("event types %v, extensions %d", c.EventTypes, len(c.Extensions))
+	}
+	if _, err := c.Extensions[0].Source.Fetch(context.Background(), core.EntityRef{}); err != nil {
+		t.Errorf("extension source of its own name refused: %v", err)
+	}
+	if _, err := c.Extensions[0].Differ.Diff(nil, core.EntitySnapshot{}); err != nil {
+		t.Errorf("differ: %v", err)
+	}
+	if res := c.Extensions[1].Hook.ServeHook(nil, nil, ""); res.Status != 0 {
+		t.Errorf("hook: %v", res)
+	}
+}
+
+func TestExtensionWrappersEnforceNames(t *testing.T) {
+	p := clientPlugin(Contribution{})
+	c, err := buildWith(t, p,
+		Extension{Key: "one", Source: fakeSource{ref: core.EntityRef{Source: "acme"}}, Differ: fakeDiffer{subject: "other:1"}, EventTypes: []string{"acme.changed"}},
+		Extension{Key: "two", Hook: oneEventHook{ev: core.Event{Type: "acme.changed", Subject: "other:1"}}, EventTypes: []string{"acme.two"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the source name of the extension is acme.one, not acme
+	if _, err := c.Extensions[0].Source.Fetch(context.Background(), core.EntityRef{}); err == nil {
+		t.Error("source of the plugin's name accepted")
+	}
+	if _, err := c.Extensions[0].Differ.Diff(nil, core.EntitySnapshot{}); err == nil {
+		t.Error("foreign subject accepted")
+	}
+	if res := c.Extensions[1].Hook.ServeHook(nil, nil, ""); res.Status != http.StatusInternalServerError {
+		t.Errorf("hook: %v", res)
+	}
+}
+
+func TestBuildExtensionClashes(t *testing.T) {
+	base := Contribution{NodeTypes: map[string]core.NodeType{"acme.base": nodeStub{}}, EventTypes: []string{"acme.base"}}
+	nt := func(n string) map[string]core.NodeType { return map[string]core.NodeType{n: nodeStub{}} }
+	cases := map[string][]Extension{
+		"node with plugin":      {{Key: "a", NodeTypes: nt("acme.base")}},
+		"node between two":      {{Key: "a", NodeTypes: nt("acme.x")}, {Key: "b", NodeTypes: nt("acme.x")}},
+		"event with plugin":     {{Key: "a", EventTypes: []string{"acme.base"}}},
+		"event between two":     {{Key: "a", EventTypes: []string{"acme.x"}}, {Key: "b", EventTypes: []string{"acme.x"}}},
+		"foreign node type":     {{Key: "a", NodeTypes: nt("other.x")}},
+		"same key twice":        {{Key: "a"}, {Key: "a"}},
+		"source without differ": {{Key: "a", Source: fakeSource{}}},
+	}
+	for name, exts := range cases {
+		if _, err := buildWith(t, clientPlugin(base), exts...); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	_, err := buildWith(t, clientPlugin(base), Extension{Key: "a", NodeTypes: nt("acme.x")}, Extension{Key: "b", NodeTypes: nt("acme.x")})
+	if err == nil || !strings.Contains(err.Error(), `"a"`) || !strings.Contains(err.Error(), `"b"`) {
+		t.Errorf("clash must name both: %v", err)
+	}
+}
+
+func TestBuildExtensionsNeedScriptClient(t *testing.T) {
+	r := NewRegistry()
+	_ = r.Add(fakePlugin{name: "acme"})
+	_, err := r.Build("acme", PluginDeps{}, nil, func(string, PluginDeps, Contribution) ([]Extension, error) { return nil, nil })
+	if err == nil || !strings.Contains(err.Error(), `"acme"`) {
+		t.Errorf("err: %v", err)
+	}
+	if _, err := r.Build("acme", PluginDeps{}, nil, nil); err != nil {
+		t.Errorf("without scripts: %v", err)
+	}
+}
+
+func TestCheckScriptClients(t *testing.T) {
+	for name, c := range map[string]Contribution{
+		"client name":                 {ScriptClients: map[string]cp.Proxy{"other": nil}},
+		"client prefix without dash":  {ScriptClients: map[string]cp.Proxy{"acmex": nil}},
+		"hook secret without clients": {HookSecret: "env:X"},
+	} {
+		if _, err := Check("acme", c); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := Check("acme", Contribution{ScriptClients: map[string]cp.Proxy{"acme": nil, "acme-x": nil}, HookSecret: "env:X"}); err != nil {
+		t.Errorf("valid: %v", err)
+	}
+}

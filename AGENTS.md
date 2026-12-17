@@ -179,8 +179,16 @@ GitHub workflow run.
 - **script plugin**: a plugin written as JavaScript files in `plugins_dir`
   (`<name>.js` for the control plane, `<name>.worker.js` for workers), loaded
   by `internal/scriptplugin` into a `plugin.Plugin` that carries its name like
-  a bundled plugin. Not a bundled plugin (Go, built into the binary), not a
-  **skill** and not a script of a proxy's `prepare`.
+  a bundled plugin. Not a bundled plugin (Go, built into the binary), not an
+  **extension**, not a **skill** and not a script of a proxy's `prepare`.
+- **extension**: one JavaScript module in `plugins.<name>.scripts` of orc.yaml
+  that adds nodes, event types, a poll or a hook to a bundled plugin that has a
+  script client (`plugin.Extension`). Not a script plugin (its own plugin
+  with its own name), not a **skill** and not a script of a proxy's `prepare`.
+- **script client**: what a bundled plugin contributes
+  (`Contribution.ScriptClients`) so that the `fetch` of its extensions reaches
+  the vendor's API with the plugin's credentials. Not a **proxy** (it has no
+  sandbox side and is never granted to a job) and not a client of the user.
 - **skill**: a directory with a `SKILL.md` and text files beside it, which an
   agent loads on demand (`core.Skill`), picked by name with `skills`. Not a
   role, not a node type and not a tool of the tool server.
