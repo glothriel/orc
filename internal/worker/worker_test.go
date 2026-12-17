@@ -308,7 +308,9 @@ func testFeedback(t *testing.T, tr transport) {
 	defer func() { cancel(); <-done }()
 	require.Equal(t, "e1", <-e.cp.connected)
 
+	replied := make(chan struct{}, 2)
 	reply := func(msg, errText string) {
+		defer func() { replied <- struct{}{} }()
 		m := e.cp.next(t)
 		require.NotNil(t, m.Feedback)
 		require.Equal(t, "chat/c/1", m.Feedback.JobID)
@@ -322,9 +324,11 @@ func testFeedback(t *testing.T, tr transport) {
 	msg, err := ed.SendFeedback(e.ctx, "chat/c/1", "add X")
 	require.NoError(t, err)
 	require.Equal(t, "sent", msg)
+	<-replied
 	go reply("", "no wait accepts feedback")
 	_, err = ed.SendFeedback(e.ctx, "chat/c/1", "add X")
 	require.ErrorContains(t, err, "no wait accepts feedback")
+	<-replied
 	cctx, ccancel := context.WithCancel(e.ctx)
 	ccancel()
 	_, err = ed.SendFeedback(cctx, "chat/c/1", "add X")
