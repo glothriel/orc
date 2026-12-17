@@ -35,6 +35,8 @@ A file is a plain script with top-level `export const`, `export function` and `e
 
 A script plugin must be stateless. A file is compiled once and runs on a pool of runtimes: every call takes an idle runtime or creates a new one, so calls never wait for each other (a slow `fetch` does not hold up a webhook), and the number of concurrent calls is not capped. The top-level code runs once per runtime, so a top-level `let` or `globalThis` value is not shared between calls and may reset at any time. Keep state in the config, the cursor of `poll` or the events.
 
+The inputs of a function are read-only: `cfg`, `params`, `cursor`, `ref`, `prev`, `cur` and the `args` of a worker tool. Each call gets its own deeply frozen copy, so a write, a `delete` or a `push` on an input or anything nested in it throws a `TypeError`, and no call sees what another one tried to change. Reading works as for any object (spread, `JSON.stringify`, `Object.keys`, returning an input as a result); to change a value, copy it first (`{...cfg}`). The objects of the second argument (`{fetch}`, and `req` of `prepare`) are not frozen: `prepare` changes `req`.
+
 A request path with a `..` segment, percent-encoded or not, is refused with 403 before any proxy's `prepare` runs, for every proxy and for the `fetch` of a plugin.
 
 | File | Export | Meaning |

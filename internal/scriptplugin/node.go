@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"orc/internal/core"
+	"orc/internal/script"
 )
 
 // scriptNode is the core.NodeType over a nodes.<name> export: its params and
@@ -161,7 +162,7 @@ func (s *scriptNode) Execute(ctx context.Context, x core.ExecContext, spec core.
 func (s *scriptNode) run(ctx context.Context, params map[string]any) (any, error) {
 	v, _, err := s.host.invoke(ctx, "nodes", []string{s.bare(), "run"}, func(e *env) []any {
 		e.once = true
-		return []any{params, map[string]any{"fetch": e.fetchFn()}}
+		return []any{script.ReadOnly(params), map[string]any{"fetch": e.fetchFn()}}
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s.n.full, err)
