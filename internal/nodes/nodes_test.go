@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -136,6 +137,14 @@ func TestValidate(t *testing.T) {
 		{"async inner unknown type", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "nope"}}), []string{`node "n": node: unknown type "nope"`}},
 		{"async inner image", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "script", "code": "x", "sandbox": map[string]any{"image": "big"}}}), []string{`node "n": node: sandbox.image is not accepted, the child runs in the sandbox of the parent`, `node "n": type script does not accept sandbox`}},
 		{"async inner unknown key", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "script", "code": "x", "bogus": 1.0}}), []string{`node "n": unknown attribute "bogus" for type script`}},
+		{"async concurrency ok queue", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{"max": 2.0}}), nil},
+		{"async concurrency ok cancel", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{"max": 1.0, "on_limit": "cancel"}}), nil},
+		{"async concurrency ok int", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{"max": 3}}), nil},
+		{"async concurrency unknown key", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{"max": 1.0, "bogus": 1.0}}), []string{`node "n": concurrency: unknown key "bogus"`}},
+		{"async concurrency missing max", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{}}), []string{`node "n": concurrency: max is required`}},
+		{"async concurrency max zero", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{"max": 0.0}}), []string{`node "n": concurrency: max must be at least 1`}},
+		{"async concurrency bad on_limit", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{"max": 1.0, "on_limit": "drop"}}), []string{`node "n": concurrency: on_limit must be queue or cancel`}},
+		{"async concurrency cancel max 2", asyncType(), spec("async", map[string]any{"run": "task", "concurrency": map[string]any{"max": 2.0, "on_limit": "cancel"}}), []string{`node "n": concurrency: on_limit cancel needs max 1`}},
 		{"async unknown key", asyncType(), spec("async", map[string]any{"run": "task", "bogus": 1.0}), []string{`node "n": unknown attribute "bogus" for type async`}},
 		{"map ok", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "task", "concurrency": map[string]any{"total": 2.0, "per_group": 1.0}}), nil},
 		{"map bad", nodes.NewMap(maps, defs), spec("map", map[string]any{"items": "{{x}}", "key": "{{item}}", "run": "nope", "concurrency": map[string]any{"total": 0.5, "max": 1.0}}), []string{
@@ -801,6 +810,55 @@ func TestAsyncExecuteTwiceStartsOneChild(t *testing.T) {
 				require.Equal(t, started[0].WorkflowHash, w.Hash)
 			}
 		})
+	}
+}
+
+func TestAsyncConcurrencyInRunInput(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		attrs map[string]any
+	}{
+		{"node", map[string]any{"node": map[string]any{"type": "script", "code": "x"}}},
+		{"run", map[string]any{"run": "task"}},
+	} {
+		for _, withConc := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/%v", tt.name, withConc), func(t *testing.T) {
+				ctrl := gomock.NewController(t)
+				d := mocks.NewMockDurable(ctrl)
+				passThrough(d)
+				var got core.RunInput
+				d.EXPECT().StartChild(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, in core.RunInput) error {
+					got = in
+					return nil
+				})
+				ev := mocks.NewMockEvaluator(ctrl)
+				ev.EXPECT().Render(gomock.Any(), gomock.Any(), gomock.Any()).Return(map[string]any{}, nil).AnyTimes()
+				defs := storemem.NewWorkflows()
+				require.NoError(t, defs.Put(context.Background(), core.Workflow{Name: "task", Hash: "task-h"}))
+				reg := core.NewRegistry[core.NodeType]()
+				require.NoError(t, reg.Register("script", nodes.NewScript()))
+				x := core.ExecContext{
+					WorkflowRun: core.RunInput{WorkflowRunID: "p"}, Workflow: core.Workflow{Name: "wf", Hash: "wf-h"},
+					Node: "bg", Number: 1, Prefix: "bg#1", Durable: d, Eval: ev,
+				}
+				attrs := map[string]any{}
+				for k, v := range tt.attrs {
+					attrs[k] = v
+				}
+				if withConc {
+					attrs["concurrency"] = map[string]any{"max": 2.0}
+				}
+				sp := spec("async", attrs)
+				sp.ID = "bg"
+				_, err := nodes.NewAsync(defs, reg).Execute(context.Background(), x, sp)
+				require.NoError(t, err)
+				if withConc {
+					require.Equal(t, &core.Concurrency{Max: 2, OnLimit: core.ConcurrencyQueue, Partition: "p/bg"}, got.Concurrency)
+				} else {
+					require.Nil(t, got.Concurrency)
+				}
+			})
+		}
 	}
 }
 

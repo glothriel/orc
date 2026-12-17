@@ -41,6 +41,7 @@ func asyncDef() core.NodeDef {
 			{Name: "node", Kind: core.KindMap, Meaning: "the inner node: `type` plus the keys of that type; it runs read-only in a snapshot of the parent's branch; exactly one of `node` and `run`"},
 			{Name: "run", Kind: core.KindString, Meaning: "name of the workflow the child runs; it must exist; exactly one of `node` and `run`"},
 			{Name: "with", Kind: core.KindMap, Templated: true, Default: "{}", Meaning: "the child's `input`; only with `run`"},
+			{Name: "concurrency", Kind: core.KindMap, Meaning: "limits the children of this node within one workflow run: `max` (integer >= 1, required) and `on_limit` (`queue`, the default, or `cancel`, which needs `max: 1`); without it children are not limited"},
 		},
 		Ports: []core.Port{
 			{Name: PortStarted, When: "the child workflow run started"},
@@ -91,10 +92,70 @@ func innerSpec(spec core.NodeSpec, inner map[string]any) (core.NodeSpec, []core.
 	return out, probs
 }
 
+// concurrencyOf parses and checks the `concurrency` key; nil without it.
+// The partition is set when runID is not empty.
+func concurrencyOf(spec core.NodeSpec, runID string) (*core.Concurrency, []string) {
+	raw, ok := spec.Attrs["concurrency"].(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	var msgs []string
+	c := &core.Concurrency{OnLimit: core.ConcurrencyQueue}
+	for _, k := range sortedKeys(raw) {
+		switch k {
+		case "max", "on_limit":
+		default:
+			msgs = append(msgs, fmt.Sprintf("concurrency: unknown key %q", k))
+		}
+	}
+	switch v := raw["max"].(type) {
+	case nil:
+		msgs = append(msgs, "concurrency: max is required")
+	case int:
+		c.Max = v
+	case int64:
+		c.Max = int(v)
+	case uint64:
+		c.Max = int(v)
+	case float64:
+		if v != float64(int(v)) {
+			msgs = append(msgs, "concurrency: max must be an integer")
+		}
+		c.Max = int(v)
+	default:
+		msgs = append(msgs, "concurrency: max must be an integer")
+	}
+	if raw["max"] != nil {
+		if c.Max < 1 {
+			msgs = append(msgs, "concurrency: max must be at least 1")
+		}
+	}
+	if v, ok := raw["on_limit"]; ok {
+		s, _ := v.(string)
+		if s != core.ConcurrencyQueue && s != core.ConcurrencyCancel {
+			msgs = append(msgs, fmt.Sprintf("concurrency: on_limit must be %s or %s", core.ConcurrencyQueue, core.ConcurrencyCancel))
+		} else {
+			c.OnLimit = s
+		}
+	}
+	if c.OnLimit == core.ConcurrencyCancel && c.Max != 1 && c.Max >= 1 {
+		msgs = append(msgs, "concurrency: on_limit cancel needs max 1")
+	}
+	if len(msgs) > 0 {
+		return nil, msgs
+	}
+	c.Partition = runID + "/" + spec.ID
+	return c, nil
+}
+
 // Validate checks the keys, the inner node and the workflow name.
 func (a *Async) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, asyncDef().Keys)
 	probs = append(probs, noSandbox(spec)...)
+	_, msgs := concurrencyOf(spec, "")
+	for _, m := range msgs {
+		probs = append(probs, problem(spec, "concurrency", "%s", m))
+	}
 	inner, hasNode := spec.Attrs["node"].(map[string]any)
 	run, hasRun := spec.Attrs["run"].(string)
 	_, withNode := spec.Attrs["node"]
@@ -152,6 +213,14 @@ func (a *Async) childID(x core.ExecContext, spec core.NodeSpec) string {
 	return fmt.Sprintf("%s/%s/%d", x.WorkflowRun.WorkflowRunID, spec.ID, x.Number)
 }
 
+func (a *Async) concurrency(x core.ExecContext, spec core.NodeSpec) (*core.Concurrency, error) {
+	c, msgs := concurrencyOf(spec, x.WorkflowRun.WorkflowRunID)
+	if len(msgs) > 0 {
+		return nil, fmt.Errorf("node %s: %s", spec.ID, msgs[0])
+	}
+	return c, nil
+}
+
 func (a *Async) start(ctx context.Context, x core.ExecContext, in core.RunInput) (core.Outcome, error) {
 	if err := x.Durable.StartChild(ctx, in); err != nil {
 		return core.Outcome{}, fmt.Errorf("start child %s: %w", in.WorkflowRunID, err)
@@ -188,10 +257,15 @@ func (a *Async) executeRun(ctx context.Context, x core.ExecContext, spec core.No
 	if res.Err != "" {
 		return core.Outcome{Port: PortFailed, Failed: true, Output: map[string]any{"error": res.Err}}, nil
 	}
+	conc, err := a.concurrency(x, spec)
+	if err != nil {
+		return core.Outcome{}, err
+	}
 	return a.start(ctx, x, core.RunInput{
 		WorkflowRunID: a.childID(x, spec), WorkflowHash: res.Hash, Input: res.With,
 		ParentID: x.WorkflowRun.WorkflowRunID, ParentNode: spec.ID, Subject: x.WorkflowRun.Subject,
 		SandboxRunID: x.WorkflowRun.SandboxOwner(), Async: true, ParentNodeRun: x.Number,
+		Concurrency: conc,
 	})
 }
 
@@ -203,11 +277,15 @@ func (a *Async) executeNode(ctx context.Context, x core.ExecContext, spec core.N
 	}, &hash); err != nil {
 		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 	}
+	conc, err := a.concurrency(x, spec)
+	if err != nil {
+		return core.Outcome{}, err
+	}
 	in := core.RunInput{
 		WorkflowRunID: a.childID(x, spec), WorkflowHash: hash, Input: x.WorkflowRun.Input,
 		ParentID: x.WorkflowRun.WorkflowRunID, ParentNode: spec.ID, Subject: x.WorkflowRun.Subject,
 		SandboxRunID: x.WorkflowRun.SandboxOwner(), Async: true, ParentNodeRun: x.Number,
-		Inline: true, ResultNode: spec.ID, Scope: scopeOf(x.Env),
+		Inline: true, ResultNode: spec.ID, Scope: scopeOf(x.Env), Concurrency: conc,
 	}
 	return a.start(ctx, x, in)
 }
