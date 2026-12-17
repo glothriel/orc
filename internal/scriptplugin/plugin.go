@@ -2,6 +2,7 @@ package scriptplugin
 
 import (
 	"fmt"
+	"time"
 
 	"orc/internal/core"
 	"orc/internal/cp"
@@ -44,6 +45,8 @@ type scriptPlugin struct {
 	// proxyKeys maps the full name of a proxy to its key in the export.
 	proxyKeys map[string]string
 	nodes     []nodeType
+	// pollInterval is poll.interval when it is a string; 0 for a function.
+	pollInterval time.Duration
 
 	// the worker file
 	workerSource   string
@@ -116,7 +119,14 @@ func (p *scriptPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin
 	for _, n := range p.nodes {
 		c.NodeTypes[n.full] = &scriptNode{p: p, n: n, host: h}
 	}
-	if p.module.Has("hook") && !p.module.Has("poll") {
+	switch {
+	case p.module.Has("poll"):
+		src := &scriptSource{host: h}
+		if c.PollInterval, err = h.pollInterval(); err != nil {
+			return plugin.Contribution{}, err
+		}
+		c.Source, c.Differ = src, &scriptDiffer{host: h}
+	case p.module.Has("hook"):
 		c.Hook = &scriptHook{host: h}
 	}
 	return c, nil

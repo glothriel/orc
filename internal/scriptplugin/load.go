@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	"orc/internal/plugin"
 	"orc/internal/script"
@@ -169,6 +170,9 @@ func (p *scriptPlugin) loadCP() error {
 			return fmt.Errorf("%s: export %q must be a function", path, fn)
 		}
 	}
+	if err := p.loadPoll(m, path); err != nil {
+		return err
+	}
 	events, err := objectExport(m, path, "eventTypes")
 	if err != nil {
 		return err
@@ -319,4 +323,59 @@ func sortedKeys(m map[string]any) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// minPollInterval is the shortest poll.interval.
+const minPollInterval = 10 * time.Second
+
+// loadPoll checks the poll, diff and fetch exports: poll needs diff, a
+// plugin with hook and poll needs fetch, and diff and fetch mean nothing
+// without poll. A string interval is checked here; a function is evaluated
+// in Build.
+func (p *scriptPlugin) loadPoll(m *script.Module, path string) error {
+	if !m.Has("poll") {
+		for _, n := range []string{"diff", "fetch"} {
+			if m.Has(n) {
+				return fmt.Errorf("%s: export %q needs the export \"poll\"", path, n)
+			}
+		}
+		return nil
+	}
+	poll, err := objectExport(m, path, "poll")
+	if err != nil {
+		return err
+	}
+	if !isFunc(poll["run"]) {
+		return fmt.Errorf("%s: poll.run must be a function", path)
+	}
+	if !m.Has("diff") {
+		return fmt.Errorf("%s: export \"poll\" needs the export \"diff\"", path)
+	}
+	if m.Has("hook") && !m.Has("fetch") {
+		return fmt.Errorf("%s: exports \"hook\" and \"poll\" need the export \"fetch\": a webhook names an entity without its data", path)
+	}
+	switch iv := poll["interval"].(type) {
+	case string:
+		d, err := parseInterval(iv)
+		if err != nil {
+			return fmt.Errorf("%s: poll.interval: %w", path, err)
+		}
+		p.pollInterval = d
+	default:
+		if !isFunc(iv) {
+			return fmt.Errorf("%s: poll.interval must be a duration string or a function", path)
+		}
+	}
+	return nil
+}
+
+func parseInterval(s string) (time.Duration, error) {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a duration", s)
+	}
+	if d < minPollInterval {
+		return 0, fmt.Errorf("%q is under the minimum %s", s, minPollInterval)
+	}
+	return d, nil
 }
