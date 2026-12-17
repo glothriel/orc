@@ -32,7 +32,8 @@ Defined by the core.
 | `proxies` | mapping of objects | Outside services workers reach through the control plane, by proxy name. A plugin can provide a proxy of its own, which needs no entry. Default none. |
 | `proxies.<name>.url` | string | Absolute URL, required. The request goes there: its path prefix first, then req.path. The credential headers of the sandbox are removed before prepare runs. |
 | `proxies.<name>.prepare` | string | The body of a JavaScript function that runs on every request, sets the credentials and may refuse it. Required; compiled at start and by orc validate --config, so a syntax error fails there. |
-| `plugins` | mapping | Configs of the bundled plugins, by plugin name; a plugin's section is documented on its plugin page. A section is absent unless the plugin is used. |
+| `plugins_dir` | string | Script plugins: <name>.js is the control plane file of a plugin and <name>.worker.js its worker file, relative to the config file, ~/ allowed. A missing directory means none; a name of a bundled plugin fails the load. Read once at start. Default plugins. |
+| `plugins` | mapping | Configs of the plugins, bundled and script, by plugin name; a plugin's section is documented on its plugin page, a script plugin's is checked against its configSchema. A section is absent unless the plugin is used. |
 | `ui` | object | Whitelabel of the web UI. |
 | `ui.title` | string | Title of the web UI, instead of orc. Trimmed and cut to 64 characters (with a warning). Default orc. |
 | `ui.icon` | string | SVG or PNG file (up to 256 KB) shown beside the title and as the favicon, relative to the config file, ~/ allowed. A missing, unreadable, too large or other file logs a warning and the UI keeps its default icon. Default none. |

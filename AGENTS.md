@@ -25,6 +25,9 @@ config change, for example).
 - Every vendor-specific behaviour goes through the interface.
 - Only `cmd/` imports `internal/integrations`; a test in `internal/plugin`
   fails otherwise.
+- A script plugin (JavaScript files in `plugins_dir`) names things bare; only
+  the loader in `internal/scriptplugin` prefixes them, so no script input
+  produces a name outside its plugin.
 - Everything a plugin contributes carries its name: node types `<name>.*`,
   script functions `<name>.*`, subjects `<name>:*`, UI system `<name>`. Each
   plugin runs `plugin.TestPlugin`.
@@ -166,6 +169,11 @@ GitHub workflow run.
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
   linkers, event describers, script functions, proxies, secret stores, a git host, worker capabilities and UI metadata, all
   carrying its name. Not a node type, not an agent and not a worker.
+- **script plugin**: a plugin written as JavaScript files in `plugins_dir`
+  (`<name>.js` for the control plane, `<name>.worker.js` for workers), loaded
+  by `internal/scriptplugin` into a `plugin.Plugin` that carries its name like
+  a bundled plugin. Not a bundled plugin (Go, built into the binary), not a
+  **skill** and not a script of a proxy's `prepare`.
 - **skill**: a directory with a `SKILL.md` and text files beside it, which an
   agent loads on demand (`core.Skill`), picked by name with `skills`. Not a
   role, not a node type and not a tool of the tool server.

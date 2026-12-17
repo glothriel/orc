@@ -129,9 +129,12 @@ func entryOf(name string, defs core.Definitions) (Entry, error) {
 		e.Capabilities = append(e.Capabilities, Capability{c, prose(c.Prose)})
 	}
 	for _, c := range defs.Configs {
-		keys, err := core.KeysOf(c.Struct)
-		if err != nil {
-			return Entry{}, fmt.Errorf("%s: config %s %s: %w", name, c.File, c.Path, err)
+		keys := c.Keys
+		if c.Struct != nil {
+			var err error
+			if keys, err = core.KeysOf(c.Struct); err != nil {
+				return Entry{}, fmt.Errorf("%s: config %s %s: %w", name, c.File, c.Path, err)
+			}
 		}
 		e.Configs = append(e.Configs, Config{c, keys, prose(c.Prose)})
 	}
