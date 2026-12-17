@@ -164,7 +164,7 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 	if err != nil {
 		return core.Job{}, err
 	}
-	job := core.Job{ID: req.ID, WorkflowRunID: req.WorkflowRunID, SandboxRunID: req.SandboxRunID, Kind: req.Kind, Worker: worker, Image: req.Image,
+	job := core.Job{ID: req.ID, WorkflowRunID: req.WorkflowRunID, SandboxRunID: req.SandboxRunID, Kind: req.Kind, Worker: worker, Image: req.Image, ConcurrencyPool: req.ConcurrencyPool,
 		Workspace: req.Workspace, Params: req.Params, CreatedAt: s.d.Clock.Now()}
 	if req.Kind == "agent" && s.d.Skills != nil {
 		job.SkillNames, job.Skills = s.d.Skills.Select(req.Skills)
@@ -238,12 +238,12 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 	}
 	agent := jobAgent(req.Kind, req.Params)
 	if params.Worker != "" {
-		return params.Worker, s.checkWorker(params.Worker, agent, req.Image, proxies)
+		return params.Worker, s.checkWorker(params.Worker, agent, req.Image, req.ConcurrencyPool, proxies)
 	}
 	if owner := req.SandboxOwner(); owner != req.WorkflowRunID {
 		worker, err := s.d.Affinity.Get(ctx, owner, sandboxAffinityKey)
 		if err == nil {
-			return worker, s.checkWorker(worker, agent, req.Image, proxies)
+			return worker, s.checkWorker(worker, agent, req.Image, req.ConcurrencyPool, proxies)
 		}
 		if !errors.Is(err, core.ErrNotFound) {
 			return "", fmt.Errorf("load sandbox affinity: %w", err)
@@ -268,24 +268,30 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 		found = worker
 	}
 	if found != "" {
-		return found, s.checkWorker(found, agent, req.Image, proxies)
+		return found, s.checkWorker(found, agent, req.Image, req.ConcurrencyPool, proxies)
 	}
-	worker := s.d.Registry.choose(req.Workspace, agent, req.Image, proxies)
-	if worker == "" && s.d.Registry.choose(req.Workspace, agent, req.Image, nil) != "" {
+	worker := s.d.Registry.choose(req.Workspace, agent, req.Image, req.ConcurrencyPool, proxies)
+	if worker == "" && s.d.Registry.choose(req.Workspace, agent, req.Image, req.ConcurrencyPool, nil) != "" {
 		return "", fmt.Errorf("no worker has the hand-written proxies %s", strings.Join(proxies, ", "))
 	}
-	if worker == "" && s.d.Registry.choose(req.Workspace, agent, "", proxies) != "" {
+	if worker == "" && s.d.Registry.choose(req.Workspace, agent, "", req.ConcurrencyPool, proxies) != "" {
 		return "", fmt.Errorf("no worker has image %q", req.Image)
+	}
+	if worker == "" && s.d.Registry.choose(req.Workspace, agent, req.Image, "", proxies) != "" {
+		return "", fmt.Errorf("no worker has concurrency pool %q", req.ConcurrencyPool)
 	}
 	return worker, nil
 }
 
-// checkWorker runs checkAgent and checkImage.
-func (s *Dispatcher) checkWorker(worker, agent, image string, proxies []string) error {
+// checkWorker runs checkAgent, checkImage and checkPool.
+func (s *Dispatcher) checkWorker(worker, agent, image, pool string, proxies []string) error {
 	if err := s.checkAgent(worker, agent); err != nil {
 		return err
 	}
 	if err := s.checkImage(worker, image); err != nil {
+		return err
+	}
+	if err := s.checkPool(worker, pool); err != nil {
 		return err
 	}
 	if m, known := s.d.Registry.hasProxies(worker, proxies); known && m != "" {
@@ -316,6 +322,14 @@ func (s *Dispatcher) checkEgress(egress map[string]map[string]any) ([]string, er
 func (s *Dispatcher) checkImage(worker, image string) error {
 	if has, known := s.d.Registry.hasImage(worker, image); known && !has {
 		return fmt.Errorf("worker %s has no image %q", worker, image)
+	}
+	return nil
+}
+
+// checkPool fails when the worker is connected and lacks the concurrency pool.
+func (s *Dispatcher) checkPool(worker, pool string) error {
+	if has, known := s.d.Registry.hasPool(worker, pool); known && !has {
+		return fmt.Errorf("no worker has concurrency pool %q: worker %s lacks it", pool, worker)
 	}
 	return nil
 }

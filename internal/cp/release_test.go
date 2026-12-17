@@ -37,7 +37,7 @@ func TestReleasingWorkflowRuns(t *testing.T) {
 	end := core.WorkflowRunEnd{Status: core.WorkflowRunSuccess}
 	inner.EXPECT().Finish(ctx, "i", end).Return(nil)
 	for _, worker := range []string{"e1", "e2"} {
-		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", Kind: "workspace.release", Worker: worker, CreatedAt: at}
+		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", Kind: "workspace.release", Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: at}
 		server.EXPECT().SendTo(ctx, worker, core.CPMessage{Job: &want}).Return(nil)
 	}
 	require.NoError(t, w.Finish(ctx, "i", end))
@@ -66,7 +66,7 @@ func TestReleasingWorkflowRuns(t *testing.T) {
 	inner.EXPECT().Finish(ctx, "i", end).Return(nil)
 	reader.EXPECT().Get(ctx, "i").Return(core.WorkflowRun{ID: "i", SandboxRunID: "root"}, nil)
 	for _, worker := range []string{"e1", "e2"} {
-		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", SandboxRunID: "root", Kind: "workspace.release", Worker: worker, CreatedAt: at}
+		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", SandboxRunID: "root", Kind: "workspace.release", Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: at}
 		server.EXPECT().SendTo(ctx, worker, core.CPMessage{Job: &want}).Return(nil)
 	}
 	require.NoError(t, w.Finish(ctx, "i", end))
