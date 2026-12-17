@@ -105,3 +105,42 @@ func (p *jiraProxy) Prepare(ctx context.Context, _ string, _ core.SandboxAccess,
 	req.SetBasicAuth(email, token)
 	return nil
 }
+
+// scriptClient is the control plane's client for the fetch of extension
+// scripts: any method and path of the Jira REST API, at the API URL, with
+// the plugin's credentials. Unlike jiraProxy it has no route list and is
+// never granted to a sandbox.
+type scriptClient struct {
+	base  *url.URL
+	creds func(context.Context) (string, string, error)
+}
+
+var _ cp.Proxy = (*scriptClient)(nil)
+
+func newScriptClient(apiURL *url.URL, creds func(context.Context) (string, string, error)) *scriptClient {
+	return &scriptClient{base: apiURL, creds: creds}
+}
+
+// Prepare refuses a path with a dot segment or a percent escape, otherwise
+// points the request at the API URL with the credentials.
+func (s *scriptClient) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+	path := req.URL.Path
+	if !strings.HasPrefix(path, "/") || strings.Contains(req.URL.EscapedPath(), "%") {
+		return fmt.Errorf("%w: jira: %s %s is not allowed", cp.ErrRefused, req.Method, path)
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if seg == ".." || seg == "." {
+			return fmt.Errorf("%w: jira: %s %s is not allowed", cp.ErrRefused, req.Method, path)
+		}
+	}
+	email, token, err := s.creds(ctx)
+	if err != nil {
+		return fmt.Errorf("script client %s: %w: %w", ProxyName, cp.ErrScript, err)
+	}
+	req.URL.Scheme, req.URL.Host = s.base.Scheme, s.base.Host
+	req.URL.Path = strings.TrimSuffix(s.base.Path, "/") + path
+	req.URL.RawPath = ""
+	req.Host = s.base.Host
+	req.SetBasicAuth(email, token)
+	return nil
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -106,4 +107,49 @@ func TestProxyDefaultsToBaseURL(t *testing.T) {
 	req, err := prepare(px, "GET", "/rest/api/3/issue/PROJ-1")
 	require.NoError(t, err)
 	require.Equal(t, "acme.atlassian.net", req.URL.Host)
+}
+
+func TestScriptClient(t *testing.T) {
+	t.Setenv("JIRA_EMAIL", "me@x")
+	t.Setenv("JIRA_TOKEN", "tok")
+	t.Setenv("JIRA_HOOK", "h")
+	e := newEnv(t)
+	e.fj.AddIssue("ABC-1", "To Do")
+	off := jira.Plugin().Offline(nil)
+	require.True(t, off.HasScriptClients)
+	require.Empty(t, off.ScriptClients)
+	built, err := jira.Plugin().Build(plugin.PluginDeps{Clock: e.clock, Secrets: newResolver(t, e)},
+		yamlDecoder("{base_url: "+e.fj.Server().URL+", email: 'env:JIRA_EMAIL', token: 'env:JIRA_TOKEN', webhook_token: 'env:JIRA_HOOK'}"))
+	require.NoError(t, err)
+	plugin.TestPlugin(t, jira.Plugin(), built)
+	require.Equal(t, "env:JIRA_HOOK", built.HookSecret)
+	require.Equal(t, []string{jira.ProxyName}, off.ProxyNames)
+	require.Len(t, built.Proxies, 1)
+	cl := built.ScriptClients["jira"]
+	require.NotNil(t, cl)
+
+	do := func(method, target, body string) (*http.Response, error) {
+		req := httptest.NewRequest(method, target, nil)
+		if err := cl.Prepare(context.Background(), "", core.SandboxAccess{}, req); err != nil {
+			return nil, err
+		}
+		out, err := http.NewRequest(method, req.URL.String(), strings.NewReader(body))
+		require.NoError(t, err)
+		out.Header = req.Header
+		out.Header.Set("Content-Type", "application/json")
+		return http.DefaultClient.Do(out)
+	}
+	resp, err := do("POST", "/rest/api/3/search/jql", `{"jql":"project = ABC"}`)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, 200, resp.StatusCode)
+	resp, err = do("PUT", "/rest/api/3/issue/ABC-1", `{"fields":{}}`)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Less(t, resp.StatusCode, 300)
+
+	for _, target := range []string{"/rest/api/3/../x", "/rest/api/3/issue/ABC-1%2Fcomment", "/rest/%2e%2e/x"} {
+		_, err := do("GET", target, "")
+		require.ErrorIs(t, err, cp.ErrRefused, target)
+	}
 }
