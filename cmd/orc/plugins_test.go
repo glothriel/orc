@@ -42,7 +42,7 @@ func TestScriptPluginConfig(t *testing.T) {
 	cfg, err := loadCPConfig(path)
 	require.NoError(t, err)
 	require.NoError(t, checkPluginNames(newPluginRegistry(cfg.script), cfg.Plugins))
-	require.Equal(t, []string{"demo.ping"}, offlineEventTypes(newPluginRegistry(cfg.script), []string{"demo"}))
+	require.Equal(t, []string{"demo.ping"}, offlineEventTypes(newPluginRegistry(cfg.script), cfg.Plugins, []string{"demo"}))
 
 	for name, plugCfg := range map[string]string{
 		"unknown key": "plugins:\n  demo:\n    key: env:K\n    extra: 1\n",
