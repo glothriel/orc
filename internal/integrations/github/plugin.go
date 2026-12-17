@@ -62,12 +62,13 @@ func (githubPlugin) Name() string { return SourceName }
 // Offline contributes the node types without clients.
 func (githubPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{
-		NodeTypes:   nodeTypes(nil, plugin.PluginDeps{}),
-		EventTypes:  eventTypes(),
-		HasGitHost:  true,
-		ProxyNames:  []string{gitProxy, ActionsProxy},
-		UI:          uiEntries(),
-		Definitions: definitions(),
+		NodeTypes:        nodeTypes(nil, plugin.PluginDeps{}),
+		EventTypes:       eventTypes(),
+		HasGitHost:       true,
+		HasScriptClients: true,
+		ProxyNames:       []string{gitProxy, ActionsProxy},
+		UI:               uiEntries(),
+		Definitions:      definitions(),
 	}
 }
 
@@ -204,6 +205,10 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 	if err != nil {
 		return plugin.Contribution{}, err
 	}
+	clients, err := newScriptClients(tokens, g.APIURL)
+	if err != nil {
+		return plugin.Contribution{}, err
+	}
 	return plugin.Contribution{
 		Source:          NewSource(c, gcfg, deps.Clock),
 		Differ:          NewLookupDiffer(botLogin),
@@ -214,6 +219,8 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 		Describers:      []core.EventDescriber{EventDescriptions{}},
 		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
 		Proxies:         proxies,
+		ScriptClients:   clients,
+		HookSecret:      g.WebhookSecret,
 		GitHost:         &plugin.GitHost{Repos: g.Repos, Files: files},
 		UI:              uiEntries(),
 		OnWorkflows:     func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
