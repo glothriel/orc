@@ -69,6 +69,8 @@ message Register {
   repeated string proxies = 7;
   // names of the images the worker has (sandbox.firecracker.images and default)
   repeated string images = 8;
+  // names of the concurrency pools the worker has
+  repeated string concurrency_pools = 9;
 }
 
 // DestroySandboxes lists kept sandboxes whose workflow run is not running.
@@ -153,6 +155,8 @@ message Job {
   repeated string skill_names = 10;
   // Files of those names that the control plane pool has.
   repeated Skill skills = 11;
+  // The concurrency pool the job takes a slot of; empty means heavy.
+  string concurrency_pool = 12;
 }
 
 message Skill {

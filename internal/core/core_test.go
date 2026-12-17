@@ -89,3 +89,14 @@ func TestReservedResultFieldsNameTheWorker(t *testing.T) {
 	schema := map[string]any{"properties": map[string]any{"worker": map[string]any{}, "x": map[string]any{}}}
 	require.Equal(t, []string{"worker"}, core.ReservedFieldsIn(schema))
 }
+
+func TestValidPoolName(t *testing.T) {
+	require.Equal(t, "heavy", core.PoolHeavy)
+	require.Equal(t, "light", core.PoolLight)
+	for _, ok := range []string{"heavy", "light", "gpu_1"} {
+		require.True(t, core.ValidPoolName(ok), ok)
+	}
+	for _, bad := range []string{"", "Heavy", "default-light", "1a", "_a"} {
+		require.False(t, core.ValidPoolName(bad), bad)
+	}
+}
