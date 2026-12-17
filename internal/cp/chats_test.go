@@ -163,6 +163,7 @@ func TestChatAPI(t *testing.T) {
 	require.Equal(t, cp.EventChat, (<-all).Event)
 	job := recvCP(t, e).Job
 	require.Equal(t, cp.ChatJobKind, job.Kind)
+	require.Equal(t, core.PoolHeavy, job.ConcurrencyPool)
 	require.Empty(t, job.Workspace.Repos, "the worker takes no workflow run locks for a chat")
 	p := jobParams(t, job)
 	require.Equal(t, "snap1", p["fork_from"])
