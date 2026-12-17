@@ -79,31 +79,42 @@ func (h *host) hookResult(v any, body []byte) (core.HookResult, error) {
 	evs, _ := m["events"].([]any)
 	sum := sha256.Sum256(body)
 	for i, raw := range evs {
-		o, ok := raw.(map[string]any)
-		if !ok {
-			return core.HookResult{}, fmt.Errorf("hook: events[%d] must be an object", i)
-		}
-		bare, _ := o["type"].(string)
-		full, err := EventType(h.p.name, bare)
+		ev, err := h.event(raw, fmt.Sprintf("events[%d]", i), fmt.Sprintf("%s:%s:%d", h.p.name, hex.EncodeToString(sum[:]), i))
 		if err != nil {
-			return core.HookResult{}, fmt.Errorf("hook: events[%d]: %w", i, err)
-		}
-		subject, _ := o["subject"].(string)
-		data, err := eventData(o["data"])
-		if err != nil {
-			return core.HookResult{}, fmt.Errorf("hook: events[%d]: %w", i, err)
-		}
-		key, _ := o["dedupeKey"].(string)
-		if key == "" {
-			key = fmt.Sprintf("%s:%s:%d", h.p.name, hex.EncodeToString(sum[:]), i)
-		}
-		ev := core.Event{Type: full, Subject: subject, Data: data, DedupeKey: key}
-		if h.clock != nil {
-			ev.At = h.clock.Now()
+			return core.HookResult{}, fmt.Errorf("hook: %w", err)
 		}
 		res.Events = append(res.Events, ev)
 	}
 	return res, nil
+}
+
+// event reads {type, subject, data, dedupeKey?} a script returned; the type
+// is bare and gets the plugin's name, the subject is the script's own. A
+// missing dedupeKey is defaultKey.
+func (h *host) event(raw any, what, defaultKey string) (core.Event, error) {
+	o, ok := raw.(map[string]any)
+	if !ok {
+		return core.Event{}, fmt.Errorf("%s must be an object", what)
+	}
+	bare, _ := o["type"].(string)
+	full, err := EventType(h.p.name, bare)
+	if err != nil {
+		return core.Event{}, fmt.Errorf("%s: %w", what, err)
+	}
+	subject, _ := o["subject"].(string)
+	data, err := eventData(o["data"])
+	if err != nil {
+		return core.Event{}, fmt.Errorf("%s: %w", what, err)
+	}
+	key, _ := o["dedupeKey"].(string)
+	if key == "" {
+		key = defaultKey
+	}
+	ev := core.Event{Type: full, Subject: subject, Data: data, DedupeKey: key}
+	if h.clock != nil {
+		ev.At = h.clock.Now()
+	}
+	return ev, nil
 }
 
 // eventData normalizes the data of an event to plain JSON values.
