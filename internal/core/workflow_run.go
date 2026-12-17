@@ -6,6 +6,23 @@ import (
 )
 
 // RunInput is the input of the single durable workflow function.
+// The on_limit policies of Concurrency.
+const (
+	// ConcurrencyQueue makes children beyond Max wait and start FIFO.
+	ConcurrencyQueue = "queue"
+	// ConcurrencyCancel makes the newest child displace the running one; Max is 1.
+	ConcurrencyCancel = "cancel"
+)
+
+// Concurrency limits how many child workflow runs of one async node run at
+// once within one workflow run.
+type Concurrency struct {
+	Max     int
+	OnLimit string
+	// Partition is `<workflow run id>/<node id>`: children are counted per partition.
+	Partition string
+}
+
 type RunInput struct {
 	WorkflowRunID string
 	WorkflowHash  string
@@ -35,6 +52,8 @@ type RunInput struct {
 	// ResultNode is the node whose output is the output of the workflow run
 	// when set; its "error" is the end error of a failed workflow run.
 	ResultNode string `json:",omitempty"`
+	// Concurrency limits the children of an async node; nil means no limit.
+	Concurrency *Concurrency `json:",omitempty"`
 	// Scope seeds the vars and node outputs of the workflow run.
 	Scope *Scope `json:",omitempty"`
 }
