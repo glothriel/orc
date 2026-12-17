@@ -103,38 +103,43 @@ func emptyConfigSchema() *schema {
 // decode strictly decodes the node (a value from the plugin's config node)
 // against the schema: unknown keys and wrong types are errors, refs are
 // checked with refs (nil skips them) and defaults are filled.
-func (s *schema) decode(node any, refs *secret.Checker) (map[string]any, error) {
-	check := func(string) error { return nil }
-	if refs != nil {
-		check = refs.Check
+// decode also returns the values of the keys of format "ref".
+func (s *schema) decode(node any, refs *secret.Checker) (map[string]any, []string, error) {
+	var found []string
+	check := func(v string) error {
+		found = append(found, v)
+		if refs != nil {
+			return refs.Check(v)
+		}
+		return nil
 	}
 	sch, err := s.compile(check)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if node == nil {
 		node = map[string]any{}
 	}
 	b, err := json.Marshal(node)
 	if err != nil {
-		return nil, fmt.Errorf("is not JSON: %w", err)
+		return nil, nil, fmt.Errorf("is not JSON: %w", err)
 	}
 	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
 	if err != nil {
-		return nil, fmt.Errorf("is not JSON: %w", err)
+		return nil, nil, fmt.Errorf("is not JSON: %w", err)
 	}
 	if err := sch.Validate(inst); err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("%w", err)
 	}
 	var out map[string]any
 	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, fmt.Errorf("is not an object")
+		return nil, nil, fmt.Errorf("is not an object")
 	}
 	if out == nil {
 		out = map[string]any{}
 	}
 	fillDefaults(s.doc, out)
-	return out, nil
+	return out, found, nil
 }
 
 // fillDefaults sets the defaults of the schema's properties that obj lacks,

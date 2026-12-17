@@ -99,6 +99,13 @@ func (m *Module) Value(name string) any {
 // awaited to its value or error. The timeout counts JavaScript execution
 // only, not time in functions wrapped by Helper.
 func (m *Module) Call(ctx context.Context, timeout time.Duration, name string, bind func(rt *goja.Runtime) error, args ...any) (any, error) {
+	return m.CallPath(ctx, timeout, name, nil, bind, args...)
+}
+
+// CallPath is Call for a function that is a member of an exported object:
+// export.path[0].path[1]..., called with the object it is a member of as
+// this.
+func (m *Module) CallPath(ctx context.Context, timeout time.Duration, name string, path []string, bind func(rt *goja.Runtime) error, args ...any) (any, error) {
 	if !m.Has(name) {
 		return nil, fmt.Errorf("%s: no export %q", m.label, name)
 	}
@@ -113,9 +120,22 @@ func (m *Module) Call(ctx context.Context, timeout time.Duration, name string, b
 	if err != nil {
 		return nil, m.mapError(err)
 	}
+	this := goja.Undefined()
+	label := name
+	for _, key := range path {
+		obj, ok := fv.(*goja.Object)
+		if !ok {
+			return nil, fmt.Errorf("%s: %q is not an object", m.label, label)
+		}
+		this, fv = obj, obj.Get(key)
+		label += "." + key
+		if fv == nil {
+			return nil, fmt.Errorf("%s: %q is not a function", m.label, label)
+		}
+	}
 	fn, ok := goja.AssertFunction(fv)
 	if !ok {
-		return nil, fmt.Errorf("%s: export %q is not a function", m.label, name)
+		return nil, fmt.Errorf("%s: %q is not a function", m.label, label)
 	}
 	gargs := make([]goja.Value, len(args))
 	for i, a := range args {
@@ -131,7 +151,7 @@ func (m *Module) Call(ctx context.Context, timeout time.Duration, name string, b
 		case <-stop:
 		}
 	}()
-	v, err := fn(goja.Undefined(), gargs...)
+	v, err := fn(this, gargs...)
 	if err == nil {
 		v, err = m.settle(v)
 	}
