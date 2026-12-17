@@ -1,7 +1,7 @@
 // What happened in a workflow run, for the graph: the state of every node
 // and the edges taken.
 import type { WorkflowRunDetail, NodeRun } from '../api'
-import { asyncState, attentionOf, currentRun, isFailed } from '../attention.ts'
+import { asyncState, queuedAsyncRuns, attentionOf, currentRun, isFailed } from '../attention.ts'
 
 // NodeState: the attention state of the current node, failnow for the
 // failure that blocks (or failed the workflow run), ok when run, none when
@@ -51,8 +51,11 @@ export function nodeRunInfo(d: WorkflowRunDetail): NodeRunInfo {
       info.state = 'ok'
       info.fails = vs.filter(isFailed).length
     }
-    const kids = (d.asyncs ?? []).filter((c) => c.node === n.id).sort((a, b) => a.node_run - b.node_run)
-    if (n.type === 'async') info.asyncChildren = kids.map(asyncState)
+    if (n.type === 'async') {
+      const dots = (d.asyncs ?? []).map((c) => ({ at: c.node_run, st: c.node === n.id ? asyncState(c) : '' })).filter((x) => x.st)
+      for (const r of queuedAsyncRuns(d, n)) dots.push({ at: r.number, st: 'queued' })
+      info.asyncChildren = dots.sort((a, b) => a.at - b.at).map((x) => x.st)
+    }
     nodes.set(n.id, info)
   }
   return { nodes, taken }
