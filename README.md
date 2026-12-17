@@ -1,97 +1,124 @@
 # orc
 
-orc is a durable workflow orchestrator for coding agents. A single Go binary
-runs workflows defined in YAML: a control plane (CP) interprets them durably
-(DBOS on SQLite, so a restart resumes every workflow run where it stopped) and
-sends jobs to workers. Workers run git worktrees, checks and agents (Claude over
-ACP). orc reacts to GitHub, Jira, Slack and Discord events (webhooks, pollers and the Discord Gateway) and shows
-workflow runs in a web UI with the graph, expanded `map` nodes and live agent
-transcripts. Each `agent` node of a workflow run can have one side chat with its agent,
-moved to the newest node run and listed in the workflow run view
-(a fork of its session, invisible to the workflow) and let it send agreed
-feedback back to the workflow.
+orc is a durable workflow orchestrator for coding agents: a single binary, SQLite, workflows in YAML with JS scripting. It reacts to external events (GitHub, Jira, Slack, Discord, webhooks, cron) and executes complex workflows that mix agents with deterministic nodes and survive restarts.
 
-Start with the [quick start](docs/quickstart.md); the index of the docs is [below](#documentation). How it works inside: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+[Quick start](docs/quickstart.md) · [Documentation](#documentation) · [Architecture](ARCHITECTURE.md)
 
-## Build
+## Screenshots
 
-Requirements: Go (version in `go.mod`), Node 24 (the UI), `git`, and for
-`make generate` [`buf`](https://buf.build) and
-[`golangci-lint`](https://golangci-lint.run) v2 (on `PATH` or in `~/go/bin`).
+<table>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <a href="docs/screenshots/workflow-runs.png"><img src="docs/screenshots/workflow-runs.png" alt="Workflow runs" width="100%"></a><br>
+      <b>Workflow runs</b><br>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/steps.png"><img src="docs/screenshots/steps.png" alt="Steps" width="100%"></a><br>
+      <b>Steps</b><br>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="docs/screenshots/graph.png"><img src="docs/screenshots/graph.png" alt="Graph" width="100%"></a><br>
+      <b>Graph</b><br>
+    </td>
+  </tr>
+</table>
+
+## Examples
+
+- **Turn a labelled issue into a pull request**: an agent implements it, your
+  checks run, the agent fixes what fails ([example](docs/workflows.md#a-complete-example)).
+- **Split an issue across repositories**: a planner agent, then tasks in
+  dependency order, each with its own developer, reviewer and pull request
+  ([demo.yaml](examples/demo.yaml), [demo-task.yaml](examples/demo-task.yaml)).
+- **Look after open pull requests**: resolve [merge conflicts](examples/pr-wait.yaml),
+  fix [failed CI](examples/pr-final.yaml), answer [review comments](examples/review-replies.yaml) in their threads.
+- **Talk to agents**: in a [Slack or Discord thread](docs/reference/nodes/wait.md#pattern-chat-loop),
+  or in a [side chat](docs/workflows.md#side-chats) with the agent of a workflow run.
+- **Work unattended**: start on a [schedule](docs/workflows.md#trigger),
+  [wait out usage limits](examples/limit-wait.yaml), isolate agents in
+  [Firecracker sandboxes](docs/setup/sandboxes.md).
+- **Extend and test**: add integrations as [JavaScript plugins](docs/plugins.md#script-plugins),
+  [test workflows offline](docs/testing.md) with `orc test`.
+
+## Run
+
+Simplest possible example - a webhook, that wakes up claude. Before running download [a release](https://github.com/glothriel/orc/releases) and make sure you have Claude and the
+adapter (`npm install -g @agentclientprotocol/claude-agent-acp`) or `opencode` ([agents](docs/setup/agents.md)).
 
 ```sh
-make build             # web/ -> cmd/orc/dist, then bin/orc with the UI embedded
-make test              # unit tests (no network, no external processes)
-make test-integration  # SQLite, DBOS, gRPC, git, fakeagent, TestDemoWorkflow, TestParallelSameRepo
-make lint              # golangci-lint (import rules in .golangci.yml) and eslint
-make cover             # coverage thresholds per package
-make generate          # mocks and protobuf code
+mkdir -p orc-hello/workflows && cd orc-hello
+curl -fsSL https://github.com/glothriel/orc/releases/download/v0.23.0/orc-v0.23.0-linux-amd64.tar.gz | tar xz --strip-components=1
+
+cat > orc.yaml <<'EOF'
+listen: { http: "127.0.0.1:8080" }
+workflows_dir: ./workflows
+auth: { username: admin, password: "env:ORC_UI_PASSWORD" }
+plugins:
+  webhook: { endpoints: [hello] }
+EOF
+
+cat > worker.yaml <<'EOF'
+id: laptop
+root: ./worker
+repos: [glothriel/orc]
+agents:
+  claude: { command: claude-agent-acp }
+EOF
+
+cat > workflows/hello.yaml <<'EOF'
+version: 1
+name: hello
+trigger: { on: webhook.received, match: { endpoint: hello } }
+workspace: { repos: [glothriel/orc] }
+nodes:
+  greet:
+    type: agent
+    prompt: "Say hi to {{input.event.data.name}} and tell them in one sentence what this repository is."
+    on: { done: done, failed: bad }
+  done: { type: end }
+  bad: { type: end, status: failed }
+EOF
+
+ORC_UI_PASSWORD=dev ./orc dev --config orc.yaml --worker worker.yaml
 ```
 
-A plain `go build ./cmd/orc` works too, but serves no UI.
-
-## Try it: `make dev` (or `make demo`)
+From another terminal:
 
 ```sh
-make dev
+curl localhost:8080/hooks/webhook/hello -H "Idempotency-Key: $(date +%s)" -d '{"name": "Ada"}'
 ```
 
-This runs the demo workflow (`examples/demo.yaml` and `examples/demo-task.yaml`)
-in `orc dev` (CP and one worker in one process) with nothing external:
+Open <http://localhost:8080> (user `admin`, password `dev`) and watch the agent
+say hi. The [`Idempotency-Key`](docs/reference/plugins/webhook.md#3-dedupe) lets you post the same body again.
 
-- `cmd/fakeservices` serves a fake GitHub (`127.0.0.1:8091`) and a fake Jira
-  (`127.0.0.1:8092`) and a fake Slack (`127.0.0.1:8093`, ping `<@UORCBOT>` in `#demo`)
-  that send webhooks to orc, and plays the humans: it
-  adds the label `agent` to issue `DEMO-1`, and merges a pull request once
-  orc has posted its summary.
-- `cmd/fakeagent` plays the agents, driven by `examples/dev/scenario.json`.
-- `examples/dev/setup.sh` creates three local repositories (`demo/api`,
-  `demo/web`, `demo/worker`) in `examples/.work/`.
+Next:
 
-Open <http://localhost:8080> (user `admin`, password `$ORC_UI_PASSWORD`, by
-default `dev`). The workflow run takes about 30 seconds: planner, plan
-validation, then a `map` running `demo-task` for `api-T1` and, after it,
-`web-T1` and `worker-T1` in parallel (sync, developer, a failing check fixed in
-the developer's session, push, pull request, review with changes then approval,
-comment, merge), then a Jira summary and a wait for a human merge. `Ctrl-C`
-stops orc and the fakes (or `make stop` from another terminal); `make dev`
-starts from scratch every time. `make clean` stops everything and removes build
-outputs and the dev state (`bin/`, the embedded front, `examples/.work/`).
+- Let an agent open a pull request in your repository: [quick start](docs/quickstart.md).
+- See a larger workflow without any account: `make dev` in a clone plays the
+  [demo](examples/demo.yaml) with fake GitHub, Jira, Slack and agents (needs Go and Node 24).
+- Use another platform: `make build`, then `bin/orc`.
+- Move off your laptop: [control plane and workers](docs/setup/cp-and-workers.md).
 
 ## Documentation
 
-Also published at <https://glothriel.github.io/orc/> (built from `docs/` with
-`make docs`, [mdBook](https://rust-lang.github.io/mdBook/); navigation in
-[`docs/SUMMARY.md`](docs/SUMMARY.md)).
+Also published at <https://glothriel.github.io/orc/>.
 
-- [Quick start](docs/quickstart.md): from a build to a first workflow run.
-- Setup: [`orc dev`](docs/setup/dev.md), [control plane and workers](docs/setup/cp-and-workers.md),
-  [sandboxes](docs/setup/sandboxes.md).
-- [Configuration](docs/configuration.md): the rules of the config files,
-  secret refs, proxies, troubleshooting; every key of
-  [`orc.yaml`](docs/reference/config/orc.md) and
-  [`worker.yaml`](docs/reference/config/worker.md) is in the generated reference.
-- Integrations: [GitHub](docs/reference/plugins/github.md),
-  [Jira](docs/reference/plugins/jira.md), [Slack](docs/reference/plugins/slack.md),
-  [Discord](docs/reference/plugins/discord.md), [Webhook](docs/reference/plugins/webhook.md), [Anthropic](docs/reference/plugins/anthropic.md), [OpenAI](docs/reference/plugins/openai.md).
-- Writing workflows: [workflows](docs/workflows.md),
-  [nodes](docs/reference/nodes/README.md), [events](docs/reference/events/README.md),
-  [the repository manifest](docs/manifest.md).
-- How it works inside: [`ARCHITECTURE.md`](ARCHITECTURE.md).
-- Vocabulary: the [glossary](AGENTS.md#glossary) in `AGENTS.md`: one name per concept.
+- Write workflows: [guide](docs/workflows.md), [node types](docs/reference/nodes/README.md),
+  [events](docs/reference/events/README.md), [repository manifest](docs/manifest.md), [skills](docs/skills.md).
+- Configure: [rules and troubleshooting](docs/configuration.md),
+  [`orc.yaml`](docs/reference/config/orc.md), [`worker.yaml`](docs/reference/config/worker.md),
+  [plugins](docs/reference/plugins/README.md).
+- Upgrade: one guide per breaking release in `docs/migrations/`.
 
-## Layout
+## Development
 
-```
-cmd/orc          the binary (wiring, CLI, integration and e2e tests)
-cmd/fakeagent     ACP agent driven by a scenario file (tests, make dev)
-cmd/fakeservices  fake GitHub and Jira servers for make dev
-internal/         core, dsl, expr, engine, nodes, events, cp, worker, agent,
-                  durable, store, transport, integrations, sys
-web/              the UI (React, Vite), embedded with make build
-examples/         demo workflow and make dev configs (dev/)
-```
+`make build`, `make test`, `make test-integration`, `make lint`; every target is
+described in the [`Makefile`](Makefile). Read [`ARCHITECTURE.md`](ARCHITECTURE.md)
+for how it works inside and [`AGENTS.md`](AGENTS.md) for the rules and the
+glossary every change follows.
 
 ## License
 
-orc is released under the MIT license; see [LICENSE](LICENSE).
+[MIT](LICENSE)
