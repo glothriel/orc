@@ -3,6 +3,7 @@ package worker_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -308,27 +309,41 @@ func testFeedback(t *testing.T, tr transport) {
 	defer func() { cancel(); <-done }()
 	require.Equal(t, "e1", <-e.cp.connected)
 
-	replied := make(chan struct{}, 2)
-	reply := func(msg, errText string) {
-		defer func() { replied <- struct{}{} }()
-		m := e.cp.next(t)
-		require.NotNil(t, m.Feedback)
-		require.Equal(t, "chat/c/1", m.Feedback.JobID)
-		require.Equal(t, "add X", m.Feedback.Text)
-		r := core.FeedbackReply{RequestID: m.Feedback.RequestID, Message: msg, Error: errText}
-		require.NoError(t, e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &r}))
-		require.NoError(t, e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &r}), "a duplicate is dropped")
+	reply := func(msg, errText string) func() error {
+		errc := make(chan error, 1)
+		go func() {
+			m := e.cp.next(t)
+			if m.Feedback == nil {
+				errc <- errors.New("no feedback message")
+				return
+			}
+			if m.Feedback.JobID != "chat/c/1" || m.Feedback.Text != "add X" {
+				errc <- fmt.Errorf("feedback = %+v", *m.Feedback)
+				return
+			}
+			r := core.FeedbackReply{RequestID: m.Feedback.RequestID, Message: msg, Error: errText}
+			if err := e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &r}); err != nil {
+				errc <- err
+				return
+			}
+			if err := e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &r}); err != nil {
+				errc <- fmt.Errorf("a duplicate is dropped: %w", err)
+				return
+			}
+			errc <- nil
+		}()
+		return func() error { return <-errc }
 	}
 	require.NoError(t, e.server().SendTo(e.ctx, "e1", core.CPMessage{FeedbackReply: &core.FeedbackReply{RequestID: "unknown"}}))
-	go reply("sent", "")
+	wait := reply("sent", "")
 	msg, err := ed.SendFeedback(e.ctx, "chat/c/1", "add X")
 	require.NoError(t, err)
 	require.Equal(t, "sent", msg)
-	<-replied
-	go reply("", "no wait accepts feedback")
+	require.NoError(t, wait())
+	wait = reply("", "no wait accepts feedback")
 	_, err = ed.SendFeedback(e.ctx, "chat/c/1", "add X")
 	require.ErrorContains(t, err, "no wait accepts feedback")
-	<-replied
+	require.NoError(t, wait())
 	cctx, ccancel := context.WithCancel(e.ctx)
 	ccancel()
 	_, err = ed.SendFeedback(cctx, "chat/c/1", "add X")
