@@ -57,12 +57,40 @@ type WorkerServer interface {
 
 // CPClient is the worker side of the transport. Connect may be called again
 // after an error to reconnect.
-type CPClient interface {
+type CPClient interface { //nolint:interfacebloat // the whole worker side of one transport
 	Connect(ctx context.Context, reg WorkerInfo) error
 	// Recv returns ErrNotConnected once the connection is gone.
 	Recv(ctx context.Context) (CPMessage, error)
 	Send(ctx context.Context, msg WorkerMessage) error
 	Close() error
+	// PluginBundles asks the control plane for the worker files of script
+	// plugins: have maps each plugin name the worker wants to the sha256 of
+	// the bundle it holds ("" for none). It needs no connection and comes
+	// before Connect.
+	PluginBundles(ctx context.Context, have map[string]string) ([]PluginBundle, error)
+}
+
+// PluginBundle is the answer for one plugin name of PluginBundles: the
+// worker file with its sha256, or Error (a name with no worker file).
+type PluginBundle struct {
+	Name   string
+	Source string
+	SHA256 string
+	Error  string
+}
+
+// PluginBundleHandler is the control plane side of PluginBundles: it
+// answers with the bundles that differ from the hashes in have, and an error
+// for a name without a worker file. A name it does not know script plugins
+// for is an error too.
+type PluginBundleHandler interface {
+	PluginBundles(ctx context.Context, have map[string]string) ([]PluginBundle, error)
+}
+
+// PluginBundleServer is the transport's control plane side for
+// PluginBundles. Call before the transport serves.
+type PluginBundleServer interface {
+	HandlePluginBundles(h PluginBundleHandler)
 }
 
 // ProgressSink receives job progress events.

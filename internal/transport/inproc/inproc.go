@@ -72,6 +72,16 @@ type Hub struct {
 	conns   map[string]*conn
 	serving chan struct{}
 	egress  core.EgressHandler
+	bundles core.PluginBundleHandler
+}
+
+var _ core.PluginBundleServer = (*Hub)(nil)
+
+// HandlePluginBundles sets the CP's handler of PluginBundles.
+func (h *Hub) HandlePluginBundles(handler core.PluginBundleHandler) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.bundles = handler
 }
 
 // NewHub returns a hub that is not serving yet.
@@ -161,6 +171,23 @@ func (c *Client) current() (*conn, string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.conn, c.id
+}
+
+// PluginBundles asks the hub's handler for the worker files; it fails when
+// the CP does not serve or has no handler.
+func (c *Client) PluginBundles(ctx context.Context, have map[string]string) ([]core.PluginBundle, error) {
+	c.hub.mu.Lock()
+	handler := c.hub.bundles
+	serving := c.hub.handler != nil
+	c.hub.mu.Unlock()
+	if !serving || handler == nil {
+		return nil, fmt.Errorf("plugin bundles: %w", core.ErrNotConnected)
+	}
+	b, err := handler.PluginBundles(ctx, have)
+	if err != nil {
+		return nil, fmt.Errorf("plugin bundles: %w", err)
+	}
+	return b, nil
 }
 
 // Recv returns the next message from the CP.

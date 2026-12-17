@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,9 +53,21 @@ type OrphanSandboxes interface {
 	DestroyKept(ctx context.Context, ids []string) error
 }
 
+// Plugins is the set of script plugins of a worker, synced with the control
+// plane before every connection.
+type Plugins interface {
+	// Sync gets the plugin bundles through client and replaces the set.
+	Sync(ctx context.Context, client core.CPClient) error
+	// Proxies are the names of the proxies the plugins use.
+	Proxies() []string
+}
+
 // Deps are the worker dependencies.
 type Deps struct {
-	Client     core.CPClient
+	Client core.CPClient
+	// Plugins, when set, is synced before each Connect, and its proxies are
+	// added to the ones the worker registers.
+	Plugins    Plugins
 	Handlers   core.Lookup[core.JobHandler]
 	Workspaces core.Workspaces
 	// Sandboxes, when set, gets a lease for every job (BeginJob) and its
@@ -129,7 +142,16 @@ func nextBackoff(prev time.Duration, connected bool) time.Duration {
 
 // serve runs one connection; connected reports whether Connect succeeded.
 func (e *Worker) serve(ctx context.Context) (connected bool, err error) {
-	info := core.WorkerInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: e.cfg.Proxies, Images: e.cfg.Images}
+	proxies := e.cfg.Proxies
+	if e.d.Plugins != nil {
+		// the bundles come in before the worker registers, so no job arrives
+		// that needs one that is not there
+		if err := e.d.Plugins.Sync(ctx, e.d.Client); err != nil {
+			return false, fmt.Errorf("sync plugins: %w", err)
+		}
+		proxies = slices.Concat(proxies, e.d.Plugins.Proxies())
+	}
+	info := core.WorkerInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: proxies, Images: e.cfg.Images}
 	if err := e.d.Client.Connect(ctx, info); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}

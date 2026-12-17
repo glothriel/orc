@@ -5,6 +5,7 @@ package grpctransport_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -240,4 +241,36 @@ func TestServeErrors(t *testing.T) {
 	srv := newServer("256.0.0.1:1", tokens(), sysmem.NewClock(time.Unix(0, 0)), nil)
 	require.Error(t, srv.Serve(context.Background(), newRecorder()))
 
+}
+
+type bundleHandler func(have map[string]string) []core.PluginBundle
+
+func (f bundleHandler) PluginBundles(_ context.Context, have map[string]string) ([]core.PluginBundle, error) {
+	return f(have), nil
+}
+
+func TestPluginBundles(t *testing.T) {
+	ctx := context.Background()
+	srv, addr := serve(t, sysmem.NewClock(time.Unix(0, 0)), newRecorder())
+	c := grpctransport.NewClient(addr, "secret-1")
+	_, err := c.PluginBundles(ctx, map[string]string{"loki": ""})
+	require.Equal(t, codes.Unavailable, status.Code(errors.Unwrap(err)), "no handler: %v", err)
+
+	srv.HandlePluginBundles(bundleHandler(func(have map[string]string) []core.PluginBundle {
+		switch have["loki"] {
+		case "":
+			return []core.PluginBundle{{Name: "loki", Source: "export const a = 1;", SHA256: "h1"}, {Name: "gone", Error: "no worker file"}}
+		default:
+			return nil
+		}
+	}))
+	got, err := c.PluginBundles(ctx, map[string]string{"loki": "", "gone": ""})
+	require.NoError(t, err)
+	require.Equal(t, []core.PluginBundle{{Name: "loki", Source: "export const a = 1;", SHA256: "h1"}, {Name: "gone", Error: "no worker file"}}, got)
+	got, err = c.PluginBundles(ctx, map[string]string{"loki": "h1"})
+	require.NoError(t, err)
+	require.Empty(t, got)
+
+	_, err = grpctransport.NewClient(addr, "wrong").PluginBundles(ctx, nil)
+	require.Equal(t, codes.Unauthenticated, status.Code(errors.Unwrap(err)))
 }

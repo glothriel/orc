@@ -348,16 +348,26 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 	t.Run("unknown capability", func(t *testing.T) {
 		m := newAgentMocks(t)
 		sbs := newFakeSandboxes()
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, map[string]core.Capability{}, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"ghost":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, handlers.StaticCapabilities(map[string]core.Capability{}), "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"ghost":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, core.JobFailed, res.Status)
 		require.Equal(t, "failed", res.Port)
 		require.Contains(t, res.Error, `unknown capability "ghost"`)
 	})
+	t.Run("capability of a dropped plugin", func(t *testing.T) {
+		m := newAgentMocks(t)
+		lookup := func(name string) (core.Capability, error) {
+			return nil, fmt.Errorf("capability %q: the plugin %q is not loaded on this worker", name, "loki")
+		}
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, lookup, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"loki.logs":{}}`), ws, m.sink)
+		require.NoError(t, err)
+		require.Equal(t, "failed", res.Port)
+		require.Contains(t, res.Error, `the plugin "loki" is not loaded on this worker`)
+	})
 	t.Run("rejected parameters", func(t *testing.T) {
 		m := newAgentMocks(t)
 		caps := map[string]core.Capability{"fake": fakeCapability{err: errors.New("bad repo")}}
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, handlers.StaticCapabilities(caps), "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, "failed", res.Port)
 		require.Contains(t, res.Error, "bad repo")
@@ -366,7 +376,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 		m := newAgentMocks(t)
 		caps := map[string]core.Capability{"fake": fakeCapability{}}
 		m.results.EXPECT().Expect(gomock.Any(), "i/n/1", gomock.Any()).Return(core.ErrInvalidTools)
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, handlers.StaticCapabilities(caps), "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, "failed", res.Port)
 	})
@@ -385,7 +395,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("", nil)
 		m.session.EXPECT().Close().Return(nil)
-		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		res, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, handlers.StaticCapabilities(caps), "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []core.Effect{eff}, res.Output["effects"])
 	})
@@ -397,7 +407,7 @@ func TestAgentHandlerCapabilities(t *testing.T) {
 			require.Equal(t, "fake_tool", c.Tools[0].Name)
 			return core.ErrInvalidTools
 		})
-		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, caps, "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
+		_, err := handlers.NewAgent(m.agent, newFakeSandboxes(), m.results, handlers.StaticCapabilities(caps), "R", handlers.Base{GitProxy: "git"}, nil, handlers.SkillSet{}).Handle(ctx, withCaps(`{"fake":{}}`), ws, m.sink)
 		require.NoError(t, err)
 	})
 }

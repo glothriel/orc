@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -88,4 +89,35 @@ func TestRecvCancelled(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.NoError(t, c.Close())
 	require.NoError(t, c.Close())
+}
+
+type bundleFunc func(ctx context.Context, have map[string]string) ([]core.PluginBundle, error)
+
+func (f bundleFunc) PluginBundles(ctx context.Context, have map[string]string) ([]core.PluginBundle, error) {
+	return f(ctx, have)
+}
+
+func TestPluginBundles(t *testing.T) {
+	ctx := context.Background()
+	hub := inproc.NewHub()
+	c := hub.Client()
+	_, err := c.PluginBundles(ctx, nil)
+	require.ErrorIs(t, err, core.ErrNotConnected, "the hub does not serve")
+
+	hub.HandlePluginBundles(bundleFunc(func(_ context.Context, have map[string]string) ([]core.PluginBundle, error) {
+		if have["bad"] != "" {
+			return nil, errors.New("boom")
+		}
+		return []core.PluginBundle{{Name: "loki", Source: "src", SHA256: "h"}}, nil
+	}))
+	serveCtx, stop := context.WithCancel(ctx)
+	served := make(chan struct{})
+	go func() { _ = hub.Serve(serveCtx, mocks.NewMockWorkerHandler(gomock.NewController(t))); close(served) }()
+	defer func() { stop(); <-served }()
+	require.Eventually(t, func() bool { _, err := c.PluginBundles(ctx, nil); return err == nil }, time.Second, time.Millisecond)
+	got, err := c.PluginBundles(ctx, map[string]string{"loki": ""})
+	require.NoError(t, err)
+	require.Equal(t, []core.PluginBundle{{Name: "loki", Source: "src", SHA256: "h"}}, got)
+	_, err = c.PluginBundles(ctx, map[string]string{"bad": "x"})
+	require.ErrorContains(t, err, "boom")
 }

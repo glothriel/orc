@@ -109,6 +109,17 @@ func (m *Module) CallPath(ctx context.Context, timeout time.Duration, name strin
 	if !m.Has(name) {
 		return nil, fmt.Errorf("%s: no export %q", m.label, name)
 	}
+	return m.invoke(ctx, timeout, name, path, bind, args)
+}
+
+// CallExpr evaluates expr, a JavaScript expression of a function that may
+// use the exports of the module (a wrapper that reaches into an exported
+// object), and calls it like Call. The host builds expr; scripts never do.
+func (m *Module) CallExpr(ctx context.Context, timeout time.Duration, expr string, bind func(rt *goja.Runtime) error, args ...any) (any, error) {
+	return m.invoke(ctx, timeout, expr, nil, bind, args)
+}
+
+func (m *Module) invoke(ctx context.Context, timeout time.Duration, name string, path []string, bind func(rt *goja.Runtime) error, args []any) (any, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if bind != nil {
