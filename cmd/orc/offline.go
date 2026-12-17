@@ -20,8 +20,8 @@ type offline struct {
 func newOffline() offline {
 	return offline{
 		d:          newDeps(),
-		hint:       unknownTypeHint(newPluginRegistry(), nil),
-		eventTypes: offlineEventTypes(newPluginRegistry(), nil),
+		hint:       unknownTypeHint(newPluginRegistry(nil), nil),
+		eventTypes: offlineEventTypes(newPluginRegistry(nil), nil),
 	}
 }
 

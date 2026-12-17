@@ -15,8 +15,8 @@ import (
 // configured plugin. With worker, a hand-written proxy named in egress must
 // also have an entry in the worker's sandbox.proxies.
 func egressChecks(cfg cpConfig, worker *workerConfig) dsl.Checks {
-	reg := newPluginRegistry()
-	provided := pluginProxyNames(cfg.Plugins)
+	reg := newPluginRegistry(cfg.script)
+	provided := pluginProxyNames(cfg.script, cfg.Plugins)
 	onWorker := map[string]bool{}
 	if worker != nil {
 		for _, p := range worker.Sandbox.Proxies {

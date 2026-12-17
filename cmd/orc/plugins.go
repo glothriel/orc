@@ -24,6 +24,7 @@ import (
 	"orc/internal/integrations/webhook"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/scriptplugin"
 	"orc/internal/secret"
 	"orc/internal/sys"
 )
@@ -46,15 +47,40 @@ func bundledPlugins() []plugin.Plugin {
 	}
 }
 
-// newPluginRegistry returns a registry with the bundled plugins.
-func newPluginRegistry() *plugin.Registry {
+// newPluginRegistry returns a registry with the bundled plugins and the
+// script plugins, which loadScriptPlugins has checked against them.
+func newPluginRegistry(script []plugin.Plugin) *plugin.Registry {
 	reg := plugin.NewRegistry()
-	for _, p := range bundledPlugins() {
+	for _, p := range append(bundledPlugins(), script...) {
 		if err := reg.Add(p); err != nil {
-			panic(err) // a build defect: the bundled list is fixed
+			panic(err) // a build defect: the bundled list is fixed, loadScriptPlugins checked the rest
 		}
 	}
 	return reg
+}
+
+// loadScriptPlugins loads the script plugins of dir and fails for one whose
+// name is a bundled plugin's or reserved by core.
+func loadScriptPlugins(dir string) ([]plugin.Plugin, error) {
+	scripts, err := scriptplugin.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	reg := plugin.NewRegistry()
+	for _, p := range bundledPlugins() {
+		if err := reg.Add(p); err != nil {
+			panic(err)
+		}
+	}
+	for _, p := range scripts {
+		if _, ok := reg.Get(p.Name()); ok {
+			return nil, fmt.Errorf("plugins_dir: script plugin %q has the name of a bundled plugin", p.Name())
+		}
+		if err := reg.Add(p); err != nil {
+			return nil, fmt.Errorf("plugins_dir: script plugin: %w", err)
+		}
+	}
+	return scripts, nil
 }
 
 // checkPluginNames fails for a name under plugins: that is not a bundled
@@ -70,7 +96,7 @@ func checkPluginNames(reg *plugin.Registry, cfg map[string]any) error {
 		return nil
 	}
 	sort.Strings(unknown)
-	return fmt.Errorf("config: unknown plugin %q under plugins (bundled plugins: %s)", unknown[0], strings.Join(reg.Names(), ", "))
+	return fmt.Errorf("config: unknown plugin %q under plugins (plugins: %s)", unknown[0], strings.Join(reg.Names(), ", "))
 }
 
 // newSecretChecker returns the static checker of refs: the stores bundled
@@ -172,7 +198,7 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 // an agent node can grant, by name, and the proxy names they read. Only
 // configured plugins contribute. tunnel is nil when only checking.
 func workerPlugins(cfg map[string]any, tunnel core.EgressTunnel) (map[string]core.Capability, []string, error) {
-	reg := newPluginRegistry()
+	reg := newPluginRegistry(nil)
 	if err := checkPluginNames(reg, cfg); err != nil {
 		return nil, nil, err
 	}
@@ -289,7 +315,7 @@ func unknownTypeHint(reg *plugin.Registry, configured map[string]any) func(strin
 // plugin that has a git host, built from its file reader hook alone
 // (validate compares central manifests with repository files).
 func gitHostFiles(cfg cpConfig) (nodes.RepoFiles, error) {
-	reg := newPluginRegistry()
+	reg := newPluginRegistry(cfg.script)
 	var hosts []string
 	for name := range cfg.Plugins {
 		if p, ok := reg.Get(name); ok && p.Offline(nil).HasGitHost {
@@ -326,7 +352,7 @@ type sandboxPlugins struct {
 // exactly one git host plugin, or a git proxy it does not serve, is an
 // error.
 func workerSandboxPlugins(cfg map[string]any) (sandboxPlugins, error) {
-	reg := newPluginRegistry()
+	reg := newPluginRegistry(nil)
 	if err := checkPluginNames(reg, cfg); err != nil {
 		return sandboxPlugins{}, err
 	}

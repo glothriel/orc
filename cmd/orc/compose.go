@@ -22,7 +22,7 @@ type deps struct {
 // newDeps returns validation-only dependencies with every integration
 // present (orc validate without --config).
 func newDeps() deps {
-	return deps{maps: memory.NewMaps(), defs: memory.NewWorkflows(), contract: newContract(), plugins: offlineNodeTypes(newPluginRegistry(), nil)}
+	return deps{maps: memory.NewMaps(), defs: memory.NewWorkflows(), contract: newContract(), plugins: offlineNodeTypes(newPluginRegistry(nil), nil)}
 }
 
 // newNodeTypes registers every node type: one line per type.

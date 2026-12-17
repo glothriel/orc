@@ -12,6 +12,7 @@ import (
 
 	"orc/internal/core"
 	durabledbos "orc/internal/durable/dbos"
+	"orc/internal/plugin"
 	"orc/internal/sandbox/firecracker"
 	"orc/internal/skill"
 )
@@ -44,8 +45,13 @@ type cpConfig struct {
 	// Proxies are the outside systems sandboxes reach through the CP, by
 	// proxy name.
 	Proxies map[string]proxyConfig `yaml:"proxies" doc:"Outside services workers reach through the control plane, by proxy name. A plugin can provide a proxy of its own, which needs no entry. Default none."`
-	// Plugins are the configs of the bundled plugins, by plugin name.
-	Plugins map[string]any `yaml:"plugins" doc:"Configs of the bundled plugins, by plugin name; a plugin's section is documented on its plugin page. A section is absent unless the plugin is used."`
+	// PluginsDir is the directory of the script plugins, resolved to an
+	// absolute path.
+	PluginsDir string `yaml:"plugins_dir" doc:"Script plugins: <name>.js is the control plane file of a plugin and <name>.worker.js its worker file, relative to the config file, ~/ allowed. A missing directory means none; a name of a bundled plugin fails the load. Read once at start. Default plugins."`
+	// script are the loaded script plugins of PluginsDir.
+	script []plugin.Plugin
+	// Plugins are the configs of the plugins, by plugin name.
+	Plugins map[string]any `yaml:"plugins" doc:"Configs of the plugins, bundled and script, by plugin name; a plugin's section is documented on its plugin page, a script plugin's is checked against its configSchema. A section is absent unless the plugin is used."`
 	// UI is the whitelabel of the web UI.
 	UI struct {
 		// Title replaces "orc" in the UI (trimmed, at most 64 characters).
@@ -195,14 +201,21 @@ func loadCPConfig(path string) (cpConfig, error) {
 	if c.skills, err = loadSkillPool(path, c.SkillPool, c.Skills); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
-	if err := checkPlugins(newPluginRegistry(), c.Plugins); err != nil {
+	if c.PluginsDir == "" {
+		c.PluginsDir = "plugins"
+	}
+	c.PluginsDir = resolvePath(path, c.PluginsDir)
+	if c.script, err = loadScriptPlugins(c.PluginsDir); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
+	if err := checkPlugins(newPluginRegistry(c.script), c.Plugins); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
 	if err := checkSkillCollisions(c); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
 	if c.Auth.Password != "" {
-		if err := newSecretChecker(newPluginRegistry(), c.Plugins).Check(c.Auth.Password); err != nil {
+		if err := newSecretChecker(newPluginRegistry(c.script), c.Plugins).Check(c.Auth.Password); err != nil {
 			return c, fmt.Errorf("config %s: auth.password: %w", path, err)
 		}
 	}
@@ -210,7 +223,7 @@ func loadCPConfig(path string) (cpConfig, error) {
 		if e.Token == "" {
 			continue
 		}
-		if err := newSecretChecker(newPluginRegistry(), c.Plugins).Check(e.Token); err != nil {
+		if err := newSecretChecker(newPluginRegistry(c.script), c.Plugins).Check(e.Token); err != nil {
 			return c, fmt.Errorf("config %s: workers %s: token: %w", path, e.ID, err)
 		}
 	}

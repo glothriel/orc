@@ -144,7 +144,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	}
 	s.types, s.linkers, s.ui = types, ints.linkers, pluginUI(ints.built)
 	s.describers = ints.describers
-	hint := unknownTypeHint(newPluginRegistry(), cpCfg.Plugins)
+	hint := unknownTypeHint(newPluginRegistry(cpCfg.script), cpCfg.Plugins)
 	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, builtEventTypes(ints.built), egressChecks(cpCfg, nil), eval, db.Workflows())
 	if err != nil {
 		return nil, err

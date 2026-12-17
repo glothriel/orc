@@ -365,7 +365,7 @@ func TestWorkerConfigGitIdentity(t *testing.T) {
 }
 
 func TestUnknownTypeHintRemovedType(t *testing.T) {
-	hint := unknownTypeHint(newPluginRegistry(), nil)
+	hint := unknownTypeHint(newPluginRegistry(nil), nil)
 	require.Contains(t, hint("repos.catalog"), "removed")
 	require.Contains(t, hint("repos.catalog"), "docs/migrations/v0.20.0.md")
 	require.Empty(t, hint("repos.other"))
