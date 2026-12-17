@@ -34,6 +34,7 @@ Runs on the worker.
 
 ## Pitfalls
 
+- The job uses the `light` concurrency pool; the node has no `concurrency_pool` key.
 - A rewritten branch needs [`git.push`](git.push.md) with `force: true`.
 - After `conflict`, route to an `agent` that resolves the files, then back to the **same** `git.rebase` node: it notices the rebase in progress, stages everything and continues (`rebased`, or `conflict` once more). Without a `budget` on the loop validation rejects the cycle; put one on the resolving agent.
 - The history is squashed: every own commit melts into one with `message`. That is the purpose, but it loses the individual commits.

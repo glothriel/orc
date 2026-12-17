@@ -53,3 +53,4 @@ Where a node runs matters: **control plane** nodes run in the control plane, **w
 - **Output.** What a node returns is available to later nodes as `nodes.<id>`, always the **last node run's** output.
 - **Templates.** Keys marked "templated" take `{{...}}` expressions with the scope `input`, `vars`, `nodes.<id>`, `failure`.
 - **Workspace.** Worker nodes and `github.pr` use the workflow's `workspace` merged with the node's. `github.*` read `repo`, `branch` and `from` from it as defaults.
+- **Concurrency pool.** The worker limits the jobs it runs at once per concurrency pool. `shell` and `agent` jobs use the pool named by their `concurrency_pool` key, else `heavy`. The jobs of `git.sync-base`, `git.rebase`, `git.push` and `git.tag`, and the `workspace.release` job of the control plane, always use `light`; those nodes have no `concurrency_pool` key.

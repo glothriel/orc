@@ -59,6 +59,7 @@ func agentDef() core.NodeDef {
 			{Name: "commit", Kind: core.KindString, Templated: true, Default: "<node>#<number>", Meaning: "message of the commit of the turn's changes"},
 			{Name: "model", Kind: core.KindString, Templated: true, Meaning: "the model the agent runs with; the agent's default when absent"},
 			{Name: "capabilities", Kind: core.KindMap, Templated: true, Meaning: "capabilities granted to the agent, name to mapping of parameters; each adds tools to the tool server"},
+			{Name: "concurrency_pool", Kind: core.KindString, Default: "heavy", Meaning: "the concurrency pool of the worker whose limit the turn counts against; a name matching `^[a-z][a-z0-9_]{0,30}$` that the worker lists under `concurrency_pools`"},
 			{Name: "skills", Kind: core.KindStringList, Meaning: "names of skills from the skill pool the agent gets, added to the workflow's `skills`"},
 		},
 		Ports: []core.Port{
@@ -101,6 +102,7 @@ func (Agent) Ports(spec core.NodeSpec) []string {
 // Validate checks attributes, referenced files and session continuation.
 func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, agentDef().Keys)
+	probs = append(probs, checkPool(spec)...)
 	if names, ok := stringList(spec.Attrs["skills"]); ok {
 		for _, name := range names {
 			if !core.ValidSkillName(name) {
@@ -272,7 +274,7 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 		return core.Outcome{}, fmt.Errorf("node %s: %w", spec.ID, err)
 	}
 	raw["prompt_parts"] = parts
-	req, err := jobRequest(ctx, x, spec, "agent", params, raw)
+	req, err := jobRequest(ctx, x, spec, "agent", poolOf(spec), params, raw)
 	if err != nil {
 		return core.Outcome{}, err
 	}
