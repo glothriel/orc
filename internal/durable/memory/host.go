@@ -506,6 +506,7 @@ func (d *durable) Send(_ context.Context, workflowRunID, topic string, msg any) 
 	return d.commitLocked(entry{Name: name}, func() { d.h.enqueueLocked(workflowRunID, topic, b) })
 }
 
+// StartChild starts the child at once: the memory host ignores Concurrency.
 func (d *durable) StartChild(_ context.Context, in core.RunInput) error {
 	name := "child:" + in.WorkflowRunID
 	if _, ok, err := d.replay(name); err != nil || ok {

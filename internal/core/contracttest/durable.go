@@ -138,6 +138,27 @@ func RunDurable(t *testing.T, newHost NewHostFunc) {
 		}
 	})
 
+	t.Run("child with concurrency starts", func(t *testing.T) {
+		got := make(chan core.ChildResult, 1)
+		h := newHost(t, func(ctx context.Context, d core.Durable, in core.RunInput) error {
+			if in.ParentID != "" {
+				return d.Send(ctx, in.ParentID, core.TopicChild, core.ChildResult{WorkflowRunID: in.WorkflowRunID, Status: core.WorkflowRunSuccess})
+			}
+			child := core.RunInput{WorkflowRunID: in.WorkflowRunID + "/c", ParentID: in.WorkflowRunID, Concurrency: &core.Concurrency{Max: 2, OnLimit: core.ConcurrencyQueue, Partition: in.WorkflowRunID + "/n"}}
+			if err := d.StartChild(ctx, child); err != nil {
+				return err
+			}
+			var res core.ChildResult
+			if _, err := d.Recv(ctx, core.TopicChild, time.Hour, &res); err != nil {
+				return err
+			}
+			got <- res
+			return nil
+		})
+		require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "p"}))
+		require.Equal(t, "p/c", (<-got).WorkflowRunID)
+	})
+
 	t.Run("child sends to parent", func(t *testing.T) {
 		got := make(chan core.ChildResult, 1)
 		h := newHost(t, func(ctx context.Context, d core.Durable, in core.RunInput) error {
