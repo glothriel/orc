@@ -235,3 +235,27 @@ func TestRetryProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestScriptClient(t *testing.T) {
+	t.Setenv("GH_TOK", "pat")
+	e := newEnv(t)
+	c, err := github.Plugin().Build(plugin.PluginDeps{Clock: e.clock}, yamlDecoder("{api_url: "+e.gh.Server().URL+", token: env:GH_TOK, repos: [org/*], webhook_secret: env:GH_TOK}"))
+	require.NoError(t, err)
+	require.Equal(t, "env:GH_TOK", c.HookSecret)
+	require.True(t, github.Plugin().Offline(nil).HasScriptClients)
+	px := c.ScriptClients["github"]
+	require.NotNil(t, px)
+	for _, tc := range []struct{ method, target string }{{"GET", "/search/issues?q=x"}, {"POST", "/graphql"}} {
+		req, err := prep(px, tc.method, tc.target, "", core.SandboxAccess{})
+		require.NoError(t, err)
+		require.Equal(t, strings.TrimPrefix(e.gh.Server().URL, "http://"), req.URL.Host)
+		require.Equal(t, "Bearer pat", req.Header.Get("Authorization"))
+	}
+	for _, p := range []string{"search/issues", "/repos/../user", "//evil/x"} {
+		req := httptest.NewRequest("GET", "/x", nil)
+		req.URL.Path = p
+		require.ErrorIs(t, px.Prepare(context.Background(), "w", core.SandboxAccess{}, req), cp.ErrRefused, p)
+	}
+	_, err = prep(px, "GET", "/a/%2e%2e/b", "", core.SandboxAccess{})
+	require.ErrorIs(t, err, cp.ErrRefused)
+}
