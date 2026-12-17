@@ -415,3 +415,44 @@ func TestAgentSkills(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "b", "c", "z"}, got)
 }
+
+func TestJobPool(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		name string
+		typ  core.NodeType
+		spec core.NodeSpec
+		want string
+	}{
+		{"shell default", nodes.NewShell(), spec("shell", map[string]any{"cmd": "make"}), "heavy"},
+		{"shell key", nodes.NewShell(), spec("shell", map[string]any{"cmd": "make", "concurrency_pool": "gpu"}), "gpu"},
+		{"sync", nodes.NewGitSyncBase(), spec("git.sync-base", nil), "light"},
+		{"rebase", nodes.NewGitRebase(), spec("git.rebase", map[string]any{"onto": "f", "message": "m"}), "light"},
+		{"push", nodes.NewGitPush(), spec("git.push", nil), "light"},
+		{"tag", nodes.NewGitTag(), spec("git.tag", map[string]any{"name": "v1"}), "light"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got string
+			jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
+			jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+					got = req.ConcurrencyPool
+					return core.JobResult{Status: core.JobOK}, nil
+				})
+			_, err := tt.typ.Execute(ctx, execCtx(t, jobs), tt.spec)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestPoolValidation(t *testing.T) {
+	vc := vc(t)
+	probs := nodes.NewShell().Validate(spec("shell", map[string]any{"cmd": "x", "concurrency_pool": "Bad Pool"}), vc)
+	require.Len(t, probs, 1)
+	require.Contains(t, probs[0].Message, "concurrency_pool")
+	require.NotEmpty(t, nodes.NewShell().Validate(spec("shell", map[string]any{"cmd": "x", "concurrency_pool": 3}), vc))
+	require.Empty(t, nodes.NewShell().Validate(spec("shell", map[string]any{"cmd": "x", "concurrency_pool": "gpu"}), vc))
+	require.NotEmpty(t, nodes.NewGitPush().Validate(spec("git.push", map[string]any{"concurrency_pool": "gpu"}), vc))
+}

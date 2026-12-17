@@ -56,7 +56,7 @@ func (GitPush) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 		msg = fmt.Sprintf("%s#%d", x.Node, x.Number)
 	}
 	force, _ := spec.Attrs["force"].(bool)
-	return runWorkerJob(ctx, x, spec, "git.push", map[string]any{"message": msg, "force": force}, PortDone, PortFailed)
+	return runWorkerJob(ctx, x, spec, "git.push", core.PoolLight, map[string]any{"message": msg, "force": force}, PortDone, PortFailed)
 }
 
 // OutputEffects reports the commit and the branch pushed.

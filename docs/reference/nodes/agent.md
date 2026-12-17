@@ -21,6 +21,7 @@ Runs on the worker.
 | `commit` | string | no | yes | `<node>#<number>` | message of the commit of the turn's changes |
 | `model` | string | no | yes |  | the model the agent runs with; the agent's default when absent |
 | `capabilities` | mapping | no | yes |  | capabilities granted to the agent, name to mapping of parameters; each adds tools to the tool server |
+| `concurrency_pool` | string | no | no | `heavy` | the concurrency pool of the worker whose limit the turn counts against; a name matching `^[a-z][a-z0-9_]{0,30}$` that the worker lists under `concurrency_pools` |
 | `skills` | string list | no | no |  | names of skills from the skill pool the agent gets, added to the workflow's `skills` |
 
 ## Ports

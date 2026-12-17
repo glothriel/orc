@@ -36,6 +36,7 @@ A `target` is tried as `origin/<target>` first (a branch name means the freshly 
 
 ## Pitfalls
 
+- The job uses the `light` concurrency pool; the node has no `concurrency_pool` key.
 - The tag is never moved or forced: a name that exists in the workspace or on the remote leaves through `failed`, as do an invalid name, a `target` that does not resolve to a commit and a push the remote or the proxy refuses. When the push fails the local tag is deleted.
 - The job's grant allows the push of this one tag of the workspace's repository and no branch; the CP's `github` proxy refuses any other ref (see [GitHub](../plugins/github.md#sandbox-egress)). Tag protection rules of the repository can still refuse the push.
 - A pushed tag triggers the GitHub workflows that listen to tags.

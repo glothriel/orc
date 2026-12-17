@@ -52,5 +52,5 @@ func (GitRebase) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.P
 // Execute runs the git.rebase job with onto and message (templated).
 func (GitRebase) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	params := map[string]any{"onto": spec.Attrs["onto"], "message": spec.Attrs["message"]}
-	return runWorkerJob(ctx, x, spec, "git.rebase", params, "rebased", PortFailed)
+	return runWorkerJob(ctx, x, spec, "git.rebase", core.PoolLight, params, "rebased", PortFailed)
 }

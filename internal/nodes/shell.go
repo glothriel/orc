@@ -24,6 +24,7 @@ func shellDef() core.NodeDef {
 			{Name: "run", Kind: core.KindString, Templated: true, Meaning: "`validate` or `setup`: which command list of the repository's manifest to run; exactly one of `run` and `cmd` is required"},
 			{Name: "cmd", Kind: core.KindString, Templated: true, Meaning: "one shell command; exactly one of `run` and `cmd` is required"},
 			{Name: "timeout", Kind: core.KindDuration, Default: "30m", Meaning: "the whole run, all commands together"},
+			{Name: "concurrency_pool", Kind: core.KindString, Default: "heavy", Meaning: "the concurrency pool of the worker whose limit the job counts against; a name matching `^[a-z][a-z0-9_]{0,30}$` that the worker lists under `concurrency_pools`"},
 			{Name: "env", Kind: core.KindMap, Templated: true, Meaning: "environment variables, name to string, added to every command; names starting with `ORC_` are rejected"},
 		},
 		Ports: []core.Port{
@@ -50,6 +51,7 @@ func (Shell) Ports(core.NodeSpec) []string { return portNames(shellDef()) }
 func (Shell) Validate(spec core.NodeSpec, _ core.ValidationContext) []core.Problem {
 	probs := checkAttrs(spec, shellDef().Keys)
 	probs = append(probs, checkEnv(spec)...)
+	probs = append(probs, checkPool(spec)...)
 	_, hasRun := spec.Attrs["run"]
 	_, hasCmd := spec.Attrs["cmd"]
 	if hasRun == hasCmd {
@@ -107,5 +109,5 @@ func (Shell) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec
 	if env, ok := spec.Attrs["env"]; ok {
 		params["env"] = env
 	}
-	return runWorkerJob(ctx, x, spec, "shell", params, "pass", "fail")
+	return runWorkerJob(ctx, x, spec, "shell", poolOf(spec), params, "pass", "fail")
 }
