@@ -1222,6 +1222,8 @@ details.section > .section-body { padding: 0 0 8px 18px; }
 .async-dots i.st-done { background: var(--done); }
 .async-dots i.st-failed { background: var(--failed); }
 .async-dots i.st-terminated { background: var(--terminated); }
+.async-dots i.st-queued { background: transparent; box-shadow: inset 0 0 0 1.5px var(--none); }
+.dot.st-queued { fill: none; stroke: var(--none); stroke-width: 1.5; }
 .async-dots i.st-interrupted { background: var(--interrupted); }
 .node-runs tr.picked .async-mark { font-weight: 700; }
 

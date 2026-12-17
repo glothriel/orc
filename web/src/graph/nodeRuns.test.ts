@@ -32,3 +32,20 @@ test('asyncDots: one gray dot when never run, at most 8 then +N', () => {
   assert.equal(d.shown.length, 8)
   assert.equal(d.more, 2)
 })
+
+const queuedDetail = (status: string, concurrency?: number) =>
+  ({
+    workflow_run: { status },
+    workflow: { nodes: [{ id: 'a', type: 'async', attrs: concurrency ? { concurrency } : {} }] },
+    node_runs: [1, 2, 3].map((number) => ({ node: 'a', number, port: 'started', status: 'done' })),
+    asyncs: [kid('a', 2, 'running')],
+  }) as unknown as WorkflowRunDetail
+
+test('asyncChildren: queued in node run order for a node with concurrency', () => {
+  assert.deepEqual(nodeRunInfo(queuedDetail('running', 1)).nodes.get('a')?.asyncChildren, ['queued', 'running', 'queued'])
+})
+
+test('asyncChildren: no queued without concurrency or once the workflow run ended', () => {
+  assert.deepEqual(nodeRunInfo(queuedDetail('running')).nodes.get('a')?.asyncChildren, ['running'])
+  assert.deepEqual(nodeRunInfo(queuedDetail('done', 1)).nodes.get('a')?.asyncChildren, ['running'])
+})

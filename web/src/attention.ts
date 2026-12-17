@@ -21,6 +21,18 @@ export function asyncState(c: AsyncChild): string {
   return (c.status === 'running' && c.attention?.state) || c.status
 }
 
+// queuedAsyncRuns are the node runs of an async node with `concurrency` that
+// left through `started` but have no child record yet: their child waits for
+// a free slot. None once the workflow run ended (they never began) and none
+// for a node without concurrency.
+export function queuedAsyncRuns(d: WorkflowRunDetail, node: { id: string; type: string; attrs?: Record<string, unknown> }): NodeRun[] {
+  if (node.type !== 'async' || d.workflow_run.status !== 'running') return []
+  const c = node.attrs?.concurrency
+  if (c === undefined || c === null || c === '' || c === 0) return []
+  const have = new Set((d.asyncs ?? []).filter((k) => k.node === node.id).map((k) => k.node_run))
+  return d.node_runs.filter((r) => r.node === node.id && r.port === 'started' && !have.has(r.number))
+}
+
 // nodeAt is the attention's node, with its node run when it is a failed one.
 export function nodeAt(a: Attention): string {
   return a.number ? `${a.node}#${a.number}` : (a.node ?? '')
