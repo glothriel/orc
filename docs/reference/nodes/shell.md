@@ -15,6 +15,7 @@ Runs on the worker.
 | `run` | string | no | yes |  | `validate` or `setup`: which command list of the repository's manifest to run; exactly one of `run` and `cmd` is required |
 | `cmd` | string | no | yes |  | one shell command; exactly one of `run` and `cmd` is required |
 | `timeout` | duration | no | no | `30m` | the whole run, all commands together |
+| `concurrency_pool` | string | no | no | `heavy` | the concurrency pool of the worker whose limit the job counts against; a name matching `^[a-z][a-z0-9_]{0,30}$` that the worker lists under `concurrency_pools` |
 | `env` | mapping | no | yes |  | environment variables, name to string, added to every command; names starting with `ORC_` are rejected |
 
 ## Ports

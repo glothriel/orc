@@ -25,6 +25,8 @@ type fakeCP struct {
 	pending   []core.Job
 	msgs      chan core.WorkerMessage
 	connected chan string
+	infoMu    sync.Mutex
+	info      core.WorkerInfo
 }
 
 func (f *fakeCP) Connected(ctx context.Context, info core.WorkerInfo) error {
@@ -36,6 +38,9 @@ func (f *fakeCP) Connected(ctx context.Context, info core.WorkerInfo) error {
 			return err
 		}
 	}
+	f.infoMu.Lock()
+	f.info = info
+	f.infoMu.Unlock()
 	f.connected <- info.ID
 	return nil
 }
@@ -84,6 +89,7 @@ func inprocTransport() transport {
 func workerTests() map[string]func(*testing.T, transport) {
 	return map[string]func(*testing.T, transport){
 		"job runs and reports progress": testJobRunsAndReportsProgress,
+		"concurrency pools":             testConcurrencyPools,
 		"redelivery during and after":   testRedeliveryDuringAndAfter,
 		"worker restart during job":     testWorkerRestartDuringJob,
 		"cancel and errors":             testCancelAndErrors,
@@ -153,7 +159,11 @@ func (e *env) serve() {
 
 // start runs a worker until the returned stop is called.
 func (e *env) start() (stop func()) {
-	ed := worker.New(worker.Config{ID: "e1", Repos: []string{"org/api"}, Root: e.root, MaxJobs: 2},
+	return e.startPools(map[string]int{"heavy": 2})
+}
+
+func (e *env) startPools(pools map[string]int) (stop func()) {
+	ed := worker.New(worker.Config{ID: "e1", Repos: []string{"org/api"}, Root: e.root, ConcurrencyPools: pools},
 		worker.Deps{Client: e.tr.newClient(), Handlers: e.handlers, Workspaces: e.ws, Clock: e.clock})
 	ctx, cancel := context.WithCancel(e.ctx)
 	done := make(chan struct{})
@@ -383,4 +393,53 @@ func testLeaseAndSandboxEvent(t *testing.T, tr transport) {
 	require.JSONEq(t, `{"state":"waiting"}`, string(ev.Data))
 	require.Equal(t, core.JobOK, e.cp.result(t).Result.Status)
 	<-ended
+}
+
+// testConcurrencyPools: a full pool blocks only its own jobs, an empty pool
+// is heavy, an unknown pool fails the job naming it, and the registration
+// lists the sorted pool names.
+func testConcurrencyPools(t *testing.T, tr transport) {
+	e := newEnv(t, tr)
+	stop := e.startPools(map[string]int{"heavy": 1, "gpu": 1})
+	defer stop()
+	e.cp.infoMu.Lock()
+	require.Equal(t, []string{"gpu", "heavy", "light"}, e.cp.info.ConcurrencyPools)
+	e.cp.infoMu.Unlock()
+	unblock := make(chan struct{})
+	started := make(chan string, 8)
+	e.handler.EXPECT().Handle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, j core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
+			started <- j.ID
+			if j.ConcurrencyPool != core.PoolLight {
+				<-unblock
+			}
+			return core.JobResult{Status: core.JobOK, Port: "pass"}, nil
+		}).Times(4)
+	job := func(id, pool string) core.Job {
+		return core.Job{ID: id, WorkflowRunID: id, Kind: "shell", ConcurrencyPool: pool}
+	}
+	e.send(job("h1", "")) // an empty pool takes a heavy slot
+	require.Equal(t, "h1", <-started)
+	e.send(job("h2", core.PoolHeavy)) // waits: heavy is full
+	e.send(job("l1", core.PoolLight)) // runs
+	e.send(job("g1", "gpu"))          // runs: its own pool
+	got := map[string]bool{<-started: true, <-started: true}
+	require.Equal(t, map[string]bool{"l1": true, "g1": true}, got)
+	select {
+	case id := <-started:
+		t.Fatalf("job %s started while heavy was full", id)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(unblock)
+	require.Equal(t, "h2", <-started)
+
+	e.send(job("u1", "nope"))
+	var failed *core.JobResult
+	for failed == nil {
+		if r := e.cp.result(t); r.JobID == "u1" {
+			failed = &r.Result
+		}
+	}
+	require.Equal(t, core.JobError, failed.Status)
+	require.Contains(t, failed.Error, `"nope"`)
 }

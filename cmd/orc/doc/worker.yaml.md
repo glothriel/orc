@@ -4,7 +4,7 @@
 id: laptop
 cp: { addr: "127.0.0.1:9090", token: "env:ORC_WORKER_TOKEN" }
 root: ~/.orc
-max_jobs: 4
+concurrency_pools: { heavy: 4, light: 10 }
 git_url: "https://github.com/{repo}.git"
 repos: [acme/api, acme/web]
 agents:

@@ -87,8 +87,11 @@ type workerConfig struct {
 		// Token is an env: ref; the worker has no stores.
 		Token string `yaml:"token" doc:"An env: ref to this worker's token (the value of the control plane's workers[].token); other stores are an error, since the worker has no stores. Required for orc worker and orc sandbox run."`
 	} `yaml:"cp" doc:"The control plane the worker connects to."`
-	Root    string `yaml:"root" doc:"Working directory: clones, worktrees, sandboxes/. Default ~/.orc."`
-	MaxJobs int    `yaml:"max_jobs" doc:"Jobs run at once. Default 4."`
+	Root string `yaml:"root" doc:"Working directory: clones, worktrees, sandboxes/. Default ~/.orc."`
+	// ConcurrencyPools are the sizes of the pools of jobs run at once.
+	ConcurrencyPools map[string]int `yaml:"concurrency_pools" doc:"Mapping of concurrency pool name to the number of jobs that run at once in it; a name matches ^[a-z][a-z0-9_]{0,30}$. The pools heavy and light always exist; one that is missing, or has a size of 0 or less, gets its default: heavy max(CPUs/2, 2), light 10. Shell and agent nodes pick a pool with concurrency_pool, git nodes use light. Default heavy and light with their defaults."`
+	// MaxJobs is read only to warn that it is ignored.
+	MaxJobs int `yaml:"max_jobs" doc:"-"`
 	// SkillPool is the skills by name: a directory each, relative to the file.
 	SkillPool map[string]string `yaml:"skill_pool" doc:"Skills by name, as in orc.yaml: name to path, relative to the config file. Default none."`
 	// Skills are the names of pool skills every agent loads.
@@ -277,6 +280,11 @@ func loadWorkerConfig(path string) (workerConfig, error) {
 	case firecracker.SleepStop, firecracker.SleepHibernate:
 	default:
 		return c, fmt.Errorf("config %s: sandbox.sleep_mode: %q is not stop or hibernate", path, c.Sandbox.SleepMode)
+	}
+	for name := range c.ConcurrencyPools {
+		if !core.ValidPoolName(name) {
+			return c, fmt.Errorf("config %s: concurrency_pools: invalid pool name %q", path, name)
+		}
 	}
 	if err := c.Sandbox.Firecracker.checkImages(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)

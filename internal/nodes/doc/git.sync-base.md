@@ -1,5 +1,6 @@
 ## Pitfalls
 
+- The job uses the `light` concurrency pool; the node has no `concurrency_pool` key.
 - The base comes from the manifest, not from a key; to rebase onto another branch use [`git.rebase`](git.rebase.md).
 - After `conflict` the merge is left in progress: let an `agent` resolve the files, then `git.push` commits the merge (it commits when a merge is pending). Do not loop back into `git.sync-base` to finish the merge: it starts a new merge instead of continuing the one in progress.
 - A merge adds a merge commit, so the branch is not rewritten and a plain push (no `force`) is enough.

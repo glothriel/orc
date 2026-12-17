@@ -120,7 +120,7 @@ func (r *Registry) Connected(ctx context.Context, info core.WorkerInfo) error {
 		return fmt.Errorf("unassigned jobs: %w", err)
 	}
 	for _, job := range unassigned {
-		if !serves(info, job.Workspace) || !workerHasAgent(info, jobAgent(job.Kind, job.Params)) {
+		if !serves(info, job.Workspace) || !workerHasAgent(info, jobAgent(job.Kind, job.Params)) || !workerHasPool(info, job.ConcurrencyPool) {
 			continue
 		}
 		job.Worker = info.ID
@@ -320,6 +320,24 @@ func workerHasImage(info core.WorkerInfo, image string) bool {
 	return image == "" || image == core.DefaultImage || len(info.Images) == 0 || slices.Contains(info.Images, image)
 }
 
+// workerHasPool reports whether a worker has the concurrency pool: "" is
+// always had, and every worker has heavy and light.
+func workerHasPool(info core.WorkerInfo, pool string) bool {
+	return pool == "" || pool == core.PoolHeavy || pool == core.PoolLight || slices.Contains(info.ConcurrencyPools, pool)
+}
+
+// hasPool reports whether the worker is connected and whether it has the
+// concurrency pool. Workers that are not connected are unknown: known is false.
+func (r *Registry) hasPool(workerID, pool string) (has, known bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.workers[workerID]
+	if !ok || !st.connected {
+		return false, false
+	}
+	return workerHasPool(st.info, pool), true
+}
+
 // hasImage reports whether the worker is connected and whether it has the
 // image. Workers that are not connected are unknown: known is false.
 func (r *Registry) hasImage(workerID, image string) (has, known bool) {
@@ -373,9 +391,9 @@ func missingProxy(info core.WorkerInfo, names []string) (string, bool) {
 }
 
 // choose picks a connected worker serving the workspace and having the
-// agent, the image ("": any) and the hand-written proxies with the fewest
+// agent, the image ("": any), the concurrency pool and the hand-written proxies with the fewest
 // active jobs (ties: first by ID), or "" when none is connected.
-func (r *Registry) choose(ws core.WorkspaceRef, agent, image string, proxies []string) string {
+func (r *Registry) choose(ws core.WorkspaceRef, agent, image, pool string, proxies []string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	best := ""
@@ -387,7 +405,7 @@ func (r *Registry) choose(ws core.WorkspaceRef, agent, image string, proxies []s
 	sort.Strings(ids)
 	for _, id := range ids {
 		st := r.workers[id]
-		if !st.connected || !serves(st.info, ws) || !workerHasAgent(st.info, agent) || !workerHasImage(st.info, image) {
+		if !st.connected || !serves(st.info, ws) || !workerHasAgent(st.info, agent) || !workerHasImage(st.info, image) || !workerHasPool(st.info, pool) {
 			continue
 		}
 		if m, _ := missingProxy(st.info, proxies); m != "" {

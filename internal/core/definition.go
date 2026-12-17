@@ -237,6 +237,10 @@ func reflectKeys(t reflect.Type, prefix string, out *[]ConfigKey) error {
 		}
 		path := prefix + name
 		doc := f.Tag.Get("doc")
+		if doc == "-" {
+			// read so that a strict load accepts the key, not documented
+			continue
+		}
 		if doc == "" {
 			return fmt.Errorf("config key %s (%s.%s) has no doc tag", path, t, f.Name)
 		}

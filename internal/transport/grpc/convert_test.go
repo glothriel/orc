@@ -23,3 +23,16 @@ func TestJobSkillsRoundTrip(t *testing.T) {
 	require.Equal(t, in.Skills, got.Skills)
 	require.Empty(t, fromPBJob(toPBJob(core.Job{ID: "j"})).Skills)
 }
+
+func TestJobConcurrencyPoolRoundTrip(t *testing.T) {
+	got := fromPBJob(toPBJob(core.Job{ID: "j", ConcurrencyPool: "gpu_1"}))
+	require.Equal(t, "gpu_1", got.ConcurrencyPool)
+}
+
+func TestRegisterConcurrencyPoolsRoundTrip(t *testing.T) {
+	m, err := toPBRequest(core.WorkerMessage{Register: &core.WorkerInfo{ID: "w", ConcurrencyPools: []string{"heavy", "light"}}})
+	require.NoError(t, err)
+	got, err := fromPBRequest(m)
+	require.NoError(t, err)
+	require.Equal(t, []string{"heavy", "light"}, got.Register.ConcurrencyPools)
+}

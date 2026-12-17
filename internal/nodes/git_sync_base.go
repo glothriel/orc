@@ -45,5 +45,5 @@ func (GitSyncBase) Validate(spec core.NodeSpec, _ core.ValidationContext) []core
 
 // Execute runs the git.sync-base job.
 func (GitSyncBase) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
-	return runWorkerJob(ctx, x, spec, "git.sync-base", map[string]any{}, "up-to-date", PortFailed)
+	return runWorkerJob(ctx, x, spec, "git.sync-base", core.PoolLight, map[string]any{}, "up-to-date", PortFailed)
 }

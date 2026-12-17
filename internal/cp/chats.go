@@ -213,7 +213,7 @@ func (s *ChatService) Send(ctx context.Context, workflowRunID, node, text, user 
 	if err := s.d.Chats.Put(ctx, c); err != nil {
 		return core.Chat{}, "", fmt.Errorf("store chat: %w", err)
 	}
-	job := core.Job{ID: jobID, WorkflowRunID: c.WorkflowRunID, Kind: ChatJobKind, Worker: c.Worker, Params: params, CreatedAt: now}
+	job := core.Job{ID: jobID, WorkflowRunID: c.WorkflowRunID, Kind: ChatJobKind, Worker: c.Worker, ConcurrencyPool: core.PoolHeavy, Params: params, CreatedAt: now}
 	if err := s.d.Server.SendTo(ctx, c.Worker, core.CPMessage{Job: &job}); err != nil {
 		if ferr := s.finishLocked(ctx, c, n, core.JobResult{Status: core.JobError, Error: "send to worker: " + err.Error()}); ferr != nil {
 			return core.Chat{}, "", ferr

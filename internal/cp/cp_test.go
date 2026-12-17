@@ -599,3 +599,45 @@ func TestImageRequestedWorkerLacksImage(t *testing.T) {
 	f.start(t, "1", imageReq("c1", "gpu", map[string]any{"worker": "e"}))
 	require.ErrorContains(t, <-f.errs, `worker e has no image "gpu"`)
 }
+
+func (f *fixture) poolWorker(t *testing.T, id string, pools ...string) *inproc.Client {
+	t.Helper()
+	c := f.hub.Client()
+	require.NoError(t, c.Connect(f.ctx, core.WorkerInfo{ID: id, Repos: []string{"org/api"}, ConcurrencyPools: pools}))
+	return c
+}
+
+func poolReq(id, pool string, extra map[string]any) core.JobRequest {
+	req := agentReq(id, "", extra)
+	req.Kind = "shell"
+	req.ConcurrencyPool = pool
+	return req
+}
+
+func TestPoolChoice(t *testing.T) {
+	f := newFixture(t)
+	plain := f.poolWorker(t, "a-plain")
+	gpu := f.poolWorker(t, "b-gpu", "gpu")
+	f.start(t, "1", poolReq("c1", "gpu", nil))
+	job := recvJob(t, gpu)
+	require.Equal(t, "b-gpu", job.Worker)
+	require.Equal(t, "gpu", job.ConcurrencyPool)
+	for i, pool := range []string{"", "heavy", "light"} {
+		f.start(t, fmt.Sprint("p", i), poolReq("d"+fmt.Sprint(i), pool, nil))
+		require.Equal(t, "a-plain", recvJob(t, plain).Worker)
+	}
+}
+
+func TestPoolNoWorkerHasIt(t *testing.T) {
+	f := newFixture(t)
+	f.poolWorker(t, "e")
+	f.start(t, "1", poolReq("c1", "gpu", nil))
+	require.ErrorContains(t, <-f.errs, `no worker has concurrency pool "gpu"`)
+}
+
+func TestPoolRequestedWorkerLacksPool(t *testing.T) {
+	f := newFixture(t)
+	f.poolWorker(t, "e")
+	f.start(t, "1", poolReq("c1", "gpu", map[string]any{"worker": "e"}))
+	require.ErrorContains(t, <-f.errs, `no worker has concurrency pool "gpu"`)
+}

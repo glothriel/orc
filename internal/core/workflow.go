@@ -93,5 +93,16 @@ const DefaultImage = "default"
 
 var imageNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 
+// The concurrency pools every worker has.
+const (
+	PoolHeavy = "heavy"
+	PoolLight = "light"
+)
+
+var poolNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}$`)
+
+// ValidPoolName reports whether s is a concurrency pool name.
+func ValidPoolName(s string) bool { return poolNameRe.MatchString(s) }
+
 // ValidImageName reports whether s is a sandbox image name.
 func ValidImageName(s string) bool { return imageNameRe.MatchString(s) }

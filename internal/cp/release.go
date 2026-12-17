@@ -83,7 +83,7 @@ func (r *ReleasingWorkflowRuns) release(ctx context.Context, id string) error {
 	}
 	var errs []error
 	for _, worker := range workers {
-		job := core.Job{ID: id + "/" + ReleaseKind, WorkflowRunID: id, SandboxRunID: owner, Kind: ReleaseKind, Worker: worker, CreatedAt: r.d.Clock.Now()}
+		job := core.Job{ID: id + "/" + ReleaseKind, WorkflowRunID: id, SandboxRunID: owner, Kind: ReleaseKind, Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: r.d.Clock.Now()}
 		err := r.d.Server.SendTo(ctx, worker, core.CPMessage{Job: &job})
 		switch {
 		case errors.Is(err, core.ErrNotConnected):

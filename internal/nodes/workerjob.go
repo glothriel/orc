@@ -11,10 +11,10 @@ import (
 // jobRequest renders the workspace (workflow default merged with the
 // node override) and the templated params of a worker job in a durable
 // step; raw params are added as they are.
-func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind string, params, raw map[string]any) (core.JobRequest, error) {
+func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind, pool string, params, raw map[string]any) (core.JobRequest, error) {
 	req := core.JobRequest{
 		ID:            core.NodeRunID(x.WorkflowRun.WorkflowRunID, x.Node, x.Number),
-		WorkflowRunID: x.WorkflowRun.WorkflowRunID, SandboxRunID: x.WorkflowRun.SandboxRunID, Node: x.Node, Number: x.Number, Kind: kind,
+		WorkflowRunID: x.WorkflowRun.WorkflowRunID, SandboxRunID: x.WorkflowRun.SandboxRunID, Node: x.Node, Number: x.Number, Kind: kind, ConcurrencyPool: pool,
 	}
 	tmpl := mergeWorkspace(x.Workflow.Workspace, spec.Workspace)
 	imageTmpl, named := spec.Sandbox["image"]
@@ -251,9 +251,25 @@ func jobOutcome(res core.JobResult, okPort, failedPort string) core.Outcome {
 	}
 }
 
+// poolOf returns the node's concurrency_pool, else the heavy pool.
+func poolOf(spec core.NodeSpec) string {
+	if p, _ := spec.Attrs["concurrency_pool"].(string); p != "" {
+		return p
+	}
+	return core.PoolHeavy
+}
+
+// checkPool reports a concurrency_pool that is not a valid pool name.
+func checkPool(spec core.NodeSpec) []core.Problem {
+	if p, ok := spec.Attrs["concurrency_pool"].(string); ok && !core.ValidPoolName(p) {
+		return []core.Problem{problem(spec, "concurrency_pool", "concurrency_pool %q is not a valid pool name", p)}
+	}
+	return nil
+}
+
 // runWorkerJob builds the request, runs the job and maps its result.
-func runWorkerJob(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind string, params map[string]any, okPort, failedPort string) (core.Outcome, error) {
-	req, err := jobRequest(ctx, x, spec, kind, params, nil)
+func runWorkerJob(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kind, pool string, params map[string]any, okPort, failedPort string) (core.Outcome, error) {
+	req, err := jobRequest(ctx, x, spec, kind, pool, params, nil)
 	if err != nil {
 		return core.Outcome{}, err
 	}

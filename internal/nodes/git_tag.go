@@ -55,7 +55,7 @@ func (GitTag) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpe
 			params[k] = v
 		}
 	}
-	return runWorkerJob(ctx, x, spec, "git.tag", params, PortDone, PortFailed)
+	return runWorkerJob(ctx, x, spec, "git.tag", core.PoolLight, params, PortDone, PortFailed)
 }
 
 // OutputEffects reports the tag pushed.
