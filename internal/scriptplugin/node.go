@@ -77,10 +77,10 @@ func placeholder(p map[string]any) any {
 }
 
 // def is the node's entry in the definitions.
-func (n nodeType) def(plugin string) core.NodeDef {
+func (n nodeType) def(what string) core.NodeDef {
 	summary := n.summary
 	if summary == "" {
-		summary = "A node of the " + plugin + " script plugin."
+		summary = "A node of the " + what + "."
 	}
 	d := core.NodeDef{Type: n.full, Summary: summary, Where: "control plane"}
 	props, _ := n.params.doc["properties"].(map[string]any)

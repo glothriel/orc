@@ -37,6 +37,12 @@ type scriptPlugin struct {
 	cpPath     string
 	workerPath string
 
+	// extension is set for an extension script: name is the plugin it
+	// extends, cpPath reads plugins.<name>.scripts.<key> and source is
+	// "<name>.<key>", the name of its source and hook.
+	extension bool
+	source    string
+
 	// the control plane file
 	module  *script.Module
 	config  *schema
@@ -66,6 +72,23 @@ type sandboxKey struct {
 var _ plugin.Plugin = (*scriptPlugin)(nil)
 
 func (p *scriptPlugin) Name() string { return p.name }
+
+// sourceName is the name of the plugin's source and hook: the plugin's name,
+// or "<name>.<key>" for an extension.
+func (p *scriptPlugin) sourceName() string {
+	if p.source != "" {
+		return p.source
+	}
+	return p.name
+}
+
+// what describes the plugin in definitions.
+func (p *scriptPlugin) what() string {
+	if p.extension {
+		return "extension " + p.sourceName()
+	}
+	return p.name + " script plugin"
+}
 
 // decode decodes plugins.<name> of orc.yaml against the configSchema.
 func (p *scriptPlugin) decode(cfg plugin.Decoder, refs *secret.Checker) (map[string]any, error) {
@@ -113,7 +136,7 @@ func (p *scriptPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin
 			}
 			c.Proxies[full] = px
 		}
-		h.proxies = c.Proxies
+		h.clients = c.Proxies
 	}
 	c.NodeTypes = map[string]core.NodeType{}
 	for _, n := range p.nodes {
@@ -165,7 +188,7 @@ func (p *scriptPlugin) definitions() core.Definitions {
 	for _, e := range p.events {
 		def := core.EventDef{Type: e.full, Summary: e.summary}
 		if def.Summary == "" {
-			def.Summary = "An event of the " + p.name + " script plugin."
+			def.Summary = "An event of the " + p.what() + "."
 		}
 		if e.data != nil {
 			def.Data = e.data.fields()
@@ -176,9 +199,9 @@ func (p *scriptPlugin) definitions() core.Definitions {
 		d.Proxies = append(d.Proxies, core.ProxyDef{Name: n, Summary: "A proxy of the " + p.name + " script plugin."})
 	}
 	for _, n := range p.nodes {
-		d.Nodes = append(d.Nodes, n.def(p.name))
+		d.Nodes = append(d.Nodes, n.def(p.what()))
 	}
-	if p.module != nil {
+	if p.module != nil && !p.extension {
 		d.Configs = append(d.Configs, core.ConfigDef{File: "orc.yaml", Path: "plugins." + p.name,
 			Summary: "The config of the " + p.name + " script plugin on the control plane.", Keys: p.config.keys()})
 	}

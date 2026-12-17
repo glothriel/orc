@@ -44,9 +44,13 @@ type host struct {
 	clock   core.Clock
 	logger  *slog.Logger
 	client  *http.Client
-	// proxies are the plugin's own proxies, by full name; fetch reaches no
-	// other.
-	proxies map[string]cp.Proxy
+	// clients are what fetch reaches, by name: the proxies of a script
+	// plugin, or the script clients of the plugin an extension extends.
+	// fetch reaches no other.
+	clients map[string]cp.Proxy
+	// hookSecret is the ref webhookSecret() resolves in the hook of an
+	// extension; "" for none, which makes the host answer 401.
+	hookSecret string
 }
 
 func newHost(p *scriptPlugin, deps plugin.PluginDeps, conf map[string]any, refs []string) *host {
@@ -147,6 +151,46 @@ func (e *env) secretFn() func(goja.FunctionCall) goja.Value {
 	})
 }
 
+// notClient is the error of a fetch to a name that fetch does not reach.
+func (h *host) notClient(name string) error {
+	kind := "proxy"
+	if h.p.extension {
+		kind = "script client"
+	}
+	return fmt.Errorf("fetch: %q is not a %s of the plugin %q", name, kind, h.p.name)
+}
+
+// webhookSecretFn is webhookSecret(): the plugin's own webhook secret, for
+// the hook of an extension to verify a delivery with.
+func (e *env) webhookSecretFn() func(goja.FunctionCall) goja.Value {
+	return e.helper(func(goja.FunctionCall) goja.Value {
+		if e.h.hookSecret == "" {
+			e.throw(fmt.Errorf("webhookSecret: plugins.%s has no webhook secret", e.h.p.name))
+		}
+		if e.h.secrets == nil {
+			e.throw(errors.New("webhookSecret: no secret resolver"))
+		}
+		v, err := e.h.secrets.Resolve(e.ctx, e.h.hookSecret)
+		if err != nil {
+			e.throw(fmt.Errorf("webhookSecret: %w", err))
+		}
+		return e.rt.ToValue(v)
+	})
+}
+
+// hookArg is the object a hook gets: the delivery and the helpers. A script
+// plugin's hook has secret(ref); an extension's has webhookSecret() and no
+// secret.
+func (e *env) hookArg(delivery map[string]any) map[string]any {
+	delivery["hmacSha256"] = e.hmacFn()
+	if e.h.p.extension {
+		delivery["webhookSecret"] = e.webhookSecretFn()
+	} else {
+		delivery["secret"] = e.secretFn()
+	}
+	return delivery
+}
+
 // refuseFn is refuse(message): it ends the call as a refusal.
 func (e *env) refuseFn() func(goja.FunctionCall) goja.Value {
 	return func(call goja.FunctionCall) goja.Value {
@@ -170,8 +214,8 @@ func (e *env) hmacFn() func(goja.FunctionCall) goja.Value {
 func (e *env) fetchFn() func(goja.FunctionCall) goja.Value {
 	return e.helper(func(call goja.FunctionCall) goja.Value {
 		proxy := e.arg(call, 0)
-		if _, ok := e.h.proxies[proxy]; !ok {
-			e.throw(fmt.Errorf("fetch: %q is not a proxy of the plugin %q", proxy, e.h.p.name))
+		if _, ok := e.h.clients[proxy]; !ok {
+			e.throw(e.h.notClient(proxy))
 		}
 		if e.once {
 			if e.fetched {
@@ -221,9 +265,9 @@ type fetchResult struct {
 // Prepare points it at the upstream with the credentials, then the client
 // sends it. Any HTTP status is a result; only a transport error is an error.
 func (h *host) fetch(ctx context.Context, rt *goja.Runtime, proxy, path string, opts any) (*fetchResult, error) {
-	px, ok := h.proxies[proxy]
+	px, ok := h.clients[proxy]
 	if !ok {
-		return nil, fmt.Errorf("fetch: %q is not a proxy of the plugin %q", proxy, h.p.name)
+		return nil, h.notClient(proxy)
 	}
 	if !strings.HasPrefix(path, "/") {
 		return nil, fmt.Errorf("fetch: the path %q must start with /", path)
