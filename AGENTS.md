@@ -147,6 +147,10 @@ GitHub workflow run.
   an agent. Not a session.
 - **turn**: one prompt sent to an agent and the agent's complete answer. Not a
   node run (a node run may use several turns).
+- **concurrency pool**: a named limit on the jobs a worker runs at once
+  (`concurrency_pools` in worker.yaml, `ConcurrencyPool` on a job); `heavy` and
+  `light` always exist and a node of type `shell` or `agent` picks one with
+  `concurrency_pool`. Not the skill pool and not `sandbox.max_running`.
 - **grant**: what one job may reach in its sandbox (`SandboxGrant`,
   `core.SandboxAccess`): a token for the job's commands, the proxies of its
   egress with their settings and the tool server. Revoked when the job ends. Not

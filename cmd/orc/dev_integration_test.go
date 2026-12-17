@@ -28,7 +28,7 @@ func newDevFixture(t *testing.T, defs map[string]string, workerExtra string) dev
 	f.orcYAML = filepath.Join(dir, "orc.yaml")
 	f.workerYAML = filepath.Join(dir, "worker.yaml")
 	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"), 0o600))
-	require.NoError(t, os.WriteFile(f.workerYAML, []byte("id: laptop\nroot: worker-root\nmax_jobs: 2\ngit_url: \"file://"+f.remotes+"/{repo}.git\"\nrepos: [org/api]\n"+workerExtra), 0o600))
+	require.NoError(t, os.WriteFile(f.workerYAML, []byte("id: laptop\nroot: worker-root\nconcurrency_pools: {heavy: 2}\ngit_url: \"file://"+f.remotes+"/{repo}.git\"\nrepos: [org/api]\n"+workerExtra), 0o600))
 	return f
 }
 

@@ -208,19 +208,19 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 	if len(recovered) > 0 {
 		logger.Info("recovered sandboxes of an earlier worker process", "sandboxes", recovered)
 	}
-	maxJobs := workerCfg.MaxJobs
-	if maxJobs <= 0 {
-		maxJobs = worker.DefaultMaxJobs
+	if workerCfg.MaxJobs != 0 {
+		logger.Warn("max_jobs is ignored; set concurrency_pools instead", "max_jobs", workerCfg.MaxJobs)
 	}
+	pools := worker.PoolSizes(workerCfg.ConcurrencyPools)
 	maxRunning := workerCfg.Sandbox.MaxRunning
 	if maxRunning <= 0 {
-		maxRunning = maxJobs
+		maxRunning = pools[core.PoolHeavy]
 	}
 	sleepAfter := workerCfg.Sandbox.SleepAfter
 	if sleepAfter <= 0 {
 		sleepAfter = worker.DefaultSleepAfter
 	}
-	logger.Info("sandbox pool", "max_jobs", maxJobs, "max_running", maxRunning, "sleep_after", sleepAfter)
+	logger.Info("sandbox pool", "concurrency_pools", pools, "max_running", maxRunning, "sleep_after", sleepAfter)
 	clock := sys.NewClock()
 	proxies, gitProxy, err := workerProxies(workerCfg, logger)
 	if err != nil {
@@ -244,7 +244,7 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 	if err != nil {
 		return err
 	}
-	e := worker.New(worker.Config{ID: workerCfg.ID, Version: version, Repos: workerCfg.Repos, Agents: agents, Root: workerCfg.Root, MaxJobs: workerCfg.MaxJobs, Sandboxes: recovered, Proxies: cpProxies, Images: workerCfg.Sandbox.imageNames()},
+	e := worker.New(worker.Config{ID: workerCfg.ID, Version: version, Repos: workerCfg.Repos, Agents: agents, Root: workerCfg.Root, ConcurrencyPools: workerCfg.ConcurrencyPools, Sandboxes: recovered, Proxies: cpProxies, Images: workerCfg.Sandbox.imageNames()},
 		worker.Deps{Client: client, Plugins: scripts, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.worker = e
 	s.background(e.Run)
