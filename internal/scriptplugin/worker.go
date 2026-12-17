@@ -20,6 +20,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/plugin"
+	"orc/internal/script"
 )
 
 const (
@@ -338,7 +339,7 @@ func (w *workerCapability) Tools(params json.RawMessage) ([]core.CapabilityTool,
 	if err != nil {
 		return nil, fmt.Errorf("parameters %w", err)
 	}
-	v, err := w.p.workerModule.CallExpr(context.Background(), toolTimeout, toolsExpr, nil, w.bare, p, w.cfg)
+	v, err := w.p.workerModule.CallExpr(context.Background(), toolTimeout, toolsExpr, nil, w.bare, script.ReadOnly(p), script.ReadOnly(w.cfg))
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +382,7 @@ func (w *workerCapability) call(ctx context.Context, params map[string]any, tool
 		v, err := w.tunnelFetch(ctx, rt, call)
 		return settled(rt, v, err)
 	})
-	v, err := m.CallExpr(ctx, toolTimeout, callExpr, bind, w.bare, params, w.cfg, tool, in, fetch)
+	v, err := m.CallExpr(ctx, toolTimeout, callExpr, bind, w.bare, script.ReadOnly(params), script.ReadOnly(w.cfg), tool, script.ReadOnly(in), fetch)
 	if err != nil {
 		return "", fmt.Errorf("%s: tool %s: %w", w.c.full, tool, err)
 	}
