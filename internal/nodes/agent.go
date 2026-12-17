@@ -19,9 +19,6 @@ type ContractRenderer interface {
 	Render(verdicts []string) (string, error)
 }
 
-// DefaultAgent is the agent of nodes without agent.
-const DefaultAgent = "claude"
-
 // orcParagraph is the paragraph that starts the prompt of a new session.
 //
 //go:embed orc.md
@@ -58,7 +55,7 @@ func agentDef() core.NodeDef {
 			{Name: "verdicts", Kind: core.KindStringList, Default: "[done]", Meaning: "the decisions the agent chooses from, each a port; unique, non-empty, not `failed` or `limit`"},
 			{Name: "result", Kind: core.KindMap, Meaning: "JSON Schema of extra fields the agent returns, inline or `{$ref: schemas/x.json}`"},
 			{Name: "session", Kind: core.KindString, Meaning: "`continue(<agent node>)` or `continue(vars.<name>)`: continues the session of another agent node, or the one held by a variable, on the same worker; a new session by default"},
-			{Name: "agent", Kind: core.KindString, Default: DefaultAgent, Meaning: "which agent the worker starts"},
+			{Name: "agent", Kind: core.KindString, Default: "the default agent of the worker", Meaning: "which agent the worker starts, a name under `agents` in worker.yaml"},
 			{Name: "commit", Kind: core.KindString, Templated: true, Default: "<node>#<number>", Meaning: "message of the commit of the turn's changes"},
 			{Name: "model", Kind: core.KindString, Templated: true, Meaning: "the model the agent runs with; the agent's default when absent"},
 			{Name: "capabilities", Kind: core.KindMap, Templated: true, Meaning: "capabilities granted to the agent, name to mapping of parameters; each adds tools to the tool server"},
@@ -234,11 +231,11 @@ type agentPrompt struct {
 // Execute renders the prompt parts and runs the agent job on a worker.
 func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSpec) (core.Outcome, error) {
 	verdicts, _ := stringList(spec.Attrs["verdicts"])
-	agent, _ := spec.Attrs["agent"].(string)
-	if agent == "" {
-		agent = DefaultAgent
+	raw := map[string]any{"verdicts": verdicts, "on_limit": onLimit(spec)}
+	// without agent the worker starts its default agent
+	if agent, _ := spec.Attrs["agent"].(string); agent != "" {
+		raw["agent"] = agent
 	}
-	raw := map[string]any{"agent": agent, "verdicts": verdicts, "on_limit": onLimit(spec)}
 	// commit (templated) is the message of the commit of the turn's changes
 	params := map[string]any{}
 	if caps, ok := spec.Attrs["capabilities"]; ok {

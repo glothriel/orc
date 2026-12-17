@@ -45,6 +45,7 @@ func handwritten() []navSection {
 		{title: "Setup", items: []navItem{
 			{"setup/dev.md", 0},
 			{"setup/cp-and-workers.md", 0},
+			{"setup/agents.md", 0},
 			{"setup/sandboxes.md", 0},
 			{"configuration.md", 0},
 		}},

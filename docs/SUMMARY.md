@@ -8,6 +8,7 @@
 
 - [Setup: `orc dev`](setup/dev.md)
 - [Setup: control plane and workers](setup/cp-and-workers.md)
+- [Setup: agents](setup/agents.md)
 - [Setup: sandboxes](setup/sandboxes.md)
 - [Configuration](configuration.md)
 
@@ -134,3 +135,4 @@
 - [Migrating to v0.19.0: `github.workflow_run_completed` replaces `github.workflow_run_wait`](migrations/v0.19.0.md)
 - [Migrating to v0.20.0: `repos.catalog` and `plugins.jira.projects` are removed, and the process that does the work is the worker](migrations/v0.20.0.md)
 - [Migrating to v0.21.0: one event stream per page](migrations/v0.21.0.md)
+- [Migrating to v0.24.0: the default agent is set on the worker](migrations/v0.24.0.md)

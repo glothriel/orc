@@ -78,6 +78,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return core.JobResult{}, err
 	}
+	p.Agent = c.base.agentName(p.Agent)
 	_ = sink.Emit(ctx, "user_message", map[string]any{"text": p.Text})
 	failed := func(err error) (core.JobResult, error) {
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error()}, nil

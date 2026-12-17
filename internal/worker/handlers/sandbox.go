@@ -9,12 +9,22 @@ import (
 	"orc/internal/core"
 )
 
-// Base is what every job is granted whatever its node: the git host proxy.
-// The tool server is granted with it.
+// Base is what the jobs of a worker share whatever their node. The git host
+// proxy is granted to every job, the tool server with it.
 type Base struct {
 	// GitProxy is the name of the git host proxy, the gateway through which
 	// git reaches the repositories' hosts.
 	GitProxy string
+	// DefaultAgent is the agent of a job that names none.
+	DefaultAgent string
+}
+
+// agentName is the agent of a job that asks for name.
+func (b Base) agentName(name string) string {
+	if name == "" {
+		return b.DefaultAgent
+	}
+	return name
 }
 
 // access is the access of a job: the git host proxy, the tool server, the

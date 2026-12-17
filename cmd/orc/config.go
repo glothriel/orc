@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,6 +70,7 @@ type cpConfig struct {
 // agentConfig is one agent of worker.yaml.
 type agentConfig struct {
 	Command string            `yaml:"command" doc:"Agent command, speaking ACP; a bare name is looked up on PATH, a path is relative to the file. Required."`
+	Default bool              `yaml:"default" doc:"Whether nodes without agent use this agent; true for at most one. Without it the first agent of the file is the default. Default false."`
 	Args    []string          `yaml:"args" doc:"Arguments of the command. Default none."`
 	Env     map[string]string `yaml:"env" doc:"Extra environment of the command. Default none."`
 	Sandbox struct {
@@ -105,9 +107,12 @@ type workerConfig struct {
 		Name  string `yaml:"name" doc:"Author and committer name. Required when git_identity is present. Default orc."`
 		Email string `yaml:"email" doc:"Author and committer email. Required when git_identity is present. Default orc@localhost."`
 	} `yaml:"git_identity" doc:"Author and committer of every commit made in a workspace. Written into the config of each repository's bare clone on every sync, so it does not depend on the host's or sandbox's gitconfig; GIT_AUTHOR_* and GIT_COMMITTER_* environment variables override it. When present, name and email are both required."`
-	Repos   []string               `yaml:"repos" doc:"Repositories the worker serves (org/name or org/*). Default none."`
-	Agents  map[string]agentConfig `yaml:"agents" doc:"The agents of the worker, by name. Default none."`
-	Sandbox sandboxConfig          `yaml:"sandbox" doc:"Where sandboxed work runs and which proxies it reaches."`
+	Repos  []string               `yaml:"repos" doc:"Repositories the worker serves (org/name or org/*). Default none."`
+	Agents map[string]agentConfig `yaml:"agents" doc:"The agents of the worker, by name. An agent node without agent uses the one with default: true, else the first. Default none."`
+	// defaultAgent is the agent of jobs that name none: the one with default,
+	// else the first of the file; "" without agents.
+	defaultAgent string
+	Sandbox      sandboxConfig `yaml:"sandbox" doc:"Where sandboxed work runs and which proxies it reaches."`
 	// Plugins are the worker configs of the bundled plugins, by plugin name.
 	Plugins map[string]any `yaml:"plugins" doc:"Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs capability and plugins.jira: {} offers jira.read and jira.write. Default none."`
 }
@@ -302,11 +307,45 @@ func loadWorkerConfig(path string) (workerConfig, error) {
 		// a local path template ("./remotes/{repo}.git", examples/)
 		c.GitURL = resolvePath(path, c.GitURL)
 	}
+	if c.defaultAgent, err = defaultAgent(path, c.Agents); err != nil {
+		return c, fmt.Errorf("config %s: agents: %w", path, err)
+	}
 	for name, r := range c.Agents {
 		r.Command = resolveCommand(path, r.Command)
 		c.Agents[name] = r
 	}
 	return c, nil
+}
+
+// defaultAgent returns the agent with default: true, else the first one in the
+// order of the file at path, which the decoded map does not keep.
+func defaultAgent(path string, agents map[string]agentConfig) (string, error) {
+	var marked []string
+	for name, a := range agents {
+		if a.Default {
+			marked = append(marked, name)
+		}
+	}
+	slices.Sort(marked)
+	switch {
+	case len(marked) > 1:
+		return "", fmt.Errorf("default: true on more than one agent: %s", strings.Join(marked, ", "))
+	case len(marked) == 1:
+		return marked[0], nil
+	case len(agents) == 0:
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+	var ordered struct {
+		Agents yaml.MapSlice `yaml:"agents"`
+	}
+	if err := yaml.Unmarshal(b, &ordered); err != nil {
+		return "", fmt.Errorf("order: %w", err)
+	}
+	return fmt.Sprint(ordered.Agents[0].Key), nil
 }
 
 // dbosPollInterval is dbos.poll_interval (durabledbos.DefaultPollInterval

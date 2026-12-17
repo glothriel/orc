@@ -512,21 +512,12 @@ func (f *demoFixture) requireSuccess(id string) {
 	require.Regexp(t, regexp.MustCompile(`(?s)^> \*\*orc\*\* · orchestrator\n\nSummary: every task is merged\.\n\n- api-T1: demo/api#2\n- web-T1: demo/web#1\n- worker-T1: demo/worker#1$`), comments[0])
 }
 
-// demoExamples copies the examples to a temporary directory and declares the
-// fixture's repositories in the demo's vars, as a deployment does.
+// demoExamples copies the examples, unchanged, to a temporary directory.
 func demoExamples(t *testing.T) string {
 	t.Helper()
 	src, err := filepath.Abs("../../examples")
 	require.NoError(t, err)
 	dst := t.TempDir()
 	require.NoError(t, os.CopyFS(dst, os.DirFS(src)))
-	path := filepath.Join(dst, "demo.yaml")
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	text := string(data)
-	old := "    - { repo: org/api, description: The backend API }\n    - { repo: org/web, description: The web frontend }\n"
-	require.Contains(t, text, old)
-	text = strings.Replace(text, old, "    - { repo: demo/api, description: The backend API }\n    - { repo: demo/web, description: The web frontend }\n    - { repo: demo/worker, description: The background worker }\n", 1)
-	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
 	return dst
 }
