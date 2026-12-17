@@ -303,7 +303,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 	for name, r := range cfg.Agents {
 		agentEgress[name] = r.Sandbox.Egress
 	}
-	base := handlers.Base{GitProxy: gitProxy}
+	base := handlers.Base{GitProxy: gitProxy, DefaultAgent: cfg.defaultAgent}
 	agent := acp.NewAgent(agentCfgs, logger)
 	caps, _, err := workerPlugins(cfg.Plugins, egress)
 	if err != nil {

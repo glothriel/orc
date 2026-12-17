@@ -17,7 +17,7 @@ Runs on the worker.
 | `verdicts` | string list | no | no | `[done]` | the decisions the agent chooses from, each a port; unique, non-empty, not `failed` or `limit` |
 | `result` | mapping | no | no |  | JSON Schema of extra fields the agent returns, inline or `{$ref: schemas/x.json}` |
 | `session` | string | no | no |  | `continue(<agent node>)` or `continue(vars.<name>)`: continues the session of another agent node, or the one held by a variable, on the same worker; a new session by default |
-| `agent` | string | no | no | `claude` | which agent the worker starts |
+| `agent` | string | no | no | `the default agent of the worker` | which agent the worker starts, a name under `agents` in worker.yaml |
 | `commit` | string | no | yes | `<node>#<number>` | message of the commit of the turn's changes |
 | `model` | string | no | yes |  | the model the agent runs with; the agent's default when absent |
 | `capabilities` | mapping | no | yes |  | capabilities granted to the agent, name to mapping of parameters; each adds tools to the tool server |

@@ -176,6 +176,28 @@ func TestWorkerConfigAgentCommand(t *testing.T) {
 	}
 }
 
+// TestWorkerConfigDefaultAgent: default: true wins, else the first agent in
+// the order of the file.
+func TestWorkerConfigDefaultAgent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "worker.yaml")
+	for _, tc := range []struct{ agents, want, err string }{
+		{"", "", ""},
+		{"agents:\n  zed: { command: z }\n  codex: { command: c }\n  amp: { command: a }\n", "zed", ""},
+		{"agents: { zed: { command: z }, amp: { command: a, default: false } }\n", "zed", ""},
+		{"agents:\n  zed: { command: z }\n  amp: { command: a, default: true }\n", "amp", ""},
+		{"agents:\n  zed: { command: z, default: true }\n  amp: { command: a, default: true }\n", "", "default: true on more than one agent: amp, zed"},
+	} {
+		require.NoError(t, os.WriteFile(path, []byte("id: e\n"+tc.agents), 0o600))
+		c, err := loadWorkerConfig(path)
+		if tc.err != "" {
+			require.ErrorContains(t, err, tc.err)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, tc.want, c.defaultAgent)
+	}
+}
+
 // TestDBOSPollInterval: dbos.poll_interval is optional (default 1 s) and
 // must be a positive duration.
 func TestDBOSPollInterval(t *testing.T) {

@@ -225,7 +225,6 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
 	var params struct {
 		Worker string                    `json:"worker"`
-		Agent  string                    `json:"agent"`
 		Egress map[string]map[string]any `json:"egress"`
 	}
 	if len(req.Params) > 0 {
@@ -237,10 +236,7 @@ func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, err
 	if err != nil {
 		return "", err
 	}
-	agent := ""
-	if req.Kind == "agent" {
-		agent = params.Agent
-	}
+	agent := jobAgent(req.Kind, req.Params)
 	if params.Worker != "" {
 		return params.Worker, s.checkWorker(params.Worker, agent, req.Image, proxies)
 	}
@@ -331,6 +327,9 @@ func (s *Dispatcher) checkAgent(worker, agent string) error {
 		return nil
 	}
 	if has, known := s.d.Registry.hasAgent(worker, agent); known && !has {
+		if agent == anyAgent {
+			return fmt.Errorf("worker %s has no agents", worker)
+		}
 		return fmt.Errorf("worker %s has no agent %s", worker, agent)
 	}
 	return nil

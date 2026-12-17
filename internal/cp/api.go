@@ -678,8 +678,11 @@ func (a *API) waitingReason(ctx context.Context, jobID string) string {
 		repos = append(repos, r.Repo)
 	}
 	msg := "waiting for a connected worker"
-	if job.Kind == "agent" && params.Agent != "" {
+	switch {
+	case job.Kind == "agent" && params.Agent != "":
 		msg += " with agent " + params.Agent
+	case job.Kind == "agent":
+		msg += " with an agent"
 	}
 	if len(repos) > 0 {
 		msg += " serving " + strings.Join(repos, ", ")

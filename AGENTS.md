@@ -133,6 +133,9 @@ GitHub workflow run.
 - **agent**: only the ACP process (a coding agent such as Claude Code), set up
   under `agents.<name>` in worker.yaml. Not a role, not a runner; the `agent` node
   type is the node that runs one.
+- **default agent**: the agent a worker starts for an `agent` node without
+  `agent`: the one with `default: true` in worker.yaml, else the first in the
+  file. Not a setting of the control plane.
 - **role**: the persona a prompt gives an agent (developer, reviewer, planner).
   Not an agent.
 - **runner**: only the container hosting a Firecracker microVM. Not an agent,

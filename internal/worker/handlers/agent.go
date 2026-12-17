@@ -109,6 +109,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	if err != nil {
 		return core.JobResult{}, err
 	}
+	p.Agent = a.base.agentName(p.Agent)
 	rules, err := a.repoRules(ctx, job, ws)
 	if err != nil {
 		// the workflow run's sandbox is not there: the job fails like an agent

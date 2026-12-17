@@ -76,7 +76,7 @@ func newFixture(t *testing.T) *fixture {
 func (f *fixture) worker(t *testing.T, id string, repos ...string) *inproc.Client {
 	t.Helper()
 	c := f.hub.Client()
-	require.NoError(t, c.Connect(f.ctx, core.WorkerInfo{ID: id, Repos: repos}))
+	require.NoError(t, c.Connect(f.ctx, core.WorkerInfo{ID: id, Repos: repos, Agents: []string{"claude"}}))
 	return c
 }
 
@@ -517,6 +517,17 @@ func TestAgentsMissingWaitsForWorker(t *testing.T) {
 	_ = only
 	codex := f.agentWorker(t, "codex", "codex")
 	require.Equal(t, "codex", recvJob(t, codex).Worker)
+}
+
+// TestAgentsUnnamed: a job without agent goes to any worker that has one.
+func TestAgentsUnnamed(t *testing.T) {
+	f := newFixture(t)
+	f.agentWorker(t, "a-none")
+	codex := f.agentWorker(t, "b-codex", "codex")
+	f.start(t, "1", agentReq("c1", "", nil))
+	require.Equal(t, "b-codex", recvJob(t, codex).Worker)
+	f.start(t, "2", agentReq("c2", "", map[string]any{"worker": "a-none"}))
+	require.ErrorContains(t, <-f.errs, "worker a-none has no agents")
 }
 
 func TestAgentsRequestedWorkerLacksAgent(t *testing.T) {

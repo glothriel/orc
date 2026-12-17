@@ -222,7 +222,8 @@ func TestAgentExecute(t *testing.T) {
 	require.NotContains(t, params, "model", "absent model adds nothing")
 	require.Equal(t, "object", params["result_schema"].(map[string]any)["type"])
 
-	// inline result schema, string prompt, default agent, failed job
+	// inline result schema, string prompt, no agent, failed job
+	params = nil
 	jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
 			require.NoError(t, json.Unmarshal(req.Params, &params))
@@ -233,7 +234,7 @@ func TestAgentExecute(t *testing.T) {
 	out, err = nodes.NewAgent(fixedContract{}, "").Execute(ctx, execCtx(t, jobs), s)
 	require.NoError(t, err)
 	require.Equal(t, "failed", out.Port)
-	require.Equal(t, "claude", params["agent"])
+	require.NotContains(t, params, "agent", "the worker picks its default agent")
 	require.Equal(t, "Do ABC-1", params["prompt_parts"].(map[string]any)["node"])
 	require.Equal(t, "ABC-1: work", params["commit_message"], "commit is the rendered commit message")
 	require.Equal(t, "m-ABC-1", params["model"], "model is rendered")

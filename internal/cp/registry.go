@@ -282,11 +282,18 @@ func (r *Registry) Workers() []core.WorkerInfo {
 	return out
 }
 
-// jobAgent is the agent an agent job needs: params.agent of kind agent;
-// "" for other kinds, without an agent or with unreadable params.
+// anyAgent is the need of an agent job that names no agent: the worker starts
+// its default agent, so it must have one.
+const anyAgent = "*"
+
+// jobAgent is the agent a job needs: params.agent of kind agent, anyAgent when
+// it names none; "" for other kinds or with unreadable params.
 func jobAgent(kind string, params json.RawMessage) string {
-	if kind != "agent" || len(params) == 0 {
+	if kind != "agent" {
 		return ""
+	}
+	if len(params) == 0 {
+		return anyAgent
 	}
 	var p struct {
 		Agent string `json:"agent"`
@@ -294,12 +301,16 @@ func jobAgent(kind string, params json.RawMessage) string {
 	if json.Unmarshal(params, &p) != nil {
 		return ""
 	}
+	if p.Agent == "" {
+		return anyAgent
+	}
 	return p.Agent
 }
 
-// workerHasAgent reports whether a worker has the agent ("" is always had).
+// workerHasAgent reports whether a worker has the agent ("" is always had,
+// anyAgent by a worker with at least one agent).
 func workerHasAgent(info core.WorkerInfo, agent string) bool {
-	return agent == "" || slices.Contains(info.Agents, agent)
+	return agent == "" || agent == anyAgent && len(info.Agents) > 0 || slices.Contains(info.Agents, agent)
 }
 
 // workerHasImage reports whether a worker has the image: "" and the default

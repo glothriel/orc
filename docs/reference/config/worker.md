@@ -23,8 +23,9 @@ Defined by the core.
 | `git_identity.name` | string | Author and committer name. Required when git_identity is present. Default orc. |
 | `git_identity.email` | string | Author and committer email. Required when git_identity is present. Default orc@localhost. |
 | `repos` | list of string | Repositories the worker serves (org/name or org/*). Default none. |
-| `agents` | mapping of objects | The agents of the worker, by name. Default none. |
+| `agents` | mapping of objects | The agents of the worker, by name. An agent node without agent uses the one with default: true, else the first. Default none. |
 | `agents.<name>.command` | string | Agent command, speaking ACP; a bare name is looked up on PATH, a path is relative to the file. Required. |
+| `agents.<name>.default` | bool | Whether nodes without agent use this agent; true for at most one. Without it the first agent of the file is the default. Default false. |
 | `agents.<name>.args` | list of string | Arguments of the command. Default none. |
 | `agents.<name>.env` | mapping | Extra environment of the command. Default none. |
 | `agents.<name>.sandbox` | object | What the agent's sandbox may reach. |

@@ -509,6 +509,34 @@ func TestAgentGrantEventAndNoInheritance(t *testing.T) {
 	require.Equal(t, "i {i/s/1 [] map[git:map[]] true [org/api]}", sbs.execs[len(sbs.execs)-1])
 }
 
+// TestAgentDefault: a job that names no agent gets the worker's default agent,
+// with its egress; a chat too.
+func TestAgentDefault(t *testing.T) {
+	ws := core.WorkspaceDir{Path: t.TempDir()}
+	base := handlers.Base{GitProxy: "git", DefaultAgent: "codex"}
+	egress := map[string]map[string]map[string]any{"claude": {"anthropic": {}}, "codex": {"openai": {}}}
+	open := func(_ context.Context, spec core.AgentSpec) (core.AgentSession, error) {
+		require.Equal(t, "codex", spec.Agent)
+		return nil, errors.New("stop")
+	}
+	m := newAgentMocks(t)
+	m.results.EXPECT().Expect(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	m.results.EXPECT().Forget(gomock.Any())
+	m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).DoAndReturn(open).Times(2)
+	sbs := newFakeSandboxes()
+	_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "R", base, egress, handlers.SkillSet{}).
+		Handle(context.Background(), core.Job{ID: "j", Params: json.RawMessage(`{"prompt_parts":{"node":"N"}}`)}, ws, &eventSink{})
+	require.NoError(t, err)
+	_, err = handlers.NewChat(m.agent, sbs, &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, base, egress).
+		Handle(context.Background(), chatJob(handlers.ChatParams{ChatID: "c", Text: "hi"}), core.WorkspaceDir{}, &eventSink{})
+	require.NoError(t, err)
+	require.Len(t, sbs.sb.granted, 2)
+	for _, a := range sbs.sb.granted {
+		require.Contains(t, a.Egress, "openai")
+		require.NotContains(t, a.Egress, "anthropic")
+	}
+}
+
 func TestAgentSkills(t *testing.T) {
 	ctx := context.Background()
 	layout := func(a string) (core.SkillLayout, bool) {
