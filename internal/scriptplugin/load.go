@@ -165,6 +165,16 @@ func (p *scriptPlugin) loadCP() error {
 			return err
 		}
 	}
+	if props, _ := p.config.doc["properties"].(map[string]any); props["scripts"] != nil {
+		return fmt.Errorf("%s: configSchema declares \"scripts\", which is reserved for the extensions of a plugin", path)
+	}
+	return p.loadParts(m, path)
+}
+
+// loadParts reads the exports a plugin file and an extension share: hook,
+// diff, fetch, poll, eventTypes, proxies and nodes.
+func (p *scriptPlugin) loadParts(m *script.Module, path string) error {
+	var err error
 	for _, fn := range []string{"hook", "diff", "fetch"} {
 		if m.Has(fn) && !isFunc(m.Value(fn)) {
 			return fmt.Errorf("%s: export %q must be a function", path, fn)
