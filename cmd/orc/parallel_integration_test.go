@@ -132,7 +132,7 @@ plugins:
 	workerYAML := filepath.Join(f.dir, "worker.yaml")
 	require.NoError(t, os.WriteFile(workerYAML, []byte(fmt.Sprintf(`id: laptop
 root: worker-root
-max_jobs: 4
+concurrency_pools: {heavy: 4}
 git_url: "file://%s/{repo}.git"
 repos: ["org/*"]
 agents:

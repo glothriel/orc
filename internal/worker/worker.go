@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,8 +23,8 @@ import (
 )
 
 const (
-	// DefaultMaxJobs is the default number of concurrent jobs.
-	DefaultMaxJobs = 4
+	// defaultLightJobs is the default size of the light concurrency pool.
+	defaultLightJobs = 10
 	// HeartbeatInterval is the heartbeat period.
 	HeartbeatInterval = 10 * time.Second
 	minBackoff        = time.Second
@@ -36,8 +38,10 @@ type Config struct {
 	Repos   []string
 	Agents  []string
 	// Root is the state directory (results cache, repos, worktrees).
-	Root    string
-	MaxJobs int
+	Root string
+	// ConcurrencyPools are the sizes of the concurrency pools by name; see
+	// PoolSizes for the defaults.
+	ConcurrencyPools map[string]int
 	// Sandboxes are the IDs of the sandboxes the driver kept from an earlier
 	// process, sent in the registration.
 	Sandboxes []string
@@ -83,7 +87,7 @@ type Deps struct {
 type Worker struct {
 	cfg     Config
 	d       Deps
-	sem     chan struct{}
+	pools   map[string]chan struct{}
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
 	active  atomic.Int32
@@ -96,15 +100,33 @@ type Worker struct {
 // FeedbackTimeout bounds the wait for the CP's answer to a feedback.
 const FeedbackTimeout = 30 * time.Second
 
+// PoolSizes resolves the sizes of the concurrency pools: the configured ones
+// with a size above 0, and the defaults for heavy (max(NumCPU/2, 2)) and
+// light (10) where they are missing or 0 or less. It is the only place of
+// the defaults.
+func PoolSizes(configured map[string]int) map[string]int {
+	sizes := map[string]int{
+		core.PoolHeavy: max(runtime.NumCPU()/2, 2),
+		core.PoolLight: defaultLightJobs,
+	}
+	for name, size := range configured {
+		if size > 0 {
+			sizes[name] = size
+		}
+	}
+	return sizes
+}
+
 // New returns a worker.
 func New(cfg Config, d Deps) *Worker {
-	if cfg.MaxJobs <= 0 {
-		cfg.MaxJobs = DefaultMaxJobs
-	}
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Worker{cfg: cfg, d: d, sem: make(chan struct{}, cfg.MaxJobs), running: map[string]context.CancelFunc{},
+	pools := map[string]chan struct{}{}
+	for name, size := range PoolSizes(cfg.ConcurrencyPools) {
+		pools[name] = make(chan struct{}, size)
+	}
+	return &Worker{cfg: cfg, d: d, pools: pools, running: map[string]context.CancelFunc{},
 		feedback: map[string]chan core.FeedbackReply{}}
 }
 
@@ -151,7 +173,7 @@ func (e *Worker) serve(ctx context.Context) (connected bool, err error) {
 		}
 		proxies = slices.Concat(proxies, e.d.Plugins.Proxies())
 	}
-	info := core.WorkerInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: proxies, Images: e.cfg.Images}
+	info := core.WorkerInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: proxies, Images: e.cfg.Images, ConcurrencyPools: slices.Sorted(maps.Keys(e.pools))}
 	if err := e.d.Client.Connect(ctx, info); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}
@@ -273,9 +295,17 @@ func (e *Worker) accept(ctx context.Context, job core.Job) {
 }
 
 func (e *Worker) execute(ctx context.Context, job core.Job) core.JobResult {
+	pool := job.ConcurrencyPool
+	if pool == "" {
+		pool = core.PoolHeavy
+	}
+	sem, ok := e.pools[pool]
+	if !ok {
+		return errorResult(fmt.Errorf("worker %s has no concurrency pool %q", e.cfg.ID, pool))
+	}
 	select {
-	case e.sem <- struct{}{}:
-		defer func() { <-e.sem }()
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
 	case <-ctx.Done():
 		return errorResult(ctx.Err())
 	}

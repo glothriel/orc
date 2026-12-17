@@ -15,7 +15,7 @@ Defined by the core.
 | `cp.addr` | string | gRPC address of the control plane. Required for orc worker and orc sandbox run. |
 | `cp.token` | string | An env: ref to this worker's token (the value of the control plane's workers[].token); other stores are an error, since the worker has no stores. Required for orc worker and orc sandbox run. |
 | `root` | string | Working directory: clones, worktrees, sandboxes/. Default ~/.orc. |
-| `max_jobs` | integer | Jobs run at once. Default 4. |
+| `concurrency_pools` | mapping | Mapping of concurrency pool name to the number of jobs that run at once in it; a name matches ^[a-z][a-z0-9_]{0,30}$. The pools heavy and light always exist; one that is missing, or has a size of 0 or less, gets its default: heavy max(CPUs/2, 2), light 10. Shell and agent nodes pick a pool with concurrency_pool, git nodes use light. Default heavy and light with their defaults. |
 | `skill_pool` | mapping | Skills by name, as in orc.yaml: name to path, relative to the config file. Default none. |
 | `skills` | list of string | Names of pool skills that agents load. Default none. |
 | `git_url` | string | Clone URL template with {repo}, as the sandboxes of workflow runs see it. A local path (./remotes/{repo}.git) only works with the host driver. Default https://github.com/{repo}.git. |
@@ -32,7 +32,7 @@ Defined by the core.
 | `agents.<name>.sandbox.egress` | mapping | Mapping of proxy name to settings (for example anthropic: {}) the agent's jobs may reach; an agent without it gets no model proxy. The git host proxy and the tool server are always granted. Default none. |
 | `sandbox` | object | Where sandboxed work runs and which proxies it reaches. |
 | `sandbox.driver` | string | host (a process of the worker user, no isolation) or firecracker (a microVM). Default host. |
-| `sandbox.max_running` | integer | Sandboxes awake at once (firecracker driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. Default max_jobs, also for 0. |
+| `sandbox.max_running` | integer | Sandboxes awake at once (firecracker driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. Default the size of the heavy concurrency pool, also for 0. |
 | `sandbox.sleep_after` | duration | How long a sandbox stays awake after its last job, a Go duration; then it sleeps and keeps its workspace. A job of its workflow run wakes it. Default 5m. |
 | `sandbox.sleep_mode` | string | stop or hibernate (firecracker driver; the host driver warns when it is set). stop stops the VM and keeps the disk, so processes are lost. hibernate also keeps a memory snapshot, so processes survive the sleep; the snapshot takes the memory of the VM in disk space and is deleted on wake. Default stop. |
 | `sandbox.min_free_disk` | string | Free disk space (a size such as 5GiB) that creating a VM, waking one and writing a hibernate snapshot must leave (firecracker driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. Default the smaller of a tenth of the partition and 5GiB. |
@@ -58,7 +58,7 @@ Defined by the core.
 id: laptop
 cp: { addr: "127.0.0.1:9090", token: "env:ORC_WORKER_TOKEN" }
 root: ~/.orc
-max_jobs: 4
+concurrency_pools: { heavy: 4, light: 10 }
 git_url: "https://github.com/{repo}.git"
 repos: [acme/api, acme/web]
 agents:

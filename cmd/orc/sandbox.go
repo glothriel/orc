@@ -34,9 +34,9 @@ type sandboxConfig struct {
 	// Driver is host (a process of the worker's user; the default) or
 	// firecracker (a microVM).
 	Driver string `yaml:"driver" doc:"host (a process of the worker user, no isolation) or firecracker (a microVM). Default host."`
-	// MaxRunning bounds the sandboxes awake at once (default max_jobs); jobs
+	// MaxRunning bounds the sandboxes awake at once (default the size of the heavy pool); jobs
 	// beyond it wait.
-	MaxRunning int `yaml:"max_running" doc:"Sandboxes awake at once (firecracker driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. Default max_jobs, also for 0."`
+	MaxRunning int `yaml:"max_running" doc:"Sandboxes awake at once (firecracker driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. Default the size of the heavy concurrency pool, also for 0."`
 	// SleepAfter is how long a sandbox stays awake after its last job
 	// (default 5m); then it sleeps.
 	SleepAfter time.Duration `yaml:"sleep_after" doc:"How long a sandbox stays awake after its last job, a Go duration; then it sleeps and keeps its workspace. A job of its workflow run wakes it. Default 5m."`

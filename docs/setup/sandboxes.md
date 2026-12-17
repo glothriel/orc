@@ -231,7 +231,7 @@ A sandbox is awake while a job of its workflow run uses it and for
 - The next job of the workflow run wakes the sandbox. Sending a chat message to
   an agent whose sandbox sleeps wakes it too (the web UI shows `waking sandbox`);
   reading a chat needs no VM.
-- `sandbox.max_running` (default `max_jobs`) bounds the awake sandboxes. A job
+- `sandbox.max_running` (default the size of the `heavy` concurrency pool) bounds the awake sandboxes. A job
   that needs a sleeping sandbox waits in a FIFO queue, with no timeout, until a
   sandbox's grace period ends or a workflow run is released; the job shows
   `waiting for a sandbox`. A full pool never puts a sandbox to sleep early.
@@ -258,7 +258,7 @@ Host requirements:
   default `sandbox-rootfs`, and shared read-only by all sandboxes), a sparse
   writable disk per sandbox, and the worktrees under `root`.
 - Memory and CPUs: `memory_mib` and `vcpus` per concurrent sandbox
-  (`max_jobs` of the worker bounds the parallelism).
+  (the `heavy` concurrency pool of the worker bounds the parallelism).
 
 Try it without workflows: `examples/sandbox/` runs `orc sandbox run --config
 worker.yaml -- <command>` (a command in a new sandbox with the proxies),
