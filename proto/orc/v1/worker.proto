@@ -11,6 +11,28 @@ service WorkerService {
   // Connect opens the worker stream; the first worker message is Register.
   // Authentication: metadata "authorization: Bearer <token>".
   rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+  // PluginBundles returns the worker files of script plugins that differ from
+  // the hashes the worker holds. The worker calls it before Connect, with the
+  // same authentication.
+  rpc PluginBundles(PluginBundlesRequest) returns (PluginBundlesResponse);
+}
+
+message PluginBundlesRequest {
+  // plugin name to the sha256 of the bundle the worker holds ("" for none)
+  map<string, string> have = 1;
+}
+
+message PluginBundlesResponse {
+  repeated PluginBundle bundles = 1;
+}
+
+// PluginBundle is the answer for one plugin name: the worker file with its
+// sha256, or an error.
+message PluginBundle {
+  string name = 1;
+  string source = 2;
+  string sha256 = 3;
+  string error = 4;
 }
 
 // ConnectRequest is a message from an worker to the CP.

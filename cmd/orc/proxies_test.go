@@ -105,8 +105,13 @@ func TestWorkerPluginProxies(t *testing.T) {
 	require.Contains(t, caps, "jira.write")
 	require.Equal(t, []string{"jira"}, proxies)
 
-	_, _, err = workerPlugins(map[string]any{"nope": map[string]any{}}, nil)
-	require.ErrorContains(t, err, `unknown plugin "nope"`)
+	// a name that is not bundled is a script plugin: unchecked at worker start
+	caps, proxies, err = workerPlugins(map[string]any{"nope": map[string]any{}}, nil)
+	require.NoError(t, err)
+	require.Empty(t, caps)
+	require.Empty(t, proxies)
+	_, err = workerSandboxPlugins(map[string]any{"nope": map[string]any{}})
+	require.NoError(t, err)
 	_, _, err = workerPlugins(map[string]any{"github": map[string]any{"bogus": 1}}, nil)
 	require.Error(t, err)
 

@@ -23,7 +23,7 @@ type Agent struct {
 	agent     core.Agents
 	sandboxes core.WorkflowRunSandboxes
 	results   core.ResultCollector
-	caps      map[string]core.Capability
+	caps      CapabilityLookup
 	reminder  string
 	base      Base
 	egress    map[string]map[string]map[string]any
@@ -40,12 +40,21 @@ type SkillSet struct {
 	Layout func(agent string) (core.SkillLayout, bool)
 }
 
+// CapabilityLookup returns the capability of a name: nil and no error for a
+// name it does not know, an error for one it knows but cannot offer.
+type CapabilityLookup func(name string) (core.Capability, error)
+
+// StaticCapabilities looks names up in m.
+func StaticCapabilities(m map[string]core.Capability) CapabilityLookup {
+	return func(name string) (core.Capability, error) { return m[name], nil }
+}
+
 // NewAgent returns the agent handler: the agent runs in its workflow run's
 // sandbox; capabilities are the registry a node's capabilities are looked up
 // in; reminder is sent when the first turn ends without a valid result;
 // base is what every job is granted; egress maps an agent to the proxies it
 // may reach, with settings (agents.<name>.sandbox.egress).
-func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities map[string]core.Capability, reminder string, base Base, egress map[string]map[string]map[string]any, skills SkillSet) *Agent {
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities CapabilityLookup, reminder string, base Base, egress map[string]map[string]map[string]any, skills SkillSet) *Agent {
 	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder, base: base, egress: egress, skills: skills}
 }
 
@@ -78,8 +87,11 @@ type agentParams struct {
 func (a *Agent) capabilityTools(granted map[string]json.RawMessage) ([]core.CapabilityTool, error) {
 	var tools []core.CapabilityTool
 	for _, name := range slices.Sorted(maps.Keys(granted)) {
-		c, ok := a.caps[name]
-		if !ok {
+		c, err := a.caps(name)
+		if err != nil {
+			return nil, err
+		}
+		if c == nil {
 			return nil, fmt.Errorf("unknown capability %q", name)
 		}
 		t, err := c.Tools(granted[name])

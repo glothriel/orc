@@ -123,8 +123,11 @@ type ConfigDef struct {
 	Summary string `json:"summary"`
 	// Struct is a value of the struct type (or a pointer to it) the decoder
 	// fills; it is not marshalled.
-	Struct any           `json:"-"`
-	Prose  func() string `json:"-"`
+	Struct any `json:"-"`
+	// Keys are the keys of a config that has no Go struct (a script
+	// plugin's configSchema); used when Struct is nil.
+	Keys  []ConfigKey   `json:"-"`
+	Prose func() string `json:"-"`
 }
 
 // ProxyDef defines a proxy.

@@ -73,6 +73,7 @@ flowchart TB
 | `worker` (`handlers`, `workspace`) | job execution on the worker machine |
 | `agent/acp`, `agent/result` | ACP client for the agent, `submit_result` MCP server |
 | plugin capabilities | `github.workflow-run-logs`, `jira.read` and `jira.write` live in their plugin package and reach the plugin's proxy (`github-actions`, `jira`) through the tunnel |
+| `scriptplugin` | script plugins: loads `<name>.js` and `<name>.worker.js` of `plugins_dir` (goja) into `plugin.Plugin`s at control plane start, and serves and loads the worker bundles |
 | `transport/grpc`, `transport/inproc` | CP-worker protocol (`proto/orc/v1`), egress tunnel |
 | `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
 | `retry` | shared retry policy of the control plane's egress and the worker's network git operations; imports only `core` |
@@ -336,6 +337,10 @@ sequenceDiagram
 - **Transport.** gRPC bidirectional stream (`proto/orc/v1/worker.proto`) with
   bearer tokens per worker, keepalives, 30 s liveness and exponential reconnect.
   `orc dev` uses the in-process transport with the same semantics.
+
+### Script plugins
+
+`cmd/orc` loads the script plugins of `plugins_dir` (`internal/scriptplugin`) once at start, checks their names against the bundled plugins and registers them like any plugin. The control plane file contributes sources, differs, node types, proxies and event types. The worker file never runs on the control plane: a worker that has `plugins.<name>` in worker.yaml for a name that is not bundled calls `WorkerService.PluginBundles` before it registers, with the hash of each bundle it holds. The control plane answers with the files that differ (`scriptplugin.Bundles`), and the worker (`scriptplugin.WorkerSet`) loads them, decodes its config against the schema, and announces the plugin's proxies in `Register`. Tools reach their proxies only through the egress tunnel.
 
 ## 5. Events
 

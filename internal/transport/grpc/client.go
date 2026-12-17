@@ -36,10 +36,9 @@ func NewClient(addr, token string) *Client {
 // Connect opens a new connection and stream and sends Register.
 func (c *Client) Connect(ctx context.Context, reg core.WorkerInfo) error {
 	_ = c.Close()
-	cc, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: KeepaliveTime, Timeout: HeartbeatTimeout / 3, PermitWithoutStream: true}))
+	cc, err := c.dial()
 	if err != nil {
-		return fmt.Errorf("dial %s: %w", c.addr, err)
+		return err
 	}
 	sctx, cancel := context.WithCancel(ctx)
 	sctx = metadata.AppendToOutgoingContext(sctx, "authorization", "Bearer "+c.token)
@@ -57,6 +56,35 @@ func (c *Client) Connect(ctx context.Context, reg core.WorkerInfo) error {
 		return err
 	}
 	return nil
+}
+
+func (c *Client) dial() (*grpc.ClientConn, error) {
+	cc, err := grpc.NewClient(c.addr, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: KeepaliveTime, Timeout: HeartbeatTimeout / 3, PermitWithoutStream: true}))
+	if err != nil {
+		return nil, fmt.Errorf("dial %s: %w", c.addr, err)
+	}
+	return cc, nil
+}
+
+// PluginBundles asks the CP for the worker files of script plugins on a
+// connection of its own, which it closes: it comes before Connect.
+func (c *Client) PluginBundles(ctx context.Context, have map[string]string) ([]core.PluginBundle, error) {
+	cc, err := c.dial()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cc.Close() }()
+	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+c.token)
+	resp, err := pb.NewWorkerServiceClient(cc).PluginBundles(ctx, &pb.PluginBundlesRequest{Have: have})
+	if err != nil {
+		return nil, fmt.Errorf("plugin bundles %s: %w", c.addr, err)
+	}
+	out := make([]core.PluginBundle, 0, len(resp.GetBundles()))
+	for _, b := range resp.GetBundles() {
+		out = append(out, core.PluginBundle{Name: b.GetName(), Source: b.GetSource(), SHA256: b.GetSha256(), Error: b.GetError()})
+	}
+	return out, nil
 }
 
 func (c *Client) current() grpc.BidiStreamingClient[pb.ConnectRequest, pb.ConnectResponse] {

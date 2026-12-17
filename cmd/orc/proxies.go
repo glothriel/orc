@@ -84,8 +84,8 @@ func proxyEntries(cfg cpConfig, ints *integrations) (map[string]cp.Proxy, error)
 
 // pluginProxyNames returns the proxy names the configured plugins provide,
 // each with the name of its plugin.
-func pluginProxyNames(cfg map[string]any) map[string]string {
-	reg := newPluginRegistry()
+func pluginProxyNames(script []plugin.Plugin, cfg map[string]any) map[string]string {
+	reg := newPluginRegistry(script)
 	out := map[string]string{}
 	for _, name := range reg.Names() {
 		node, ok := cfg[name]
@@ -103,7 +103,7 @@ func pluginProxyNames(cfg map[string]any) map[string]string {
 // checkProxyClashes fails when a proxy of the proxies section is also
 // provided by a configured plugin.
 func checkProxyClashes(cfg cpConfig) error {
-	provided := pluginProxyNames(cfg.Plugins)
+	provided := pluginProxyNames(cfg.script, cfg.Plugins)
 	for _, n := range sortedKeys(cfg.Proxies) {
 		if pl, ok := provided[n]; ok {
 			return fmt.Errorf("config: proxies.%s is also provided by plugin %q", n, pl)
@@ -138,7 +138,7 @@ func checkWorkerProxies(cpCfg cpConfig, workerCfg workerConfig) error {
 	if err != nil {
 		return err
 	}
-	provided := pluginProxyNames(cpCfg.Plugins)
+	provided := pluginProxyNames(cpCfg.script, cpCfg.Plugins)
 	have := sortedKeys(cpCfg.Proxies)
 	have = append(have, sortedKeys(provided)...)
 	sort.Strings(have)
@@ -177,8 +177,8 @@ func sortedKeys[V any](m map[string]V) []string {
 // the settings go to the plugin that provides the proxy; a hand-written proxy
 // has none.
 func egressChecker(cfg cpConfig) func(proxy string, settings map[string]any) error {
-	reg := newPluginRegistry()
-	provided := pluginProxyNames(cfg.Plugins)
+	reg := newPluginRegistry(cfg.script)
+	provided := pluginProxyNames(cfg.script, cfg.Plugins)
 	return func(proxy string, settings map[string]any) error {
 		name, ok := provided[proxy]
 		if !ok {

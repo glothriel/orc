@@ -67,7 +67,7 @@ func (c *skillCatalog) Select(requested []string) ([]string, []core.Skill) {
 // checkSkillCollisions builds the catalog of a loaded config from the offline
 // contributions of its configured plugins, to reject a collision early.
 func checkSkillCollisions(c cpConfig) error {
-	reg := newPluginRegistry()
+	reg := newPluginRegistry(c.script)
 	offline := map[string]plugin.Contribution{}
 	for _, name := range reg.Names() {
 		node, ok := c.Plugins[name]

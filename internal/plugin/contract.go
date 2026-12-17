@@ -268,6 +268,9 @@ func configProblems(p Plugin, cfg Decoder, defs core.Definitions) []error {
 	rec := &recordingDecoder{inner: cfg}
 	_ = p.Check(rec, secret.NewChecker(nil, nil))
 	for _, d := range defs.Configs {
+		if d.Struct == nil && d.Keys != nil {
+			continue
+		}
 		if d.Struct == nil {
 			probs = append(probs, fmt.Errorf("plugin %q: config %s %s has no struct", name, d.File, d.Path))
 			continue

@@ -96,6 +96,7 @@ type Server struct {
 	conns   map[string]*queue
 	lis     net.Listener
 	egress  core.EgressHandler
+	bundles core.PluginBundleHandler
 }
 
 var _ core.WorkerServer = (*Server)(nil)
@@ -213,6 +214,39 @@ func (s *Server) owns(ctx context.Context, id, token string) bool {
 		return false
 	}
 	return t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(token)) == 1
+}
+
+var _ core.PluginBundleServer = (*Server)(nil)
+
+// HandlePluginBundles sets the handler of WorkerService.PluginBundles.
+// Without one the call answers Unavailable.
+func (s *Server) HandlePluginBundles(h core.PluginBundleHandler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bundles = h
+}
+
+// PluginBundles answers an authenticated worker with the worker files of
+// script plugins that differ from the hashes it holds.
+func (s *Server) PluginBundles(ctx context.Context, req *pb.PluginBundlesRequest) (*pb.PluginBundlesResponse, error) {
+	if _, err := s.workerOf(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	h := s.bundles
+	s.mu.Unlock()
+	if h == nil {
+		return nil, status.Error(codes.Unavailable, "plugin bundles are not served")
+	}
+	bundles, err := h.PluginBundles(ctx, req.GetHave())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "plugin bundles: %v", err)
+	}
+	out := &pb.PluginBundlesResponse{}
+	for _, b := range bundles {
+		out.Bundles = append(out.Bundles, &pb.PluginBundle{Name: b.Name, Source: b.Source, Sha256: b.SHA256, Error: b.Error})
+	}
+	return out, nil
 }
 
 // Connect serves one worker stream.

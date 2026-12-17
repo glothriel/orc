@@ -17,6 +17,7 @@ import (
 	"orc/internal/manifests"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/scriptplugin"
 )
 
 // errValidation is returned when workflows have problems.
@@ -91,6 +92,9 @@ func validateAction(c *cli.Context) error {
 			if err := checkWorkerProxies(cfg, ec); err != nil {
 				return fmt.Errorf("validate: %w", err)
 			}
+			if err := scriptplugin.CheckWorkerConfig(cfg.script, ec.Plugins); err != nil {
+				return fmt.Errorf("validate: worker config %s: %w", ep, err)
+			}
 			workerCfg = &ec
 		}
 		checks = egressChecks(cfg, workerCfg)
@@ -101,12 +105,12 @@ func validateAction(c *cli.Context) error {
 		for n := range cfg.Plugins {
 			names = append(names, n)
 		}
-		off.d.plugins = offlineNodeTypes(newPluginRegistry(), names)
-		if hasGitHost(newPluginRegistry(), names) {
+		off.d.plugins = offlineNodeTypes(newPluginRegistry(cfg.script), names)
+		if hasGitHost(newPluginRegistry(cfg.script), names) {
 			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
 		}
-		off.hint = unknownTypeHint(newPluginRegistry(), cfg.Plugins)
-		off.eventTypes = offlineEventTypes(newPluginRegistry(), names)
+		off.hint = unknownTypeHint(newPluginRegistry(cfg.script), cfg.Plugins)
+		off.eventTypes = offlineEventTypes(newPluginRegistry(cfg.script), names)
 	}
 	types, err := newNodeTypes(off.d)
 	if err != nil {
