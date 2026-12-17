@@ -215,7 +215,8 @@ func (p *scriptPlugin) loadCP() error {
 		if !isFunc(n["run"]) {
 			return fmt.Errorf("%s: nodes.%s.run must be a function", path, bare)
 		}
-		node := nodeType{full: full}
+		summary, _ := n["summary"].(string)
+		node := nodeType{full: full, summary: summary}
 		if node.params, err = schemaExport(path, "nodes."+bare+".params", n["params"]); err != nil {
 			return err
 		}
