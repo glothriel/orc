@@ -135,17 +135,76 @@ func checkPlugins(reg *plugin.Registry, cfg map[string]any) error {
 			continue
 		}
 		p, _ := reg.Get(name)
-		if err := p.Check(nodeDecoder(name, node), refs); err != nil {
+		rest, scripts, err := splitScripts(p, name, node)
+		if err != nil {
 			return err
+		}
+		if err := p.Check(nodeDecoder(name, rest), refs); err != nil {
+			return err
+		}
+		if len(scripts) > 0 {
+			if _, err := scriptplugin.OfflineExtensions(name, scripts); err != nil {
+				return fmt.Errorf("config: %w", err)
+			}
 		}
 	}
 	return nil
+}
+
+// scriptsKey is the reserved key of a plugin's config: the extensions.
+const scriptsKey = "scripts"
+
+// splitScripts takes the reserved key scripts (key to source) off the config
+// node of plugin p, before p decodes the rest. A plugin without a script
+// client rejects scripts.
+func splitScripts(p plugin.Plugin, name string, node any) (any, map[string]string, error) {
+	m, ok := node.(map[string]any)
+	if !ok {
+		return node, nil, nil
+	}
+	raw, ok := m[scriptsKey]
+	if !ok {
+		return node, nil, nil
+	}
+	if !p.Offline(nil).HasScriptClients {
+		return nil, nil, fmt.Errorf("config: plugin %q has no script client, so plugins.%s.%s is not allowed", name, name, scriptsKey)
+	}
+	rawMap, ok := raw.(map[string]any)
+	if !ok && raw != nil {
+		return nil, nil, fmt.Errorf("config: plugins.%s.%s must be a map from key to script source", name, scriptsKey)
+	}
+	scripts := map[string]string{}
+	for k, v := range rawMap {
+		src, ok := v.(string)
+		if !ok {
+			return nil, nil, fmt.Errorf("config: plugins.%s.%s.%s must be a string with the script source", name, scriptsKey, k)
+		}
+		scripts[k] = src
+	}
+	rest := make(map[string]any, len(m))
+	for k, v := range m {
+		if k != scriptsKey {
+			rest[k] = v
+		}
+	}
+	return rest, scripts, nil
 }
 
 // nodeDecoder is the strict decoder of a plugin's config node.
 func nodeDecoder(name string, node any) yamlDecoder {
 	if node == nil {
 		node = map[string]any{}
+	}
+	if m, ok := node.(map[string]any); ok {
+		if _, has := m[scriptsKey]; has {
+			rest := make(map[string]any, len(m))
+			for k, v := range m {
+				if k != scriptsKey {
+					rest[k] = v
+				}
+			}
+			node = rest // scripts are the extensions', not the plugin's
+		}
 	}
 	return yamlDecoder{label: "plugins." + name, node: node}
 }
@@ -180,7 +239,18 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 		if !ok {
 			continue
 		}
-		c, err := reg.Build(name, deps, nodeDecoder(name, node))
+		p, _ := reg.Get(name)
+		rest, scripts, err := splitScripts(p, name, node)
+		if err != nil {
+			return nil, err
+		}
+		var ext plugin.ExtensionBuilder
+		if len(scripts) > 0 {
+			ext = func(n string, d plugin.PluginDeps, built plugin.Contribution) ([]plugin.Extension, error) {
+				return scriptplugin.BuildExtensions(n, d, built, scripts)
+			}
+		}
+		c, err := reg.Build(name, deps, nodeDecoder(name, rest), ext)
 		if err != nil {
 			return nil, err
 		}
@@ -289,9 +359,28 @@ func pluginNodeTypes(cs map[string]plugin.Contribution) map[string]core.NodeType
 	return out
 }
 
+// offlineExtensions returns what the scripts of plugin n in cfg declare; a
+// config that checkPlugins has accepted has no error here.
+func offlineExtensions(reg *plugin.Registry, cfg map[string]any, n string) plugin.Contribution {
+	p, ok := reg.Get(n)
+	if !ok {
+		return plugin.Contribution{}
+	}
+	_, scripts, err := splitScripts(p, n, cfg[n])
+	if err != nil || len(scripts) == 0 {
+		return plugin.Contribution{}
+	}
+	c, err := scriptplugin.OfflineExtensions(n, scripts)
+	if err != nil {
+		return plugin.Contribution{}
+	}
+	return c
+}
+
 // offlineNodeTypes returns the node types of the named plugins from
-// Offline(), or of every bundled plugin when names is nil.
-func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.NodeType {
+// Offline() and of their configured extensions in cfg, or of every bundled
+// plugin when names is nil.
+func offlineNodeTypes(reg *plugin.Registry, cfg map[string]any, names []string) map[string]core.NodeType {
 	if names == nil {
 		names = reg.Names()
 	}
@@ -302,13 +391,17 @@ func offlineNodeTypes(reg *plugin.Registry, names []string) map[string]core.Node
 				out[t] = nt
 			}
 		}
+		for t, nt := range offlineExtensions(reg, cfg, n).NodeTypes {
+			out[t] = nt
+		}
 	}
 	return out
 }
 
 // offlineEventTypes returns the event types the named plugins (every
-// bundled plugin when names is nil) declare.
-func offlineEventTypes(reg *plugin.Registry, names []string) []string {
+// bundled plugin when names is nil) and their configured extensions in cfg
+// declare.
+func offlineEventTypes(reg *plugin.Registry, cfg map[string]any, names []string) []string {
 	if names == nil {
 		names = reg.Names()
 	}
@@ -317,6 +410,7 @@ func offlineEventTypes(reg *plugin.Registry, names []string) []string {
 		if p, ok := reg.Get(n); ok {
 			out = append(out, p.Offline(nil).EventTypes...)
 		}
+		out = append(out, offlineExtensions(reg, cfg, n).EventTypes...)
 	}
 	return out
 }

@@ -182,7 +182,7 @@ func TestFetchAnyStatusAndTransportError(t *testing.T) {
 	c := buildProbe(t, up.URL)
 	px := c.Proxies["probe"].(*scriptProxy)
 	h := px.h
-	h.proxies = c.Proxies
+	h.clients = c.Proxies
 
 	r, err := h.fetch(context.Background(), nil, "probe", "/ok", nil)
 	require.NoError(t, err)
@@ -209,7 +209,7 @@ export async function view(cfg, fetch) {
   return { status: bad.status, a: ok.json().a, text: bad.text(), header: ok.headers["x-thing"], jsonError, rejected };
 }`)
 	require.NoError(t, err)
-	h2 := &host{p: &scriptPlugin{name: "probe", module: m}, conf: map[string]any{}, client: h.client, proxies: h.proxies}
+	h2 := &host{p: &scriptPlugin{name: "probe", module: m}, conf: map[string]any{}, client: h.client, clients: h.clients}
 	v, _, err := h2.invoke(context.Background(), "view", nil, func(e *env) []any { return []any{e.fetchFn()} })
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{
@@ -249,7 +249,7 @@ func TestFetchRefusesDotDotPaths(t *testing.T) {
 	defer up.Close()
 	c := buildProbe(t, up.URL)
 	h := c.Proxies["probe"].(*scriptProxy).h
-	h.proxies = c.Proxies
+	h.clients = c.Proxies
 	for _, path := range []string{"/loki/query/../../admin", "/a/%2e%2e/admin", "/a/..%2fadmin", "/a/.."} {
 		_, err := h.fetch(context.Background(), nil, "probe", path, nil)
 		require.ErrorIs(t, err, cp.ErrRefused, path)

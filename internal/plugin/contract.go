@@ -41,7 +41,7 @@ func TestPluginWith(t *testing.T, p Plugin, cfg Decoder, built ...Contribution) 
 	off := p.Offline(cfg)
 	t.Run("offline", func(t *testing.T) {
 		c := off
-		if c.Source != nil || c.Differ != nil || len(c.ScriptFunctions) > 0 || len(c.Proxies) > 0 || c.GitHost != nil || c.SecretStore != nil || c.Hook != nil {
+		if c.Source != nil || c.Differ != nil || len(c.ScriptFunctions) > 0 || len(c.Proxies) > 0 || c.GitHost != nil || c.SecretStore != nil || c.Hook != nil || len(c.ScriptClients) > 0 || len(c.Extensions) > 0 || c.HookSecret != "" {
 			t.Errorf("plugin %q: Offline must contribute node types and UI only", name)
 		}
 		if _, err := Check(name, c); err != nil {
@@ -64,6 +64,12 @@ func TestPluginWith(t *testing.T, p Plugin, cfg Decoder, built ...Contribution) 
 		}
 		if c.SecretStore != nil && !off.HasSecretStore {
 			t.Errorf("plugin %q: Build contributes a secret store but Offline does not set HasSecretStore", name)
+		}
+		if c.HasScriptClients {
+			t.Errorf("plugin %q: Build must not set HasScriptClients", name)
+		}
+		if off.HasScriptClients != (len(c.ScriptClients) > 0) {
+			t.Errorf("plugin %q: Offline HasScriptClients is %v but Build contributes %d script clients", name, off.HasScriptClients, len(c.ScriptClients))
 		}
 		if !slices.Equal(sortedCopy(c.EventTypes), sortedCopy(off.EventTypes)) {
 			t.Errorf("plugin %q: Offline and Build declare different event types", name)

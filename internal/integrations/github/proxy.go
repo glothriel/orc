@@ -240,6 +240,42 @@ func (p *actionsProxyImpl) Prepare(ctx context.Context, _ string, access core.Sa
 	return nil
 }
 
+// scriptClientImpl is the CP side of the script client github: any method
+// and path of the REST API (and GraphQL) at api_url with the plugin's token.
+// It has no allow-list and no sandbox side; only extension scripts reach it.
+type scriptClientImpl struct {
+	token func(context.Context) (string, error)
+	base  *url.URL
+}
+
+// Prepare refuses a relative path or one with a .. segment, then sets the
+// credential and the target.
+func (p *scriptClientImpl) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+	path := req.URL.Path
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || slices.Contains(strings.Split(path, "/"), "..") {
+		return refuse("%q is not an absolute path without ..", path)
+	}
+	tok, err := p.token(ctx)
+	if err != nil {
+		return fmt.Errorf("github: token: %w: %w", cp.ErrScript, err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	cp.Target(p.base, req)
+	return nil
+}
+
+// newScriptClients returns the script client github.
+func newScriptClients(tokens TokenSource, apiURL string) (map[string]cp.Proxy, error) {
+	if apiURL == "" {
+		apiURL = apiUpstream
+	}
+	api, err := url.Parse(apiURL)
+	if err != nil {
+		return nil, fmt.Errorf("config: plugins.github.api_url: %w", err)
+	}
+	return map[string]cp.Proxy{SourceName: &scriptClientImpl{token: tokens.Token, base: api}}, nil
+}
+
 func newProxies(repos []string, tokens TokenSource, apiURL string) (map[string]cp.Proxy, error) {
 	git, err := url.Parse(gitUpstream)
 	if err != nil {

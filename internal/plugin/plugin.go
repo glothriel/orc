@@ -135,6 +135,20 @@ type Contribution struct {
 	// ScriptFunctions are the functions proxy scripts call, keyed by
 	// "<name>.<function>" (github.token).
 	ScriptFunctions map[string]cp.ScriptFunc
+	// ScriptClients are the clients extension scripts reach through fetch,
+	// keyed by client name, which equals the plugin name or starts with
+	// "<name>-"; they have no sandbox side. Offline never sets them.
+	ScriptClients map[string]cp.Proxy
+	// HasScriptClients is set by Offline when Build contributes
+	// ScriptClients, which Offline cannot build without clients.
+	HasScriptClients bool
+	// HookSecret is the ref of the plugin's own webhook secret, which the
+	// hooks of its extensions authenticate with; "" for none. Only a
+	// plugin with ScriptClients sets it.
+	HookSecret string
+	// Extensions are the sources and hooks built from the plugin's scripts;
+	// only Registry.Build sets them, from an ExtensionBuilder.
+	Extensions []Extension
 	// Proxies are the CP proxies the plugin provides, keyed by proxy name,
 	// which equals the plugin name or starts with "<name>-".
 	Proxies map[string]cp.Proxy
@@ -175,3 +189,26 @@ type GitHost struct {
 	Repos []string
 	Files nodes.RepoFiles
 }
+
+// Extension is what one script of a plugin contributes: its own source and
+// differ (a poll), a hook, and node and event types. Key names the script;
+// the source and the hook are registered as "<name>.<Key>".
+type Extension struct {
+	Key string
+	// Source and Differ are nil, or both set.
+	Source       core.Source
+	Differ       core.Differ
+	Hook         core.EventHook
+	PollInterval time.Duration
+	// NodeTypes start with "<name>."; Registry.Build merges them into the
+	// contribution's NodeTypes.
+	NodeTypes map[string]core.NodeType
+	// EventTypes start with "<name>."; Registry.Build merges them into the
+	// contribution's EventTypes.
+	EventTypes []string
+}
+
+// ExtensionBuilder builds the extensions of the plugin called name from
+// its scripts, over the script clients of built, the plugin's own
+// contribution.
+type ExtensionBuilder func(name string, deps PluginDeps, built Contribution) ([]Extension, error)

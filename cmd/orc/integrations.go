@@ -64,6 +64,11 @@ func newIntegrations(cfg cpConfig, clock core.Clock, central core.CentralManifes
 				return nil, err
 			}
 		}
+		for _, e := range c.Extensions {
+			if err := ints.addExtension(name, e); err != nil {
+				return nil, err
+			}
+		}
 	}
 	ints.pluginTypes = pluginNodeTypes(built)
 	return ints, nil
@@ -86,6 +91,21 @@ func (i *integrations) add(name string, src core.Source, d core.Differ, interval
 		return err
 	}
 	i.polls[name] = interval
+	return nil
+}
+
+// addExtension registers what an extension of the plugin name contributes
+// under "<name>.<key>": its source with differ and poll interval, and its hook.
+func (i *integrations) addExtension(name string, e plugin.Extension) error {
+	id := name + "." + e.Key
+	if e.Source != nil {
+		if err := i.add(id, e.Source, e.Differ, e.PollInterval); err != nil {
+			return err
+		}
+	}
+	if e.Hook != nil {
+		return i.hooks.Register(id, e.Hook)
+	}
 	return nil
 }
 

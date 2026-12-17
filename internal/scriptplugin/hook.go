@@ -24,6 +24,9 @@ var _ core.EventHook = (*scriptHook)(nil)
 
 func (s *scriptHook) ServeHook(w http.ResponseWriter, r *http.Request, _ string) core.HookResult {
 	h := s.host
+	if h.p.extension && h.hookSecret == "" {
+		return core.HookResult{Status: http.StatusUnauthorized, Message: "the plugin has no webhook secret"}
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxHookBody))
 	if err != nil {
 		var tooBig *http.MaxBytesError
@@ -33,10 +36,9 @@ func (s *scriptHook) ServeHook(w http.ResponseWriter, r *http.Request, _ string)
 		return core.HookResult{Status: http.StatusBadRequest, Message: "cannot read the body"}
 	}
 	v, _, err := h.invoke(r.Context(), "hook", nil, func(e *env) []any {
-		return []any{map[string]any{
+		return []any{e.hookArg(map[string]any{
 			"method": r.Method, "path": r.URL.Path, "headers": lowerHeaders(r.Header), "body": string(body),
-			"secret": e.secretFn(), "hmacSha256": e.hmacFn(),
-		}}
+		})}
 	})
 	if err != nil {
 		h.logger.Warn("script plugin hook failed", "plugin", h.p.name, "error", err)

@@ -105,12 +105,12 @@ func validateAction(c *cli.Context) error {
 		for n := range cfg.Plugins {
 			names = append(names, n)
 		}
-		off.d.plugins = offlineNodeTypes(newPluginRegistry(cfg.script), names)
+		off.d.plugins = offlineNodeTypes(newPluginRegistry(cfg.script), cfg.Plugins, names)
 		if hasGitHost(newPluginRegistry(cfg.script), names) {
 			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
 		}
 		off.hint = unknownTypeHint(newPluginRegistry(cfg.script), cfg.Plugins)
-		off.eventTypes = offlineEventTypes(newPluginRegistry(cfg.script), names)
+		off.eventTypes = offlineEventTypes(newPluginRegistry(cfg.script), cfg.Plugins, names)
 	}
 	types, err := newNodeTypes(off.d)
 	if err != nil {

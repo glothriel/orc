@@ -43,11 +43,12 @@ func (jiraPlugin) Name() string { return SourceName }
 // Offline contributes the node types without clients.
 func (jiraPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	return plugin.Contribution{
-		NodeTypes:   nodeTypes(nil, nil),
-		ProxyNames:  []string{ProxyName},
-		EventTypes:  eventTypes(),
-		UI:          uiEntries(),
-		Definitions: definitions(),
+		NodeTypes:        nodeTypes(nil, nil),
+		ProxyNames:       []string{ProxyName},
+		HasScriptClients: true,
+		EventTypes:       eventTypes(),
+		UI:               uiEntries(),
+		Definitions:      definitions(),
 	}
 }
 
@@ -161,15 +162,17 @@ func (jiraPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Cont
 		jcfg.WebhookTokenFunc = resolve("webhook_token", j.WebhookToken)
 	}
 	return plugin.Contribution{
-		Source:       NewSource(c, jcfg, deps.Clock),
-		Differ:       NewDiffer(j.BotAccountID),
-		PollInterval: poll,
-		Proxies:      map[string]cp.Proxy{ProxyName: px},
-		EventTypes:   eventTypes(),
-		UI:           uiEntries(),
-		NodeTypes:    nodeTypes(NewComments(c), NewIssues(c, j.JQL)),
-		Linkers:      []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},
-		Describers:   []core.EventDescriber{NewEventDescriptions(j.BaseURL)},
+		Source:        NewSource(c, jcfg, deps.Clock),
+		Differ:        NewDiffer(j.BotAccountID),
+		PollInterval:  poll,
+		Proxies:       map[string]cp.Proxy{ProxyName: px},
+		ScriptClients: map[string]cp.Proxy{ProxyName: newScriptClient(apiURL, creds)},
+		HookSecret:    j.WebhookToken,
+		EventTypes:    eventTypes(),
+		UI:            uiEntries(),
+		NodeTypes:     nodeTypes(NewComments(c), NewIssues(c, j.JQL)),
+		Linkers:       []core.SubjectLinker{NewSubjectLinks(j.BaseURL)},
+		Describers:    []core.EventDescriber{NewEventDescriptions(j.BaseURL)},
 	}, nil
 }
 

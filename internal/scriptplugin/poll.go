@@ -123,14 +123,14 @@ func (h *host) entityRef(o map[string]any) (core.EntityRef, error) {
 	if kind == "" || id == "" {
 		return core.EntityRef{}, errors.New("kind and id must be non-empty strings")
 	}
-	return core.EntityRef{Source: h.p.name, Kind: kind, ID: id}, nil
+	return core.EntityRef{Source: h.p.sourceName(), Kind: kind, ID: id}, nil
 }
 
 // Webhook runs hook, which verifies the delivery and names entities.
 func (s *scriptSource) Webhook(ctx context.Context, headers map[string][]string, body []byte) ([]core.EntityRef, error) {
 	h := s.host
-	if !h.p.module.Has("hook") {
-		return nil, fmt.Errorf("plugin %s has no webhook: %w", h.p.name, core.ErrUnauthorized)
+	if !h.p.module.Has("hook") || (h.p.extension && h.hookSecret == "") {
+		return nil, fmt.Errorf("plugin %s has no webhook: %w", h.p.sourceName(), core.ErrUnauthorized)
 	}
 	if len(body) > maxHookBody {
 		return nil, fmt.Errorf("webhook body over %d bytes", maxHookBody)
@@ -142,10 +142,9 @@ func (s *scriptSource) Webhook(ctx context.Context, headers map[string][]string,
 		}
 	}
 	v, _, err := h.invoke(ctx, "hook", nil, func(e *env) []any {
-		return []any{map[string]any{
-			"method": "POST", "path": "/hooks/" + h.p.name, "headers": lower, "body": string(body),
-			"secret": e.secretFn(), "hmacSha256": e.hmacFn(),
-		}}
+		return []any{e.hookArg(map[string]any{
+			"method": "POST", "path": "/hooks/" + h.p.sourceName(), "headers": lower, "body": string(body),
+		})}
 	})
 	if err != nil {
 		return nil, fmt.Errorf("hook of the plugin %s: %w", h.p.name, err)
@@ -266,7 +265,7 @@ func (d *scriptDiffer) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) 
 	for i, raw := range list {
 		o, _ := raw.(map[string]any)
 		bare, _ := o["type"].(string)
-		key := fmt.Sprintf("%s:%s:%s:%s", h.p.name, cur.Ref.Kind, cur.Ref.ID, bare)
+		key := fmt.Sprintf("%s:%s:%s:%s", h.p.sourceName(), cur.Ref.Kind, cur.Ref.ID, bare)
 		ev, err := h.event(raw, fmt.Sprintf("diff of the plugin %s: events[%d]", h.p.name, i), key)
 		if err != nil {
 			return nil, err
