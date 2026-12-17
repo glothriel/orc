@@ -119,6 +119,62 @@ func (m *Module) CallExpr(ctx context.Context, timeout time.Duration, expr strin
 	return m.invoke(ctx, timeout, expr, nil, bind, args)
 }
 
+// CallNested is CallPath for a call made from a host function that a script
+// of this module called (inside a Helper), so the module is already locked
+// and running on this goroutine: a proxy's prepare that a node's fetch
+// needs. It runs the function synchronously (a promise it returns is an
+// error) and counts its time against the timeout of the outer call.
+func (m *Module) CallNested(name string, path []string, bind func(rt *goja.Runtime) error, args ...any) (any, error) {
+	if !m.Has(name) {
+		return nil, fmt.Errorf("%s: no export %q", m.label, name)
+	}
+	if bind != nil {
+		if err := bind(m.rt); err != nil {
+			return nil, fmt.Errorf("%s: bind: %w", m.label, err)
+		}
+	}
+	if clk := m.clk; clk != nil {
+		clk.resume()
+		defer clk.pause()
+	}
+	fv, err := m.rt.RunString(name)
+	if err != nil {
+		return nil, m.mapError(err)
+	}
+	this := goja.Undefined()
+	label := name
+	for _, key := range path {
+		obj, ok := fv.(*goja.Object)
+		if !ok {
+			return nil, fmt.Errorf("%s: %q is not an object", m.label, label)
+		}
+		this, fv = obj, obj.Get(key)
+		label += "." + key
+		if fv == nil {
+			return nil, fmt.Errorf("%s: %q is not a function", m.label, label)
+		}
+	}
+	fn, ok := goja.AssertFunction(fv)
+	if !ok {
+		return nil, fmt.Errorf("%s: %q is not a function", m.label, label)
+	}
+	gargs := make([]goja.Value, len(args))
+	for i, a := range args {
+		gargs[i] = m.rt.ToValue(a)
+	}
+	v, err := fn(this, gargs...)
+	if err != nil {
+		return nil, m.mapError(err)
+	}
+	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+		return nil, nil
+	}
+	if _, ok := v.Export().(*goja.Promise); ok {
+		return nil, fmt.Errorf("%s: %q returned a promise, which a nested call cannot await", m.label, label)
+	}
+	return v.Export(), nil
+}
+
 func (m *Module) invoke(ctx context.Context, timeout time.Duration, name string, path []string, bind func(rt *goja.Runtime) error, args []any) (any, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

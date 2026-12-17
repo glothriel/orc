@@ -18,6 +18,10 @@ A ref is `<store>:<key>`, split at the first colon: `env:NAME` reads an environm
 
 Every key, with its type, default and meaning, is in the generated [`orc.yaml` reference](reference/config/orc.md); the sections of plugins are on their [plugin pages](reference/plugins/README.md) and in [integrations](plugins.md). `/healthz` answers `ok` without authentication.
 
+### plugins_dir
+
+`plugins_dir` is the directory of the [script plugins](plugins.md#script-plugins), relative to the config file (`~/` is allowed); it defaults to `plugins`. A missing directory means none. `<name>.js` is the control plane file of a plugin and `<name>.worker.js` its worker file, which the control plane sends to the workers. The directory is read once at start. A script plugin takes its config from `plugins.<name>` like a bundled one.
+
 ### proxies
 
 `proxies` maps a name to an outside service a worker's sandbox may reach through the CP; a worker's `sandbox.proxies` lists the names it uses. Each proxy has an absolute `url` and a `prepare` script: the body of a JavaScript function that runs on every request, sets the credentials and may refuse it.
@@ -80,7 +84,7 @@ The full setup, with `hosts.toml` in the sandbox, is in [OCI registries](referen
 
 ## worker.yaml
 
-Every key, with its type, default and meaning, is in the generated [`worker.yaml` reference](reference/config/worker.md). The `sandbox` keys are explained in [sandboxes](setup/sandboxes.md); `plugins.<name>` on the worker turns on the worker side of a plugin: `plugins.github: {}` offers the [`github.workflow-run-logs`](reference/capabilities/github.workflow-run-logs.md) capability, which reads through the proxy `github-actions` of the github plugin on the CP, and `plugins.jira: {}` offers [`jira.read`](reference/capabilities/jira.read.md) and [`jira.write`](reference/capabilities/jira.write.md), which read through the proxy `jira` that the Jira plugin provides on the CP.
+Every key, with its type, default and meaning, is in the generated [`worker.yaml` reference](reference/config/worker.md). The `sandbox` keys are explained in [sandboxes](setup/sandboxes.md); `plugins.<name>` on the worker turns on the worker side of a plugin: `plugins.github: {}` offers the [`github.workflow-run-logs`](reference/capabilities/github.workflow-run-logs.md) capability, which reads through the proxy `github-actions` of the github plugin on the CP, and `plugins.jira: {}` offers [`jira.read`](reference/capabilities/jira.read.md) and [`jira.write`](reference/capabilities/jira.write.md), which read through the proxy `jira` that the Jira plugin provides on the CP. A name under `plugins:` that is not bundled is a [script plugin](plugins.md#script-plugins): the worker gets its file from the control plane, and `orc validate --worker` checks its keys when the plugin has a worker file in `plugins_dir`.
 
 ## Ref keys
 

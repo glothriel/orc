@@ -171,3 +171,26 @@ func TestNodeExecute(t *testing.T) {
 	require.Empty(t, out.Port)
 	require.Equal(t, map[string]any{"ok": true}, out.Output)
 }
+
+func TestNodeFetchThroughProxyWithPrepare(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"auth":"` + r.Header.Get("X-Prepared") + `"}`))
+	}))
+	defer up.Close()
+	src := `
+export const configSchema = {type: "object", additionalProperties: false, required: ["url"], properties: {url: {type: "string"}}};
+export const proxies = { prep: { url: (cfg) => cfg.url, prepare(cfg, { req }) { req.headers["x-prepared"] = "yes"; } } };
+export const nodes = { go: { params: {type: "object"}, ports: ["ok"],
+  async run(cfg, params, { fetch }) { const r = await fetch("prep", "/x"); return { port: "ok", output: r.json() }; } } };
+`
+	ps, err := Load(writeDir(t, map[string]string{"prep.js": src}))
+	require.NoError(t, err)
+	clock := sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c, err := ps[0].Build(plugin.PluginDeps{Clock: clock, Secrets: secret.NewResolver(clock)}, mapDecoder{"url": up.URL})
+	require.NoError(t, err)
+	spec := core.NodeSpec{ID: "n", Type: "prep.go", Attrs: map[string]any{}}
+	x := core.ExecContext{Node: "n", Number: 1, Prefix: "n#1", Durable: &recorder{steps: map[string][]byte{}}, Eval: expr.New(0)}
+	out, err := c.NodeTypes["prep.go"].Execute(context.Background(), x, spec)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"auth": "yes"}, out.Output)
+}
