@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"orc/internal/core"
+	"orc/internal/script"
 )
 
 // pollInterval is poll.interval: the string checked at load, or the
@@ -70,7 +71,7 @@ func (s *scriptSource) Changed(ctx context.Context, since core.PollCursor) ([]co
 	cursor := s.cursor
 	s.mu.Unlock()
 	v, _, err := h.invoke(ctx, "poll", []string{"run"}, func(e *env) []any {
-		return []any{cursor, map[string]any{"fetch": e.fetchFn()}}
+		return []any{script.ReadOnly(cursor), map[string]any{"fetch": e.fetchFn()}}
 	})
 	if err != nil {
 		h.logger.Warn("script plugin poll failed", "plugin", h.p.name, "error", err)
@@ -211,7 +212,7 @@ func (s *scriptSource) Fetch(ctx context.Context, ref core.EntityRef) (core.Enti
 		return snap, fmt.Errorf("plugin %s: entity %s %s is not in the latest poll: %w", h.p.name, ref.Kind, ref.ID, core.ErrNotFound)
 	}
 	v, _, err := h.invoke(ctx, "fetch", nil, func(e *env) []any {
-		return []any{map[string]any{"kind": ref.Kind, "id": ref.ID}, map[string]any{"fetch": e.fetchFn()}}
+		return []any{script.ReadOnly(map[string]any{"kind": ref.Kind, "id": ref.ID}), map[string]any{"fetch": e.fetchFn()}}
 	})
 	if err != nil {
 		return snap, fmt.Errorf("fetch of the plugin %s: %w", h.p.name, err)
@@ -250,7 +251,7 @@ func (d *scriptDiffer) Diff(prev *core.EntitySnapshot, cur core.EntitySnapshot) 
 	if prev != nil {
 		p = snapshotValue(*prev)
 	}
-	v, err := h.p.module.CallPath(context.Background(), jsTimeout, "diff", nil, nil, p, snapshotValue(cur))
+	v, err := h.p.module.CallPath(context.Background(), jsTimeout, "diff", nil, nil, script.ReadOnly(p), script.ReadOnly(snapshotValue(cur)))
 	if err != nil {
 		return nil, fmt.Errorf("diff of the plugin %s: %w", h.p.name, err)
 	}

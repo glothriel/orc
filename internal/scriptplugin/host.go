@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +20,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/cp"
 	"orc/internal/plugin"
+	"orc/internal/script"
 	"orc/internal/secret"
 )
 
@@ -82,7 +82,7 @@ type env struct {
 // config (a copy) and the args that mk builds; mk's functions use e.
 func (h *host) invoke(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error) {
 	e := &env{h: h, ctx: ctx}
-	args := append([]any{cloneJSON(h.conf)}, mk(e)...)
+	args := append([]any{h.confArg()}, mk(e)...)
 	v, err := h.p.module.CallPath(ctx, jsTimeout, export, path, func(rt *goja.Runtime) error {
 		e.rt = rt
 		return nil
@@ -94,7 +94,7 @@ func (h *host) invoke(ctx context.Context, export string, path []string, mk func
 // of the same module (fetch needing the proxy's prepare).
 func (h *host) invokeNested(ctx context.Context, rt *goja.Runtime, export string, path []string, mk func(e *env) []any) (any, *env, error) {
 	e := &env{h: h, ctx: ctx}
-	args := append([]any{cloneJSON(h.conf)}, mk(e)...)
+	args := append([]any{h.confArg()}, mk(e)...)
 	v, err := h.p.module.CallNested(rt, export, path, func(rt *goja.Runtime) error {
 		e.rt = rt
 		return nil
@@ -102,16 +102,13 @@ func (h *host) invokeNested(ctx context.Context, rt *goja.Runtime, export string
 	return v, e, err
 }
 
-func cloneJSON(m map[string]any) map[string]any {
-	b, err := json.Marshal(m)
-	if err != nil {
-		return map[string]any{}
+// confArg is the plugin's config as a read-only argument; an empty config is
+// an empty object.
+func (h *host) confArg() any {
+	if h.conf == nil {
+		return script.ReadOnly(map[string]any{})
 	}
-	var out map[string]any
-	if err := json.Unmarshal(b, &out); err != nil || out == nil {
-		return map[string]any{}
-	}
-	return out
+	return script.ReadOnly(h.conf)
 }
 
 // helper wraps a host function so that its time does not count against the

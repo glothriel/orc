@@ -167,3 +167,82 @@ export function g() { return 7; }`)
 		t.Fatal(err)
 	}
 }
+
+const roSrc = `
+export function write(x) { x.a = 1; }
+export function del(x) { delete x.a; }
+export function nested(x) { x.o.list.push(3); }
+export function deep(x) { x.o.k = 1; }
+export function reads(x) {
+	return { json: JSON.stringify(x), keys: Object.keys(x), arr: Array.isArray(x.o.list), spread: { ...x }, back: x };
+}
+export function mutate(x) { try { x.a = 2; } catch (e) {} return x.a; }
+`
+
+func TestReadOnlyThrows(t *testing.T) {
+	m, err := LoadModule("ro.js", roSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []string{"write", "del", "nested", "deep"} {
+		in := map[string]any{"a": 0, "o": map[string]any{"list": []any{1, 2}}}
+		_, err := call(m, fn, ReadOnly(in))
+		if err == nil || !strings.Contains(err.Error(), "TypeError") {
+			t.Errorf("%s: want TypeError, got %v", fn, err)
+		}
+		if _, ok := in["a"]; !ok || len(in["o"].(map[string]any)["list"].([]any)) != 2 {
+			t.Errorf("%s: Go value changed: %v", fn, in)
+		}
+	}
+}
+
+func TestReadOnlyReads(t *testing.T) {
+	m, err := LoadModule("ro.js", roSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := call(m, "reads", ReadOnly(map[string]any{"a": 1, "o": map[string]any{"list": []any{1}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := v.(map[string]any)
+	if r["json"] != `{"a":1,"o":{"list":[1]}}` || r["arr"] != true || len(r["keys"].([]any)) != 2 {
+		t.Errorf("unexpected: %v", r)
+	}
+	if r["back"].(map[string]any)["a"] != int64(1) {
+		t.Errorf("back: %v", r["back"])
+	}
+}
+
+func TestReadOnlyUnwrappedStaysWritable(t *testing.T) {
+	m, err := LoadModule("ro.js", roSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := call(m, "mutate", map[string]any{"a": 1}); err != nil || v != int64(2) {
+		t.Fatalf("got %v, %v", v, err)
+	}
+}
+
+func TestReadOnlyUnmarshalable(t *testing.T) {
+	m, err := LoadModule("ro.js", roSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(m, "reads", ReadOnly(make(chan int))); err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+func TestReadOnlyCallsIndependent(t *testing.T) {
+	m, err := LoadModule("ro.js", roSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := map[string]any{"a": 1}
+	for range 3 {
+		if v, err := call(m, "mutate", ReadOnly(in)); err != nil || v != int64(1) {
+			t.Fatalf("got %v, %v", v, err)
+		}
+	}
+}
