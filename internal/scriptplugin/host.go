@@ -90,6 +90,18 @@ func (h *host) invoke(ctx context.Context, export string, path []string, mk func
 	return v, e, err
 }
 
+// invokeNested is invoke for a call from a host function of a running call
+// of the same module (fetch needing the proxy's prepare).
+func (h *host) invokeNested(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error) {
+	e := &env{h: h, ctx: ctx}
+	args := append([]any{cloneJSON(h.conf)}, mk(e)...)
+	v, err := h.p.module.CallNested(export, path, func(rt *goja.Runtime) error {
+		e.rt = rt
+		return nil
+	}, args...)
+	return v, e, err
+}
+
 func cloneJSON(m map[string]any) map[string]any {
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -224,7 +236,13 @@ func (h *host) fetch(ctx context.Context, proxy, path string, opts any) (*fetchR
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if err := px.Prepare(ctx, "", core.SandboxAccess{}, req); err != nil {
+	// fetch runs inside a call of the module, which is locked: prepare runs
+	// nested in it.
+	prep := func() error { return px.Prepare(ctx, "", core.SandboxAccess{}, req) }
+	if sp, ok := px.(*scriptProxy); ok {
+		prep = func() error { return sp.prepareNested(ctx, req) }
+	}
+	if err := prep(); err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
 	}
 	resp, err := h.client.Do(req)

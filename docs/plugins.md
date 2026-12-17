@@ -17,6 +17,48 @@ plugins:
 - An unknown plugin name fails with the list of bundled plugin names.
 - `orc validate` without `--config` registers the node types of every bundled plugin; with `--config` only those of the configured ones.
 
+## Script plugins
+
+A script plugin adds an integration as JavaScript files, with no Go build. The files are in `plugins_dir` of `orc.yaml` (default `plugins`, relative to the config file). A complete example, with a config, a workflow and a test, is in [`examples/script-plugin-loki`](https://github.com/glothriel/orc/tree/master/examples/script-plugin-loki).
+
+### Layout
+
+`<name>.js` is the control plane file and `<name>.worker.js` the worker file of the plugin `<name>`; either may exist alone. Other files are ignored with a log line. A name equal to a bundled plugin's or reserved by core fails the load, at start and in `orc validate`. The directory is read once at start: a change needs a restart of the control plane.
+
+### Names
+
+The scripts use bare names. The loader registers them with the plugin name: the node type `loki.query`, the event type `loki.alert`, the capability `loki.logs`, the proxy `loki` (or `loki-*`) and subjects `loki:<service>`. A script cannot name anything outside its plugin; the registry checks it, and `plugin.TestPlugin` runs over a script plugin as over a bundled one.
+
+### Exports
+
+A file is a plain script with top-level `export const`, `export function` and `export async function` declarations; other module syntax is a load error. It runs in goja with no clock, no `Math.random` and no `eval`.
+
+| File | Export | Meaning |
+| --- | --- | --- |
+| both | `configSchema` | JSON Schema of `plugins.<name>` (orc.yaml for the control plane file, worker.yaml for the worker file), decoded strictly with defaults applied. `format: "ref"` marks a secret ref; a ref in a worker file is a load error. |
+| control plane | `eventTypes` | event types by bare name, each with a `summary` and a `data` schema. |
+| control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse})`. |
+| control plane | `hook` | `hook(cfg, {headers, body, secret, hmacSha256})`, served at `/hooks/<name>`: returns `{events}`, or with `poll` exported `{entities}`, or `{status: 401}`. |
+| control plane | `poll`, `diff`, `fetch` | polling: `poll.interval` (a duration of at least 10s, or a function of the config) and `poll.run(cfg, cursor, {fetch})` return entities; `diff(prev, cur)` returns the events (`prev` is null for a new entity); `fetch(cfg, ref, {fetch})` reads one entity for a ref of `hook`. |
+| control plane | `nodes` | node types by bare name: `params` (JSON Schema of the attributes), `ports` and `run(cfg, params, {fetch})`, which returns `{port, output}`. A node run is one durable step. |
+| worker | `capabilities` | capabilities by bare name: `params`, `proxies` and `tools(params, cfg)`, whose tools have `call(args, {tunnel})`. |
+| worker | `sandboxProxies` | `env(url, token)` of a proxy, for the processes in the sandbox. |
+
+### Host functions
+
+- `fetch(proxy, path, opts)`: requests a proxy of the plugin; resolves to `{status, headers, text(), json()}` for any HTTP status and rejects on a transport error. A node run may call it once.
+- `secret(ref)`: resolves a ref on the control plane. Workers have no secrets.
+- `hmacSha256(key, body)`: hex digest.
+- `tunnel.fetch(proxy, path, opts)`: in a tool of the worker file; reaches only the proxies the capability declares, through the egress tunnel.
+
+### Config
+
+`plugins.<name>` of `orc.yaml` is checked against the schema of `<name>.js`, and `plugins.<name>` of `worker.yaml` against that of `<name>.worker.js`. `orc validate --config orc.yaml --worker worker.yaml` checks both; the worker entries of a plugin with no worker file in `plugins_dir` are skipped, as is the whole check without `--worker`.
+
+### Distribution
+
+The control plane never sends its own file. A worker that has `plugins.<name>` for a name that is not bundled asks the control plane for `<name>.worker.js` through `WorkerService.PluginBundles` before it connects, sending the hash it holds; the control plane answers only what differs. The worker loads the bundle, checks its config against the schema, and registers the capability and the proxies it needs. A bundle that does not load or a config that fails the schema drops that plugin on that worker with a log line; the others keep working. A worker syncs at each connect, so a changed worker file reaches a worker when it reconnects.
+
 ## The contract
 
 A plugin implements `plugin.Plugin` (`internal/plugin`):

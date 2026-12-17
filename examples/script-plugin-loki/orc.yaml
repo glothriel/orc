@@ -1,0 +1,8 @@
+# The control plane config of the Loki script plugin example. plugins_dir
+# defaults to "plugins", so it is not set.
+workflows_dir: workflows
+plugins:
+  loki:
+    url: https://loki.internal:3100
+    api_key: "env:LOKI_API_KEY"
+    webhook_secret: "env:LOKI_HOOK_SECRET"

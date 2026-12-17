@@ -17,6 +17,7 @@ import (
 	"orc/internal/manifests"
 	"orc/internal/nodes"
 	"orc/internal/plugin"
+	"orc/internal/scriptplugin"
 )
 
 // errValidation is returned when workflows have problems.
@@ -90,6 +91,9 @@ func validateAction(c *cli.Context) error {
 			}
 			if err := checkWorkerProxies(cfg, ec); err != nil {
 				return fmt.Errorf("validate: %w", err)
+			}
+			if err := scriptplugin.CheckWorkerConfig(cfg.script, ec.Plugins); err != nil {
+				return fmt.Errorf("validate: worker config %s: %w", ep, err)
 			}
 			workerCfg = &ec
 		}

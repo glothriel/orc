@@ -49,8 +49,19 @@ func (h *host) newProxy(full string) (*scriptProxy, error) {
 // upstream. refuse(message) is a refusal (403); any other failure of the
 // script is cp.ErrScript.
 func (px *scriptProxy) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+	return px.prepareWith(ctx, req, px.h.invoke)
+}
+
+// prepareNested is Prepare for a caller inside a call of the module.
+func (px *scriptProxy) prepareNested(ctx context.Context, req *http.Request) error {
+	return px.prepareWith(ctx, req, px.h.invokeNested)
+}
+
+type invokeFunc func(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error)
+
+func (px *scriptProxy) prepareWith(ctx context.Context, req *http.Request, invoke invokeFunc) error {
 	if px.prepare {
-		if err := px.runPrepare(ctx, req); err != nil {
+		if err := px.runPrepare(ctx, req, invoke); err != nil {
 			return err
 		}
 	}
@@ -61,14 +72,14 @@ func (px *scriptProxy) Prepare(ctx context.Context, _ string, _ core.SandboxAcce
 	return nil
 }
 
-func (px *scriptProxy) runPrepare(ctx context.Context, req *http.Request) error {
+func (px *scriptProxy) runPrepare(ctx context.Context, req *http.Request, invoke invokeFunc) error {
 	orig := lowerHeaders(req.Header)
 	hdrs := map[string]any{}
 	for k, v := range orig {
 		hdrs[k] = v
 	}
 	reqObj := map[string]any{"method": req.Method, "path": req.URL.Path, "query": req.URL.RawQuery, "headers": hdrs}
-	_, e, err := px.h.invoke(ctx, "proxies", []string{px.key, "prepare"}, func(e *env) []any {
+	_, e, err := invoke(ctx, "proxies", []string{px.key, "prepare"}, func(e *env) []any {
 		return []any{map[string]any{"req": reqObj, "secret": e.secretFn(), "refuse": e.refuseFn()}}
 	})
 	if e.refuse != nil {

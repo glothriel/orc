@@ -439,3 +439,26 @@ func (w *workerCapability) tunnelFetch(ctx context.Context, rt *goja.Runtime, ca
 	}
 	return fetchResponse(rt, resp.StatusCode, resp.Header, text), nil
 }
+
+// CheckWorkerConfig decodes the entries of plugins: of worker.yaml (cfg, by
+// name) that name a plugin of plugins with a worker file against that
+// file's configSchema. A name with no worker file among plugins is skipped:
+// the control plane that serves the bundle is not known here.
+func CheckWorkerConfig(plugins []plugin.Plugin, cfg map[string]any) error {
+	for _, name := range slices.Sorted(maps.Keys(cfg)) {
+		for _, p := range plugins {
+			sp, ok := p.(*scriptPlugin)
+			if !ok || sp.name != name || sp.workerModule == nil {
+				continue
+			}
+			node := cfg[name]
+			if node == nil {
+				node = map[string]any{}
+			}
+			if _, _, err := sp.workerConfig.decode(node, nil); err != nil {
+				return fmt.Errorf("config: plugins.%s: %w", name, err)
+			}
+		}
+	}
+	return nil
+}

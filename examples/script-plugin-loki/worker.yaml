@@ -1,0 +1,4 @@
+# The worker config: the worker asks the control plane for plugins/loki.worker.js.
+id: worker-1
+plugins:
+  loki: { max_lines: 300, default_minutes: 15 }
