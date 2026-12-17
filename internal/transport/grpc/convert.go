@@ -14,7 +14,7 @@ import (
 
 func toPBJob(j core.Job) *pb.Job {
 	return &pb.Job{
-		Id: j.ID, WorkflowRunId: j.WorkflowRunID, SandboxRunId: j.SandboxRunID, Kind: j.Kind, Params: j.Params, Worker: j.Worker, Image: j.Image,
+		Id: j.ID, WorkflowRunId: j.WorkflowRunID, SandboxRunId: j.SandboxRunID, Kind: j.Kind, Params: j.Params, Worker: j.Worker, Image: j.Image, ConcurrencyPool: j.ConcurrencyPool,
 		CreatedAtUnixNano: j.CreatedAt.UnixNano(),
 		Workspace:         toPBWorkspace(j.Workspace),
 		SkillNames:        j.SkillNames,
@@ -57,7 +57,7 @@ func fromPBWorkspace(ws *pb.Workspace) core.WorkspaceRef {
 func fromPBJob(j *pb.Job) core.Job {
 	ws := j.GetWorkspace()
 	job := core.Job{
-		ID: j.GetId(), WorkflowRunID: j.GetWorkflowRunId(), SandboxRunID: j.GetSandboxRunId(), Kind: j.GetKind(), Params: j.GetParams(), Worker: j.GetWorker(), Image: j.GetImage(),
+		ID: j.GetId(), WorkflowRunID: j.GetWorkflowRunId(), SandboxRunID: j.GetSandboxRunId(), Kind: j.GetKind(), Params: j.GetParams(), Worker: j.GetWorker(), Image: j.GetImage(), ConcurrencyPool: j.GetConcurrencyPool(),
 		Workspace: fromPBWorkspace(ws), SkillNames: j.GetSkillNames(), Skills: fromPBSkills(j.GetSkills()),
 	}
 	if n := j.GetCreatedAtUnixNano(); n != 0 {
@@ -105,7 +105,7 @@ func toPBRequest(m core.WorkerMessage) (*pb.ConnectRequest, error) {
 	case m.Register != nil:
 		r := m.Register
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Register{Register: &pb.Register{
-			WorkerId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs), Sandboxes: r.Sandboxes, Proxies: r.Proxies, Images: r.Images}}}, nil //nolint:gosec // job counts are small
+			WorkerId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs), Sandboxes: r.Sandboxes, Proxies: r.Proxies, Images: r.Images, ConcurrencyPools: r.ConcurrencyPools}}}, nil //nolint:gosec // job counts are small
 	case m.Accepted != "":
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Accepted{Accepted: &pb.Accepted{JobId: m.Accepted}}}, nil
 	case m.Event != nil:
@@ -134,7 +134,7 @@ func fromPBRequest(r *pb.ConnectRequest) (core.WorkerMessage, error) {
 	switch {
 	case r.GetRegister() != nil:
 		g := r.GetRegister()
-		m.Register = &core.WorkerInfo{ID: g.GetWorkerId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs()), Sandboxes: g.GetSandboxes(), Proxies: g.GetProxies(), Images: g.GetImages()}
+		m.Register = &core.WorkerInfo{ID: g.GetWorkerId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs()), Sandboxes: g.GetSandboxes(), Proxies: g.GetProxies(), Images: g.GetImages(), ConcurrencyPools: g.GetConcurrencyPools()}
 	case r.GetAccepted() != nil:
 		m.Accepted = r.GetAccepted().GetJobId()
 	case r.GetEvent() != nil:

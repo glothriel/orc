@@ -76,6 +76,9 @@ type JobRequest struct {
 	// Image is the sandbox image name the job runs on; empty keeps the
 	// sandbox's current image.
 	Image string
+	// ConcurrencyPool is the concurrency pool the job takes a slot of; empty
+	// means PoolHeavy on the worker.
+	ConcurrencyPool string
 	// Skills are the sorted names of the skills the job's agent gets.
 	Skills []string
 }
@@ -91,6 +94,8 @@ type Job struct {
 	// Image is the sandbox image name the job runs on; empty keeps the
 	// sandbox's current image.
 	Image string
+	// ConcurrencyPool is the concurrency pool the job takes a slot of.
+	ConcurrencyPool string
 	// SkillNames are the names selected on the control plane layers
 	// (orc.yaml, workflow, node) of an agent job.
 	SkillNames []string
@@ -139,6 +144,9 @@ type WorkerInfo struct {
 	// Images are the image names the worker has (set in the registration
 	// only); none: the worker ignores images.
 	Images []string
+	// ConcurrencyPools are the concurrency pool names the worker has (set in
+	// the registration only).
+	ConcurrencyPools []string
 }
 
 // ResultContract is the decision contract of an agent job.

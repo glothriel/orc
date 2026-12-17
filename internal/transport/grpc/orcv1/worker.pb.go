@@ -458,9 +458,11 @@ type Register struct {
 	// names of the proxies the worker uses (sandbox.proxies)
 	Proxies []string `protobuf:"bytes,7,rep,name=proxies,proto3" json:"proxies,omitempty"`
 	// names of the images the worker has (sandbox.firecracker.images and default)
-	Images        []string `protobuf:"bytes,8,rep,name=images,proto3" json:"images,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Images []string `protobuf:"bytes,8,rep,name=images,proto3" json:"images,omitempty"`
+	// names of the concurrency pools the worker has
+	ConcurrencyPools []string `protobuf:"bytes,9,rep,name=concurrency_pools,json=concurrencyPools,proto3" json:"concurrency_pools,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Register) Reset() {
@@ -545,6 +547,13 @@ func (x *Register) GetProxies() []string {
 func (x *Register) GetImages() []string {
 	if x != nil {
 		return x.Images
+	}
+	return nil
+}
+
+func (x *Register) GetConcurrencyPools() []string {
+	if x != nil {
+		return x.ConcurrencyPools
 	}
 	return nil
 }
@@ -1110,9 +1119,11 @@ type Job struct {
 	// Skill names selected on the control plane layers (agent jobs).
 	SkillNames []string `protobuf:"bytes,10,rep,name=skill_names,json=skillNames,proto3" json:"skill_names,omitempty"`
 	// Files of those names that the control plane pool has.
-	Skills        []*Skill `protobuf:"bytes,11,rep,name=skills,proto3" json:"skills,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Skills []*Skill `protobuf:"bytes,11,rep,name=skills,proto3" json:"skills,omitempty"`
+	// The concurrency pool the job takes a slot of; empty means heavy.
+	ConcurrencyPool string `protobuf:"bytes,12,opt,name=concurrency_pool,json=concurrencyPool,proto3" json:"concurrency_pool,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
@@ -1220,6 +1231,13 @@ func (x *Job) GetSkills() []*Skill {
 		return x.Skills
 	}
 	return nil
+}
+
+func (x *Job) GetConcurrencyPool() string {
+	if x != nil {
+		return x.ConcurrencyPool
+	}
+	return ""
 }
 
 type Skill struct {
@@ -1349,7 +1367,7 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"\x06cancel\x18\x02 \x01(\v2\x0e.orc.v1.CancelH\x00R\x06cancel\x12>\n" +
 	"\x0efeedback_reply\x18\x03 \x01(\v2\x15.orc.v1.FeedbackReplyH\x00R\rfeedbackReply\x12G\n" +
 	"\x11destroy_sandboxes\x18\x04 \x01(\v2\x18.orc.v1.DestroySandboxesH\x00R\x10destroySandboxesB\x05\n" +
-	"\x03msg\"\xe0\x01\n" +
+	"\x03msg\"\x8d\x02\n" +
 	"\bRegister\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x14\n" +
@@ -1359,7 +1377,8 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"activeJobs\x12\x1c\n" +
 	"\tsandboxes\x18\x06 \x03(\tR\tsandboxes\x12\x18\n" +
 	"\aproxies\x18\a \x03(\tR\aproxies\x12\x16\n" +
-	"\x06images\x18\b \x03(\tR\x06images\"0\n" +
+	"\x06images\x18\b \x03(\tR\x06images\x12+\n" +
+	"\x11concurrency_pools\x18\t \x03(\tR\x10concurrencyPools\"0\n" +
 	"\x10DestroySandboxes\x12\x1c\n" +
 	"\tsandboxes\x18\x01 \x03(\tR\tsandboxes\"!\n" +
 	"\bAccepted\x12\x15\n" +
@@ -1398,7 +1417,7 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"\x04from\x18\x03 \x01(\tR\x04from\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
 	"\bmanifest\x18\x05 \x01(\tR\bmanifest\x12\x1a\n" +
-	"\bsnapshot\x18\x06 \x01(\bR\bsnapshot\"\xe7\x02\n" +
+	"\bsnapshot\x18\x06 \x01(\bR\bsnapshot\"\x92\x03\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fworkflow_run_id\x18\x02 \x01(\tR\rworkflowRunId\x12\x12\n" +
@@ -1412,7 +1431,8 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"\vskill_names\x18\n" +
 	" \x03(\tR\n" +
 	"skillNames\x12%\n" +
-	"\x06skills\x18\v \x03(\v2\r.orc.v1.SkillR\x06skills\"\x85\x01\n" +
+	"\x06skills\x18\v \x03(\v2\r.orc.v1.SkillR\x06skills\x12)\n" +
+	"\x10concurrency_pool\x18\f \x01(\tR\x0fconcurrencyPool\"\x85\x01\n" +
 	"\x05Skill\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x05files\x18\x02 \x03(\v2\x18.orc.v1.Skill.FilesEntryR\x05files\x1a8\n" +
