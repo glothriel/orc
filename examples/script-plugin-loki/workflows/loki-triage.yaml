@@ -4,6 +4,9 @@ version: 1
 name: loki-triage
 trigger: { on: loki.alert, match: { rule: HighErrorRate } }
 defaults: { on: { failed: bad } }
+# the agent reads logs through the loki.logs tool; the repository is for its
+# context only, so nothing is saved
+workspace: { repos: [acme/app], mode: read-only }
 nodes:
   first-look:
     type: loki.query
@@ -13,7 +16,7 @@ nodes:
     type: agent
     prompt: |
       Alert {{input.event.data.rule}} fired. Last errors:
-      {{nodes["first-look"].output.lines}}
+      {{nodes["first-look"].lines}}
       Use query_logs for more, then say what you think happened.
     capabilities:
       loki.logs: { service: "{{input.event.data.labels.service}}" }

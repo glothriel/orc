@@ -33,6 +33,10 @@ The scripts use bare names. The loader registers them with the plugin name: the 
 
 A file is a plain script with top-level `export const`, `export function` and `export async function` declarations; other module syntax is a load error. It runs in goja with no clock, no `Math.random` and no `eval`.
 
+A script plugin must be stateless. A file is compiled once and runs on a pool of runtimes: every call takes an idle runtime or creates a new one, so calls never wait for each other (a slow `fetch` does not hold up a webhook), and the number of concurrent calls is not capped. The top-level code runs once per runtime, so a top-level `let` or `globalThis` value is not shared between calls and may reset at any time. Keep state in the config, the cursor of `poll` or the events.
+
+A request path with a `..` segment, percent-encoded or not, is refused with 403 before any proxy's `prepare` runs, for every proxy and for the `fetch` of a plugin.
+
 | File | Export | Meaning |
 | --- | --- | --- |
 | both | `configSchema` | JSON Schema of `plugins.<name>` (orc.yaml for the control plane file, worker.yaml for the worker file), decoded strictly with defaults applied. `format: "ref"` marks a secret ref; a ref in a worker file is a load error. |

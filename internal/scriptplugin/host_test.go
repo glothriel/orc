@@ -184,17 +184,17 @@ func TestFetchAnyStatusAndTransportError(t *testing.T) {
 	h := px.h
 	h.proxies = c.Proxies
 
-	r, err := h.fetch(context.Background(), "probe", "/ok", nil)
+	r, err := h.fetch(context.Background(), nil, "probe", "/ok", nil)
 	require.NoError(t, err)
 	require.Equal(t, 200, r.status)
 	require.Equal(t, "v", r.headers["x-thing"])
 	require.Equal(t, `{"a":[1,2]}`, r.body)
 
-	r, err = h.fetch(context.Background(), "probe", "/bad", nil)
+	r, err = h.fetch(context.Background(), nil, "probe", "/bad", nil)
 	require.NoError(t, err)
 	require.Equal(t, 404, r.status)
 
-	_, err = h.fetch(context.Background(), "other", "/ok", nil)
+	_, err = h.fetch(context.Background(), nil, "other", "/ok", nil)
 	require.ErrorContains(t, err, "not a proxy of the plugin")
 
 	// the script's view: json(), text(), headers, a rejection
@@ -218,7 +218,7 @@ export async function view(cfg, fetch) {
 	}, v)
 
 	up.Close()
-	_, err = h.fetch(context.Background(), "probe", "/ok", nil)
+	_, err = h.fetch(context.Background(), nil, "probe", "/ok", nil)
 	require.Error(t, err)
 }
 
@@ -241,4 +241,18 @@ func TestPluginContractWithBuilt(t *testing.T) {
 	ps, err := Load(writeDir(t, map[string]string{"probe.js": probeJS}))
 	require.NoError(t, err)
 	plugin.TestPluginWith(t, ps[0], mapDecoder{"url": "http://up.example", "api_key": "env:ORC_T_KEY"}, c)
+}
+
+func TestFetchRefusesDotDotPaths(t *testing.T) {
+	var hits int
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer up.Close()
+	c := buildProbe(t, up.URL)
+	h := c.Proxies["probe"].(*scriptProxy).h
+	h.proxies = c.Proxies
+	for _, path := range []string{"/loki/query/../../admin", "/a/%2e%2e/admin", "/a/..%2fadmin", "/a/.."} {
+		_, err := h.fetch(context.Background(), nil, "probe", path, nil)
+		require.ErrorIs(t, err, cp.ErrRefused, path)
+	}
+	require.Zero(t, hits)
 }

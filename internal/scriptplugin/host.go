@@ -92,10 +92,10 @@ func (h *host) invoke(ctx context.Context, export string, path []string, mk func
 
 // invokeNested is invoke for a call from a host function of a running call
 // of the same module (fetch needing the proxy's prepare).
-func (h *host) invokeNested(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error) {
+func (h *host) invokeNested(ctx context.Context, rt *goja.Runtime, export string, path []string, mk func(e *env) []any) (any, *env, error) {
 	e := &env{h: h, ctx: ctx}
 	args := append([]any{cloneJSON(h.conf)}, mk(e)...)
-	v, err := h.p.module.CallNested(export, path, func(rt *goja.Runtime) error {
+	v, err := h.p.module.CallNested(rt, export, path, func(rt *goja.Runtime) error {
 		e.rt = rt
 		return nil
 	}, args...)
@@ -114,6 +114,12 @@ func cloneJSON(m map[string]any) map[string]any {
 	return out
 }
 
+// helper wraps a host function so that its time does not count against the
+// timeout of the call.
+func (e *env) helper(fn func(call goja.FunctionCall) goja.Value) func(call goja.FunctionCall) goja.Value {
+	return e.h.p.module.Helper(func() *goja.Runtime { return e.rt }, fn)
+}
+
 // throw makes the script throw err.
 func (e *env) throw(err error) {
 	panic(e.rt.NewGoError(err))
@@ -128,7 +134,7 @@ func (e *env) arg(call goja.FunctionCall, i int) string {
 
 // secretFn is secret(ref): it resolves a ref of the plugin's own config.
 func (e *env) secretFn() func(goja.FunctionCall) goja.Value {
-	return e.h.p.module.Helper(func(call goja.FunctionCall) goja.Value {
+	return e.helper(func(call goja.FunctionCall) goja.Value {
 		ref := e.arg(call, 0)
 		if !e.h.refs[ref] {
 			e.throw(fmt.Errorf("secret(%q): not a ref of plugins.%s", ref, e.h.p.name))
@@ -165,7 +171,7 @@ func (e *env) hmacFn() func(goja.FunctionCall) goja.Value {
 // fetchFn is fetch(proxy, path, opts), which resolves to the response of
 // any status and rejects on a transport error.
 func (e *env) fetchFn() func(goja.FunctionCall) goja.Value {
-	return e.h.p.module.Helper(func(call goja.FunctionCall) goja.Value {
+	return e.helper(func(call goja.FunctionCall) goja.Value {
 		proxy := e.arg(call, 0)
 		if _, ok := e.h.proxies[proxy]; !ok {
 			e.throw(fmt.Errorf("fetch: %q is not a proxy of the plugin %q", proxy, e.h.p.name))
@@ -177,7 +183,7 @@ func (e *env) fetchFn() func(goja.FunctionCall) goja.Value {
 			e.fetched = true
 		}
 		promise, resolve, reject := e.rt.NewPromise()
-		res, err := e.h.fetch(e.ctx, e.arg(call, 0), e.arg(call, 1), call.Argument(2).Export())
+		res, err := e.h.fetch(e.ctx, e.rt, e.arg(call, 0), e.arg(call, 1), call.Argument(2).Export())
 		if err != nil {
 			_ = reject(e.rt.NewGoError(err))
 			return e.rt.ToValue(promise)
@@ -217,7 +223,7 @@ type fetchResult struct {
 // fetch makes the request through the plugin's own proxy: the proxy's
 // Prepare points it at the upstream with the credentials, then the client
 // sends it. Any HTTP status is a result; only a transport error is an error.
-func (h *host) fetch(ctx context.Context, proxy, path string, opts any) (*fetchResult, error) {
+func (h *host) fetch(ctx context.Context, rt *goja.Runtime, proxy, path string, opts any) (*fetchResult, error) {
 	px, ok := h.proxies[proxy]
 	if !ok {
 		return nil, fmt.Errorf("fetch: %q is not a proxy of the plugin %q", proxy, h.p.name)
@@ -236,11 +242,14 @@ func (h *host) fetch(ctx context.Context, proxy, path string, opts any) (*fetchR
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	// fetch runs inside a call of the module, which is locked: prepare runs
+	if err := cp.CheckPath(req.URL); err != nil {
+		return nil, fmt.Errorf("fetch: %w", err)
+	}
+	// fetch runs inside a call of the module, on its runtime: prepare runs
 	// nested in it.
 	prep := func() error { return px.Prepare(ctx, "", core.SandboxAccess{}, req) }
-	if sp, ok := px.(*scriptProxy); ok {
-		prep = func() error { return sp.prepareNested(ctx, req) }
+	if sp, ok := px.(*scriptProxy); ok && sp.h.p.module.Owns(rt) {
+		prep = func() error { return sp.prepareNested(ctx, rt, req) }
 	}
 	if err := prep(); err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)

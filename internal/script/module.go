@@ -15,16 +15,30 @@ import (
 // declarations it supports, or has an export that is not a function or value.
 var ErrModule = errors.New("script module is invalid")
 
+// maxIdle is how many idle runtimes a module keeps; the number of
+// concurrent calls is not capped.
+const maxIdle = 8
+
 // Module is a JavaScript file whose top-level `export const|let|function|
-// async function` declarations are readable and callable from Go. It owns one
-// goja runtime and serializes its calls; it is safe for concurrent use.
+// async function` declarations are readable and callable from Go. It is
+// compiled once and runs on a pool of runtimes: a call takes an idle runtime
+// or creates one, and returns it afterwards, so calls never wait for each
+// other. Top-level code runs once per runtime, so a module must be
+// stateless. It is safe for concurrent use.
 type Module struct {
 	label   string
+	prog    *goja.Program
 	exports map[string]struct{}
 
-	mu  sync.Mutex
+	mu   sync.Mutex
+	idle []*instance
+	byRT map[*goja.Runtime]*instance
+}
+
+// instance is one runtime of a module.
+type instance struct {
 	rt  *goja.Runtime
-	clk *clock // the clock of the call in progress, guarded by mu
+	clk *clock // the clock of the call in progress; set only while it runs
 }
 
 // LoadModule runs source once (top level code included) under Deny and
@@ -35,32 +49,78 @@ func LoadModule(label, source string) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w: %w", label, ErrModule, err)
 	}
-	rt := goja.New()
-	if err := Deny(rt); err != nil {
-		return nil, fmt.Errorf("%s: %w", label, err)
-	}
-	if err := rt.Set("btoa", btoa()); err != nil {
-		return nil, fmt.Errorf("%s: %w", label, err)
-	}
 	// "use strict" stays on the first line so line numbers are the file's.
 	prg, err := goja.Compile(label, `"use strict";`+body, false)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w: %w", label, ErrCompile, err)
 	}
-	m := &Module{label: label, rt: rt, exports: map[string]struct{}{}}
-	clk := newClock(rt, time.Second)
-	m.clk = clk
-	_, err = rt.RunProgram(prg)
-	clk.finish()
-	m.clk = nil
-	rt.ClearInterrupt()
+	m := &Module{label: label, prog: prg, exports: map[string]struct{}{}, byRT: map[*goja.Runtime]*instance{}}
+	in, err := m.newInstance()
 	if err != nil {
-		return nil, m.mapError(err)
+		return nil, err
 	}
+	m.release(in)
 	for _, n := range names {
 		m.exports[n] = struct{}{}
 	}
 	return m, nil
+}
+
+// newInstance creates a runtime and runs the top level code on it.
+func (m *Module) newInstance() (*instance, error) {
+	rt := goja.New()
+	if err := Deny(rt); err != nil {
+		return nil, fmt.Errorf("%s: %w", m.label, err)
+	}
+	if err := rt.Set("btoa", btoa()); err != nil {
+		return nil, fmt.Errorf("%s: %w", m.label, err)
+	}
+	in := &instance{rt: rt}
+	clk := newClock(rt, time.Second)
+	in.clk = clk
+	_, err := rt.RunProgram(m.prog)
+	clk.finish()
+	in.clk = nil
+	rt.ClearInterrupt()
+	if err != nil {
+		return nil, m.mapError(err)
+	}
+	m.mu.Lock()
+	m.byRT[rt] = in
+	m.mu.Unlock()
+	return in, nil
+}
+
+func (m *Module) acquire() (*instance, error) {
+	m.mu.Lock()
+	if n := len(m.idle); n > 0 {
+		in := m.idle[n-1]
+		m.idle = m.idle[:n-1]
+		m.mu.Unlock()
+		return in, nil
+	}
+	m.mu.Unlock()
+	return m.newInstance()
+}
+
+func (m *Module) release(in *instance) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.idle) < maxIdle {
+		m.idle = append(m.idle, in)
+		return
+	}
+	delete(m.byRT, in.rt)
+}
+
+// Owns reports whether rt is a runtime of the module.
+func (m *Module) Owns(rt *goja.Runtime) bool { return rt != nil && m.instanceOf(rt) != nil }
+
+// instanceOf is the instance of a runtime a call of the module runs on.
+func (m *Module) instanceOf(rt *goja.Runtime) *instance {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.byRT[rt]
 }
 
 // Has reports whether the module exports name.
@@ -85,9 +145,12 @@ func (m *Module) Value(name string) any {
 	if !m.Has(name) {
 		return nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	v, err := m.rt.RunString(name)
+	in, err := m.acquire()
+	if err != nil {
+		return nil
+	}
+	defer m.release(in)
+	v, err := in.rt.RunString(name)
 	if err != nil || v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
 		return nil
 	}
@@ -120,70 +183,43 @@ func (m *Module) CallExpr(ctx context.Context, timeout time.Duration, expr strin
 }
 
 // CallNested is CallPath for a call made from a host function that a script
-// of this module called (inside a Helper), so the module is already locked
-// and running on this goroutine: a proxy's prepare that a node's fetch
-// needs. It runs the function synchronously (a promise it returns is an
-// error) and counts its time against the timeout of the outer call.
-func (m *Module) CallNested(name string, path []string, bind func(rt *goja.Runtime) error, args ...any) (any, error) {
+// of this module called (inside a Helper), on the runtime rt of that call: a
+// proxy's prepare that a node's fetch needs. It runs the function
+// synchronously on that runtime (a promise it returns is an error) and
+// counts its time against the timeout of the outer call.
+func (m *Module) CallNested(rt *goja.Runtime, name string, path []string, bind func(rt *goja.Runtime) error, args ...any) (any, error) {
 	if !m.Has(name) {
 		return nil, fmt.Errorf("%s: no export %q", m.label, name)
 	}
+	in := m.instanceOf(rt)
+	if in == nil {
+		return nil, fmt.Errorf("%s: nested call outside a call of the module", m.label)
+	}
 	if bind != nil {
-		if err := bind(m.rt); err != nil {
+		if err := bind(rt); err != nil {
 			return nil, fmt.Errorf("%s: bind: %w", m.label, err)
 		}
 	}
-	if clk := m.clk; clk != nil {
+	if clk := in.clk; clk != nil {
 		clk.resume()
 		defer clk.pause()
 	}
-	fv, err := m.rt.RunString(name)
+	v, err := m.callFn(rt, name, path, args)
 	if err != nil {
-		return nil, m.mapError(err)
-	}
-	this := goja.Undefined()
-	label := name
-	for _, key := range path {
-		obj, ok := fv.(*goja.Object)
-		if !ok {
-			return nil, fmt.Errorf("%s: %q is not an object", m.label, label)
-		}
-		this, fv = obj, obj.Get(key)
-		label += "." + key
-		if fv == nil {
-			return nil, fmt.Errorf("%s: %q is not a function", m.label, label)
-		}
-	}
-	fn, ok := goja.AssertFunction(fv)
-	if !ok {
-		return nil, fmt.Errorf("%s: %q is not a function", m.label, label)
-	}
-	gargs := make([]goja.Value, len(args))
-	for i, a := range args {
-		gargs[i] = m.rt.ToValue(a)
-	}
-	v, err := fn(this, gargs...)
-	if err != nil {
-		return nil, m.mapError(err)
+		return nil, err
 	}
 	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
 		return nil, nil
 	}
 	if _, ok := v.Export().(*goja.Promise); ok {
-		return nil, fmt.Errorf("%s: %q returned a promise, which a nested call cannot await", m.label, label)
+		return nil, fmt.Errorf("%s: %q returned a promise, which a nested call cannot await", m.label, name)
 	}
 	return v.Export(), nil
 }
 
-func (m *Module) invoke(ctx context.Context, timeout time.Duration, name string, path []string, bind func(rt *goja.Runtime) error, args []any) (any, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if bind != nil {
-		if err := bind(m.rt); err != nil {
-			return nil, fmt.Errorf("%s: bind: %w", m.label, err)
-		}
-	}
-	fv, err := m.rt.RunString(name)
+// callFn evaluates name, follows path and calls the function there.
+func (m *Module) callFn(rt *goja.Runtime, name string, path []string, args []any) (goja.Value, error) {
+	fv, err := rt.RunString(name)
 	if err != nil {
 		return nil, m.mapError(err)
 	}
@@ -206,10 +242,29 @@ func (m *Module) invoke(ctx context.Context, timeout time.Duration, name string,
 	}
 	gargs := make([]goja.Value, len(args))
 	for i, a := range args {
-		gargs[i] = m.rt.ToValue(a)
+		gargs[i] = rt.ToValue(a)
 	}
-	clk := newClock(m.rt, timeout)
-	m.clk = clk
+	v, err := fn(this, gargs...)
+	if err != nil {
+		return nil, m.mapError(err)
+	}
+	return v, nil
+}
+
+func (m *Module) invoke(ctx context.Context, timeout time.Duration, name string, path []string, bind func(rt *goja.Runtime) error, args []any) (any, error) {
+	in, err := m.acquire()
+	if err != nil {
+		return nil, err
+	}
+	defer m.release(in)
+	rt := in.rt
+	if bind != nil {
+		if err := bind(rt); err != nil {
+			return nil, fmt.Errorf("%s: bind: %w", m.label, err)
+		}
+	}
+	clk := newClock(rt, timeout)
+	in.clk = clk
 	stop := make(chan struct{})
 	go func() {
 		select {
@@ -218,16 +273,18 @@ func (m *Module) invoke(ctx context.Context, timeout time.Duration, name string,
 		case <-stop:
 		}
 	}()
-	v, err := fn(this, gargs...)
+	v, err := m.callFn(rt, name, path, args)
 	if err == nil {
-		v, err = m.settle(v)
+		if v, err = m.settle(v); err != nil {
+			err = m.mapError(err)
+		}
 	}
 	close(stop)
 	clk.finish()
-	m.clk = nil
-	m.rt.ClearInterrupt()
+	in.clk = nil
+	rt.ClearInterrupt()
 	if err != nil {
-		return nil, m.mapError(err)
+		return nil, err
 	}
 	if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
 		return nil, nil
@@ -258,11 +315,16 @@ func (m *Module) settle(v goja.Value) (goja.Value, error) {
 
 var errPending = errors.New("async export never settled")
 
-// Helper wraps a Go function that a script calls, so that its time does not
-// count against the timeout (see Script.Helper).
-func (m *Module) Helper(fn func(call goja.FunctionCall) goja.Value) func(call goja.FunctionCall) goja.Value {
+// Helper wraps a Go function that a script running on the runtime rt calls,
+// so that its time does not count against the timeout (see Script.Helper).
+// rt is read when the function is called, so a binding can build the helper
+// before the runtime is known.
+func (m *Module) Helper(rt func() *goja.Runtime, fn func(call goja.FunctionCall) goja.Value) func(call goja.FunctionCall) goja.Value {
 	return func(call goja.FunctionCall) goja.Value {
-		clk := m.clk
+		var clk *clock
+		if in := m.instanceOf(rt()); in != nil {
+			clk = in.clk
+		}
 		if clk == nil {
 			return fn(call)
 		}

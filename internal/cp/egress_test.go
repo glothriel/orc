@@ -260,3 +260,24 @@ func TestEgressStopsOnCancelledContext(t *testing.T) {
 	require.Equal(t, 502, resp.StatusCode)
 	require.LessOrEqual(t, n.Load(), int32(1))
 }
+
+func TestEgressRefusesDotDotPaths(t *testing.T) {
+	base, got := upstream(t)
+	e := cp.NewEgress(map[string]cp.Proxy{"x": scriptProxyAt(t, "x", `req.headers["X-Api-Key"] = "k";`, nil, base)}, nil, nil)
+	for _, target := range []string{
+		"/loki/api/v1/query/../../../../admin/secrets",
+		"/a/%2e%2e/admin",
+		"/a/%2E%2E/admin",
+		"/a/..%2fadmin",
+		"/a/%252e%252e/admin",
+		"/a/..%5cadmin",
+		"/a/..",
+	} {
+		code, body := call(t, e, "x", "GET", target, "", nil)
+		require.Equal(t, http.StatusForbidden, code, target)
+		require.Contains(t, body, ".. segment", target)
+	}
+	require.Empty(t, got)
+	code, _ := call(t, e, "x", "GET", "/a/..b/c...d/%2e", "", nil)
+	require.Equal(t, http.StatusOK, code)
+}
