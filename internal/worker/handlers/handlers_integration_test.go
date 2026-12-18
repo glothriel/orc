@@ -120,7 +120,7 @@ func (f *fixture) release(t *testing.T, workflowRunID string) {
 
 func (f *fixture) acquire(t *testing.T, ref core.WorkspaceRef) (core.WorkspaceDir, func()) {
 	t.Helper()
-	ws, release, err := f.ws.Acquire(f.ctx, "inst/1", "inst/1", ref)
+	ws, release, err := f.ws.Acquire(f.ctx, "inst/1", "inst/1", ref, nil)
 	require.NoError(t, err)
 	return ws, release
 }
@@ -396,7 +396,7 @@ func TestMixedWorkspace(t *testing.T) {
 	// the same worktree is locked while the multi-repository job runs
 	ctx, cancel := context.WithCancel(f.ctx)
 	cancel()
-	_, _, err = f.ws.Acquire(ctx, "inst/1", "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "spec/1"}}})
+	_, _, err = f.ws.Acquire(ctx, "inst/1", "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/web", Branch: "spec/1"}}}, nil)
 	require.ErrorContains(t, err, "workspace lock")
 	release()
 
@@ -414,21 +414,21 @@ func TestMixedWorkspace(t *testing.T) {
 
 func TestWorkspaceErrors(t *testing.T) {
 	f := newFixture(t)
-	_, _, err := f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing", Branch: "b"}}})
+	_, _, err := f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/missing", Branch: "b"}}}, nil)
 	require.ErrorContains(t, err, "clone")
 	remote(t, f.remotes, "org/badmanifest", map[string]string{".orc/repo.yaml": "colour: blue\n"})
-	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", ReadOnly: true}}})
+	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", ReadOnly: true}}}, nil)
 	require.ErrorContains(t, err, "manifest of org/badmanifest", "a manifest that does not parse is an error")
-	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", Branch: "b"}}})
+	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badmanifest", Branch: "b"}}}, nil)
 	require.ErrorContains(t, err, "colour")
 	remote(t, f.remotes, "org/badsetup", map[string]string{".orc/repo.yaml": "setup: [exit 3]\n"})
-	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badsetup", Branch: "b"}}})
+	_, _, err = f.ws.Acquire(f.ctx, "i", "i", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/badsetup", Branch: "b"}}}, nil)
 	require.ErrorContains(t, err, "exited with 3")
 
 	_, release := f.acquire(t, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}})
 	ctx, cancel := context.WithCancel(f.ctx)
 	cancel()
-	_, _, err = f.ws.Acquire(ctx, "inst/1", "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}})
+	_, _, err = f.ws.Acquire(ctx, "inst/1", "inst/1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "b"}}}, nil)
 	require.ErrorContains(t, err, "workspace lock", "the worktree is locked by the first job")
 	release()
 
@@ -580,7 +580,7 @@ func TestSharedSandboxRelease(t *testing.T) {
 	acq := func(run string, branch string) core.WorkspaceDir {
 		r := ref
 		r.Repos = []core.RepoRef{{Repo: "org/api", Branch: branch}}
-		ws, release, err := f.ws.Acquire(f.ctx, owner, run, r)
+		ws, release, err := f.ws.Acquire(f.ctx, owner, run, r, nil)
 		require.NoError(t, err)
 		release()
 		return ws
@@ -614,7 +614,7 @@ func TestSharedSandboxRelease(t *testing.T) {
 	require.NotContains(t, gitRun(t, filepath.Join(f.root, core.WorkflowRunSandboxID(owner)), "-C", "repos/org/api.git", "worktree", "list"), "bot/c1")
 
 	// the sibling can still run a job in the sandbox
-	_, release, err := f.ws.Acquire(f.ctx, owner, sibling, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c2"}}})
+	_, release, err := f.ws.Acquire(f.ctx, owner, sibling, core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api", Branch: "bot/c2"}}}, nil)
 	require.NoError(t, err)
 	release()
 

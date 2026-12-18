@@ -66,6 +66,15 @@ func commandEnv(env map[string]string, ws core.WorkspaceDir) []string {
 	return append(out, WorkspaceEnv+"="+ws.Root)
 }
 
+// Egress is the proxies the job's grant holds.
+func (c *Shell) Egress(job core.Job) (map[string]map[string]any, error) {
+	p, err := params[shellParams](job)
+	if err != nil {
+		return nil, err
+	}
+	return p.Egress, nil
+}
+
 // Handle runs the commands until the first failure.
 func (c *Shell) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
 	p, err := params[shellParams](job)

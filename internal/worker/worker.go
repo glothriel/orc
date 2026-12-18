@@ -334,7 +334,14 @@ func (e *Worker) execute(ctx context.Context, job core.Job) core.JobResult {
 	}
 	var ws core.WorkspaceDir
 	if len(job.Workspace.Repos) > 0 {
-		dir, release, err := e.d.Workspaces.Acquire(ctx, job.SandboxOwner(), job.WorkflowRunID, job.Workspace)
+		var egress map[string]map[string]any
+		if src, ok := h.(core.JobEgressSource); ok {
+			var err error
+			if egress, err = src.Egress(job); err != nil {
+				return errorResult(err)
+			}
+		}
+		dir, release, err := e.d.Workspaces.Acquire(ctx, job.SandboxOwner(), job.WorkflowRunID, job.Workspace, egress)
 		if err != nil {
 			return errorResult(fmt.Errorf("workspace: %w", err))
 		}
