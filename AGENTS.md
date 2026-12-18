@@ -176,6 +176,10 @@ GitHub workflow run.
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
   linkers, event describers, script functions, proxies, secret stores, a git host, worker capabilities and UI metadata, all
   carrying its name. Not a node type, not an agent and not a worker.
+- **plugin setup**: a command a plugin returns (`plugin.PluginSetupPlugin`) for the
+  worker to run in a job's sandbox at each grant, right after the grant is
+  issued. Not the manifest's `setup` (a command of `.orc/repo.yaml`) and not a
+  proxy's `env` (the variables of its sandbox side).
 - **script plugin**: a plugin written as JavaScript files in `plugins_dir`
   (`<name>.js` for the control plane, `<name>.worker.js` for workers), loaded
   by `internal/scriptplugin` into a `plugin.Plugin` that carries its name like

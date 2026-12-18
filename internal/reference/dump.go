@@ -69,6 +69,7 @@ type Store struct {
 type Entry struct {
 	Name         string       `json:"name"`
 	Prose        string       `json:"prose,omitempty"`
+	PluginSetup  string       `json:"plugin_setup,omitempty"`
 	NodesProse   string       `json:"nodes_prose,omitempty"`
 	EventsProse  string       `json:"events_prose,omitempty"`
 	Nodes        []Node       `json:"nodes,omitempty"`
@@ -83,7 +84,7 @@ type Entry struct {
 // Empty reports that the entry defines nothing.
 func (e Entry) Empty() bool {
 	return len(e.Nodes)+len(e.Events)+len(e.Capabilities)+len(e.Configs)+
-		len(e.Proxies)+len(e.Functions)+len(e.Stores) == 0 && e.Prose == ""
+		len(e.Proxies)+len(e.Functions)+len(e.Stores) == 0 && e.Prose == "" && e.PluginSetup == ""
 }
 
 // Build returns the dump of the core and the plugins: the core first, then
@@ -118,7 +119,7 @@ func prose(f func() string) string {
 }
 
 func entryOf(name string, defs core.Definitions) (Entry, error) {
-	e := Entry{Name: name, Prose: prose(defs.Prose), NodesProse: prose(defs.NodesProse), EventsProse: prose(defs.EventsProse)}
+	e := Entry{Name: name, Prose: prose(defs.Prose), PluginSetup: prose(defs.PluginSetup), NodesProse: prose(defs.NodesProse), EventsProse: prose(defs.EventsProse)}
 	for _, n := range defs.Nodes {
 		e.Nodes = append(e.Nodes, Node{n, prose(n.Prose)})
 	}

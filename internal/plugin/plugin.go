@@ -66,6 +66,26 @@ type SandboxPlugin interface {
 	SandboxProxies(cfg Decoder) ([]SandboxProxy, error)
 }
 
+// PluginSetup is what a plugin returns for one grant: the shell commands the
+// worker runs in the job's sandbox right after the grant is issued.
+type PluginSetup struct {
+	// Commands run one after the other through bash, with the grant's
+	// environment; the first failure stops the plugin setup.
+	Commands []string
+}
+
+// PluginSetupPlugin is implemented by plugins that prepare the sandbox of
+// each job, for example a CLI login. PluginSetup is called at each grant with
+// the plugin's worker.yaml node (a nil Decoder when the plugin is not in
+// worker.yaml, as for SandboxProxies) and the settings of the plugin's own
+// granted proxies keyed by full proxy name. It returns no commands when
+// nothing is to run. The token is never an argument: commands read the
+// variables the plugin's sandbox side sets. The plugin must also provide
+// Definitions.PluginSetup, which says what it runs.
+type PluginSetupPlugin interface {
+	PluginSetup(cfg Decoder, granted map[string]map[string]any) (PluginSetup, error)
+}
+
 // EgressPlugin is implemented by plugins that check the settings a job
 // declares under sandbox.egress.<proxy>. CheckEgress rejects settings for a
 // proxy the plugin does not provide.
