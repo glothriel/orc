@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,9 +66,45 @@ type App struct {
 	clock core.Clock
 	jwt   *Client // the API authenticated with the app JWT
 
-	mu      sync.Mutex
+	mu     sync.Mutex
+	tokens map[string]cachedToken // by scope key; "" is the unnarrowed token
+}
+
+type cachedToken struct {
 	token   string
 	expires time.Time
+}
+
+// TokenScope narrows an installation token: Repositories are repository
+// names (without the owner) within the installation, Permissions is
+// GitHub's permission map (name to "read", "write" or "admin"). The zero
+// value is no narrowing.
+type TokenScope struct {
+	Repositories []string
+	Permissions  map[string]string
+}
+
+// IsZero reports whether the scope narrows nothing.
+func (s TokenScope) IsZero() bool { return len(s.Repositories) == 0 && len(s.Permissions) == 0 }
+
+// key is the cache key of the scope: sorted repositories and permissions.
+func (s TokenScope) key() string {
+	repos := slices.Sorted(slices.Values(s.Repositories))
+	b, _ := json.Marshal([]any{repos, s.Permissions}) // map keys are sorted
+	return string(b)
+}
+
+func (s TokenScope) String() string {
+	repos := slices.Sorted(slices.Values(s.Repositories))
+	return fmt.Sprintf("repositories %v, permissions %v", repos, s.Permissions)
+}
+
+// ScopedTokenSource is a TokenSource that can give a token narrowed to a
+// scope. A personal access token cannot be narrowed, so StaticToken and
+// RefToken do not implement it.
+type ScopedTokenSource interface {
+	TokenSource
+	ScopedToken(ctx context.Context, scope TokenScope) (string, error)
 }
 
 // AppCredentials are the app ID and its private key.
@@ -128,10 +165,20 @@ func NewLazyApp(apiURL string, creds func(ctx context.Context) (AppCredentials, 
 // Token returns a valid installation token, creating a new one when the
 // cached one expires within tokenRefreshMargin.
 func (a *App) Token(ctx context.Context) (string, error) {
+	return a.ScopedToken(ctx, TokenScope{})
+}
+
+// ScopedToken returns an installation token narrowed to scope, cached per
+// scope until tokenRefreshMargin before it expires.
+func (a *App) ScopedToken(ctx context.Context, scope TokenScope) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.token != "" && a.clock.Now().Add(tokenRefreshMargin).Before(a.expires) {
-		return a.token, nil
+	key := ""
+	if !scope.IsZero() {
+		key = scope.key()
+	}
+	if c, ok := a.tokens[key]; ok && c.token != "" && a.clock.Now().Add(tokenRefreshMargin).Before(c.expires) {
+		return c.token, nil
 	}
 	var inst struct {
 		ID int64 `json:"id"`
@@ -143,18 +190,31 @@ func (a *App) Token(ctx context.Context) (string, error) {
 	if err := a.jwt.do(ctx, http.MethodGet, path, nil, &inst); err != nil {
 		return "", fmt.Errorf("github app installation of %s: %w", a.repo, err)
 	}
+	body := map[string]any{}
+	if len(scope.Repositories) > 0 {
+		body["repositories"] = scope.Repositories
+	}
+	if len(scope.Permissions) > 0 {
+		body["permissions"] = scope.Permissions
+	}
 	var tok struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if err := a.jwt.do(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", inst.ID), map[string]any{}, &tok); err != nil {
-		return "", fmt.Errorf("github app installation token: %w", err)
+	if err := a.jwt.do(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", inst.ID), body, &tok); err != nil {
+		if scope.IsZero() {
+			return "", fmt.Errorf("github app installation token: %w", err)
+		}
+		return "", fmt.Errorf("github app installation token for %s: %w", scope, err)
 	}
 	if tok.Token == "" {
 		return "", errors.New("github app installation token: empty token")
 	}
-	a.token, a.expires = tok.Token, tok.ExpiresAt
-	return a.token, nil
+	if a.tokens == nil {
+		a.tokens = map[string]cachedToken{}
+	}
+	a.tokens[key] = cachedToken{token: tok.Token, expires: tok.ExpiresAt}
+	return tok.Token, nil
 }
 
 // BotLogin returns the login of the app's bot account (<slug>[bot]).

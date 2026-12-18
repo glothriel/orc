@@ -173,3 +173,48 @@ func TestPluginReadsSecretsAtUse(t *testing.T) {
 	_, err = c.Source.Webhook(ctx, nil, nil)
 	require.ErrorContains(t, err, "github webhook secret")
 }
+
+func TestTokenFunctionScope(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("GH_TOK", "secret-pat")
+	e := newEnv(t)
+	c, err := github.Plugin().Build(plugin.PluginDeps{Clock: e.clock}, yamlDecoder("{api_url: "+e.gh.Server().URL+", token: env:GH_TOK, repos: [org/api]}"))
+	require.NoError(t, err)
+	fn := c.ScriptFunctions["github.token"]
+	require.Equal(t, []string{"github.token"}, c.ScriptPluginFunctions)
+
+	for _, arg := range []any{map[string]any{}, map[string]any{"repositories": []any{}, "permissions": map[string]any{}}, nil} {
+		got, err := fn(ctx, []any{arg})
+		require.NoError(t, err)
+		require.Equal(t, "secret-pat", got)
+	}
+	for _, arg := range []any{
+		map[string]any{"repositories": []any{"api"}},
+		map[string]any{"permissions": map[string]any{"contents": "read"}},
+	} {
+		got, err := fn(ctx, []any{arg})
+		require.ErrorContains(t, err, "personal access token cannot be narrowed")
+		require.Nil(t, got)
+	}
+}
+
+func TestTokenFunctionInvalidArguments(t *testing.T) {
+	t.Setenv("GH_TOK", "secret-pat")
+	e := newEnv(t)
+	c, err := github.Plugin().Build(plugin.PluginDeps{Clock: e.clock}, yamlDecoder("{api_url: "+e.gh.Server().URL+", token: env:GH_TOK, repos: [org/api]}"))
+	require.NoError(t, err)
+	fn := c.ScriptFunctions["github.token"]
+	for name, args := range map[string][]any{
+		"two arguments":     {map[string]any{}, map[string]any{}},
+		"not an object":     {"api"},
+		"unknown key":       {map[string]any{"repos": []any{"api"}}},
+		"repositories type": {map[string]any{"repositories": "api"}},
+		"repository type":   {map[string]any{"repositories": []any{1}}},
+		"repository owner":  {map[string]any{"repositories": []any{"org/api"}}},
+		"permissions type":  {map[string]any{"permissions": []any{"contents"}}},
+		"permission level":  {map[string]any{"permissions": map[string]any{"contents": true}}},
+	} {
+		_, err := fn(context.Background(), args)
+		require.ErrorContains(t, err, "github.token", name)
+	}
+}

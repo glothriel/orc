@@ -134,7 +134,8 @@ type GitHub struct {
 	merger Merger
 	app    *App
 	// tokensIssued counts installation tokens (App)
-	tokensIssued int
+	tokensIssued  int
+	tokenRequests []string
 	// requests served, "METHOD /path" (Requests)
 	requests []string
 	srv      *httptest.Server

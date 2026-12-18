@@ -98,3 +98,48 @@ func TestParseAppCredentialsErrors(t *testing.T) {
 	_, err = github.ParseAppCredentials("12", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("x")}))
 	require.Error(t, err)
 }
+
+func TestAppScopedToken(t *testing.T) {
+	ctx := context.Background()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	creds, err := github.ParseAppCredentials("4242", keyPEM(t, key, false))
+	require.NoError(t, err)
+	clock := sysmem.NewClock(t0())
+	gh := fake.New(clock, "my-app[bot]", "inst-token")
+	t.Cleanup(gh.Close)
+	gh.SetApp(fake.App{ID: "4242", Slug: "my-app", Public: &key.PublicKey, InstallationID: 7, Repos: []string{"api", "web"}, Permissions: []string{"contents", "issues"}})
+	app := github.NewApp(gh.Server().URL, creds, "org/api", clock, nil)
+
+	scope := github.TokenScope{Repositories: []string{"web", "api"}, Permissions: map[string]string{"contents": "read"}}
+	_, err = app.ScopedToken(ctx, scope)
+	require.NoError(t, err)
+	reqs := gh.AccessTokenRequests()
+	require.Len(t, reqs, 1)
+	require.JSONEq(t, `{"repositories":["web","api"],"permissions":{"contents":"read"}}`, reqs[0])
+
+	// the same scope (any repository order) is cached; another scope is another token
+	_, err = app.ScopedToken(ctx, github.TokenScope{Repositories: []string{"api", "web"}, Permissions: map[string]string{"contents": "read"}})
+	require.NoError(t, err)
+	require.Equal(t, 1, gh.AccessTokens())
+	_, err = app.ScopedToken(ctx, github.TokenScope{Repositories: []string{"api"}, Permissions: map[string]string{"contents": "read"}})
+	require.NoError(t, err)
+	require.Equal(t, 2, gh.AccessTokens())
+	_, err = app.Token(ctx)
+	require.NoError(t, err)
+	_, err = app.ScopedToken(ctx, github.TokenScope{})
+	require.NoError(t, err)
+	require.Equal(t, 3, gh.AccessTokens(), "no scope is the plain token, cached")
+	require.JSONEq(t, `{}`, gh.AccessTokenRequests()[2])
+
+	// renewed shortly before it expires
+	clock.Advance(56 * time.Minute)
+	_, err = app.ScopedToken(ctx, scope)
+	require.NoError(t, err)
+	require.Equal(t, 4, gh.AccessTokens())
+
+	_, err = app.ScopedToken(ctx, github.TokenScope{Repositories: []string{"nope"}})
+	require.ErrorContains(t, err, "nope")
+	_, err = app.ScopedToken(ctx, github.TokenScope{Permissions: map[string]string{"deployments": "write"}})
+	require.ErrorContains(t, err, "deployments")
+}
