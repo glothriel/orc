@@ -143,7 +143,7 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 		return nil
 	}
 	t := &core.Trigger{}
-	var cronLine, tzLine int
+	var cronLine, tzLine, lockLine int
 	for _, q := range p.val.pairs {
 		switch q.key {
 		case "on":
@@ -151,6 +151,9 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 			v.checkEventType(q.line, "trigger.on", t.On)
 		case "match":
 			t.Match = v.mapping(q, "trigger.match")
+		case "lock":
+			t.Lock = v.str(q, "trigger.lock")
+			lockLine = q.line
 		case "cron":
 			t.Cron = v.str(q, "trigger.cron")
 			v.checkCron(q.line, t.Cron)
@@ -176,6 +179,9 @@ func (v *validator) trigger(p ypair) *core.Trigger {
 		v.add(cronLine, "trigger.cron cannot be combined with trigger.on or trigger.match")
 	case t.Cron == "" && cronLine == 0 && t.On == "":
 		v.add(p.line, "trigger.on or trigger.cron is required")
+	}
+	if lockLine != 0 && cronLine != 0 {
+		v.add(lockLine, "trigger.lock cannot be combined with trigger.cron")
 	}
 	if tzLine != 0 && cronLine == 0 {
 		v.add(tzLine, "trigger.timezone needs trigger.cron")
@@ -718,6 +724,7 @@ func (v *validator) checkTemplates(def *core.Workflow) {
 	v.walk(v.top["workspace"], "workspace", toAnyMap(def.Workspace))
 	if def.Trigger != nil {
 		v.walk(v.top["trigger"], "trigger.match", toAnyMap(def.Trigger.Match))
+		v.walk(v.top["trigger"], "trigger.lock", def.Trigger.Lock)
 	}
 }
 
