@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/cp"
 	"orc/internal/expr"
 	"orc/internal/plugin"
 	"orc/internal/secret"
@@ -193,4 +194,55 @@ export const nodes = { go: { params: {type: "object"}, ports: ["ok"],
 	out, err := c.NodeTypes["prep.go"].Execute(context.Background(), x, spec)
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"auth": "yes"}, out.Output)
+}
+
+const settingsSrc = `
+export const configSchema = {type: "object", additionalProperties: false, required: ["url"], properties: {url: {type: "string"}}};
+export const proxies = { gate: { url: (cfg) => cfg.url, prepare(cfg, { req, settings, refuse }) {
+  if (settings.use === false) refuse("not for this job");
+  req.headers["x-settings"] = JSON.stringify(settings);
+} } };
+export const nodes = { go: { params: {type: "object"}, ports: ["ok"],
+  async run(cfg, params, { fetch }) { const r = await fetch("gate", "/x"); return { port: "ok", output: r.json() }; } } };
+`
+
+func buildSettings(t *testing.T, url string) plugin.Contribution {
+	t.Helper()
+	ps, err := Load(writeDir(t, map[string]string{"gate.js": settingsSrc}))
+	require.NoError(t, err)
+	clock := sysmem.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	c, err := ps[0].Build(plugin.PluginDeps{Clock: clock, Secrets: secret.NewResolver(clock)}, mapDecoder{"url": url})
+	require.NoError(t, err)
+	return c
+}
+
+func TestProxyPrepareSettings(t *testing.T) {
+	c := buildSettings(t, "http://up.example")
+	px := c.Proxies["gate"]
+	prep := func(egress map[string]map[string]any) (*http.Request, error) {
+		req, _ := http.NewRequest(http.MethodGet, "http://sandbox/x", nil)
+		return req, px.Prepare(context.Background(), "w", core.SandboxAccess{Egress: egress}, req)
+	}
+	req, err := prep(map[string]map[string]any{"gate": nil})
+	require.NoError(t, err)
+	require.Equal(t, "{}", req.Header.Get("X-Settings"))
+	req, err = prep(map[string]map[string]any{"gate": {"use": true}})
+	require.NoError(t, err)
+	require.Equal(t, `{"use":true}`, req.Header.Get("X-Settings"))
+	_, err = prep(map[string]map[string]any{"gate": {"use": false}})
+	require.ErrorIs(t, err, cp.ErrRefused)
+	require.Contains(t, err.Error(), "not for this job")
+}
+
+func TestNestedPrepareGetsEmptySettings(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"s":` + r.Header.Get("X-Settings") + `}`))
+	}))
+	defer up.Close()
+	c := buildSettings(t, up.URL)
+	spec := core.NodeSpec{ID: "n", Type: "gate.go", Attrs: map[string]any{}}
+	x := core.ExecContext{Node: "n", Number: 1, Prefix: "n#1", Durable: &recorder{steps: map[string][]byte{}}, Eval: expr.New(0)}
+	out, err := c.NodeTypes["gate.go"].Execute(context.Background(), x, spec)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"s": map[string]any{}}, out.Output)
 }
