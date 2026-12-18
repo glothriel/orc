@@ -243,3 +243,14 @@ if (access.repos.join(",") !== "o/r,o/s") refuse("repos: " + access.repos.join("
 	code, _ = call(t, e, "p", http.MethodGet, "/x", "", nil)
 	require.Equal(t, http.StatusForbidden, code, "empty egress and repos are an empty object and array")
 }
+
+func TestRunScriptFuncDeadline(t *testing.T) {
+	_, err := cp.RunScriptFunc(context.Background(), 20*time.Millisecond, "x.slow", func(ctx context.Context, _ []any) (any, error) {
+		time.Sleep(time.Second)
+		return nil, nil
+	}, nil)
+	require.ErrorContains(t, err, "x.slow: timed out after 20ms")
+	v, err := cp.RunScriptFunc(context.Background(), 0, "x.ok", func(context.Context, []any) (any, error) { return 1, nil }, nil)
+	require.NoError(t, err)
+	require.Equal(t, 1, v)
+}
