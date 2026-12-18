@@ -40,8 +40,11 @@ type Workflow struct {
 
 // Trigger starts a workflow on a domain event.
 type Trigger struct {
-	On       string
-	Match    map[string]any
+	On    string
+	Match map[string]any
+	// Lock is the template of the lock key: at most one active workflow run
+	// per workflow and key. Empty: the subject is the lock.
+	Lock     string
 	Cron     string
 	Timezone string
 }

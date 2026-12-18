@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
 	"orc/internal/core"
 )
@@ -26,6 +27,10 @@ type RouterDeps struct {
 	Interrupter  Interrupter
 	WorkflowRuns ActiveWorkflowRuns
 	Starter      Starter
+	// Locks claims the lock keys of triggers with trigger.lock.
+	Locks core.WorkflowRunLocker
+	// Clock is the time of a claim; the system clock when nil.
+	Clock core.Clock
 	// Eval renders templated trigger.match values with event in scope.
 	Eval   core.Evaluator
 	Logger *slog.Logger
@@ -179,16 +184,47 @@ func (r *EventRouter) trigger(ctx context.Context, def core.Workflow, ev core.Ev
 	if !Matches(match, ev) {
 		return nil
 	}
-	active, err := r.d.WorkflowRuns.Active(ctx, def.Name, ev.Subject)
-	if err != nil {
-		return fmt.Errorf("trigger %s: %w", def.Name, err)
-	}
-	if len(active) > 0 {
-		r.d.Logger.Info("trigger skipped: workflow run active", "workflow", def.Name, "subject", ev.Subject, "workflow_run", active[0].ID)
-		return nil
+	runID := TriggeredID(def.Name, ev)
+	lockKey := ""
+	if def.Trigger != nil && def.Trigger.Lock != "" {
+		key, err := r.renderLock(ctx, def, evMap)
+		if err != nil || key == "" {
+			r.d.Logger.Warn("trigger lock key unusable, nothing started", "workflow", def.Name, "key", key, "err", err)
+			return nil
+		}
+		if r.d.Locks == nil {
+			return fmt.Errorf("trigger %s: no lock store", def.Name)
+		}
+		now := time.Now()
+		if r.d.Clock != nil {
+			now = r.d.Clock.Now()
+		}
+		ok, err := r.d.Locks.ClaimLock(ctx, def.Name, key, runID, now)
+		if err != nil {
+			return fmt.Errorf("trigger %s: %w", def.Name, err)
+		}
+		if !ok {
+			r.d.Logger.Info("trigger skipped: lock key held", "workflow", def.Name, "lock", key)
+			return nil
+		}
+		lockKey = key
+	} else {
+		active, err := r.d.WorkflowRuns.Active(ctx, def.Name, ev.Subject)
+		if err != nil {
+			return fmt.Errorf("trigger %s: %w", def.Name, err)
+		}
+		if len(active) > 0 {
+			r.d.Logger.Info("trigger skipped: workflow run active", "workflow", def.Name, "subject", ev.Subject, "workflow_run", active[0].ID)
+			return nil
+		}
 	}
 	id, err := r.d.Starter.Start(ctx, core.StartRequest{Workflow: def.Name, Subject: ev.Subject,
-		Input: map[string]any{"subject": ev.Subject, "event": evMap}, WorkflowRunID: TriggeredID(def.Name, ev), TriggerKey: ev.DedupeKey})
+		Input: map[string]any{"subject": ev.Subject, "event": evMap}, WorkflowRunID: runID, TriggerKey: ev.DedupeKey})
+	if err != nil && lockKey != "" {
+		if rerr := r.d.Locks.ReleaseLock(context.WithoutCancel(ctx), def.Name, lockKey, runID); rerr != nil {
+			r.d.Logger.Warn("lock release failed", "workflow", def.Name, "lock", lockKey, "err", rerr)
+		}
+	}
 	if errors.Is(err, core.ErrInvalidInput) {
 		r.d.Logger.Warn("trigger input rejected", "workflow", def.Name, "err", err)
 		return nil
@@ -198,6 +234,20 @@ func (r *EventRouter) trigger(ctx context.Context, def core.Workflow, ev core.Ev
 	}
 	r.d.Logger.Info("workflow run triggered", "workflow", def.Name, "workflow_run", id, "event", ev.Type)
 	return nil
+}
+
+// renderLock renders trigger.lock with event in scope; a value that is not a
+// string renders to the empty key.
+func (r *EventRouter) renderLock(ctx context.Context, def core.Workflow, ev map[string]any) (string, error) {
+	if r.d.Eval == nil {
+		return "", errors.New("no evaluator")
+	}
+	v, err := r.d.Eval.Render(ctx, core.EvalEnv{Lib: libSources(def), Scope: map[string]any{"event": ev}}, def.Trigger.Lock)
+	if err != nil {
+		return "", fmt.Errorf("render trigger.lock: %w", err)
+	}
+	s, _ := v.(string)
+	return strings.TrimSpace(s), nil
 }
 
 // renderMatch renders trigger.match when a value holds a template.

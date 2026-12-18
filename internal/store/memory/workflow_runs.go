@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"orc/internal/core"
 )
@@ -14,11 +15,17 @@ type WorkflowRuns struct {
 	mu           sync.Mutex
 	workflowRuns map[string]core.WorkflowRun
 	states       map[string]core.WorkflowRunState
+	locks        map[[2]string]lockClaim
+}
+
+type lockClaim struct {
+	holder string
+	at     time.Time
 }
 
 // NewWorkflowRuns returns an empty store.
 func NewWorkflowRuns() *WorkflowRuns {
-	return &WorkflowRuns{workflowRuns: map[string]core.WorkflowRun{}, states: map[string]core.WorkflowRunState{}}
+	return &WorkflowRuns{workflowRuns: map[string]core.WorkflowRun{}, states: map[string]core.WorkflowRunState{}, locks: map[[2]string]lockClaim{}}
 }
 
 // Create stores a workflow run; an existing ID is left unchanged.
@@ -153,4 +160,33 @@ func matches(inst core.WorkflowRun, f core.WorkflowRunFilter) bool {
 		return false
 	}
 	return true
+}
+
+// ClaimLock is the in-memory core.WorkflowRunLocker.
+func (s *WorkflowRuns) ClaimLock(_ context.Context, workflow, key, workflowRunID string, now time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := [2]string{workflow, key}
+	if cur, ok := s.locks[k]; ok && cur.holder != workflowRunID {
+		holder, exists := s.workflowRuns[cur.holder]
+		switch {
+		case exists && holder.Status == core.WorkflowRunRunning:
+			return false, nil
+		case !exists && now.Sub(cur.at) < core.LockStaleAfter:
+			return false, nil
+		}
+	}
+	s.locks[k] = lockClaim{holder: workflowRunID, at: now}
+	return true, nil
+}
+
+// ReleaseLock deletes the key when the workflow run holds it.
+func (s *WorkflowRuns) ReleaseLock(_ context.Context, workflow, key, workflowRunID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := [2]string{workflow, key}
+	if cur, ok := s.locks[k]; ok && cur.holder == workflowRunID {
+		delete(s.locks, k)
+	}
+	return nil
 }

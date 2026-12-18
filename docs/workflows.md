@@ -87,6 +87,7 @@ starts; every node must be reachable from it.
 | --- | --- | --- | --- |
 | `on` | string | yes, unless `cron` | An [event type](reference/events/README.md#event-types). |
 | `match` | mapping | no | Filter on the event, see [match syntax](reference/events/README.md#match). Values may be templates; `event` is the only name in scope. |
+| `lock` | string | no | A template (`event` is the only name in scope) for a lock key: orc starts at most one workflow run at a time per workflow and key, whatever the subject. Not with `cron`. See below. |
 | `cron` | string | yes, unless `on` | A five-field cron expression (minute, hour, day of month, month, day of week; no seconds, no `CRON_TZ=` prefix). Cannot be combined with `on` or `match`. |
 | `timezone` | string | no | An IANA timezone name (for example `Europe/Warsaw`) in which `cron` is read; only with `cron`. |
 
@@ -101,6 +102,15 @@ An input that the `input` schema rejects starts nothing (it is logged). The
 workflow run id is deterministic per event, so a redelivered event does not start
 a second workflow run. The event that started a workflow run counts as consumed:
 no `wait` of that workflow run takes it.
+
+With `lock`, the control plane renders the key from the event and starts a
+workflow run only when no workflow run of the workflow holds that key; the
+subject plays no part in that check. A workflow run holds the key until it ends
+in any way. A key that fails to render or renders empty starts nothing (it is
+logged); it never falls back to the subject. Later events of the incident
+still reach the running workflow run through its `wait`:
+`trigger: { on: slack.message, lock: "{{event.data.thread}}" }` starts one
+workflow run per Slack thread.
 
 With `cron`, the control plane starts one workflow run at every fire of the
 expression, read in `timezone` (default UTC). The workflow run `input` is

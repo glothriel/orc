@@ -133,7 +133,7 @@ func newEventsRuntime(db *sqlite.DB, host events.Host, interrupter events.Interr
 	starter := events.NewStarter(events.StarterDeps{Defs: db.Workflows(), Validator: dsl.NewInputValidator(), Host: host, IDs: sys.NewIDGen()})
 	router := events.NewRouter(events.RouterDeps{Subscriptions: db.Subscriptions(), Host: host, Triggers: events.NewTriggerIndex(defs),
 		Interrupts: events.NewInterruptIndex(defs), Interrupter: interrupter,
-		WorkflowRuns: db.WorkflowRuns(), Starter: starter, Eval: eval, Logger: logger})
+		WorkflowRuns: db.WorkflowRuns(), Locks: db.WorkflowRuns(), Starter: starter, Eval: eval, Clock: clock, Logger: logger})
 	rec := events.NewReconcile(events.ReconcileDeps{Sources: ints.sources, Differs: ints.differs, Snapshots: db.Snapshots(),
 		Inbox: db.Inbox(), Router: router, Logger: logger})
 	queue := events.NewQueue(rec, events.DefaultLoops, logger)

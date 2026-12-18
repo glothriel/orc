@@ -229,6 +229,9 @@ GitHub workflow run.
   source (which returns entity references to fetch) and not a trigger.
 - **trigger**: the rule that starts a workflow run when an event matches. Not
   the event itself.
+- **lock**: the key a trigger's `lock` renders from an event; at most one
+  workflow run of a workflow is active per key (`workflow_run_locks`). Not a
+  mutex of the code and not the subject.
 - **artifact**: a file a workflow run or a build produces and keeps (for
   example a boot artifact in the registry) or the content of an OCI registry
   (an image, a chart) that a tag names. Not a worktree file.
