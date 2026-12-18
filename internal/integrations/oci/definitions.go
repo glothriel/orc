@@ -29,6 +29,18 @@ func definitions() core.Definitions {
 			Summary: "The registries of the plugin, with the repositories to watch: a mapping with credentials on the control plane, a list of names on the worker.",
 			Struct:  PluginConfig{},
 		}},
+		Functions: []core.FunctionDef{{
+			Name:    "oci.token",
+			Summary: "Fetches a bearer token for one repository of a registry (cached); for the `prepare` script of a proxy.",
+			Args: []core.Field{
+				{Name: "realm", Type: "string", Meaning: "the token realm of the registry's `WWW-Authenticate` challenge"},
+				{Name: "service", Type: "string", Meaning: "the service of the challenge"},
+				{Name: "path", Type: "string", Meaning: "the request path, `req.path`; the token is for the repository it names"},
+				{Name: "username", Type: "string", Meaning: "the user name, usually `secret(...)`"},
+				{Name: "password", Type: "string", Meaning: "the password or access token, usually `secret(...)`"},
+			},
+			Returns: "string",
+		}},
 		Prose: prose("oci"),
 	}
 }

@@ -1,4 +1,4 @@
-A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../../configuration.md#proxies) of the control plane (CP) fetches a bearer token and adds it to each request; the sandbox reaches the proxy on a fixed port, and its container runtime is told to use that address as a mirror with a static `hosts.toml`.
+A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../../configuration.md#proxies) of the control plane (CP) fetches a bearer token with the `oci.token` function and adds it to each request; the sandbox reaches the proxy on a fixed port, and its container runtime is told to use that address as a mirror with a static `hosts.toml`.
 
 ## 1. Enable the plugin
 
@@ -7,7 +7,7 @@ plugins:
   oci: {}
 ```
 
-The registries below (`registries`, `watch`, `poll_interval`) add the proxies and the event `oci.tagged`.
+With no further keys the plugin provides `oci.token`; the registries below (`registries`, `watch`, `poll_interval`) add the proxies and the event `oci.tagged`. It contributes `oci.token({realm, service, path, username, password})`; the details (scope, cache, errors) are in [configuration](../../configuration.md#oci-registries-through-a-proxy).
 
 ## Registries of the plugin
 
@@ -25,7 +25,7 @@ plugins:
 
 The proxy answers `GET` and `HEAD` only; the token realm and service come from the registry's `401` challenge. A job reaches it with `sandbox.egress: { oci-acr: {} }`; settings are rejected. A pull of a registry the job was not granted gets `403` naming `sandbox.egress.oci-acr`.
 
-On the worker, `plugins.oci.registries` lists the names (`registries: [acr]`). The gateway has no variables, no token check, and the port `30000 + fnv32a(name) % 10000` (firecracker driver only), which the `hosts.toml` below uses. The worker logs each registry's address (`127.0.0.1:<port>`) at start; that is the mirror address for the `hosts.toml` of the step below, so with the plugin's proxies you can skip the `sandbox.proxies` entry of step 2. Two registries whose ports are equal fail at start, naming both; adding a registry can clash with an existing one, and renaming one resolves it.
+On the worker, `plugins.oci.registries` lists the names (`registries: [acr]`). The gateway has no variables, no token check, and the port `30000 + fnv32a(name) % 10000` (firecracker driver only), which the `hosts.toml` below uses. The worker logs each registry's address (`127.0.0.1:<port>`) at start; that is the mirror address for the `hosts.toml` of the step below, so with the plugin's proxies you can skip step 2 and the `sandbox.proxies` entry of step 3. Two registries whose ports are equal fail at start, naming both; adding a registry can clash with an existing one, and renaming one resolves it.
 
 ## Watching repositories
 
@@ -57,7 +57,45 @@ wait-release:
 
 `match` compares exactly (no globs) the data fields of the event (`registry`, `repository`, `tag`, `digest`, `media_type`), and also `subject`; a list of values matches any of them. Filter tags with the `tags` globs of `watch`, as above, and `match` the rest. The `subject` is `oci:<registry>/<repository>`. `media_type` is the manifest's, so it does not tell a Helm chart from an image.
 
-## 2. A fixed port on the worker
+## 2. The proxy on the CP (hand-written)
+
+The registry answers an unauthenticated request with `401` and a `WWW-Authenticate: Bearer realm="...",service="..."` header; the realm and service are what `oci.token` needs. A token realm takes Basic credentials and returns a token for one repository. The script gets the token for the path of each request, so a pull of another repository gets its own token.
+
+**Azure Container Registry** (token realm `https://<name>.azurecr.io/oauth2/token`, a service principal or a repository token as the credentials):
+
+```yaml
+proxies:
+  acr:
+    url: https://acme.azurecr.io
+    prepare: |
+      req.headers["Authorization"] = "Bearer " + oci.token({
+        realm: "https://acme.azurecr.io/oauth2/token",
+        service: "acme.azurecr.io",
+        path: req.path,
+        username: secret("env:ACR_USER"),
+        password: secret("op:ci/acr/password"),
+      });
+```
+
+**Docker Hub** (realm `https://auth.docker.io/token`, service `registry.docker.io`, upstream `https://registry-1.docker.io`; a username and an access token raise the pull limits):
+
+```yaml
+proxies:
+  dockerhub:
+    url: https://registry-1.docker.io
+    prepare: |
+      req.headers["Authorization"] = "Bearer " + oci.token({
+        realm: "https://auth.docker.io/token",
+        service: "registry.docker.io",
+        path: req.path,
+        username: secret("env:DOCKERHUB_USER"),
+        password: secret("env:DOCKERHUB_TOKEN"),
+      });
+```
+
+Refuse what the sandbox must not read, as for any proxy: `if (req.method !== "GET" && req.method !== "HEAD") refuse(req.method);`.
+
+## 3. A fixed port on the worker
 
 The `hosts.toml` below names the proxy's address, so the port must not change between sandboxes. Fix it with `port` (firecracker driver only; 1024 to 65535, unique):
 
@@ -65,7 +103,7 @@ The `hosts.toml` below names the proxy's address, so the port must not change be
 sandbox:
   driver: firecracker
   proxies:
-    - name: oci-acr
+    - name: acr
       port: 5001
       token: none
       env: |
@@ -76,7 +114,7 @@ sandbox:
 
 Without `port` the gateway port is automatic and differs per proxy and per worker setup.
 
-## 3. `hosts.toml` in the sandbox
+## 4. `hosts.toml` in the sandbox
 
 The sandbox's base image cannot ship this file (the host and port belong to your deployment). Put it in your own image, `FROM` the [`sandbox` image](../../setup/sandboxes.md), at `/etc/docker/certs.d/<registry host>/hosts.toml`:
 
@@ -88,9 +126,9 @@ server = "https://acme.azurecr.io"
   capabilities = ["pull", "resolve", "referrers"]
 ```
 
-`127.0.0.1:5001` is the proxy of step 2 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. The file has no header and no credential. `referrers` is needed because dockerd's referrers lookup otherwise goes to `server`, not to the mirror.
+`127.0.0.1:5001` is the proxy of step 3 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. The file has no header and no credential. `referrers` is needed because dockerd's referrers lookup otherwise goes to `server`, not to the mirror.
 
-**Docker Hub** (a registry `dockerhub` with `url: https://registry-1.docker.io`, `port: 5002`, `token: none` in `sandbox.proxies`):
+**Docker Hub** (proxy `dockerhub` of step 2, `port: 5002`, `token: none` in `sandbox.proxies`):
 
 ```toml
 # /etc/docker/certs.d/docker.io/hosts.toml
