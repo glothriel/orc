@@ -48,9 +48,15 @@
 
 ## Script functions
 
-| Function | Returns | Meaning |
-| --- | --- | --- |
-| `github.token()` | string | The token the plugin uses: the App installation token or the personal access token, refreshed on each call. For the `prepare` script of a proxy. |
+### `github.token`
+
+The token the plugin uses: the App installation token or the personal access token, refreshed on each call. For the `prepare` script of a proxy.
+
+Arguments: none.
+
+Returns: string.
+
+Available in: `proxies:` scripts in orc.yaml only.
 
 The `github` section of `orc.yaml` (control plane) gives orc a GitHub client for the `github.*` nodes, the event source (pull requests, issues, comments, reviews, CI) and, through the `github.token()` function of a [proxy](../../configuration.md#proxies) script, the token that sandboxes use for git. Without the section none of this is registered. All of it runs on the CP; workers never hold the token (see [configuration](../../configuration.md)).
 

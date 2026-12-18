@@ -310,15 +310,23 @@ func pluginPage(e Entry) *page {
 	}
 	if len(e.Functions) > 0 {
 		p.heading("Script functions")
-		rows := make([][]string, len(e.Functions))
-		for i, f := range e.Functions {
-			args := make([]string, len(f.Args))
-			for j, a := range f.Args {
-				args[j] = a.Name
+		for _, f := range e.Functions {
+			p.para("### " + code(f.Name))
+			p.para(f.Summary)
+			if len(f.Args) > 0 {
+				rows := make([][]string, len(f.Args))
+				for i, a := range f.Args {
+					rows[i] = []string{code(a.Name), a.Type, a.Meaning}
+				}
+				p.table([]string{"Argument", "Type", "Meaning"}, rows)
+			} else {
+				p.para("Arguments: none.")
 			}
-			rows[i] = []string{code(f.Name + "(" + strings.Join(args, ", ") + ")"), f.Returns, f.Summary}
+			if f.Returns != "" {
+				p.para("Returns: " + f.Returns + ".")
+			}
+			p.para("Available in: " + functionAvailability(f))
 		}
-		p.table([]string{"Function", "Returns", "Meaning"}, rows)
 	}
 	if len(e.Stores) > 0 {
 		p.heading("Secret stores")
@@ -425,4 +433,12 @@ func pluginsIndex(d Dump) *page {
 func sortRows(rows [][]string) [][]string {
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i][0] < rows[j][0] })
 	return rows
+}
+
+// functionAvailability says where a script function can be called.
+func functionAvailability(f Function) string {
+	if f.ForScriptPlugins {
+		return "`proxies:` scripts in orc.yaml, and script plugins that declare it in `uses` of their control-plane file."
+	}
+	return "`proxies:` scripts in orc.yaml only."
 }
