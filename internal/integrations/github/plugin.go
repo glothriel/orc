@@ -212,21 +212,20 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 		return plugin.Contribution{}, err
 	}
 	return plugin.Contribution{
-		Source:                NewSource(c, gcfg, deps.Clock),
-		Differ:                NewLookupDiffer(botLogin),
-		PollInterval:          poll,
-		NodeTypes:             nodeTypes(b, deps),
-		EventTypes:            eventTypes(),
-		Linkers:               []core.SubjectLinker{SubjectLinks{}},
-		Describers:            []core.EventDescriber{EventDescriptions{}},
-		ScriptFunctions:       map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
-		ScriptPluginFunctions: []string{"github.token"},
-		Proxies:               proxies,
-		ScriptClients:         clients,
-		HookSecret:            g.WebhookSecret,
-		GitHost:               &plugin.GitHost{Repos: g.Repos, Files: files},
-		UI:                    uiEntries(),
-		OnWorkflows:           func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
+		Source:          NewSource(c, gcfg, deps.Clock),
+		Differ:          NewLookupDiffer(botLogin),
+		PollInterval:    poll,
+		NodeTypes:       nodeTypes(b, deps),
+		EventTypes:      eventTypes(),
+		Linkers:         []core.SubjectLinker{SubjectLinks{}},
+		Describers:      []core.EventDescriber{EventDescriptions{}},
+		ScriptFunctions: map[string]cp.ScriptFunc{"github.token": tokenFunc(tokens)},
+		Proxies:         proxies,
+		ScriptClients:   clients,
+		HookSecret:      g.WebhookSecret,
+		GitHost:         &plugin.GitHost{Repos: g.Repos, Files: files},
+		UI:              uiEntries(),
+		OnWorkflows:     func(ctx context.Context, defs []core.Workflow) { ensureLabels(ctx, labels, defs, deps.Logger) },
 	}, nil
 }
 

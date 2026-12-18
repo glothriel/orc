@@ -65,55 +65,6 @@ func newTokens(clock core.Clock, hc *http.Client) *tokens {
 	return &tokens{clock: clock, http: hc, cache: map[tokenKey]cachedToken{}, calls: map[tokenKey]*tokenCall{}}
 }
 
-func stringArg(m map[string]any, key string, required bool) (string, error) {
-	v, ok := m[key]
-	if !ok || v == nil || v == "" {
-		if required {
-			return "", fmt.Errorf("oci.token: %s is required", key)
-		}
-		return "", nil
-	}
-	s, ok := v.(string)
-	if !ok {
-		return "", fmt.Errorf("oci.token: %s must be a string", key)
-	}
-	return s, nil
-}
-
-// Func is the script function oci.token({realm, service, path, username, password}).
-func (t *tokens) Func() func(ctx context.Context, args []any) (any, error) {
-	return func(ctx context.Context, args []any) (any, error) {
-		if len(args) != 1 {
-			return nil, fmt.Errorf("oci.token: expected one argument, an object")
-		}
-		m, ok := args[0].(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("oci.token: expected one argument, an object")
-		}
-		realm, err := stringArg(m, "realm", true)
-		if err != nil {
-			return nil, err
-		}
-		service, err := stringArg(m, "service", true)
-		if err != nil {
-			return nil, fmt.Errorf("%w (realm %s)", err, realm)
-		}
-		path, err := stringArg(m, "path", true)
-		if err != nil {
-			return nil, fmt.Errorf("%w (realm %s)", err, realm)
-		}
-		user, err := stringArg(m, "username", true)
-		if err != nil {
-			return nil, fmt.Errorf("%w (realm %s)", err, realm)
-		}
-		pass, err := stringArg(m, "password", true)
-		if err != nil {
-			return nil, fmt.Errorf("%w (realm %s)", err, realm)
-		}
-		return t.token(ctx, realm, service, scopeFor(path), user, pass)
-	}
-}
-
 func (t *tokens) token(ctx context.Context, realm, service, scope, user, pass string) (string, error) {
 	key := tokenKey{realm, service, scope}
 	now := t.clock.Now()
@@ -139,7 +90,7 @@ func (t *tokens) token(ctx context.Context, realm, service, scope, user, pass st
 	case <-call.done:
 		return call.tok, call.err
 	case <-ctx.Done():
-		return "", fmt.Errorf("oci.token: realm %s: %w", realm, ctx.Err())
+		return "", fmt.Errorf("oci: realm %s: %w", realm, ctx.Err())
 	}
 }
 
@@ -164,7 +115,7 @@ func (t *tokens) run(key tokenKey, call *tokenCall, realm, service, scope, user,
 func (t *tokens) fetch(ctx context.Context, realm, service, scope, user, pass string) (string, time.Duration, error) {
 	u, err := url.Parse(realm)
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", 0, fmt.Errorf("oci.token: realm %q is not a URL", realm)
+		return "", 0, fmt.Errorf("oci: realm %q is not a URL", realm)
 	}
 	q := u.Query()
 	q.Set("service", service)
@@ -174,17 +125,17 @@ func (t *tokens) fetch(ctx context.Context, realm, service, scope, user, pass st
 	u.RawQuery = q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return "", 0, fmt.Errorf("oci.token: realm %s: bad request", realm)
+		return "", 0, fmt.Errorf("oci: realm %s: bad request", realm)
 	}
 	req.SetBasicAuth(user, pass)
 	resp, err := t.http.Do(req)
 	if err != nil {
 		// url.Error carries the URL only, never the Basic header.
-		return "", 0, fmt.Errorf("oci.token: realm %s: %w", realm, err)
+		return "", 0, fmt.Errorf("oci: realm %s: %w", realm, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("oci.token: realm %s: status %d", realm, resp.StatusCode)
+		return "", 0, fmt.Errorf("oci: realm %s: status %d", realm, resp.StatusCode)
 	}
 	var body struct {
 		Token       string `json:"token"`
@@ -192,14 +143,14 @@ func (t *tokens) fetch(ctx context.Context, realm, service, scope, user, pass st
 		ExpiresIn   int    `json:"expires_in"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxTokenBody)).Decode(&body); err != nil {
-		return "", 0, fmt.Errorf("oci.token: realm %s: bad response", realm)
+		return "", 0, fmt.Errorf("oci: realm %s: bad response", realm)
 	}
 	tok := body.Token
 	if tok == "" {
 		tok = body.AccessToken
 	}
 	if tok == "" {
-		return "", 0, fmt.Errorf("oci.token: realm %s: response has no token", realm)
+		return "", 0, fmt.Errorf("oci: realm %s: response has no token", realm)
 	}
 	life := defaultLifetime
 	if body.ExpiresIn > 0 {

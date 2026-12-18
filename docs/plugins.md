@@ -60,7 +60,7 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 
 ### Script functions of other plugins
 
-A plugin may offer some of its script functions to script plugins; the reference lists them ("script plugins that declare it"). A script plugin declares each one in `uses` and calls it as a global:
+The script functions of the plugins (the reference lists them) are available to script plugins too. A script plugin declares each one in `uses` and calls it as a global:
 
 ```js
 export const uses = ["github.token"];
@@ -72,7 +72,7 @@ export const proxies = {
 };
 ```
 
-The functions are defined in every export of the control plane file that runs (`proxies.*.url` and `prepare`, `nodes`, `poll`, `diff`, `hook` and `fetch`). A function that is not declared is not defined: calling it is a `ReferenceError`. A call runs off the JavaScript clock, with a 30 s deadline, and its error is thrown in the script. `uses` is not available in a worker file or in an extension: either fails to load. A function that no configured plugin offers fails the start and `orc validate --config`.
+The functions are defined in every export of the control plane file that runs (`proxies.*.url` and `prepare`, `nodes`, `poll`, `diff`, `hook` and `fetch`). A function that is not declared is not defined: calling it is a `ReferenceError`. A call runs off the JavaScript clock, with a 30 s deadline, and its error is thrown in the script. `uses` is not available in a worker file or in an extension: either fails to load. A function that no configured plugin defines fails the start and `orc validate --config`.
 
 ### Config
 

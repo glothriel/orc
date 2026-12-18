@@ -285,8 +285,7 @@ func definitions() core.Definitions {
 				{Name: "repositories", Type: "list of string, optional", Meaning: "bare names of repositories of the installation the token may reach (`api`, not `org/api`); an unknown one fails the call"},
 				{Name: "permissions", Type: "object, optional", Meaning: "GitHub's permission map, such as `{contents: \"read\"}`; a permission the App does not have fails the call"},
 			},
-			Returns:          "string",
-			ForScriptPlugins: true,
+			Returns: "string",
 		}},
 		Prose: prose("github"),
 	}

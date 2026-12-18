@@ -181,7 +181,6 @@ func TestTokenFunctionScope(t *testing.T) {
 	c, err := github.Plugin().Build(plugin.PluginDeps{Clock: e.clock}, yamlDecoder("{api_url: "+e.gh.Server().URL+", token: env:GH_TOK, repos: [org/api]}"))
 	require.NoError(t, err)
 	fn := c.ScriptFunctions["github.token"]
-	require.Equal(t, []string{"github.token"}, c.ScriptPluginFunctions)
 
 	for _, arg := range []any{map[string]any{}, map[string]any{"repositories": []any{}, "permissions": map[string]any{}}, nil} {
 		got, err := fn(ctx, []any{arg})

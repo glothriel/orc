@@ -54,7 +54,6 @@ func fakeContribution() plugin.Contribution {
 			},
 			"fake.fail": func(context.Context, []any) (any, error) { return nil, errors.New("nope") },
 		},
-		ScriptPluginFunctions: []string{"fake.token", "fake.fail"},
 	}
 }
 

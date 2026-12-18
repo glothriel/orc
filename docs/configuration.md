@@ -54,33 +54,9 @@ What `prepare` sees:
 | `refuse(msg)` | Ends the request with 403 and the message. |
 | `git.pushRefs(req)` | The refs a git push (`git-receive-pack`) updates, read from the start of the body while it stays a stream. A compressed or malformed body, or more than 1000 ref updates, is refused. |
 | `github.token()` | A function of a plugin (`<plugin>.<function>`): the App installation token or the personal access token of `plugins.github`. Plugins contribute these functions, see [plugins](plugins.md). |
-| `oci.token(args)` | A function of the `oci` plugin: a registry bearer token, see [below](#oci-registries-through-a-proxy). |
 | `btoa(s)` | Base64 of a string. `eval`, `Function`, `new Date()` with no argument, `Date.now` and `Math.random` throw; scripts run in strict mode. |
 
 A script that throws, runs longer than 2 seconds of its own JavaScript, or calls a function that fails or takes over 30 seconds answers 502 naming the proxy; `refuse` answers 403. A proxy runs one request's script at a time. Provider keys: [anthropic](reference/plugins/anthropic.md), [openai](reference/plugins/openai.md).
-
-### OCI registries through a proxy
-
-`oci.token({realm, service, path, username, password})` returns a bearer token of a registry's token realm, so a sandbox can pull from a private registry (ACR, Docker Hub) with no credential in it. It GETs `realm` with `service`, the scope and Basic `username:password`, and returns `token` (or `access_token`). The scope is `repository:<name>:pull` when `path` is `/v2/<name>/manifests|blobs|tags/...` (the name may contain slashes); `/v2/` and any other path give no scope. Tokens are cached per (realm, service, scope) until `expires_in` minus 10 seconds (60 seconds without `expires_in`). A missing argument or a failing realm is an error naming the realm, never the credentials. Pass credentials with `secret(...)`:
-
-```yaml
-plugins:
-  oci: {}
-proxies:
-  registry:
-    url: https://registry.example.com
-    prepare: |
-      const t = oci.token({
-        realm: "https://registry.example.com/oauth2/token",
-        service: "registry.example.com",
-        path: req.path,
-        username: secret("env:REGISTRY_USER"),
-        password: secret("op:ci/registry/password"),
-      });
-      req.headers["Authorization"] = "Bearer " + t;
-```
-
-The full setup, with `hosts.toml` in the sandbox, is in [OCI registries](reference/plugins/oci.md).
 
 ## worker.yaml
 

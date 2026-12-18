@@ -192,8 +192,7 @@ GitHub workflow run.
 - **script function**: a Go function a plugin contributes
   (`Contribution.ScriptFunctions`), called as `<plugin>.<function>()` in
   scripts. `proxies:` scripts of orc.yaml call any of them; a script plugin
-  gets one only if the plugin offers it (`ScriptPluginFunctions`) and the
-  script plugin declares it in `uses`, which is only for its control-plane
+  calls the ones it declares in `uses`, which is only for its control-plane
   file (not worker files, not extensions). Not a node type, not a proxy.
 - **skill**: a directory with a `SKILL.md` and text files beside it, which an
   agent loads on demand (`core.Skill`), picked by name with `skills`. Not a
@@ -220,8 +219,8 @@ GitHub workflow run.
   only in a build with `-tags op`), Bitwarden
   through `bw serve` (`bwserve:` refs), Bitwarden through `bw` run with a
   password file (`bwcli:` refs) and OCI registries (the read-only proxy
-  `oci-<name>` per entry of `plugins.oci.registries`, and `oci.token` in `prepare`
-  scripts, and the event `oci.tagged` for the **OCI tags** of the repositories in `watch`). "1Password" and "Bitwarden" are display titles; the names are the
+  `oci-<name>` per entry of `plugins.oci.registries`,
+  and the event `oci.tagged` for the **OCI tags** of the repositories in `watch`). "1Password" and "Bitwarden" are display titles; the names are the
   store prefixes.
 - **subject**: the thing a workflow run is about (an issue, a pull request, a
   Jira ticket). Not the repository.

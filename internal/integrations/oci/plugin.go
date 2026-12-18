@@ -1,5 +1,5 @@
-// Package oci is the oci plugin: registry bearer tokens for proxy prepare
-// scripts (oci.token) and one read-only proxy per configured registry.
+// Package oci is the oci plugin: one read-only proxy per configured registry
+// and the event oci.tagged.
 package oci
 
 import (
@@ -220,7 +220,7 @@ func sortedNames[V any](m map[string]V) []string {
 	return out
 }
 
-// Build contributes oci.token and one proxy per registry.
+// Build contributes one proxy per registry.
 func (ociPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
 	c, err := decode(cfg)
 	if err != nil {
@@ -231,8 +231,7 @@ func (ociPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contr
 	}
 	tk := newTokens(deps.Clock, nil)
 	out := plugin.Contribution{
-		ScriptFunctions: map[string]cp.ScriptFunc{"oci.token": cp.ScriptFunc(tk.Func())},
-		EventTypes:      eventTypes(),
+		EventTypes: eventTypes(),
 	}
 	regs, err := registries(cfg)
 	if err != nil {
