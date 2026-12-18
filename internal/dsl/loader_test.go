@@ -123,6 +123,17 @@ nodes:
 			},
 		},
 		{
+			name: "trigger lock",
+			files: map[string]string{
+				"lk-cron.yaml": "version: 1\nname: lk-cron\ntrigger: { cron: \"0 9 * * *\", lock: x }\nnodes:\n  a: { type: end }\n",
+				"lk-bad.yaml":  "version: 1\nname: lk-bad\ntrigger: { on: x, lock: \"{{event.\" }\nnodes:\n  a: { type: end }\n",
+			},
+			want: []string{
+				"lk-cron.yaml:3: trigger.lock cannot be combined with trigger.cron",
+				"lk-bad.yaml:3: trigger.lock:",
+			},
+		},
+		{
 			name: "sandbox image",
 			files: map[string]string{
 				"ok2.yaml":  "version: 1\nname: ok2\nsandbox: { image: big-1 }\nnodes:\n  a: { type: end }\n  b: 1\n",
@@ -180,6 +191,15 @@ nodes:
 			}
 		})
 	}
+}
+
+func TestLoadTriggerLock(t *testing.T) {
+	dir := writeDir(t, map[string]string{"lk.yaml": "version: 1\nname: lk\ntrigger: { on: x, lock: \"{{event.data.id}}\" }\nnodes:\n  a: { type: end }\n"})
+	defs, probs, err := loader(t).LoadDir(dir)
+	require.NoError(t, err)
+	require.Empty(t, probs)
+	require.Len(t, defs, 1)
+	require.Equal(t, "{{event.data.id}}", defs[0].Trigger.Lock)
 }
 
 func TestLoadIOErrors(t *testing.T) {

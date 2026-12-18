@@ -94,7 +94,7 @@ func NewEnv(opts EnvOptions) (*Env, error) {
 		Events: events.NewWaiter(e.Subs, e.Inbox, e.Host, e.NodeRuns, e.Clock),
 	}
 	e.Router = events.NewRouter(events.RouterDeps{
-		Subscriptions: e.Subs, Host: e.Host, Triggers: noTriggers{}, WorkflowRuns: e.Runs, Eval: e.Deps.Eval,
+		Subscriptions: e.Subs, Host: e.Host, Triggers: noTriggers{}, WorkflowRuns: e.Runs, Locks: e.Runs, Eval: e.Deps.Eval,
 	})
 	e.Deps.Publisher = events.NewReconcile(events.ReconcileDeps{Inbox: e.Inbox, Router: e.Router})
 	if opts.Override != nil {

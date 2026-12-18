@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,7 +36,7 @@ func newRouterFixture(t *testing.T, defs ...core.Workflow) *routerFixture {
 	f := &routerFixture{host: mocks.NewMockHost(ctrl), starter: mocks.NewMockStarter(ctrl),
 		subs: storemem.NewSubscriptions(), workflowRuns: storemem.NewWorkflowRuns()}
 	f.router = events.NewRouter(events.RouterDeps{Subscriptions: f.subs, Host: f.host, Triggers: events.NewTriggerIndex(defs),
-		WorkflowRuns: f.workflowRuns, Starter: f.starter, Eval: expr.New(0)})
+		WorkflowRuns: f.workflowRuns, Locks: f.workflowRuns, Starter: f.starter, Eval: expr.New(0)})
 	return f
 }
 
@@ -270,4 +271,86 @@ func TestInterruptEndedAndErrors(t *testing.T) {
 
 	err = errors.New("db down")
 	require.Error(t, f.router.Route(ctx, e), "other errors fail routing")
+}
+
+func lockDef(lock string) core.Workflow {
+	return core.Workflow{Name: "incident", Hash: "h1", Trigger: &core.Trigger{On: "jira.label_added", Lock: lock}}
+}
+
+func lockEvent(subject, key, incident string) core.Event {
+	return ev("jira.label_added", subject, key, map[string]any{"incident": incident})
+}
+
+// startRecording expects Start and records the workflow run as running, as the
+// engine's init step does.
+func (f *routerFixture) startRecording(t *testing.T, ctx context.Context) {
+	t.Helper()
+	f.starter.EXPECT().Start(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, req core.StartRequest) (string, error) {
+		return req.WorkflowRunID, f.workflowRuns.Create(ctx, core.WorkflowRun{ID: req.WorkflowRunID, WorkflowName: req.Workflow,
+			Subject: req.Subject, Status: core.WorkflowRunRunning, CreatedAt: t0})
+	})
+}
+
+func TestTriggerLockCollapsesOnKeyNotSubject(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterFixture(t, lockDef("{{event.data.incident}}"))
+	f.startRecording(t, ctx)
+	a := lockEvent("jira:A-1", "k1", "inc-1")
+	require.NoError(t, f.router.Route(ctx, a))
+
+	require.NoError(t, f.router.Route(ctx, lockEvent("jira:A-2", "k2", "inc-1")), "same key, other subject: no Start")
+
+	f.startRecording(t, ctx)
+	require.NoError(t, f.router.Route(ctx, lockEvent("jira:A-1", "k3", "inc-2")), "other key, same subject: starts")
+
+	require.NoError(t, f.workflowRuns.Finish(ctx, events.TriggeredID("incident", a), core.WorkflowRunEnd{Status: core.WorkflowRunSuccess, At: t0}))
+	f.startRecording(t, ctx)
+	require.NoError(t, f.router.Route(ctx, lockEvent("jira:A-3", "k4", "inc-1")), "the holder ended: starts again")
+}
+
+func TestTriggerLockConcurrentStartsOne(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterFixture(t, lockDef("incident"))
+	f.starter.EXPECT().Start(ctx, gomock.Any()).Return("x", nil).Times(1)
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			require.NoError(t, f.router.Route(ctx, lockEvent(fmt.Sprintf("jira:A-%d", i), fmt.Sprintf("k%d", i), "inc")))
+		}()
+	}
+	wg.Wait()
+}
+
+func TestTriggerLockUnusableKeyStartsNothing(t *testing.T) {
+	ctx := context.Background()
+	for name, lock := range map[string]string{"render failure": "{{nope.x}}", "empty": "{{event.data.missing}}", "blank": "{{' '}}", "number": "{{1}}"} {
+		t.Run(name, func(t *testing.T) {
+			f := newRouterFixture(t, lockDef(lock))
+			require.NoError(t, f.router.Route(ctx, lockEvent("jira:A-1", "k", "inc")), "no Start expected")
+		})
+	}
+}
+
+func TestTriggerLockReleasedWhenStartFails(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterFixture(t, lockDef("incident"))
+	f.starter.EXPECT().Start(ctx, gomock.Any()).Return("", errors.New("db down"))
+	require.Error(t, f.router.Route(ctx, lockEvent("jira:A-1", "k1", "inc")))
+
+	f.starter.EXPECT().Start(ctx, gomock.Any()).Return("x", nil)
+	require.NoError(t, f.router.Route(ctx, lockEvent("jira:A-2", "k2", "inc")), "the claim was released")
+}
+
+func TestTriggerLockSkippedStillDeliversToWaitingRun(t *testing.T) {
+	ctx := context.Background()
+	f := newRouterFixture(t, lockDef("incident"))
+	f.startRecording(t, ctx)
+	require.NoError(t, f.router.Route(ctx, lockEvent("jira:A-1", "k1", "inc")))
+
+	require.NoError(t, f.subs.Add(ctx, core.Subscription{ID: "w1/w/1", WorkflowRunID: "w1", Events: []core.EventFilter{{Type: "jira.label_added"}}, Since: t0}))
+	e := lockEvent("jira:A-2", "k2", "inc")
+	f.host.EXPECT().Send(ctx, "w1", "event:w1/w/1", e).Return(nil)
+	require.NoError(t, f.router.Route(ctx, e), "the trigger is skipped, the waiting run gets the event")
 }
