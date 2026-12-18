@@ -88,7 +88,7 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
 	egress := c.egress[p.Agent]
-	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), c.base.access(job.ID, ws, egress))
+	sb, grant, err := c.sandboxes.Grant(ctx, job.SandboxOwner(), c.base.access(job.ID, ws, egress))
 	if err != nil {
 		return failed(err)
 	}

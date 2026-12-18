@@ -115,14 +115,21 @@ type GatewaySandbox interface {
 // WorkflowRunSandboxes keeps one sandbox per sandbox owner on a worker: the
 // jobs of the workflow runs with that owner (WorkflowRun.SandboxOwner) share
 // it until it is released.
-type WorkflowRunSandboxes interface {
+type WorkflowRunSandboxes interface { //nolint:interfacebloat // the whole worker side of a workflow run's sandbox: sandbox, grants, execs, lease and release
 	// Sandbox returns the owner's sandbox, created on first use.
 	Sandbox(ctx context.Context, sandboxRunID string) (GatewaySandbox, error)
 	// Exec runs the worker's own commands (git, checks) in the owner's
-	// sandbox with a grant of access, in the sandbox's default directory
+	// sandbox with a grant of access (after the plugins' plugin setups), in the sandbox's default directory
 	// unless ExecSpec.Dir says otherwise. Call done when the commands are
 	// over: it revokes the grant.
 	Exec(ctx context.Context, sandboxRunID string, access SandboxAccess) (exec Exec, done func(), err error)
+	// ExecWithoutPluginSetup is Exec without the plugins' plugin setups.
+	ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access SandboxAccess) (exec Exec, done func(), err error)
+	// Grant returns the owner's sandbox and a grant of access, after the
+	// plugins' plugin setups ran with the grant's environment (in
+	// alphabetical order of the plugins). When one fails Grant revokes the
+	// grant and returns the error. Revoke the grant when the job ends.
+	Grant(ctx context.Context, sandboxRunID string, access SandboxAccess) (GatewaySandbox, SandboxGrant, error)
 	// Release destroys the owner's sandbox (nothing when it has none);
 	// later calls for the owner fail with ErrReleased.
 	Release(ctx context.Context, sandboxRunID string) error

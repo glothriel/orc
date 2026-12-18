@@ -128,7 +128,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	}
 
 	egress := mergeEgress(a.egress[p.Agent], p.Egress)
-	sb, grant, err := jobGrant(ctx, a.sandboxes, job.SandboxOwner(), a.base.access(job.ID, ws, egress))
+	sb, grant, err := a.sandboxes.Grant(ctx, job.SandboxOwner(), a.base.access(job.ID, ws, egress))
 	if err != nil {
 		return failed(err)
 	}

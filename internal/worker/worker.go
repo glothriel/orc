@@ -328,6 +328,9 @@ func (e *Worker) execute(ctx context.Context, job core.Job) core.JobResult {
 			}
 			_ = snk.Emit(ctx, "sandbox", ev)
 		})
+		ctx = core.WithPluginSetupReport(ctx, func(plugin, output string, exitCode int) {
+			_ = snk.Emit(ctx, "shell_output", map[string]any{"output": output, "exit_code": exitCode, "plugin": plugin})
+		})
 	}
 	var ws core.WorkspaceDir
 	if len(job.Workspace.Repos) > 0 {

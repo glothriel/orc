@@ -210,3 +210,12 @@ func TestChatWakesSleepingSandbox(t *testing.T) {
 	require.Equal(t, core.JobOK, res.Status)
 	require.Equal(t, []string{core.SandboxStateWaking}, states)
 }
+
+func (w wakingSandboxes) Grant(ctx context.Context, id string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+	sb, err := w.Sandbox(ctx, id)
+	if err != nil {
+		return nil, core.SandboxGrant{}, err
+	}
+	grant, err := sb.Grant(access)
+	return sb, grant, err
+}
