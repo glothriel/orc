@@ -275,6 +275,9 @@ func loadWorkerConfig(path string) (workerConfig, error) {
 	// empty stays empty: the defaults depend on the version and the host
 	// driver warning on what was set (sandboxDriver)
 	c.Sandbox.Firecracker.Cache = resolvePath(path, c.Sandbox.Firecracker.Cache)
+	if c.Sandbox.PluginSetupTimeout < 0 {
+		return c, fmt.Errorf("config %s: sandbox.plugin_setup_timeout: %s is negative", path, c.Sandbox.PluginSetupTimeout)
+	}
 	switch c.Sandbox.SleepMode {
 	case "": // stop; empty keeps the host driver's warning on what was set
 	case firecracker.SleepStop, firecracker.SleepHibernate:

@@ -43,6 +43,9 @@ type PoolConfig struct {
 	WorkerID string
 	// PluginSetups are the plugins' plugin setups, run at every grant.
 	PluginSetups []PluginSetup
+	// DynamicPluginSetups, when set, adds plugin setups known only later
+	// (script plugins, synced from the control plane); it is read at every grant.
+	DynamicPluginSetups func() []PluginSetup
 	// PluginSetupTimeout bounds the commands of one plugin per grant
 	// (default 2m).
 	PluginSetupTimeout time.Duration
@@ -662,7 +665,11 @@ func (s *WorkflowRunSandboxes) grant(ctx context.Context, sandboxRunID string, a
 		return nil, core.SandboxGrant{}, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
 	}
 	if setups {
-		if err := runPluginSetups(ctx, SandboxExec{Sandbox: sb, Env: grant.Env}, s.cfg.PluginSetups, s.cfg.PluginSetupTimeout, access); err != nil {
+		setups := s.cfg.PluginSetups
+		if s.cfg.DynamicPluginSetups != nil {
+			setups = append(slices.Clone(setups), s.cfg.DynamicPluginSetups()...)
+		}
+		if err := runPluginSetups(ctx, SandboxExec{Sandbox: sb, Env: grant.Env}, setups, s.cfg.PluginSetupTimeout, access); err != nil {
 			sb.Revoke(grant.Token)
 			return nil, core.SandboxGrant{}, err
 		}

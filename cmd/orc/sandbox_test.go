@@ -3,15 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/plugin"
 	"orc/internal/sandbox/host"
 	"orc/internal/worker"
 )
@@ -77,6 +80,34 @@ func TestSleepModeConfig(t *testing.T) {
 	}
 	_, err = load("freeze")
 	require.ErrorContains(t, err, `sandbox.sleep_mode: "freeze" is not stop or hibernate`)
+}
+
+func TestPluginSetupTimeoutConfig(t *testing.T) {
+	load := func(v string) (workerConfig, error) {
+		p := filepath.Join(t.TempDir(), "worker.yaml")
+		require.NoError(t, os.WriteFile(p, []byte("id: e\nsandbox: { plugin_setup_timeout: "+v+" }\n"), 0o600))
+		return loadWorkerConfig(p)
+	}
+	c, err := load("30s")
+	require.NoError(t, err)
+	require.Equal(t, 30*time.Second, c.Sandbox.PluginSetupTimeout)
+	_, err = load("-1s")
+	require.ErrorContains(t, err, "sandbox.plugin_setup_timeout")
+}
+
+type fakeSetupPlugin struct{ plugin.Plugin }
+
+func (fakeSetupPlugin) PluginSetup(_ plugin.Decoder, granted map[string]map[string]any) (plugin.PluginSetup, error) {
+	return plugin.PluginSetup{Commands: []string{"login " + fmt.Sprint(granted["fake"]["org"])}}, nil
+}
+
+func TestWorkerPluginSetupConversion(t *testing.T) {
+	ps := workerPluginSetup("fake", fakeSetupPlugin{}, nil, []string{"fake"})
+	require.Equal(t, "fake", ps.Plugin)
+	require.Equal(t, []string{"fake"}, ps.Proxies)
+	cmds, err := ps.Run(map[string]map[string]any{"fake": {"org": "acme"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"login acme"}, cmds)
 }
 
 func TestMinFreeDiskConfig(t *testing.T) {
