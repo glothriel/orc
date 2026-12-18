@@ -164,6 +164,10 @@ type Definitions struct {
 	Stores       []StoreDef      `json:"stores,omitempty"`
 	// Prose is the plugin-level text of the plugin's page.
 	Prose func() string `json:"-"`
+	// PluginSetup is the text of the plugin's "Plugin setup" section: what the
+	// plugin runs in sandboxes at each grant. Set exactly when the plugin
+	// implements plugin.PluginSetupPlugin.
+	PluginSetup func() string `json:"-"`
 	// NodesProse is the text of the nodes index: what holds for every node.
 	NodesProse func() string `json:"-"`
 	// EventsProse is the text of the events index: what holds for every event.
@@ -173,7 +177,7 @@ type Definitions struct {
 // Empty reports that nothing is defined.
 func (d Definitions) Empty() bool {
 	return len(d.Nodes)+len(d.Events)+len(d.Capabilities)+len(d.Configs)+
-		len(d.Proxies)+len(d.Functions)+len(d.Stores) == 0 && d.Prose == nil
+		len(d.Proxies)+len(d.Functions)+len(d.Stores) == 0 && d.Prose == nil && d.PluginSetup == nil
 }
 
 // ConfigKey is one key of a config struct, reflected by KeysOf.

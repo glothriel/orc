@@ -63,3 +63,25 @@ func TestDefinitionProblems(t *testing.T) {
 		t.Errorf("empty definitions must not be checked: %q", got)
 	}
 }
+
+type setupPlugin struct{ defPlugin }
+
+func (setupPlugin) PluginSetup(Decoder, map[string]map[string]any) (PluginSetup, error) {
+	return PluginSetup{}, nil
+}
+
+func TestDefinitionProblemsPluginSetup(t *testing.T) {
+	prose := func() string { return "Runs a login." }
+	base := defPlugin{fakePlugin{name: "acme"}, &cfgA{}}
+
+	hook := setupPlugin{base}
+	if got := problemsOf(hook, Contribution{}); !strings.Contains(got, "defines no Definitions.PluginSetup") {
+		t.Errorf("hook without prose not found: %q", got)
+	}
+	if got := problemsOf(hook, Contribution{Definitions: core.Definitions{PluginSetup: prose}}); got != "" {
+		t.Errorf("unexpected problems: %q", got)
+	}
+	if got := problemsOf(base, Contribution{Definitions: core.Definitions{PluginSetup: prose}}); !strings.Contains(got, "does not implement PluginSetupPlugin") {
+		t.Errorf("prose without hook not found: %q", got)
+	}
+}

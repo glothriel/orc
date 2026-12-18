@@ -308,6 +308,10 @@ func pluginPage(e Entry) *page {
 		}
 		p.table([]string{"Proxy", "Meaning"}, rows)
 	}
+	if e.PluginSetup != "" {
+		p.heading("Plugin setup")
+		p.prose(e.PluginSetup)
+	}
 	if len(e.Functions) > 0 {
 		p.heading("Script functions")
 		for _, f := range e.Functions {
