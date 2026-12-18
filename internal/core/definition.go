@@ -139,11 +139,14 @@ type ProxyDef struct {
 
 // FunctionDef defines a script function.
 type FunctionDef struct {
-	Name    string        `json:"name"`
-	Summary string        `json:"summary"`
-	Args    []Field       `json:"args,omitempty"`
-	Returns string        `json:"returns,omitempty"`
-	Prose   func() string `json:"-"`
+	Name    string  `json:"name"`
+	Summary string  `json:"summary"`
+	Args    []Field `json:"args,omitempty"`
+	Returns string  `json:"returns,omitempty"`
+	// ForScriptPlugins is set when script plugins may call the function
+	// (they declare it in uses); it equals Contribution.ScriptPluginFunctions.
+	ForScriptPlugins bool          `json:"forScriptPlugins,omitempty"`
+	Prose            func() string `json:"-"`
 }
 
 // StoreDef defines a secret store.

@@ -255,6 +255,9 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 			return nil, err
 		}
 		out[name] = c
+		if deps.Functions != nil {
+			deps.Functions.Register(c)
+		}
 		if c.SecretStore != nil && deps.Secrets != nil {
 			ttl := c.SecretTTL
 			if ttl <= 0 {

@@ -1,10 +1,12 @@
 package plugin
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"orc/internal/core"
+	"orc/internal/cp"
 	"orc/internal/secret"
 )
 
@@ -28,6 +30,29 @@ func problemsOf(p Plugin, off Contribution) string {
 		b = append(b, e.Error())
 	}
 	return strings.Join(b, "\n")
+}
+
+func TestDefinitionProblemsScriptPluginFunctions(t *testing.T) {
+	fn := func(context.Context, []any) (any, error) { return nil, nil }
+	p := defPlugin{fakePlugin{name: "acme"}, &cfgA{}}
+	defs := core.Definitions{Functions: []core.FunctionDef{{Name: "acme.token", ForScriptPlugins: true}, {Name: "acme.other"}}}
+	built := func(offered ...string) []Contribution {
+		return []Contribution{{ScriptFunctions: map[string]cp.ScriptFunc{"acme.token": fn, "acme.other": fn}, ScriptPluginFunctions: offered}}
+	}
+	var got []string
+	for _, e := range definitionProblems(p, nil, Contribution{Definitions: defs}, built("acme.token")) {
+		got = append(got, e.Error())
+	}
+	if s := strings.Join(got, "\n"); strings.Contains(s, "for script plugins") {
+		t.Errorf("matching sets reported: %s", s)
+	}
+	got = nil
+	for _, e := range definitionProblems(p, nil, Contribution{Definitions: defs}, built()) {
+		got = append(got, e.Error())
+	}
+	if s := strings.Join(got, "\n"); !strings.Contains(s, "for script plugins") {
+		t.Errorf("difference not found: %s", s)
+	}
 }
 
 func TestDefinitionProblems(t *testing.T) {

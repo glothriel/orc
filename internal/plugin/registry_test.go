@@ -75,6 +75,8 @@ func TestCheckRejectsForeignContributions(t *testing.T) {
 		"node type":                  {NodeTypes: map[string]core.NodeType{"other.do": nodeStub{}}},
 		"script func":                {ScriptFunctions: map[string]cp.ScriptFunc{"other.x": func(context.Context, []any) (any, error) { return nil, nil }}},
 		"script func without prefix": {ScriptFunctions: map[string]cp.ScriptFunc{"acme": func(context.Context, []any) (any, error) { return nil, nil }}},
+		"offered not contributed":    {ScriptPluginFunctions: []string{"acme.x"}},
+		"offered outside prefix":     {ScriptFunctions: map[string]cp.ScriptFunc{"other.x": func(context.Context, []any) (any, error) { return nil, nil }}, ScriptPluginFunctions: []string{"other.x"}},
 		"ui system":                  {UI: []core.UIEntry{{System: "other", Label: "O", Icon: []string{"M0 0"}}}},
 		"ui icon":                    {UI: []core.UIEntry{{System: "acme", Label: "O", Icon: []string{"<svg>"}}}},
 		"source only":                {Source: fakeSource{}},
