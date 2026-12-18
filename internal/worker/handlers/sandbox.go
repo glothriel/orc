@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -63,20 +62,6 @@ func emitGrant(ctx context.Context, sink core.ProgressSink, egress map[string]ma
 		capabilities = []string{}
 	}
 	_ = sink.Emit(ctx, "grant", map[string]any{"egress": egress, "capabilities": capabilities})
-}
-
-// jobGrant grants a job access in its workflow run's sandbox. Revoke the
-// grant when the job ends; the sandbox stays the workflow run's.
-func jobGrant(ctx context.Context, sandboxes core.WorkflowRunSandboxes, sandboxRunID string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
-	sb, err := sandboxes.Sandbox(ctx, sandboxRunID)
-	if err != nil {
-		return nil, core.SandboxGrant{}, fmt.Errorf("agent sandbox: %w", err)
-	}
-	grant, err := sb.Grant(access)
-	if err != nil {
-		return nil, core.SandboxGrant{}, fmt.Errorf("agent sandbox: %w", err)
-	}
-	return sb, grant, nil
 }
 
 // orcMCP is the worker's MCP server for the grant's job (core.ToolServer).
