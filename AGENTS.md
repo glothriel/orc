@@ -189,6 +189,12 @@ GitHub workflow run.
   (`Contribution.ScriptClients`) so that the `fetch` of its extensions reaches
   the vendor's API with the plugin's credentials. Not a **proxy** (it has no
   sandbox side and is never granted to a job) and not a client of the user.
+- **script function**: a Go function a plugin contributes
+  (`Contribution.ScriptFunctions`), called as `<plugin>.<function>()` in
+  scripts. `proxies:` scripts of orc.yaml call any of them; a script plugin
+  gets one only if the plugin offers it (`ScriptPluginFunctions`) and the
+  script plugin declares it in `uses`, which is only for its control-plane
+  file (not worker files, not extensions). Not a node type, not a proxy.
 - **skill**: a directory with a `SKILL.md` and text files beside it, which an
   agent loads on demand (`core.Skill`), picked by name with `skills`. Not a
   role, not a node type and not a tool of the tool server.

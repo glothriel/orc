@@ -244,6 +244,15 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 		if !slices.Equal(sortedCopy(funcs), sortedCopy(fn)) {
 			probs = append(probs, fmt.Errorf("plugin %q: defined script functions %v differ from those of Build %v", name, sortedCopy(funcs), sortedCopy(fn)))
 		}
+		var forScripts []string
+		for _, d := range defs.Functions {
+			if d.ForScriptPlugins {
+				forScripts = append(forScripts, d.Name)
+			}
+		}
+		if !slices.Equal(sortedCopy(forScripts), sortedCopy(c.ScriptPluginFunctions)) {
+			probs = append(probs, fmt.Errorf("plugin %q: script functions defined for script plugins %v differ from ScriptPluginFunctions %v", name, sortedCopy(forScripts), sortedCopy(c.ScriptPluginFunctions)))
+		}
 		nt := make([]string, 0, len(c.NodeTypes))
 		for n := range c.NodeTypes {
 			nt = append(nt, n)
