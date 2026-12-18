@@ -61,6 +61,27 @@ A worker file may export `pluginSetup(granted)`. The worker calls it at each gra
 - The token is never an argument: a command reads it from the variables that `env` of the plugin's `sandboxProxies` sets.
 - The call of `pluginSetup` has the same 2 s limit as `env`; the commands are bounded by the worker's `sandbox.plugin_setup_timeout`.
 
+Example: a worker file `loki.worker.js` whose proxy `loki` gives the sandbox the variable `LOKI_URL` and the token in `LOKI_TOKEN`, and which sets up a `logcli` config at each grant. A job that grants the proxy `loki` with the egress settings `{use: true, org: "acme"}` calls `pluginSetup({loki: {use: true, org: "acme"}})`:
+
+```js
+export const sandboxProxies = {
+  loki: {
+    env: (url, token) => ({ LOKI_URL: url, LOKI_TOKEN: token }),
+  },
+};
+
+export function pluginSetup(granted) {
+  const org = (granted.loki && granted.loki.org) || "default";
+  return [
+    "mkdir -p ~/.config/logcli",
+    // The token is not in the command: the shell reads it from the variable.
+    `printf 'addr: %s\norg_id: %s\nbearer_token: %s\n' "$LOKI_URL" '${org}' "$LOKI_TOKEN" > ~/.config/logcli/config.yaml`,
+  ];
+}
+```
+
+The commands are idempotent: running them again at the next grant rewrites the same file.
+
 ### Host functions
 
 - `fetch(proxy, path, opts)`: requests a proxy of the plugin; resolves to `{status, headers, text(), json()}` for any HTTP status and rejects on a transport error. A node run may call it once.
