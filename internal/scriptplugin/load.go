@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ const (
 
 // cpExports and workerExports are the exports a file may have.
 func cpExports() []string {
-	return []string{"configSchema", "eventTypes", "proxies", "hook", "nodes", "poll", "diff", "fetch"}
+	return []string{"configSchema", "uses", "eventTypes", "proxies", "hook", "nodes", "poll", "diff", "fetch"}
 }
 
 func workerExports() []string {
@@ -168,7 +169,36 @@ func (p *scriptPlugin) loadCP() error {
 	if props, _ := p.config.doc["properties"].(map[string]any); props["scripts"] != nil {
 		return fmt.Errorf("%s: configSchema declares \"scripts\", which is reserved for the extensions of a plugin", path)
 	}
+	if err := p.loadUses(m, path); err != nil {
+		return err
+	}
 	return p.loadParts(m, path)
+}
+
+// usesPattern is a name in uses: "<plugin>.<function>".
+var usesPattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[A-Za-z][A-Za-z0-9]*$`)
+
+// loadUses reads the export uses: a list of "<plugin>.<function>" strings.
+func (p *scriptPlugin) loadUses(m *script.Module, path string) error {
+	if !m.Has("uses") {
+		return nil
+	}
+	list, ok := m.Value("uses").([]any)
+	if !ok {
+		return fmt.Errorf("%s: export \"uses\" must be a list of <plugin>.<function> strings", path)
+	}
+	seen := map[string]bool{}
+	for _, v := range list {
+		s, ok := v.(string)
+		if !ok || !usesPattern.MatchString(s) {
+			return fmt.Errorf("%s: export \"uses\": %v is not a <plugin>.<function> string", path, v)
+		}
+		if !seen[s] {
+			seen[s] = true
+			p.uses = append(p.uses, s)
+		}
+	}
+	return nil
 }
 
 // loadParts reads the exports a plugin file and an extension share: hook,

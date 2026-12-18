@@ -2,8 +2,10 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -229,10 +231,79 @@ func (githubPlugin) Build(deps plugin.PluginDeps, dec plugin.Decoder) (plugin.Co
 
 // tokenFunc is the script function github.token(): the App installation
 // token or the personal access token, refreshed with the request's ctx.
+// An optional object {repositories, permissions} narrows an App token; a
+// personal access token cannot be narrowed.
 func tokenFunc(tokens TokenSource) cp.ScriptFunc {
-	return func(ctx context.Context, _ []any) (any, error) {
-		return tokens.Token(ctx)
+	return func(ctx context.Context, args []any) (any, error) {
+		scope, err := parseTokenScope(args)
+		if err != nil {
+			return nil, err
+		}
+		if scope.IsZero() {
+			return tokens.Token(ctx)
+		}
+		scoped, ok := tokens.(ScopedTokenSource)
+		if !ok {
+			return nil, errors.New("github.token: a personal access token cannot be narrowed to repositories or permissions; configure a GitHub App")
+		}
+		return scoped.ScopedToken(ctx, scope)
 	}
+}
+
+// parseTokenScope reads the argument of github.token(): none, or one object
+// with the optional keys repositories (a list of names) and permissions (a
+// map of permission to access).
+func parseTokenScope(args []any) (TokenScope, error) {
+	var scope TokenScope
+	switch len(args) {
+	case 0:
+		return scope, nil
+	case 1:
+	default:
+		return scope, fmt.Errorf("github.token: takes at most one argument, got %d", len(args))
+	}
+	if args[0] == nil {
+		return scope, nil
+	}
+	obj, ok := args[0].(map[string]any)
+	if !ok {
+		return scope, fmt.Errorf("github.token: the argument must be an object {repositories, permissions}, got %T", args[0])
+	}
+	for k, v := range obj {
+		switch k {
+		case "repositories":
+			list, ok := v.([]any)
+			if !ok {
+				return scope, errors.New("github.token: repositories must be a list of repository names")
+			}
+			for _, e := range list {
+				name, ok := e.(string)
+				if !ok || name == "" {
+					return scope, errors.New("github.token: repositories must be a list of non-empty repository names")
+				}
+				if strings.Contains(name, "/") {
+					return scope, fmt.Errorf("github.token: repository %q must be a bare name without the owner", name)
+				}
+				scope.Repositories = append(scope.Repositories, name)
+			}
+		case "permissions":
+			m, ok := v.(map[string]any)
+			if !ok {
+				return scope, errors.New("github.token: permissions must be an object of permission to access")
+			}
+			scope.Permissions = map[string]string{}
+			for name, lv := range m {
+				level, ok := lv.(string)
+				if !ok || level == "" {
+					return scope, fmt.Errorf("github.token: permission %q must be a string such as \"read\" or \"write\"", name)
+				}
+				scope.Permissions[name] = level
+			}
+		default:
+			return scope, fmt.Errorf("github.token: unknown key %q (allowed: repositories, permissions)", k)
+		}
+	}
+	return scope, nil
 }
 
 // labelEnsurer installs labels in repositories.

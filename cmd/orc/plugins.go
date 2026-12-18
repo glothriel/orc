@@ -148,6 +148,33 @@ func checkPlugins(reg *plugin.Registry, cfg map[string]any) error {
 			}
 		}
 	}
+	return checkUses(reg, cfg)
+}
+
+// checkUses fails for a function a configured script plugin declares in uses
+// that no configured plugin defines.
+func checkUses(reg *plugin.Registry, cfg map[string]any) error {
+	offered := map[string]bool{}
+	for _, name := range reg.Names() {
+		if _, ok := cfg[name]; !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		for _, f := range p.Offline(nil).Definitions.Functions {
+			offered[f.Name] = true
+		}
+	}
+	for _, name := range reg.Names() {
+		if _, ok := cfg[name]; !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		for _, fn := range p.Offline(nil).UsedFunctions {
+			if !offered[fn] {
+				return fmt.Errorf("config: the script plugin %q uses %q, which no configured plugin defines", name, fn)
+			}
+		}
+	}
 	return nil
 }
 
@@ -255,6 +282,9 @@ func buildPlugins(reg *plugin.Registry, cfg map[string]any, deps plugin.PluginDe
 			return nil, err
 		}
 		out[name] = c
+		if deps.Functions != nil {
+			deps.Functions.Register(c)
+		}
 		if c.SecretStore != nil && deps.Secrets != nil {
 			ttl := c.SecretTTL
 			if ttl <= 0 {

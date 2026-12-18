@@ -69,6 +69,11 @@ func TestRender(t *testing.T) {
 	require.Contains(t, m["reference/config/orc.plugins.acme.md"], "`inner.port`")
 	require.Contains(t, m["reference/events/README.md"], "## acme")
 	require.Contains(t, m["reference/plugins/acme.md"], "Plugin prose.")
+	acme := m["reference/plugins/acme.md"]
+	require.Contains(t, acme, "### `acme.token`")
+	require.Contains(t, acme, "| `repo` | string |  |")
+	require.Contains(t, acme, "Returns: string.")
+	require.Contains(t, acme, "script plugins that declare it in `uses`")
 	require.Contains(t, m["reference/nodes/README.md"], "Nodes intro.")
 	require.Contains(t, m["reference/events/README.md"], "Events intro.")
 	require.NotContains(t, m, "reference/plugins/core.md")

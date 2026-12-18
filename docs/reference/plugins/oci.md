@@ -12,9 +12,21 @@
 
 ## Script functions
 
-| Function | Returns | Meaning |
+### `oci.token`
+
+Fetches a bearer token for one repository of a registry (cached); for the `prepare` script of a proxy.
+
+| Argument | Type | Meaning |
 | --- | --- | --- |
-| `oci.token(realm, service, path, username, password)` | string | Fetches a bearer token for one repository of a registry (cached); for the `prepare` script of a proxy. |
+| `realm` | string | the token realm of the registry's `WWW-Authenticate` challenge |
+| `service` | string | the service of the challenge |
+| `path` | string | the request path, `req.path`; the token is for the repository it names |
+| `username` | string | the user name, usually `secret(...)` |
+| `password` | string | the password or access token, usually `secret(...)` |
+
+Returns: string.
+
+Available in: `proxies:` scripts in orc.yaml, and script plugins that declare it in `uses` of their control-plane file.
 
 A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../../configuration.md#proxies) of the control plane (CP) fetches a bearer token with the `oci.token` function and adds it to each request; the sandbox reaches the proxy on a fixed port, and its container runtime is told to use that address as a mirror with a static `hosts.toml`.
 

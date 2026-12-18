@@ -106,6 +106,10 @@ type PluginDeps struct {
 	Secrets *secret.Resolver
 	// DataDir is the control plane's data_dir, where plugins keep their state.
 	DataDir string
+	// Functions is the shared pool of the script functions offered to script
+	// plugins. Plugins look up at call time, never in Build: the pool is
+	// filled after each Build.
+	Functions *FunctionPool
 }
 
 // Contribution is everything a plugin adds.
@@ -132,9 +136,13 @@ type Contribution struct {
 	// Describers say in words what the filters of the plugin's event types
 	// wait for; their links carry the plugin name as system.
 	Describers []core.EventDescriber
-	// ScriptFunctions are the functions proxy scripts call, keyed by
-	// "<name>.<function>" (github.token).
+	// ScriptFunctions are the functions proxy scripts and script plugins
+	// call, keyed by "<name>.<function>" (github.token).
 	ScriptFunctions map[string]cp.ScriptFunc
+	// UsedFunctions are the "<plugin>.<function>" names a script plugin
+	// declares in uses of its control-plane file; set by script plugins, read
+	// offline.
+	UsedFunctions []string
 	// ScriptClients are the clients extension scripts reach through fetch,
 	// keyed by client name, which equals the plugin name or starts with
 	// "<name>-"; they have no sandbox side. Offline never sets them.

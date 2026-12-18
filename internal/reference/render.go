@@ -310,15 +310,23 @@ func pluginPage(e Entry) *page {
 	}
 	if len(e.Functions) > 0 {
 		p.heading("Script functions")
-		rows := make([][]string, len(e.Functions))
-		for i, f := range e.Functions {
-			args := make([]string, len(f.Args))
-			for j, a := range f.Args {
-				args[j] = a.Name
+		for _, f := range e.Functions {
+			p.para("### " + code(f.Name))
+			p.para(f.Summary)
+			if len(f.Args) > 0 {
+				rows := make([][]string, len(f.Args))
+				for i, a := range f.Args {
+					rows[i] = []string{code(a.Name), a.Type, a.Meaning}
+				}
+				p.table([]string{"Argument", "Type", "Meaning"}, rows)
+			} else {
+				p.para("Arguments: none.")
 			}
-			rows[i] = []string{code(f.Name + "(" + strings.Join(args, ", ") + ")"), f.Returns, f.Summary}
+			if f.Returns != "" {
+				p.para("Returns: " + f.Returns + ".")
+			}
+			p.para("Available in: `proxies:` scripts in orc.yaml, and script plugins that declare it in `uses` of their control-plane file.")
 		}
-		p.table([]string{"Function", "Returns", "Meaning"}, rows)
 	}
 	if len(e.Stores) > 0 {
 		p.heading("Secret stores")

@@ -44,8 +44,10 @@ type scriptPlugin struct {
 	source    string
 
 	// the control plane file
-	module  *script.Module
-	config  *schema
+	module *script.Module
+	config *schema
+	// uses are the script functions of other plugins the file declares.
+	uses    []string
 	events  []eventType
 	proxies []string
 	// proxyKeys maps the full name of a proxy to its key in the export.
@@ -165,6 +167,7 @@ func (p *scriptPlugin) Offline(plugin.Decoder) plugin.Contribution {
 	for _, e := range p.events {
 		c.EventTypes = append(c.EventTypes, e.full)
 	}
+	c.UsedFunctions = append([]string{}, p.uses...)
 	c.ProxyNames = append([]string{}, p.proxies...)
 	c.Definitions = p.definitions()
 	if len(p.nodes) > 0 {

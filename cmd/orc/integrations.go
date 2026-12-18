@@ -42,7 +42,7 @@ func newIntegrations(cfg cpConfig, clock core.Clock, central core.CentralManifes
 	ints := &integrations{sources: core.NewRegistry[core.Source](), hooks: core.NewRegistry[core.EventHook](), differs: core.NewRegistry[core.Differ](), polls: map[string]time.Duration{}, secrets: secret.NewResolver(clock)}
 	reg := newPluginRegistry(cfg.script)
 	built, err := buildPlugins(reg, cfg.Plugins, plugin.PluginDeps{Clock: clock, Logger: slog.Default(), Manifests: central,
-		ParseManifest: dsl.ParseManifest, Secrets: ints.secrets, DataDir: cfg.DataDir})
+		ParseManifest: dsl.ParseManifest, Secrets: ints.secrets, Functions: plugin.NewFunctionPool(), DataDir: cfg.DataDir})
 	if err != nil {
 		return nil, err
 	}
