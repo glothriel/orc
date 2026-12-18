@@ -451,6 +451,38 @@ func (mr *MockWorkflowRunSandboxesMockRecorder) Exec(ctx, sandboxRunID, access a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Exec", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Exec), ctx, sandboxRunID, access)
 }
 
+// ExecWithoutPluginSetup mocks base method.
+func (m *MockWorkflowRunSandboxes) ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ExecWithoutPluginSetup", ctx, sandboxRunID, access)
+	ret0, _ := ret[0].(core.Exec)
+	ret1, _ := ret[1].(func())
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// ExecWithoutPluginSetup indicates an expected call of ExecWithoutPluginSetup.
+func (mr *MockWorkflowRunSandboxesMockRecorder) ExecWithoutPluginSetup(ctx, sandboxRunID, access any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExecWithoutPluginSetup", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).ExecWithoutPluginSetup), ctx, sandboxRunID, access)
+}
+
+// Grant mocks base method.
+func (m *MockWorkflowRunSandboxes) Grant(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Grant", ctx, sandboxRunID, access)
+	ret0, _ := ret[0].(core.GatewaySandbox)
+	ret1, _ := ret[1].(core.SandboxGrant)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Grant indicates an expected call of Grant.
+func (mr *MockWorkflowRunSandboxesMockRecorder) Grant(ctx, sandboxRunID, access any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Grant", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Grant), ctx, sandboxRunID, access)
+}
+
 // Release mocks base method.
 func (m *MockWorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string) error {
 	m.ctrl.T.Helper()

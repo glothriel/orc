@@ -217,6 +217,13 @@ only on sockets in a private directory. The VM has NAT for `docker pull`:
 public hosts are reachable, private repositories and the model APIs need the
 CP's credentials.
 
+### Plugin setup
+
+At every grant, the worker runs the [plugin setup](../plugins.md#plugin-setup) of
+each plugin granted one of its proxies. `sandbox.plugin_setup_timeout` (a Go
+duration, default `2m`, not negative) bounds the commands of one plugin; a
+failure or a timeout fails the job.
+
 ### Sleeping
 
 A sandbox is awake while a job of its workflow run uses it and for

@@ -180,10 +180,17 @@ func compareNames(plugin, what string, defined, actual []string, prefix func(str
 func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contribution) []error {
 	name := p.Name()
 	defs := off.Definitions
-	if defs.Empty() {
-		return nil
-	}
 	var probs []error
+	_, hook := p.(PluginSetupPlugin)
+	if hook && defs.PluginSetup == nil {
+		probs = append(probs, fmt.Errorf("plugin %q: implements PluginSetupPlugin but defines no Definitions.PluginSetup prose", name))
+	}
+	if !hook && defs.PluginSetup != nil {
+		probs = append(probs, fmt.Errorf("plugin %q: defines Definitions.PluginSetup prose but does not implement PluginSetupPlugin", name))
+	}
+	if defs.Empty() {
+		return probs
+	}
 	dot := func(n string) bool { return strings.HasPrefix(n, name+".") }
 	dash := func(n string) bool { return n == name || strings.HasPrefix(n, name+"-") }
 	var nodeTypes, events, proxies, funcs, caps, stores []string

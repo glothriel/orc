@@ -103,6 +103,15 @@ func (a *Agent) capabilityTools(granted map[string]json.RawMessage) ([]core.Capa
 	return tools, nil
 }
 
+// Egress is the proxies the job's grant holds.
+func (a *Agent) Egress(job core.Job) (map[string]map[string]any, error) {
+	p, err := params[agentParams](job)
+	if err != nil {
+		return nil, err
+	}
+	return mergeEgress(a.egress[a.base.agentName(p.Agent)], p.Egress), nil
+}
+
 // Handle runs the agent in the workspace.
 func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
 	p, err := params[agentParams](job)
@@ -127,8 +136,11 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	egress := mergeEgress(a.egress[p.Agent], p.Egress)
-	sb, grant, err := jobGrant(ctx, a.sandboxes, job.SandboxOwner(), a.base.access(job.ID, ws, egress))
+	egress, err := a.Egress(job)
+	if err != nil {
+		return core.JobResult{}, err
+	}
+	sb, grant, err := a.sandboxes.Grant(ctx, job.SandboxOwner(), a.base.access(job.ID, ws, egress))
 	if err != nil {
 		return failed(err)
 	}

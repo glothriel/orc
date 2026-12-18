@@ -41,8 +41,16 @@ type PoolConfig struct {
 	// the images of jobs (the host driver). WorkerID names the worker in errors.
 	Images   []string
 	WorkerID string
-	Clock    core.Clock
-	Logger   *slog.Logger
+	// PluginSetups are the plugins' plugin setups, run at every grant.
+	PluginSetups []PluginSetup
+	// DynamicPluginSetups, when set, adds plugin setups known only later
+	// (script plugins, synced from the control plane); it is read at every grant.
+	DynamicPluginSetups func() []PluginSetup
+	// PluginSetupTimeout bounds the commands of one plugin per grant
+	// (default 2m).
+	PluginSetupTimeout time.Duration
+	Clock              core.Clock
+	Logger             *slog.Logger
 }
 
 // DefaultDiskRetry is the wait before a declined wake or creation is tried
@@ -621,18 +629,52 @@ func (s *WorkflowRunSandboxes) DestroyKept(ctx context.Context, ids []string) er
 	return first
 }
 
-// Exec returns an Exec of the workflow run's sandbox with a grant of access.
+// Exec returns an Exec of the workflow run's sandbox with a grant of access,
+// after the plugin setups ran. A failing plugin setup revokes the grant.
 func (s *WorkflowRunSandboxes) Exec(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
-	sb, err := s.Sandbox(ctx, sandboxRunID)
+	return s.exec(ctx, sandboxRunID, access, true)
+}
+
+// ExecWithoutPluginSetup is Exec without the plugin setups.
+func (s *WorkflowRunSandboxes) ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+	return s.exec(ctx, sandboxRunID, access, false)
+}
+
+func (s *WorkflowRunSandboxes) exec(ctx context.Context, sandboxRunID string, access core.SandboxAccess, setups bool) (core.Exec, func(), error) {
+	sb, grant, err := s.grant(ctx, sandboxRunID, access, setups)
 	if err != nil {
 		return nil, nil, err
 	}
-	grant, err := sb.Grant(access)
-	if err != nil {
-		return nil, nil, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
-	}
 	var once sync.Once
 	return SandboxExec{Sandbox: sb, Env: grant.Env}, func() { once.Do(func() { sb.Revoke(grant.Token) }) }, nil
+}
+
+// Grant returns the workflow run's sandbox and a grant of access, after the
+// plugin setups ran. A failing plugin setup revokes the grant.
+func (s *WorkflowRunSandboxes) Grant(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+	return s.grant(ctx, sandboxRunID, access, true)
+}
+
+func (s *WorkflowRunSandboxes) grant(ctx context.Context, sandboxRunID string, access core.SandboxAccess, setups bool) (core.GatewaySandbox, core.SandboxGrant, error) {
+	sb, err := s.Sandbox(ctx, sandboxRunID)
+	if err != nil {
+		return nil, core.SandboxGrant{}, err
+	}
+	grant, err := sb.Grant(access)
+	if err != nil {
+		return nil, core.SandboxGrant{}, fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
+	}
+	if setups {
+		setups := s.cfg.PluginSetups
+		if s.cfg.DynamicPluginSetups != nil {
+			setups = append(slices.Clone(setups), s.cfg.DynamicPluginSetups()...)
+		}
+		if err := runPluginSetups(ctx, SandboxExec{Sandbox: sb, Env: grant.Env}, setups, s.cfg.PluginSetupTimeout, access); err != nil {
+			sb.Revoke(grant.Token)
+			return nil, core.SandboxGrant{}, err
+		}
+	}
+	return sb, grant, nil
 }
 
 // SandboxExec is a core.Exec whose commands run in a sandbox, with Env

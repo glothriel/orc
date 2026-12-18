@@ -40,6 +40,12 @@ export const capabilities = {
   },
 };
 export const sandboxProxies = { loki: { env: (url, token) => ({ LOKI_ADDR: url, LOKI_TOKEN: token }) } };
+export const pluginSetup = (granted) => {
+  if (granted.loki && granted.loki.mode === "null") { return null; }
+  if (granted.loki && granted.loki.mode === "bad") { return "x"; }
+  if (granted.loki && granted.loki.mode === "mixed") { return ["a", 1]; }
+  return ["loki login " + (granted.loki ? granted.loki.org : "none")];
+};
 `
 
 // fakeClient is a core.CPClient that answers PluginBundles from files.
@@ -211,4 +217,27 @@ func TestBundles(t *testing.T) {
 	got, err = h.PluginBundles(ctx, map[string]string{"loki": sum(lokiWorker)})
 	require.NoError(t, err)
 	require.Empty(t, got, "an equal hash gets no bundle")
+}
+
+func TestWorkerSetPluginSetups(t *testing.T) {
+	set := newSet(nil, map[string]any{"loki": nil})
+	require.NoError(t, set.Sync(context.Background(), &fakeClient{files: map[string]string{"loki": lokiWorker}}))
+	ps := set.PluginSetups()
+	require.Len(t, ps, 1)
+	require.Equal(t, "loki", ps[0].Plugin)
+	require.Equal(t, []string{"loki"}, ps[0].Proxies)
+
+	cmds, err := ps[0].Run(map[string]map[string]any{"loki": {"org": "acme"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"loki login acme"}, cmds)
+	cmds, err = ps[0].Run(map[string]map[string]any{"loki": nil})
+	require.NoError(t, err)
+	require.Equal(t, []string{"loki login undefined"}, cmds)
+	cmds, err = ps[0].Run(map[string]map[string]any{"loki": {"mode": "null"}})
+	require.NoError(t, err)
+	require.Nil(t, cmds)
+	for _, mode := range []string{"bad", "mixed"} {
+		_, err = ps[0].Run(map[string]map[string]any{"loki": {"mode": mode}})
+		require.ErrorContains(t, err, "plugin loki: pluginSetup must return an array of strings or null")
+	}
 }

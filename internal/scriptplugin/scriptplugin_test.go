@@ -84,6 +84,7 @@ func TestLoadErrors(t *testing.T) {
 		"worker cap ref":  {map[string]string{"x.worker.js": "export const capabilities = {c: {params: {type:'object', properties:{k:{type:'string', format:'ref'}}}, tools() {}}};"}, "holds no secrets"},
 		"worker cap bad":  {map[string]string{"x.worker.js": "export const capabilities = {c: {params: {type:'nope'}, tools() {}}};"}, "capabilities.c.params"},
 		"worker proxy":    {map[string]string{"x.worker.js": "export const capabilities = {c: {params: {type:'object'}, proxies: ['other'], tools() {}}};"}, `"x-"`},
+		"worker setup":    {map[string]string{"x.worker.js": "export const pluginSetup = 1;"}, "x.worker.js: pluginSetup must be a function"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Load(writeDir(t, tc.files))

@@ -71,6 +71,15 @@ type ChatTurn struct {
 	At     string `json:"at"`
 }
 
+// Egress is the proxies the job's grant holds.
+func (c *Chat) Egress(job core.Job) (map[string]map[string]any, error) {
+	p, err := params[ChatParams](job)
+	if err != nil {
+		return nil, err
+	}
+	return mergeEgress(c.egress[c.base.agentName(p.Agent)]), nil
+}
+
 // Handle runs the turn; the output carries the chat's session_id and the
 // agent's reply.
 func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, sink core.ProgressSink) (core.JobResult, error) {
@@ -87,8 +96,11 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	egress := c.egress[p.Agent]
-	sb, grant, err := jobGrant(ctx, c.sandboxes, job.SandboxOwner(), c.base.access(job.ID, ws, egress))
+	egress, err := c.Egress(job)
+	if err != nil {
+		return failed(err)
+	}
+	sb, grant, err := c.sandboxes.Grant(ctx, job.SandboxOwner(), c.base.access(job.ID, ws, egress))
 	if err != nil {
 		return failed(err)
 	}

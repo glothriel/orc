@@ -315,6 +315,19 @@ func (localExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, 
 	return res, err
 }
 
+func (f *fakeSandboxes) ExecWithoutPluginSetup(ctx context.Context, workflowRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+	return f.Exec(ctx, workflowRunID, access)
+}
+
+func (f *fakeSandboxes) Grant(ctx context.Context, workflowRunID string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+	sb, err := f.Sandbox(ctx, workflowRunID)
+	if err != nil {
+		return nil, core.SandboxGrant{}, err
+	}
+	grant, err := sb.Grant(access)
+	return sb, grant, err
+}
+
 func (f *fakeSandboxes) Release(_ context.Context, workflowRunID string) error {
 	f.released = append(f.released, workflowRunID)
 	return nil

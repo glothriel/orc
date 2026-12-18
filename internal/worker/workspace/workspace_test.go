@@ -46,13 +46,22 @@ func (h hostExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult,
 type sandboxes struct {
 	core.WorkflowRunSandboxes
 	exec core.Exec
-	// accesses, when set, records the access of every Exec.
+	// accesses, when set, records the access of every ExecWithoutPluginSetup.
 	accesses *[]core.SandboxAccess
+	// setups, when set, records the access of every Exec (plugin setups run).
+	setups *[]core.SandboxAccess
+}
+
+func (s sandboxes) ExecWithoutPluginSetup(_ context.Context, _ string, access core.SandboxAccess) (core.Exec, func(), error) {
+	if s.accesses != nil {
+		*s.accesses = append(*s.accesses, access)
+	}
+	return s.exec, func() {}, nil
 }
 
 func (s sandboxes) Exec(_ context.Context, _ string, access core.SandboxAccess) (core.Exec, func(), error) {
-	if s.accesses != nil {
-		*s.accesses = append(*s.accesses, access)
+	if s.setups != nil {
+		*s.setups = append(*s.setups, access)
 	}
 	return s.exec, func() {}, nil
 }
@@ -102,7 +111,7 @@ func TestShippedManifest(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "base: develop\nsetup: touch ran"}}}
-	ws, release, err := g.Acquire(ctx, "i1", "i1", ref)
+	ws, release, err := g.Acquire(ctx, "i1", "i1", ref, nil)
 	require.NoError(t, err)
 	defer release()
 	m := ws.Repos[0].Manifest
@@ -112,7 +121,7 @@ func TestShippedManifest(t *testing.T) {
 	// A branch without a remote branch starts at the shipped base and
 	// runs the shipped setup.
 	ref = core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Manifest: "base: develop\nsetup: touch ran"}}}
-	ws, release2, err := g.Acquire(ctx, "i2", "i2", ref)
+	ws, release2, err := g.Acquire(ctx, "i2", "i2", ref, nil)
 	require.NoError(t, err)
 	defer release2()
 	require.Equal(t, []string{"touch ran"}, ws.Repos[0].Manifest.Setup)
@@ -123,7 +132,7 @@ func TestShippedManifest(t *testing.T) {
 func TestNoShippedManifest(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
-	ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}, nil)
 	require.NoError(t, err)
 	defer release()
 	require.Equal(t, "main", ws.Repos[0].Manifest.Base)
@@ -133,7 +142,7 @@ func TestShippedManifestInvalid(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Manifest: "bad: x"}}}
-	_, _, err := g.Acquire(ctx, "i1", "i1", ref)
+	_, _, err := g.Acquire(ctx, "i1", "i1", ref, nil)
 	require.ErrorContains(t, err, "manifest of org/repo")
 	_, err = g.ChatSnapshot(ctx, "i1", "i1", "c1", ref)
 	require.ErrorContains(t, err, "manifest of org/repo")
@@ -165,7 +174,7 @@ func TestRootSingleRepository(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGit(t)
-			ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{r}})
+			ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{r}}, nil)
 			require.NoError(t, err)
 			defer release()
 			require.NotEmpty(t, ws.Root)
@@ -184,7 +193,7 @@ func TestRootSeveralRepositories(t *testing.T) {
 	g := newGit2(t)
 	ws, release, err := g.Acquire(ctx, "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{
 		{Repo: "org/repo", Branch: "feat"}, {Repo: "org/other"},
-	}})
+	}}, nil)
 	require.NoError(t, err)
 	defer release()
 	require.NotEmpty(t, ws.Root)
@@ -221,7 +230,7 @@ func TestGitIdentity(t *testing.T) {
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat"}}}
 	for _, id := range []workspace.Identity{{Name: "a", Email: "a@x"}, {Name: "b", Email: "b@x"}} {
 		g := workspace.New(sandboxes{exec: hostExec{dir: root}}, "file://"+root+"/remotes/{repo}", "git", id, parse)
-		ws, release, err := g.Acquire(ctx, "i1", "i1", ref)
+		ws, release, err := g.Acquire(ctx, "i1", "i1", ref, nil)
 		require.NoError(t, err)
 		for k, want := range map[string]string{"user.name": id.Name, "user.email": id.Email} {
 			out, err := exec.Command("git", "-C", ws.Path, "config", k).Output()
@@ -236,10 +245,10 @@ func TestPerRunDirectory(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}
-	a, relA, err := g.Acquire(ctx, "org/repo#1@a", "org/repo#1@a", ref)
+	a, relA, err := g.Acquire(ctx, "org/repo#1@a", "org/repo#1@a", ref, nil)
 	require.NoError(t, err)
 	defer relA()
-	b, relB, err := g.Acquire(ctx, "org/repo#1@a", "org/repo#1@b", ref)
+	b, relB, err := g.Acquire(ctx, "org/repo#1@a", "org/repo#1@b", ref, nil)
 	require.NoError(t, err)
 	defer relB()
 	require.NotEqual(t, a.Path, b.Path)
@@ -261,7 +270,7 @@ func TestSharedOwnerConcurrent(t *testing.T) {
 	paths := make([]string, 6)
 	for i := range paths {
 		wg.Go(func() {
-			ws, release, err := g.Acquire(ctx, "owner", fmt.Sprintf("run-%d", i), ref)
+			ws, release, err := g.Acquire(ctx, "owner", fmt.Sprintf("run-%d", i), ref, nil)
 			if !assert.NoError(t, err) {
 				return
 			}
@@ -281,7 +290,7 @@ func TestSharedOwnerConcurrent(t *testing.T) {
 // goneSandboxes has no sandbox: Exec fails like WithoutCreate does.
 type goneSandboxes struct{ core.WorkflowRunSandboxes }
 
-func (goneSandboxes) Exec(ctx context.Context, _ string, _ core.SandboxAccess) (core.Exec, func(), error) {
+func (goneSandboxes) ExecWithoutPluginSetup(ctx context.Context, _ string, _ core.SandboxAccess) (core.Exec, func(), error) {
 	if !core.CreateForbidden(ctx) {
 		return nil, nil, errors.New("created a sandbox")
 	}
@@ -292,11 +301,11 @@ func TestReleaseNonOwner(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "a"}}}
-	a, relA, err := g.Acquire(ctx, "owner", "run-a", ref)
+	a, relA, err := g.Acquire(ctx, "owner", "run-a", ref, nil)
 	require.NoError(t, err)
 	relA()
 	ref.Repos[0].Branch = "b"
-	b, relB, err := g.Acquire(ctx, "owner", "run-b", ref)
+	b, relB, err := g.Acquire(ctx, "owner", "run-b", ref, nil)
 	require.NoError(t, err)
 	relB()
 
@@ -325,15 +334,15 @@ func TestReleaseSandboxGone(t *testing.T) {
 func TestCancelledAcquireKeepsSibling(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
-	b, relB, err := g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}})
+	b, relB, err := g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}}, nil)
 	require.NoError(t, err)
 	relB()
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	_, _, err = g.Acquire(cancelled, "owner", "run-a", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "a"}}})
+	_, _, err = g.Acquire(cancelled, "owner", "run-a", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "a"}}}, nil)
 	require.Error(t, err)
 	require.DirExists(t, b.Path)
-	_, relB, err = g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}})
+	_, relB, err = g.Acquire(ctx, "owner", "run-b", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "b"}}}, nil)
 	require.NoError(t, err)
 	relB()
 }
@@ -346,13 +355,34 @@ func TestAcquireGrantsTheGitProxyForItsRepositories(t *testing.T) {
 	remote(t, root)
 	var accesses []core.SandboxAccess
 	g := workspace.New(sandboxes{exec: hostExec{dir: root}, accesses: &accesses}, "file://"+root+"/remotes/{repo}", "mirror", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
-	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}, nil)
 	require.NoError(t, err)
 	defer release()
 	require.NotEmpty(t, accesses)
 	for _, a := range accesses {
 		require.Equal(t, core.SandboxAccess{Egress: map[string]map[string]any{"mirror": {}}, Repos: []string{"org/repo"}}, a)
 	}
+}
+
+// The manifest's setup of a new worktree runs once, with its own grant (git
+// proxy, the job's egress with nil settings as {}); preparation and an
+// existing worktree take no plugin setups.
+func TestManifestSetupTakesItsOwnGrantWithTheJobsEgress(t *testing.T) {
+	root := t.TempDir()
+	remote(t, root)
+	var accesses, setups []core.SandboxAccess
+	g := workspace.New(sandboxes{exec: hostExec{dir: root}, accesses: &accesses, setups: &setups}, "file://"+root+"/remotes/{repo}", "mirror", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
+	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Manifest: "setup: touch ran"}}}
+	egress := map[string]map[string]any{"anthropic": nil, "jira": {"x": 1}}
+	_, release, err := g.Acquire(context.Background(), "i1", "i1", ref, egress)
+	require.NoError(t, err)
+	release()
+	require.Equal(t, []core.SandboxAccess{{Egress: map[string]map[string]any{"anthropic": {}, "jira": {"x": 1}, "mirror": {}}, Repos: []string{"org/repo"}}}, setups)
+	_, release, err = g.Acquire(context.Background(), "i1", "i1", ref, egress)
+	require.NoError(t, err)
+	release()
+	require.Len(t, setups, 1)
+	require.NotEmpty(t, accesses)
 }
 
 // flakyExec fails the first network git call with stderr, then delegates.
@@ -384,7 +414,7 @@ func TestAcquireRepeatsTransientNetworkFailure(t *testing.T) {
 	remote(t, root)
 	fx := &flakyExec{Exec: hostExec{dir: root}, stderr: "fatal: unable to access 'x': The requested URL returned error: 503"}
 	g := workspace.New(sandboxes{exec: fx}, "file://"+root+"/remotes/{repo}", "git", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
-	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}, nil)
 	require.NoError(t, err)
 	defer release()
 	require.GreaterOrEqual(t, fx.network, 2)
@@ -395,7 +425,7 @@ func TestAcquireFailsAtOnceOnPermanentFailure(t *testing.T) {
 	remote(t, root)
 	fx := &flakyExec{Exec: hostExec{dir: root}, stderr: "fatal: Authentication failed for 'x'"}
 	g := workspace.New(sandboxes{exec: fx}, "file://"+root+"/remotes/{repo}", "git", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
-	_, _, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}})
+	_, _, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}, nil)
 	require.Error(t, err)
 	require.Equal(t, 1, fx.network)
 }
@@ -404,7 +434,7 @@ func TestSnapshotOfLocalBranch(t *testing.T) {
 	ctx := context.Background()
 	g := newGit(t)
 	// the owner's writable worktree creates the local branch
-	w, relW, err := g.Acquire(ctx, "owner", "owner", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat"}}})
+	w, relW, err := g.Acquire(ctx, "owner", "owner", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat"}}}, nil)
 	require.NoError(t, err)
 	relW()
 	cmds := [][]string{{"add", "-A"}, {"-c", "user.name=a", "-c", "user.email=a@b", "commit", "-m", "x", "--allow-empty"}}
@@ -415,7 +445,7 @@ func TestSnapshotOfLocalBranch(t *testing.T) {
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(w.Path, "dirty.txt"), []byte("d"), 0o644))
 
-	s, relS, err := g.Acquire(ctx, "owner", "run-s", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", ReadOnly: true, Snapshot: true}}})
+	s, relS, err := g.Acquire(ctx, "owner", "run-s", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", ReadOnly: true, Snapshot: true}}}, nil)
 	require.NoError(t, err)
 	defer relS()
 	require.True(t, s.Repos[0].ReadOnly)
@@ -426,7 +456,7 @@ func TestSnapshotOfLocalBranch(t *testing.T) {
 	require.Error(t, err, "detached: %s", head)
 
 	// a second workflow run has its own snapshot; release removes only its own
-	s2, relS2, err := g.Acquire(ctx, "owner", "run-t", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", ReadOnly: true, Snapshot: true}}})
+	s2, relS2, err := g.Acquire(ctx, "owner", "run-t", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", ReadOnly: true, Snapshot: true}}}, nil)
 	require.NoError(t, err)
 	defer relS2()
 	require.NotEqual(t, s.Path, s2.Path)
@@ -438,13 +468,13 @@ func TestSnapshotOfLocalBranch(t *testing.T) {
 
 func TestSnapshotMissingBranch(t *testing.T) {
 	g := newGit(t)
-	_, _, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "nope", ReadOnly: true, Snapshot: true}}})
+	_, _, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "nope", ReadOnly: true, Snapshot: true}}}, nil)
 	require.ErrorIs(t, err, core.ErrNotFound)
 }
 
 func TestSnapshotWithoutBranchIsNotBase(t *testing.T) {
 	g := newGit(t)
-	ws, rel, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", ReadOnly: true, Snapshot: true}}})
+	ws, rel, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", ReadOnly: true, Snapshot: true}}}, nil)
 	require.NoError(t, err)
 	defer rel()
 	require.Contains(t, ws.Path, filepath.Join("snapshot", "org__repo"))
@@ -453,6 +483,6 @@ func TestSnapshotWithoutBranchIsNotBase(t *testing.T) {
 
 func TestSnapshotNotReadOnlyRejected(t *testing.T) {
 	g := newGit(t)
-	_, _, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Snapshot: true}}})
+	_, _, err := g.Acquire(context.Background(), "o", "o", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Snapshot: true}}}, nil)
 	require.ErrorContains(t, err, "snapshot must be read-only")
 }

@@ -26,7 +26,7 @@ func cpExports() []string {
 }
 
 func workerExports() []string {
-	return []string{"configSchema", "capabilities", "sandboxProxies"}
+	return []string{"configSchema", "capabilities", "sandboxProxies", "pluginSetup"}
 }
 
 // Load reads the plugins in dir: <name>.js is the control plane file and
@@ -352,6 +352,12 @@ func (p *scriptPlugin) loadWorker(src string) error {
 		}
 		p.sandboxProxies = append(p.sandboxProxies, full)
 		p.sandboxKeys = append(p.sandboxKeys, sandboxKey{key: key, hasEnv: sp["env"] != nil})
+	}
+	if m.Has("pluginSetup") {
+		if !isFunc(m.Value("pluginSetup")) {
+			return fmt.Errorf("%s: pluginSetup must be a function", path)
+		}
+		p.hasPluginSetup = true
 	}
 	return nil
 }

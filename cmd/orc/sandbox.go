@@ -40,6 +40,9 @@ type sandboxConfig struct {
 	// SleepAfter is how long a sandbox stays awake after its last job
 	// (default 5m); then it sleeps.
 	SleepAfter time.Duration `yaml:"sleep_after" doc:"How long a sandbox stays awake after its last job, a Go duration; then it sleeps and keeps its workspace. A job of its workflow run wakes it. Default 5m."`
+	// PluginSetupTimeout bounds the commands of one plugin's plugin setup per
+	// grant (default 2m).
+	PluginSetupTimeout time.Duration `yaml:"plugin_setup_timeout" doc:"How long the commands of one plugin's plugin setup may run together at each grant, a Go duration; a longer one fails the job. Must not be negative. Default 2m."`
 	// SleepMode is stop (default; the VM stops, the disk stays) or hibernate
 	// (the memory and the processes stay too); firecracker driver only.
 	SleepMode string `yaml:"sleep_mode" doc:"stop or hibernate (firecracker driver; the host driver warns when it is set). stop stops the VM and keeps the disk, so processes are lost. hibernate also keeps a memory snapshot, so processes survive the sleep; the snapshot takes the memory of the VM in disk space and is deleted on wake. Default stop."`

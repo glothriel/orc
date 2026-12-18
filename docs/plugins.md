@@ -44,12 +44,43 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 | both | `configSchema` | JSON Schema of `plugins.<name>` (orc.yaml for the control plane file, worker.yaml for the worker file), decoded strictly with defaults applied. `format: "ref"` marks a secret ref; a ref in a worker file is a load error. |
 | control plane | `uses` | a list of `<plugin>.<function>` script functions of other plugins that the file calls (see [Script functions of other plugins](#script-functions-of-other-plugins)). |
 | control plane | `eventTypes` | event types by bare name, each with a `summary` and a `data` schema. |
-| control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse})`. |
+| control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse, settings})`; `settings` are the egress settings the job's grant holds for this proxy (`{}` for none), so a script can `refuse` by them. |
 | control plane | `hook` | `hook(cfg, {headers, body, secret, hmacSha256})`, served at `/hooks/<name>`: returns `{events}`, or with `poll` exported `{entities}`, or `{status: 401}`. |
 | control plane | `poll`, `diff`, `fetch` | polling: `poll.interval` (a duration of at least 10s, or a function of the config) and `poll.run(cfg, cursor, {fetch})` return entities; `diff(prev, cur)` returns the events (`prev` is null for a new entity); `fetch(cfg, ref, {fetch})` reads one entity for a ref of `hook`. |
 | control plane | `nodes` | node types by bare name: `params` (JSON Schema of the attributes), `ports` and `run(cfg, params, {fetch})`, which returns `{port, output}`. A node run is one durable step. |
 | worker | `capabilities` | capabilities by bare name: `params`, `proxies` and `tools(params, cfg)`, whose tools have `call(args, {tunnel})`. |
 | worker | `sandboxProxies` | `env(url, token)` of a proxy, for the processes in the sandbox. |
+| worker | `pluginSetup` | `pluginSetup(granted)`, the commands to run in the sandbox of a job at each grant (see [Plugin setup](#plugin-setup)). |
+
+### Plugin setup
+
+A worker file may export `pluginSetup(granted)`. The worker calls it at each grant that includes one of the plugin's proxies (a job's sandbox gets a grant when the job starts), right after the grant is issued, and runs the commands it returns in the job's sandbox through bash. `granted` is an object of the settings (the `sandbox.egress` settings of the job) of the plugin's own granted proxies, keyed by the bare key of `sandboxProxies` (`x`, not `loki-x`). It returns an array of strings, or `null` for none; anything else is an error naming the plugin and fails the job.
+
+- Plugin setups run in the order of the plugins' names; the commands of one plugin run one after the other, and the first failure stops it.
+- It runs at every grant, so commands must be idempotent and cheap.
+- The token is never an argument: a command reads it from the variables that `env` of the plugin's `sandboxProxies` sets.
+- The call of `pluginSetup` has the same 2 s limit as `env`; the commands are bounded by the worker's `sandbox.plugin_setup_timeout`.
+
+Example: a worker file `loki.worker.js` whose proxy `loki` gives the sandbox the variable `LOKI_URL` and the token in `LOKI_TOKEN`, and which sets up a `logcli` config at each grant. A job that grants the proxy `loki` with the egress settings `{use: true, org: "acme"}` calls `pluginSetup({loki: {use: true, org: "acme"}})`:
+
+```js
+export const sandboxProxies = {
+  loki: {
+    env: (url, token) => ({ LOKI_URL: url, LOKI_TOKEN: token }),
+  },
+};
+
+export function pluginSetup(granted) {
+  const org = (granted.loki && granted.loki.org) || "default";
+  return [
+    "mkdir -p ~/.config/logcli",
+    // The token is not in the command: the shell reads it from the variable.
+    `printf 'addr: %s\norg_id: %s\nbearer_token: %s\n' "$LOKI_URL" '${org}' "$LOKI_TOKEN" > ~/.config/logcli/config.yaml`,
+  ];
+}
+```
+
+The commands are idempotent: running them again at the next grant rewrites the same file.
 
 ### Host functions
 

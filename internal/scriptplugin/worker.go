@@ -298,6 +298,70 @@ func envFunc(p *scriptPlugin, key string) func(url, token string) (map[string]st
 	}
 }
 
+// PluginSetup is the plugin setup of a script plugin on a worker: the commands
+// to run for a grant of any of its proxies.
+type PluginSetup struct {
+	// Plugin is the plugin's name.
+	Plugin string
+	// Proxies are the full names of the plugin's proxies.
+	Proxies []string
+	// Run returns the commands for a grant; granted holds the settings of the
+	// plugin's own granted proxies by full proxy name.
+	Run func(granted map[string]map[string]any) ([]string, error)
+}
+
+// PluginSetups are the plugin setups of the loaded plugins that export
+// pluginSetup and have proxies, sorted by plugin.
+func (s *WorkerSet) PluginSetups() []PluginSetup {
+	var out []PluginSetup
+	for _, e := range s.liveEntries() {
+		if !e.p.hasPluginSetup || len(e.p.sandboxProxies) == 0 {
+			continue
+		}
+		out = append(out, PluginSetup{
+			Plugin:  e.p.name,
+			Proxies: slices.Clone(e.p.sandboxProxies),
+			Run:     pluginSetupFunc(e.p),
+		})
+	}
+	return out
+}
+
+func pluginSetupFunc(p *scriptPlugin) func(map[string]map[string]any) ([]string, error) {
+	return func(granted map[string]map[string]any) ([]string, error) {
+		byKey := map[string]any{}
+		for i, full := range p.sandboxProxies {
+			if g, ok := granted[full]; ok {
+				if g == nil {
+					g = map[string]any{}
+				}
+				byKey[p.sandboxKeys[i].key] = g
+			}
+		}
+		v, err := p.workerModule.CallExpr(context.Background(), envTimeout,
+			`(function(g) { return pluginSetup(g); })`, nil, byKey)
+		if err != nil {
+			return nil, fmt.Errorf("plugin %s: pluginSetup: %w", p.name, err)
+		}
+		if v == nil {
+			return nil, nil
+		}
+		list, ok := v.([]any)
+		if !ok {
+			return nil, fmt.Errorf("plugin %s: pluginSetup must return an array of strings or null", p.name)
+		}
+		out := make([]string, 0, len(list))
+		for _, x := range list {
+			c, ok := x.(string)
+			if !ok {
+				return nil, fmt.Errorf("plugin %s: pluginSetup must return an array of strings or null", p.name)
+			}
+			out = append(out, c)
+		}
+		return out, nil
+	}
+}
+
 // workerCapability is a capability of a script plugin on a worker.
 type workerCapability struct {
 	set  *WorkerSet
