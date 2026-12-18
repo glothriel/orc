@@ -41,9 +41,12 @@ type host struct {
 	conf    map[string]any
 	refs    map[string]bool
 	secrets *secret.Resolver
-	clock   core.Clock
-	logger  *slog.Logger
-	client  *http.Client
+	// functions is the pool of the functions other plugins offer; a declared
+	// function is looked up in it when called.
+	functions *plugin.FunctionPool
+	clock     core.Clock
+	logger    *slog.Logger
+	client    *http.Client
 	// clients are what fetch reaches, by name: the proxies of a script
 	// plugin, or the script clients of the plugin an extension extends.
 	// fetch reaches no other.
@@ -55,7 +58,7 @@ type host struct {
 
 func newHost(p *scriptPlugin, deps plugin.PluginDeps, conf map[string]any, refs []string) *host {
 	h := &host{
-		p: p, conf: conf, refs: map[string]bool{}, secrets: deps.Secrets, clock: deps.Clock, logger: deps.Logger,
+		p: p, conf: conf, refs: map[string]bool{}, secrets: deps.Secrets, functions: deps.Functions, clock: deps.Clock, logger: deps.Logger,
 		client: &http.Client{
 			Timeout:       fetchTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -89,7 +92,7 @@ func (h *host) invoke(ctx context.Context, export string, path []string, mk func
 	args := append([]any{h.confArg()}, mk(e)...)
 	v, err := h.p.module.CallPath(ctx, jsTimeout, export, path, func(rt *goja.Runtime) error {
 		e.rt = rt
-		return nil
+		return e.installFunctions()
 	}, args...)
 	return v, e, err
 }
@@ -101,9 +104,56 @@ func (h *host) invokeNested(ctx context.Context, rt *goja.Runtime, export string
 	args := append([]any{h.confArg()}, mk(e)...)
 	v, err := h.p.module.CallNested(rt, export, path, func(rt *goja.Runtime) error {
 		e.rt = rt
-		return nil
+		return e.installFunctions()
 	}, args...)
 	return v, e, err
+}
+
+// installFunctions defines the functions the file declares in uses as globals
+// (github.token()); nothing else of other plugins is defined. Each call
+// looks the function up in the pool, so a plugin built later is found.
+func (e *env) installFunctions() error {
+	objs := map[string]*goja.Object{}
+	for _, name := range e.h.p.uses {
+		plug, fn, _ := strings.Cut(name, ".")
+		o := objs[plug]
+		if o == nil {
+			o = e.rt.NewObject()
+			objs[plug] = o
+		}
+		if err := o.Set(fn, e.functionFn(name)); err != nil {
+			return fmt.Errorf("function %s: %w", name, err)
+		}
+	}
+	for plug, o := range objs {
+		if err := e.rt.Set(plug, o); err != nil {
+			return fmt.Errorf("function %s: %w", plug, err)
+		}
+	}
+	return nil
+}
+
+// functionFn is the script's view of the declared function name: it runs off
+// the JavaScript clock with the helper deadline, and its failure is thrown.
+func (e *env) functionFn(name string) func(goja.FunctionCall) goja.Value {
+	return e.helper(func(call goja.FunctionCall) goja.Value {
+		var fn cp.ScriptFunc
+		if e.h.functions != nil {
+			fn, _ = e.h.functions.Lookup(name)
+		}
+		if fn == nil {
+			e.throw(fmt.Errorf("%s: no plugin offers this function", name))
+		}
+		args := make([]any, len(call.Arguments))
+		for i, a := range call.Arguments {
+			args[i] = a.Export()
+		}
+		v, err := cp.RunScriptFunc(e.ctx, 0, name, fn, args)
+		if err != nil {
+			e.throw(err)
+		}
+		return e.rt.ToValue(v)
+	})
 }
 
 // confArg is the plugin's config as a read-only argument; an empty config is

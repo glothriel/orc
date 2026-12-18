@@ -253,41 +253,51 @@ func (c *call) native(rt *goja.Runtime, name string, helper bool, fn ScriptFunc)
 		for i, a := range call.Arguments {
 			args[i] = a.Export()
 		}
-		d := c.u.HelperTimeout
-		if d == 0 {
-			d = helperTimeout
-		}
-		ctx, cancel := context.WithTimeout(c.ctx, d)
-		defer cancel()
-		type result struct {
-			v   any
-			err error
-		}
-		done := make(chan result, 1)
-		go func() {
-			v, err := fn(ctx, args)
-			done <- result{v, err}
-		}()
-		var r result
-		select {
-		case r = <-done:
-		case <-ctx.Done():
-			r.err = ctx.Err()
-		}
-		if r.err != nil {
-			err := fmt.Errorf("%s: %w", name, r.err)
-			if errors.Is(r.err, context.DeadlineExceeded) && c.ctx.Err() == nil {
-				err = fmt.Errorf("%s: timed out after %s: %w", name, d, r.err)
-			}
+		v, err := RunScriptFunc(c.ctx, c.u.HelperTimeout, name, fn, args)
+		if err != nil {
 			c.fail(err)
 			panic(rt.NewGoError(err))
 		}
-		return rt.ToValue(r.v)
+		return rt.ToValue(v)
 	}
 	if !helper {
 		return body
 	}
 	return c.u.Script.Helper(body)
+}
+
+// RunScriptFunc runs fn the way a script function runs for every script: with
+// the helper deadline d (helperTimeout when 0) on parent, and a call that
+// outlasts it fails naming it, whether or not fn watches the ctx. The error
+// is prefixed with name; the caller throws it in the script.
+func RunScriptFunc(parent context.Context, d time.Duration, name string, fn ScriptFunc, args []any) (any, error) {
+	if d == 0 {
+		d = helperTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, d)
+	defer cancel()
+	type result struct {
+		v   any
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := fn(ctx, args)
+		done <- result{v, err}
+	}()
+	var r result
+	select {
+	case r = <-done:
+	case <-ctx.Done():
+		r.err = ctx.Err()
+	}
+	if r.err != nil {
+		if errors.Is(r.err, context.DeadlineExceeded) && parent.Err() == nil {
+			return nil, fmt.Errorf("%s: timed out after %s: %w", name, d, r.err)
+		}
+		return nil, fmt.Errorf("%s: %w", name, r.err)
+	}
+	return r.v, nil
 }
 
 // pushRefs is git.pushRefs(req): the refs the request updates. The body

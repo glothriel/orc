@@ -42,6 +42,7 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 | File | Export | Meaning |
 | --- | --- | --- |
 | both | `configSchema` | JSON Schema of `plugins.<name>` (orc.yaml for the control plane file, worker.yaml for the worker file), decoded strictly with defaults applied. `format: "ref"` marks a secret ref; a ref in a worker file is a load error. |
+| control plane | `uses` | a list of `<plugin>.<function>` script functions of other plugins that the file calls (see [Script functions of other plugins](#script-functions-of-other-plugins)). |
 | control plane | `eventTypes` | event types by bare name, each with a `summary` and a `data` schema. |
 | control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse})`. |
 | control plane | `hook` | `hook(cfg, {headers, body, secret, hmacSha256})`, served at `/hooks/<name>`: returns `{events}`, or with `poll` exported `{entities}`, or `{status: 401}`. |
@@ -56,6 +57,22 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 - `secret(ref)`: resolves a ref on the control plane. Workers have no secrets.
 - `hmacSha256(key, body)`: hex digest.
 - `tunnel.fetch(proxy, path, opts)`: in a tool of the worker file; reaches only the proxies the capability declares, through the egress tunnel.
+
+### Script functions of other plugins
+
+A plugin may offer some of its script functions to script plugins; the reference lists them ("script plugins that declare it"). A script plugin declares each one in `uses` and calls it as a global:
+
+```js
+export const uses = ["github.token"];
+export const proxies = {
+  mygit: {
+    url: (cfg) => cfg.url,
+    prepare(cfg, { req }) { req.headers["authorization"] = "Bearer " + github.token(); },
+  },
+};
+```
+
+The functions are defined in every export of the control plane file that runs (`proxies.*.url` and `prepare`, `nodes`, `poll`, `diff`, `hook` and `fetch`). A function that is not declared is not defined: calling it is a `ReferenceError`. A call runs off the JavaScript clock, with a 30 s deadline, and its error is thrown in the script. `uses` is not available in a worker file or in an extension: either fails to load. A function that no configured plugin offers fails the start and `orc validate --config`.
 
 ### Config
 

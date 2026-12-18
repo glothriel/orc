@@ -148,6 +148,35 @@ func checkPlugins(reg *plugin.Registry, cfg map[string]any) error {
 			}
 		}
 	}
+	return checkUses(reg, cfg)
+}
+
+// checkUses fails for a function a configured script plugin declares in uses
+// that no configured plugin offers to script plugins.
+func checkUses(reg *plugin.Registry, cfg map[string]any) error {
+	offered := map[string]bool{}
+	for _, name := range reg.Names() {
+		if _, ok := cfg[name]; !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		for _, f := range p.Offline(nil).Definitions.Functions {
+			if f.ForScriptPlugins {
+				offered[f.Name] = true
+			}
+		}
+	}
+	for _, name := range reg.Names() {
+		if _, ok := cfg[name]; !ok {
+			continue
+		}
+		p, _ := reg.Get(name)
+		for _, fn := range p.Offline(nil).UsedFunctions {
+			if !offered[fn] {
+				return fmt.Errorf("config: the script plugin %q uses %q, which no configured plugin offers to script plugins", name, fn)
+			}
+		}
+	}
 	return nil
 }
 
