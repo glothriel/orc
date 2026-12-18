@@ -44,7 +44,7 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 | both | `configSchema` | JSON Schema of `plugins.<name>` (orc.yaml for the control plane file, worker.yaml for the worker file), decoded strictly with defaults applied. `format: "ref"` marks a secret ref; a ref in a worker file is a load error. |
 | control plane | `uses` | a list of `<plugin>.<function>` script functions of other plugins that the file calls (see [Script functions of other plugins](#script-functions-of-other-plugins)). |
 | control plane | `eventTypes` | event types by bare name, each with a `summary` and a `data` schema. |
-| control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse})`. |
+| control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse, settings})`; `settings` are the egress settings the job's grant holds for this proxy (`{}` for none), so a script can `refuse` by them. |
 | control plane | `hook` | `hook(cfg, {headers, body, secret, hmacSha256})`, served at `/hooks/<name>`: returns `{events}`, or with `poll` exported `{entities}`, or `{status: 401}`. |
 | control plane | `poll`, `diff`, `fetch` | polling: `poll.interval` (a duration of at least 10s, or a function of the config) and `poll.run(cfg, cursor, {fetch})` return entities; `diff(prev, cur)` returns the events (`prev` is null for a new entity); `fetch(cfg, ref, {fetch})` reads one entity for a ref of `hook`. |
 | control plane | `nodes` | node types by bare name: `params` (JSON Schema of the attributes), `ports` and `run(cfg, params, {fetch})`, which returns `{port, output}`. A node run is one durable step. |
