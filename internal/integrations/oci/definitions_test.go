@@ -22,6 +22,7 @@ func TestDefinitionsNamePlugin(t *testing.T) {
 	defs := definitions()
 	require.NotNil(t, defs.Prose)
 	require.NotEmpty(t, defs.Prose())
+	require.Equal(t, "oci.token", defs.Functions[0].Name)
 }
 
 func TestEventDefMatchesDiffer(t *testing.T) {
