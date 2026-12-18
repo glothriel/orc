@@ -50,6 +50,16 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 | control plane | `nodes` | node types by bare name: `params` (JSON Schema of the attributes), `ports` and `run(cfg, params, {fetch})`, which returns `{port, output}`. A node run is one durable step. |
 | worker | `capabilities` | capabilities by bare name: `params`, `proxies` and `tools(params, cfg)`, whose tools have `call(args, {tunnel})`. |
 | worker | `sandboxProxies` | `env(url, token)` of a proxy, for the processes in the sandbox. |
+| worker | `pluginSetup` | `pluginSetup(granted)`, the commands to run in the sandbox of a job at each grant (see [Plugin setup](#plugin-setup)). |
+
+### Plugin setup
+
+A worker file may export `pluginSetup(granted)`. The worker calls it at each grant that includes one of the plugin's proxies (a job's sandbox gets a grant when the job starts), right after the grant is issued, and runs the commands it returns in the job's sandbox through bash. `granted` is an object of the settings (the `sandbox.egress` settings of the job) of the plugin's own granted proxies, keyed by the bare key of `sandboxProxies` (`x`, not `loki-x`). It returns an array of strings, or `null` for none; anything else is an error naming the plugin and fails the job.
+
+- Plugin setups run in the order of the plugins' names; the commands of one plugin run one after the other, and the first failure stops it.
+- It runs at every grant, so commands must be idempotent and cheap.
+- The token is never an argument: a command reads it from the variables that `env` of the plugin's `sandboxProxies` sets.
+- The call of `pluginSetup` has the same 2 s limit as `env`; the commands are bounded by the worker's `sandbox.plugin_setup_timeout`.
 
 ### Host functions
 
