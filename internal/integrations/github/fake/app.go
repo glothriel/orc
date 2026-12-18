@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,6 +26,12 @@ type App struct {
 	Public         *rsa.PublicKey
 	InstallationID int64
 	TokenTTL       time.Duration
+	// Repos, when set, are the repository names of the installation; a
+	// token request for another one is a 422.
+	Repos []string
+	// Permissions, when set, are the permissions of the app; a token
+	// request for another one is a 422.
+	Permissions []string
 }
 
 // SetApp turns the app endpoints on.
@@ -34,6 +42,13 @@ func (g *GitHub) SetApp(a App) {
 		a.TokenTTL = time.Hour
 	}
 	g.app = &a
+}
+
+// AccessTokenRequests returns the JSON bodies of the token requests.
+func (g *GitHub) AccessTokenRequests() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.tokenRequests...)
 }
 
 // AccessTokens returns how many installation tokens the fake handed out.
@@ -113,6 +128,25 @@ func (g *GitHub) createAccessToken(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("id") != fmt.Sprint(g.app.InstallationID) {
 		writeErr(w, http.StatusNotFound, "Not Found")
 		return
+	}
+	raw, _ := io.ReadAll(r.Body)
+	g.tokenRequests = append(g.tokenRequests, string(raw))
+	var req struct {
+		Repositories []string          `json:"repositories"`
+		Permissions  map[string]string `json:"permissions"`
+	}
+	_ = json.Unmarshal(raw, &req)
+	for _, repo := range req.Repositories {
+		if g.app.Repos != nil && !slices.Contains(g.app.Repos, repo) {
+			writeErr(w, http.StatusUnprocessableEntity, "The repository "+repo+" is not accessible to the installation")
+			return
+		}
+	}
+	for perm := range req.Permissions {
+		if g.app.Permissions != nil && !slices.Contains(g.app.Permissions, perm) {
+			writeErr(w, http.StatusUnprocessableEntity, "The permission "+perm+" is not granted to the installation")
+			return
+		}
 	}
 	g.tokensIssued++
 	writeJSON(w, http.StatusCreated, map[string]any{"token": g.token, "expires_at": g.clock.Now().Add(g.app.TokenTTL).UTC().Format(time.RFC3339)})

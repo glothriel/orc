@@ -280,8 +280,13 @@ func definitions() core.Definitions {
 		},
 		Functions: []core.FunctionDef{{
 			Name:    "github.token",
-			Summary: "The token the plugin uses: the App installation token or the personal access token, refreshed on each call. For the `prepare` script of a proxy.",
-			Returns: "string",
+			Summary: "The token the plugin uses: the App installation token or the personal access token, refreshed on each call. With `repositories` or `permissions` it is an App installation token narrowed to them; a personal access token cannot be narrowed, so the call fails.",
+			Args: []core.Field{
+				{Name: "repositories", Type: "list of string, optional", Meaning: "bare names of repositories of the installation the token may reach (`api`, not `org/api`); an unknown one fails the call"},
+				{Name: "permissions", Type: "object, optional", Meaning: "GitHub's permission map, such as `{contents: \"read\"}`; a permission the App does not have fails the call"},
+			},
+			Returns:          "string",
+			ForScriptPlugins: true,
 		}},
 		Prose: prose("github"),
 	}
