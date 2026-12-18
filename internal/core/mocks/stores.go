@@ -274,6 +274,59 @@ func (mr *MockWorkflowRunReaderMockRecorder) State(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "State", reflect.TypeOf((*MockWorkflowRunReader)(nil).State), ctx, id)
 }
 
+// MockWorkflowRunLocker is a mock of WorkflowRunLocker interface.
+type MockWorkflowRunLocker struct {
+	ctrl     *gomock.Controller
+	recorder *MockWorkflowRunLockerMockRecorder
+	isgomock struct{}
+}
+
+// MockWorkflowRunLockerMockRecorder is the mock recorder for MockWorkflowRunLocker.
+type MockWorkflowRunLockerMockRecorder struct {
+	mock *MockWorkflowRunLocker
+}
+
+// NewMockWorkflowRunLocker creates a new mock instance.
+func NewMockWorkflowRunLocker(ctrl *gomock.Controller) *MockWorkflowRunLocker {
+	mock := &MockWorkflowRunLocker{ctrl: ctrl}
+	mock.recorder = &MockWorkflowRunLockerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockWorkflowRunLocker) EXPECT() *MockWorkflowRunLockerMockRecorder {
+	return m.recorder
+}
+
+// ClaimLock mocks base method.
+func (m *MockWorkflowRunLocker) ClaimLock(ctx context.Context, workflow, key, workflowRunID string, now time.Time) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimLock", ctx, workflow, key, workflowRunID, now)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimLock indicates an expected call of ClaimLock.
+func (mr *MockWorkflowRunLockerMockRecorder) ClaimLock(ctx, workflow, key, workflowRunID, now any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimLock", reflect.TypeOf((*MockWorkflowRunLocker)(nil).ClaimLock), ctx, workflow, key, workflowRunID, now)
+}
+
+// ReleaseLock mocks base method.
+func (m *MockWorkflowRunLocker) ReleaseLock(ctx context.Context, workflow, key, workflowRunID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseLock", ctx, workflow, key, workflowRunID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseLock indicates an expected call of ReleaseLock.
+func (mr *MockWorkflowRunLockerMockRecorder) ReleaseLock(ctx, workflow, key, workflowRunID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseLock", reflect.TypeOf((*MockWorkflowRunLocker)(nil).ReleaseLock), ctx, workflow, key, workflowRunID)
+}
+
 // MockNodeRunStore is a mock of NodeRunStore interface.
 type MockNodeRunStore struct {
 	ctrl     *gomock.Controller

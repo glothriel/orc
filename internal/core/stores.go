@@ -38,6 +38,22 @@ type WorkflowRunReader interface {
 	Active(ctx context.Context, workflow, subject string) ([]WorkflowRun, error)
 }
 
+// LockStaleAfter is how long a claim of a lock key whose holder has no workflow
+// run row is held: the start is in flight until then.
+const LockStaleAfter = 5 * time.Minute
+
+// WorkflowRunLocker claims the lock keys of triggers atomically.
+type WorkflowRunLocker interface {
+	// ClaimLock gives the key of a workflow to a workflow run and reports
+	// whether it got it. It does when the key is free, when the holder is the
+	// same workflow run (a redelivered event), when the holder ended (any status
+	// other than running), or when the holder has no workflow run row and the
+	// claim is older than LockStaleAfter.
+	ClaimLock(ctx context.Context, workflow, key, workflowRunID string, now time.Time) (bool, error)
+	// ReleaseLock frees the key when the workflow run holds it; otherwise it does nothing.
+	ReleaseLock(ctx context.Context, workflow, key, workflowRunID string) error
+}
+
 // NodeRunStore keeps node run projections (upsert by workflow run+node+node run).
 type NodeRunStore interface {
 	Upsert(ctx context.Context, run NodeRun) error

@@ -183,6 +183,34 @@ func (s *WorkflowRuns) Active(ctx context.Context, workflow, subject string) ([]
 	return many[core.WorkflowRun](rows, err)
 }
 
+// ClaimLock is the SQLite core.WorkflowRunLocker: one upsert, so concurrent
+// claims of a key give one winner.
+func (s *WorkflowRuns) ClaimLock(ctx context.Context, workflow, key, workflowRunID string, now time.Time) (bool, error) {
+	res, err := s.d.db.ExecContext(ctx,
+		`INSERT INTO workflow_run_locks (workflow, lock_key, workflow_run_id, claimed_at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT (workflow, lock_key) DO UPDATE SET workflow_run_id = excluded.workflow_run_id, claimed_at = excluded.claimed_at
+		 WHERE workflow_run_locks.workflow_run_id = excluded.workflow_run_id
+		    OR EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id = workflow_run_locks.workflow_run_id AND r.status <> ?)
+		    OR (NOT EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id = workflow_run_locks.workflow_run_id)
+		        AND workflow_run_locks.claimed_at <= excluded.claimed_at - ?)`,
+		workflow, key, workflowRunID, now.UnixNano(), string(core.WorkflowRunRunning), int64(core.LockStaleAfter))
+	if err != nil {
+		return false, fmt.Errorf("claim lock: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("claim lock: %w", err)
+	}
+	return n > 0, nil
+}
+
+// ReleaseLock deletes the key when the workflow run holds it.
+func (s *WorkflowRuns) ReleaseLock(ctx context.Context, workflow, key, workflowRunID string) error {
+	return s.d.exec(ctx, "release lock",
+		`DELETE FROM workflow_run_locks WHERE workflow = ? AND lock_key = ? AND workflow_run_id = ?`,
+		workflow, key, workflowRunID)
+}
+
 // NodeRuns is the SQLite core.NodeRunStore.
 type NodeRuns struct{ d *DB }
 

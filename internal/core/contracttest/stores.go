@@ -2,9 +2,13 @@ package contracttest
 
 import (
 	"context"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
@@ -15,6 +19,7 @@ type WorkflowRunStore interface {
 	core.WorkflowRunReader
 	core.WorkflowRunWriter
 	core.WorkflowRunArchiveWriter
+	core.WorkflowRunLocker
 }
 
 // RunWorkflowStore runs the WorkflowStore battery.
@@ -49,6 +54,70 @@ func RunWorkflowRunStore(t *testing.T, newStore func(t *testing.T) WorkflowRunSt
 	t.Helper()
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	t.Run("lock claim", func(t *testing.T) {
+		s := newStore(t)
+		now := time.Now()
+		claim := func(wf, key, id string, at time.Time) bool {
+			ok, err := s.ClaimLock(ctx, wf, key, id, at)
+			require.NoError(t, err)
+			return ok
+		}
+		require.True(t, claim("w", "k", "a", now))
+		require.False(t, claim("w", "k", "b", now.Add(time.Second)), "held while the start is in flight")
+		require.True(t, claim("w", "k", "a", now.Add(time.Second)), "same id on redelivery")
+		require.True(t, claim("w", "k2", "b", now), "other key")
+		require.True(t, claim("w2", "k", "c", now), "other workflow")
+		require.False(t, claim("w", "k", "b", now.Add(core.LockStaleAfter-time.Second)))
+		require.True(t, claim("w", "k", "b", now.Add(core.LockStaleAfter+2*time.Second)), "stale without a row")
+	})
+	t.Run("lock holder status", func(t *testing.T) {
+		now := time.Now()
+		for _, st := range []core.WorkflowRunStatus{core.WorkflowRunSuccess, core.WorkflowRunFailed, core.WorkflowRunTerminated, core.WorkflowRunInterrupted} {
+			s := newStore(t)
+			require.NoError(t, s.Create(ctx, core.WorkflowRun{ID: "h", WorkflowName: "w", Status: core.WorkflowRunRunning, CreatedAt: at}))
+			ok, err := s.ClaimLock(ctx, "w", "k", "h", now)
+			require.NoError(t, err)
+			require.True(t, ok)
+			ok, err = s.ClaimLock(ctx, "w", "k", "o", now)
+			require.NoError(t, err)
+			require.False(t, ok, "holder running")
+			require.NoError(t, s.Finish(ctx, "h", core.WorkflowRunEnd{Status: st, At: at}))
+			ok, err = s.ClaimLock(ctx, "w", "k", "o", now)
+			require.NoError(t, err)
+			require.True(t, ok, string(st))
+		}
+	})
+	t.Run("lock release", func(t *testing.T) {
+		s := newStore(t)
+		now := time.Now()
+		ok, _ := s.ClaimLock(ctx, "w", "k", "a", now)
+		require.True(t, ok)
+		require.NoError(t, s.ReleaseLock(ctx, "w", "k", "b"))
+		ok, _ = s.ClaimLock(ctx, "w", "k", "b", now)
+		require.False(t, ok, "release by another id does nothing")
+		require.NoError(t, s.ReleaseLock(ctx, "w", "k", "a"))
+		ok, _ = s.ClaimLock(ctx, "w", "k", "b", now)
+		require.True(t, ok)
+	})
+	t.Run("lock concurrent claims", func(t *testing.T) {
+		s := newStore(t)
+		now := time.Now()
+		var wins atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 16 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ok, err := s.ClaimLock(ctx, "w", "k", fmt.Sprintf("id-%d", i), now)
+				if err == nil && ok {
+					wins.Add(1)
+				}
+				assert.NoError(t, err)
+			}()
+		}
+		wg.Wait()
+		require.Equal(t, int32(1), wins.Load())
+	})
 	t.Run("set archived", func(t *testing.T) {
 		s := newStore(t)
 		require.NoError(t, s.Create(ctx, core.WorkflowRun{ID: "a", Status: core.WorkflowRunSuccess, CreatedAt: at}))
