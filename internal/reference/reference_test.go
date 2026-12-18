@@ -32,7 +32,7 @@ func fixtureDump(t *testing.T) Dump {
 		Capabilities: []core.CapabilityDef{{Name: "acme.read", Summary: "Reads.", Params: []core.Key{{Name: "repo", Kind: core.KindString}}}},
 		Configs:      []core.ConfigDef{{File: "orc.yaml", Path: "plugins.acme", Summary: "Config.", Struct: cfgFixture{}}},
 		Proxies:      []core.ProxyDef{{Name: "acme", Summary: "Proxy."}},
-		Functions:    []core.FunctionDef{{Name: "acme.token", Summary: "Token.", Args: []core.Field{{Name: "repo", Type: "string"}}, Returns: "string", ForScriptPlugins: true}, {Name: "acme.local", Summary: "Local."}},
+		Functions:    []core.FunctionDef{{Name: "acme.token", Summary: "Token.", Args: []core.Field{{Name: "repo", Type: "string"}}, Returns: "string"}},
 		Stores:       []core.StoreDef{{Name: "acme", Summary: "Store."}},
 	})
 	require.NoError(t, err)
@@ -74,7 +74,6 @@ func TestRender(t *testing.T) {
 	require.Contains(t, acme, "| `repo` | string |  |")
 	require.Contains(t, acme, "Returns: string.")
 	require.Contains(t, acme, "script plugins that declare it in `uses`")
-	require.Contains(t, acme, "### `acme.local`\n\nLocal.\n\nArguments: none.\n\nAvailable in: `proxies:` scripts in orc.yaml only.\n")
 	require.Contains(t, m["reference/nodes/README.md"], "Nodes intro.")
 	require.Contains(t, m["reference/events/README.md"], "Events intro.")
 	require.NotContains(t, m, "reference/plugins/core.md")

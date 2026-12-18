@@ -94,7 +94,8 @@ func args(realmURL, path string) map[string]any {
 
 func call(t *testing.T, tk *tokens, a map[string]any) (any, error) {
 	t.Helper()
-	return tk.Func()(context.Background(), []any{a})
+	s := func(k string) string { v, _ := a[k].(string); return v }
+	return tk.token(context.Background(), s("realm"), s("service"), scopeFor(s("path")), s("username"), s("password"))
 }
 
 func TestTokenRequestAndCache(t *testing.T) {
@@ -207,16 +208,6 @@ func TestErrors(t *testing.T) {
 	}
 	if err != nil && strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("error leaks credentials: %v", err)
-	}
-	for _, k := range []string{"realm", "service", "path", "username", "password"} {
-		a := args(r.URL, "/v2/")
-		delete(a, k)
-		if _, err := call(t, tk, a); err == nil || !strings.Contains(err.Error(), k) {
-			t.Errorf("missing %s: %v", k, err)
-		}
-	}
-	if _, err := tk.Func()(context.Background(), nil); err == nil {
-		t.Error("no argument: want error")
 	}
 	r.code, r.body = 200, `{}`
 	if _, err := call(t, tk, args(r.URL, "/v2/")); err == nil {

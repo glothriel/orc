@@ -186,8 +186,8 @@ func pushImage(t *testing.T, port int) {
 }
 
 // TestFirecrackerPrivateRegistry: a sandbox pulls an image from, and builds
-// FROM, a token-auth registry through a proxy whose prepare script gets the
-// bearer token with oci.token; the sandbox holds no registry credential.
+// FROM, a token-auth registry through the proxy of the oci plugin, which
+// gets the bearer token; the sandbox holds no registry credential.
 // Needs /dev/kvm, docker and the artifacts of a dev build, signalled by
 // ORC_FC_ROOTFS and ORC_FC_BOOT.
 func TestFirecrackerPrivateRegistry(t *testing.T) {
@@ -214,24 +214,21 @@ func TestFirecrackerPrivateRegistry(t *testing.T) {
 	require.NoError(t, err)
 
 	resolver := secret.NewResolver(sys.NewClock())
-	contrib, err := oci.Plugin().Build(plugin.PluginDeps{Clock: sys.NewClock(), Secrets: resolver}, emptyDecoder{})
+	contrib, err := oci.Plugin().Build(plugin.PluginDeps{Clock: sys.NewClock(), Secrets: resolver}, nodeDecoder("oci", map[string]any{
+		"registries": map[string]any{"registry": map[string]any{
+			"url": base.String(), "username": "env:ORC_TEST_REG_USER", "password": "env:ORC_TEST_REG_PASS",
+		}},
+	}))
 	require.NoError(t, err)
-	prepare := func(body string) *script.Script {
-		sc, err := script.Compile("registry", cp.ScriptParams, body)
-		require.NoError(t, err)
-		return sc
-	}
-	authed := prepare(fmt.Sprintf(`const token = oci.token({realm: %q, service: %q, path: req.path,
-  username: secret("env:ORC_TEST_REG_USER"), password: secret("env:ORC_TEST_REG_PASS")});
-req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
-	plain := prepare(`const p = req.path;`)
+	plain, err := script.Compile("registry", cp.ScriptParams, `const p = req.path;`)
+	require.NoError(t, err)
 
 	// the same fixed port, the same registry; two CPs, with and without the
 	// credential
-	startCP := func(sc *script.Script) *grpctransport.EgressClient {
+	startCP := func(px cp.Proxy) *grpctransport.EgressClient {
 		srv := grpctransport.NewServer("127.0.0.1:0", []string{"e1"}, func(context.Context, string) (string, error) { return "worker-token", nil }, sys.NewClock(), nil)
 		srv.HandleEgress(cp.NewEgress(map[string]cp.Proxy{
-			"registry": &cp.ScriptProxy{Name: "registry", Base: base, Script: sc, Funcs: contrib.ScriptFunctions, Secrets: resolver},
+			"registry": px,
 		}, nil, nil))
 		addr, err := srv.Listen(ctx)
 		require.NoError(t, err)
@@ -240,7 +237,7 @@ req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
 		t.Cleanup(func() { _ = c.Close() })
 		return c
 	}
-	withCred, withoutCred := startCP(authed), startCP(plain)
+	withCred, withoutCred := startCP(contrib.Proxies["oci-registry"]), startCP(&cp.ScriptProxy{Name: "registry", Base: base, Script: plain, Secrets: resolver})
 
 	port := freePort(t)
 	envSc, err := script.Compile("registry", worker.EnvParams, "return { REG_URL: url }")
@@ -289,7 +286,3 @@ if sudo grep -rF -e %[3]q /etc/docker 2>/dev/null; then echo credential-in-etc; 
 	require.NotEqual(t, 0, code, out)
 	require.Regexp(t, `(?i)unauthorized|401|authentication|token`, out)
 }
-
-type emptyDecoder struct{}
-
-func (emptyDecoder) Decode(any) error { return nil }

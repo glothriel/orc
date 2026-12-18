@@ -325,7 +325,7 @@ func pluginPage(e Entry) *page {
 			if f.Returns != "" {
 				p.para("Returns: " + f.Returns + ".")
 			}
-			p.para("Available in: " + functionAvailability(f))
+			p.para("Available in: `proxies:` scripts in orc.yaml, and script plugins that declare it in `uses` of their control-plane file.")
 		}
 	}
 	if len(e.Stores) > 0 {
@@ -433,12 +433,4 @@ func pluginsIndex(d Dump) *page {
 func sortRows(rows [][]string) [][]string {
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i][0] < rows[j][0] })
 	return rows
-}
-
-// functionAvailability says where a script function can be called.
-func functionAvailability(f Function) string {
-	if f.ForScriptPlugins {
-		return "`proxies:` scripts in orc.yaml, and script plugins that declare it in `uses` of their control-plane file."
-	}
-	return "`proxies:` scripts in orc.yaml only."
 }
