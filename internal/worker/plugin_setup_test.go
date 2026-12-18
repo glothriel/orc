@@ -106,3 +106,50 @@ func TestGrantRevokesOnPluginSetupFailure(t *testing.T) {
 	done()
 	require.Len(t, sb.revoked, 3)
 }
+
+// okSandbox runs every command successfully and records it.
+type okSandbox struct {
+	grantSandbox
+	ran []string
+}
+
+func (o *okSandbox) Exec(_ context.Context, spec core.SandboxExec) (int, error) {
+	o.ran = append(o.ran, spec.Args[len(spec.Args)-1])
+	return 0, nil
+}
+
+type okDriver struct{ sb core.GatewaySandbox }
+
+func (d okDriver) Create(context.Context, core.SandboxSpec) (core.GatewaySandbox, error) {
+	return d.sb, nil
+}
+func (d okDriver) Attach(context.Context, core.SandboxSpec) (core.GatewaySandbox, error) {
+	return nil, core.ErrSandboxGone
+}
+
+func TestGrantRunsStaticAndDynamicPluginSetups(t *testing.T) {
+	sb := &okSandbox{grantSandbox: grantSandbox{env: map[string]string{"T": "tok"}}}
+	dynamic := []PluginSetup{setupOf("script", "s", "dyn1")}
+	pool := NewWorkflowRunSandboxes(okDriver{sb}, PoolConfig{
+		PluginSetups:        []PluginSetup{setupOf("bundled", "b", "static1")},
+		DynamicPluginSetups: func() []PluginSetup { return dynamic },
+	})
+	access := core.SandboxAccess{Egress: map[string]map[string]any{"b": {}, "s": {}}}
+	_, _, err := pool.Grant(context.Background(), "run", access)
+	require.NoError(t, err)
+	require.Equal(t, []string{"static1", "dyn1"}, sb.ran, "plugins run in alphabetical order: bundled, script")
+
+	// the list is read again at each grant
+	dynamic = []PluginSetup{setupOf("script", "s", "dyn2")}
+	sb.ran = nil
+	_, _, err = pool.Grant(context.Background(), "run", access)
+	require.NoError(t, err)
+	require.Equal(t, []string{"static1", "dyn2"}, sb.ran)
+
+	// the static list is not changed by the dynamic one
+	dynamic = nil
+	sb.ran = nil
+	_, _, err = pool.Grant(context.Background(), "run", access)
+	require.NoError(t, err)
+	require.Equal(t, []string{"static1"}, sb.ran)
+}

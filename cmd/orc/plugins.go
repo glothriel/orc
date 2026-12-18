@@ -336,6 +336,25 @@ func scriptProxies(scripts *scriptplugin.WorkerSet) []worker.Proxy {
 	return out
 }
 
+// workerPluginSetup is the worker's form of a plugin's plugin setup: dec is
+// the plugin's worker.yaml node (nil if none), proxies its full proxy names.
+func workerPluginSetup(name string, pp plugin.PluginSetupPlugin, dec plugin.Decoder, proxies []string) worker.PluginSetup {
+	return worker.PluginSetup{Plugin: name, Proxies: slices.Clone(proxies),
+		Run: func(granted map[string]map[string]any) ([]string, error) {
+			ps, err := pp.PluginSetup(dec, granted)
+			return ps.Commands, err
+		}}
+}
+
+// scriptPluginSetups are the plugin setups of the script plugins.
+func scriptPluginSetups(scripts *scriptplugin.WorkerSet) []worker.PluginSetup {
+	var out []worker.PluginSetup
+	for _, ps := range scripts.PluginSetups() {
+		out = append(out, worker.PluginSetup{Plugin: ps.Plugin, Proxies: ps.Proxies, Run: ps.Run})
+	}
+	return out
+}
+
 // workerPlugins checks the plugins: of worker.yaml and returns the capabilities
 // an agent node can grant, by name, and the proxy names they read. Only
 // configured plugins contribute. tunnel is nil when only checking.
@@ -508,6 +527,8 @@ type sandboxPlugins struct {
 	configured []string
 	// gitProxy is the proxy name of the one bundled git host plugin.
 	gitProxy string
+	// setups are the plugin setups of the plugins that have the hook.
+	setups []worker.PluginSetup
 }
 
 // workerSandboxPlugins collects the sandbox proxies of every bundled plugin
@@ -548,6 +569,13 @@ func workerSandboxPlugins(cfg map[string]any) (sandboxPlugins, error) {
 					out.configured = append(out.configured, px.Name)
 				}
 			}
+		}
+		if pp, ok := p.(plugin.PluginSetupPlugin); ok && len(proxies) > 0 {
+			var dec plugin.Decoder
+			if configured {
+				dec = nodeDecoder(name, node)
+			}
+			out.setups = append(out.setups, workerPluginSetup(name, pp, dec, out.byPlugin[name]))
 		}
 		if gh, ok := p.(plugin.GitHostPlugin); ok {
 			gitHosts = append(gitHosts, name)

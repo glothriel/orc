@@ -226,6 +226,11 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 	if err != nil {
 		return err
 	}
+	sandboxPl, err := workerSandboxPlugins(workerCfg.Plugins)
+	if err != nil {
+		return err
+	}
+	pluginSetups := sandboxPl.setups
 	scripts := scriptplugin.NewWorkerSet(egress, workerCfg.Plugins, isBundled, logger)
 	gateways := worker.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
 		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger}
@@ -233,7 +238,9 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 		gateways.Dynamic = func() []worker.Proxy { return scriptProxies(scripts) }
 	}
 	sandboxes := worker.NewWorkflowRunSandboxes(gateways,
-		worker.PoolConfig{Images: workerCfg.Sandbox.imageNames(), WorkerID: workerCfg.ID, MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger})
+		worker.PoolConfig{Images: workerCfg.Sandbox.imageNames(), WorkerID: workerCfg.ID, MaxRunning: maxRunning, SleepAfter: sleepAfter, Clock: clock, Logger: logger,
+			PluginSetups: pluginSetups, PluginSetupTimeout: workerCfg.Sandbox.PluginSetupTimeout,
+			DynamicPluginSetups: func() []worker.PluginSetup { return scriptPluginSetups(scripts) }})
 	ws := workspace.New(sandboxes, workerCfg.GitURL, gitProxy, workspace.Identity{Name: workerCfg.GitIdentity.Name, Email: workerCfg.GitIdentity.Email}, dsl.ParseManifest)
 	cpProxies, err := workerCPProxies(workerCfg)
 	if err != nil {
