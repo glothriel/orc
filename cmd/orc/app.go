@@ -101,16 +101,10 @@ func validateAction(c *cli.Context) error {
 		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel
 		}
-		names := make([]string, 0, len(cfg.Plugins))
-		for n := range cfg.Plugins {
-			names = append(names, n)
-		}
-		off.d.plugins = offlineNodeTypes(newPluginRegistry(cfg.script), cfg.Plugins, names)
+		names := off.applyConfig(cfg)
 		if hasGitHost(newPluginRegistry(cfg.script), names) {
 			files = func() (nodes.RepoFiles, error) { return gitHostFiles(cfg) }
 		}
-		off.hint = unknownTypeHint(newPluginRegistry(cfg.script), cfg.Plugins)
-		off.eventTypes = offlineEventTypes(newPluginRegistry(cfg.script), cfg.Plugins, names)
 	}
 	types, err := newNodeTypes(off.d)
 	if err != nil {

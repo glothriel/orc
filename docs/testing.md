@@ -11,6 +11,13 @@ orc test path/to/workflows            # every *.test.js under the directory, rec
 orc test workflows/pr.test.js tests/  # files and directories
 ```
 
+`orc test --config orc.yaml <path>...` registers the node and event types of the
+plugins, extensions and script plugins that `orc.yaml` configures, as
+`orc validate --config` does, so a test can run a workflow that uses an
+extension or script plugin node. Without `--config` every bundled plugin is
+registered and configured extensions and script plugins are unknown. A missing
+or invalid config fails with `test: <cause>` before any test runs.
+
 `orc test` needs at least one file or directory. It prints one line per test
 and a summary (`N passed, M failed`), and exits 1 when a test fails, a test file
 does not load or no `*.test.js` file is found.
