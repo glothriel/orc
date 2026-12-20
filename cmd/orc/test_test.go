@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -38,4 +40,47 @@ func TestOrcTest(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOrcTestConfig(t *testing.T) {
+	plugin := "export const nodes = {ping: {params: {type: \"object\", additionalProperties: false, properties: {}}, ports: [\"pong\"], async run() { return {port: \"pong\"}; }}};"
+	cfg := writeScriptConfig(t, map[string]string{"demo.js": plugin}, extConfig(t, map[string]string{"one": nodeExt})+"  demo: {}\n")
+	dir := filepath.Join(filepath.Dir(cfg), "tests")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "w.yaml"), []byte(`version: 1
+name: w
+nodes:
+  look: { type: github.issue, on: { found: ping } }
+  ping: { type: demo.ping, on: { pong: done } }
+  done: { type: end }
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "w.test.js"), []byte(`describe("w", () => {
+  test("runs", () => {
+    const r = runWorkflow("w", { fakes: [fake.node("look", { port: "found" }), fake.node("ping", { port: "pong" })] });
+    expect(r.status).toBe("success");
+  });
+});
+`), 0o600))
+	exec := func(args ...string) (int, string, string) {
+		var out, errOut bytes.Buffer
+		code := run(append([]string{"orc", "test"}, args...), &out, &errOut)
+		return code, out.String(), errOut.String()
+	}
+	code, out, errOut := exec("--config", cfg, dir)
+	require.Equal(t, 0, code, out+errOut)
+	require.Contains(t, out, "1 passed, 0 failed")
+
+	code, out, _ = exec(dir)
+	require.NotEqual(t, 0, code, out)
+
+	code, out, errOut = exec("--config", filepath.Join(dir, "nope.yaml"), dir)
+	require.Equal(t, 1, code)
+	require.Contains(t, errOut, "test: ")
+	require.NotContains(t, out, "passed")
+
+	bad := writeScriptConfig(t, nil, extConfig(t, map[string]string{"one": "export const nodes = 1;"}))
+	code, out, errOut = exec("--config", bad, dir)
+	require.Equal(t, 1, code)
+	require.Contains(t, errOut, "plugins.github.scripts.one")
+	require.NotContains(t, out, "passed")
 }
