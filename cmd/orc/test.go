@@ -18,7 +18,11 @@ func testCommand() *cli.Command {
 		Name:      "test",
 		Usage:     "run the workflow tests (*.test.js) of files and directories, offline",
 		ArgsUsage: "<file|dir>...",
-		Action:    testAction,
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "config",
+				Usage: "orc.yaml: register the node types of the plugins, extensions and script plugins it configures (default: every bundled plugin)"},
+		},
+		Action: testAction,
 	}
 }
 
@@ -27,6 +31,14 @@ func testAction(c *cli.Context) error {
 		return errors.New("test: expected at least one <file|dir> argument")
 	}
 	paths := c.Args().Slice()
+	off := newOffline()
+	if path := c.String("config"); path != "" {
+		cfg, err := loadCPConfig(path)
+		if err != nil {
+			return fmt.Errorf("test: %w", err)
+		}
+		off.applyConfig(cfg)
+	}
 	files, err := js.Discover(paths)
 	if err != nil {
 		return fmt.Errorf("test: %w", err)
@@ -38,7 +50,6 @@ func testAction(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("test: %w", err)
 	}
-	off := newOffline()
 	loader, err := off.testLoader()
 	if err != nil {
 		return fmt.Errorf("test: %w", err)

@@ -172,7 +172,7 @@ The cursor, the second argument of `poll.run`, is kept in memory by the control 
 
 ### Load errors and validation
 
-A load error (syntax, exports, schema, clash) fails the start of the control plane and `orc validate --config`, naming `plugins.<name>.scripts.<key>`. `orc validate --config` also knows the node and event types of the configured extensions, so a workflow may use an extension node or trigger on its event type; without `--config` they are unknown. A node run that errors fails that node run. The scripts are read once at start: a change needs a restart.
+A load error (syntax, exports, schema, clash) fails the start of the control plane and `orc validate --config`, naming `plugins.<name>.scripts.<key>`. `orc validate --config` and `orc test --config` also know the node and event types of the configured extensions, so a workflow may use an extension node or trigger on its event type; without `--config` they are unknown. A node run that errors fails that node run. The scripts are read once at start: a change needs a restart.
 
 ## The contract
 

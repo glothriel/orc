@@ -50,3 +50,17 @@ func (o offline) testLoader() (*dsl.Loader, error) {
 	}
 	return o.loader(types), nil
 }
+
+// applyConfig narrows the setup to the plugins cfg configures, with their
+// extensions and script plugins, and returns their names.
+func (o *offline) applyConfig(cfg cpConfig) []string {
+	names := make([]string, 0, len(cfg.Plugins))
+	for n := range cfg.Plugins {
+		names = append(names, n)
+	}
+	reg := newPluginRegistry(cfg.script)
+	o.d.plugins = offlineNodeTypes(reg, cfg.Plugins, names)
+	o.hint = unknownTypeHint(reg, cfg.Plugins)
+	o.eventTypes = offlineEventTypes(reg, cfg.Plugins, names)
+	return names
+}
