@@ -61,7 +61,7 @@ func TestProxyPrepare(t *testing.T) {
 	reg, _, _ := fakeRegistry(t)
 	px := newTestProxy(t, reg.URL)
 	req := httptest.NewRequest("GET", "http://gw/v2/lib/alpine/manifests/latest", nil)
-	if err := px.Prepare(context.Background(), "e", core.SandboxAccess{}, req); err != nil {
+	if err := px.Prepare(context.Background(), "e", core.JobGrant{}, req); err != nil {
 		t.Fatal(err)
 	}
 	if got := req.Header.Get("Authorization"); got != "Bearer T-repository:lib/alpine:pull" {
@@ -71,7 +71,7 @@ func TestProxyPrepare(t *testing.T) {
 		t.Errorf("host = %q, want registry %s", req.Host, reg.URL)
 	}
 	head := httptest.NewRequest("HEAD", "http://gw/v2/lib/alpine/blobs/sha256:a", nil)
-	if err := px.Prepare(context.Background(), "e", core.SandboxAccess{}, head); err != nil {
+	if err := px.Prepare(context.Background(), "e", core.JobGrant{}, head); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -79,7 +79,7 @@ func TestProxyPrepare(t *testing.T) {
 func TestProxyRefusesWrites(t *testing.T) {
 	px := newTestProxy(t, "http://127.0.0.1:1")
 	for _, m := range []string{"PUT", "POST", "DELETE", "PATCH"} {
-		err := px.Prepare(context.Background(), "e", core.SandboxAccess{}, httptest.NewRequest(m, "http://gw/v2/x/blobs/uploads/", nil))
+		err := px.Prepare(context.Background(), "e", core.JobGrant{}, httptest.NewRequest(m, "http://gw/v2/x/blobs/uploads/", nil))
 		if !errors.Is(err, cp.ErrRefused) {
 			t.Errorf("%s: err = %v, want refused", m, err)
 		}
@@ -90,7 +90,7 @@ func TestProxyBadCredentialsIsScriptError(t *testing.T) {
 	reg, _, _ := fakeRegistry(t)
 	px := newTestProxy(t, reg.URL)
 	t.Setenv("OCI_TEST_PASS", "wrong")
-	err := px.Prepare(context.Background(), "e", core.SandboxAccess{}, httptest.NewRequest("GET", "http://gw/v2/x/manifests/1", nil))
+	err := px.Prepare(context.Background(), "e", core.JobGrant{}, httptest.NewRequest("GET", "http://gw/v2/x/manifests/1", nil))
 	if !errors.Is(err, cp.ErrScript) || errors.Is(err, cp.ErrRefused) {
 		t.Errorf("err = %v, want script error", err)
 	}
@@ -175,19 +175,19 @@ func TestSandboxProxiesPortClash(t *testing.T) {
 	}
 }
 
-func TestCheckEgress(t *testing.T) {
+func TestCheckAccess(t *testing.T) {
 	cfg := yamlDec{cpCfg}
 	p := ociPlugin{}
-	if err := p.CheckEgress(cfg, "oci-acr", nil); err != nil {
+	if err := p.CheckAccess(cfg, "oci-acr", nil); err != nil {
 		t.Error(err)
 	}
-	if err := p.CheckEgress(cfg, "oci-acr", map[string]any{}); err != nil {
+	if err := p.CheckAccess(cfg, "oci-acr", map[string]any{}); err != nil {
 		t.Error(err)
 	}
-	if err := p.CheckEgress(cfg, "oci-acr", map[string]any{"x": 1}); err == nil {
+	if err := p.CheckAccess(cfg, "oci-acr", map[string]any{"x": 1}); err == nil {
 		t.Error("settings accepted")
 	}
-	if err := p.CheckEgress(cfg, "oci-nope", nil); err == nil {
+	if err := p.CheckAccess(cfg, "oci-nope", nil); err == nil {
 		t.Error("unknown registry accepted")
 	}
 }

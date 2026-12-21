@@ -69,8 +69,8 @@ type inst struct {
 	// clones (shared by the runs of the sandbox), work/<run>/ the files of one
 	// workflow run.
 	root string
-	// egress is the job's egress, which the manifest's setup runs with.
-	egress map[string]map[string]any
+	// access is the job's access, which the manifest's setup runs with.
+	access map[string]map[string]any
 }
 
 // open returns the workflow run's workspace; call done at the end of the
@@ -79,7 +79,7 @@ type inst struct {
 // workspace. No plugin setup runs for it; the manifest's setup takes its own
 // grant (setupExec).
 func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string, repos []string) (*inst, func(), error) {
-	exec, done, err := g.sandboxes.ExecWithoutPluginSetup(ctx, sandboxRunID, core.SandboxAccess{Egress: map[string]map[string]any{g.gitProxy: {}}, Repos: repos})
+	exec, done, err := g.sandboxes.ExecWithoutPluginSetup(ctx, sandboxRunID, core.JobGrant{Access: map[string]map[string]any{g.gitProxy: {}}, Repos: repos})
 	if err != nil {
 		return nil, nil, fmt.Errorf("workspace: %w", err)
 	}
@@ -110,7 +110,7 @@ func (g *Git) open(ctx context.Context, sandboxRunID, workflowRunID string, repo
 // repository is the job's working directory itself; several are linked
 // into <workflow run>/views/<key>/<org__repo>. Root is that view for
 // every size (a single repository's view holds one link).
-func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef, egress map[string]map[string]any) (core.WorkspaceDir, func(), error) {
+func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef, access map[string]map[string]any) (core.WorkspaceDir, func(), error) {
 	if len(ref.Repos) == 0 {
 		return core.WorkspaceDir{}, nil, fmt.Errorf("workspace without repositories")
 	}
@@ -124,7 +124,7 @@ func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, r
 		return core.WorkspaceDir{}, nil, err
 	}
 	defer done()
-	w.egress = egress
+	w.access = access
 	dir := w.dir()
 	paths := make([]string, len(ref.Repos))
 	for i, r := range ref.Repos {
@@ -331,19 +331,19 @@ func (w *inst) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.
 }
 
 // runSetup runs the manifest's setup commands in the new worktree wt with
-// its own grant: the git proxy, the job's egress and the plugin setups.
+// its own grant: the git proxy, the job's access and the plugin setups.
 func (w *inst) runSetup(ctx context.Context, wt string, ref core.RepoRef, setup []string) error {
-	egress := map[string]map[string]any{}
-	for name, settings := range w.egress {
+	access := map[string]map[string]any{}
+	for name, settings := range w.access {
 		if settings == nil {
 			settings = map[string]any{}
 		}
-		egress[name] = settings
+		access[name] = settings
 	}
-	if _, ok := egress[w.g.gitProxy]; !ok {
-		egress[w.g.gitProxy] = map[string]any{}
+	if _, ok := access[w.g.gitProxy]; !ok {
+		access[w.g.gitProxy] = map[string]any{}
 	}
-	exec, done, err := w.g.sandboxes.Exec(ctx, w.owner, core.SandboxAccess{Egress: egress, Repos: []string{ref.Repo}})
+	exec, done, err := w.g.sandboxes.Exec(ctx, w.owner, core.JobGrant{Access: access, Repos: []string{ref.Repo}})
 	if err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}

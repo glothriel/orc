@@ -36,7 +36,7 @@ func setupOf(name string, proxy string, cmds ...string) PluginSetup {
 }
 
 func TestRunPluginSetups(t *testing.T) {
-	access := core.SandboxAccess{Egress: map[string]map[string]any{"a": nil, "b": {"use": true}, "other": {}}}
+	access := core.JobGrant{Access: map[string]map[string]any{"a": nil, "b": {"use": true}, "other": {}}}
 	t.Run("order, filtering and report", func(t *testing.T) {
 		ex := &setupExec{}
 		var reported []string
@@ -70,7 +70,7 @@ type grantSandbox struct {
 	env     map[string]string
 }
 
-func (g *grantSandbox) Grant(core.SandboxAccess) (core.SandboxGrant, error) {
+func (g *grantSandbox) Grant(core.JobGrant) (core.SandboxGrant, error) {
 	return core.SandboxGrant{Token: "tok", Env: g.env}, nil
 }
 func (g *grantSandbox) Revoke(t string) { g.revoked = append(g.revoked, t) }
@@ -93,7 +93,7 @@ func (d grantDriver) Attach(context.Context, core.SandboxSpec) (core.GatewaySand
 func TestGrantRevokesOnPluginSetupFailure(t *testing.T) {
 	sb := &grantSandbox{env: map[string]string{"T": "tok"}}
 	pool := NewWorkflowRunSandboxes(grantDriver{sb}, PoolConfig{PluginSetups: []PluginSetup{setupOf("p", "a", "login")}})
-	access := core.SandboxAccess{Egress: map[string]map[string]any{"a": {}}}
+	access := core.JobGrant{Access: map[string]map[string]any{"a": {}}}
 	_, _, err := pool.Grant(context.Background(), "run", access)
 	require.ErrorContains(t, err, "plugin setup of p")
 	require.Equal(t, []string{"tok"}, sb.revoked)
@@ -134,7 +134,7 @@ func TestGrantRunsStaticAndDynamicPluginSetups(t *testing.T) {
 		PluginSetups:        []PluginSetup{setupOf("bundled", "b", "static1")},
 		DynamicPluginSetups: func() []PluginSetup { return dynamic },
 	})
-	access := core.SandboxAccess{Egress: map[string]map[string]any{"b": {}, "s": {}}}
+	access := core.JobGrant{Access: map[string]map[string]any{"b": {}, "s": {}}}
 	_, _, err := pool.Grant(context.Background(), "run", access)
 	require.NoError(t, err)
 	require.Equal(t, []string{"static1", "dyn1"}, sb.ran, "plugins run in alphabetical order: bundled, script")

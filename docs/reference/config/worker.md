@@ -29,7 +29,7 @@ Defined by the core.
 | `agents.<name>.args` | list of string | Arguments of the command. Default none. |
 | `agents.<name>.env` | mapping | Extra environment of the command. Default none. |
 | `agents.<name>.sandbox` | object | What the agent's sandbox may reach. |
-| `agents.<name>.sandbox.egress` | mapping | Mapping of proxy name to settings (for example anthropic: {}) the agent's jobs may reach; an agent without it gets no model proxy. The git host proxy and the tool server are always granted. Default none. |
+| `agents.<name>.sandbox.access` | mapping | Mapping of proxy name to settings (for example anthropic: {}) the agent's jobs may reach; an agent without it gets no model proxy. The git host proxy and the tool server are always granted. Default none. |
 | `sandbox` | object | Where sandboxed work runs and which proxies it reaches. |
 | `sandbox.driver` | string | host (a process of the worker user, no isolation) or firecracker (a microVM). Default host. |
 | `sandbox.max_running` | integer | Sandboxes awake at once (firecracker driver). A job that needs a sleeping sandbox waits in a FIFO queue until one sleeps or its workflow run is released. Default the size of the heavy concurrency pool, also for 0. |
@@ -63,7 +63,7 @@ concurrency_pools: { heavy: 4, light: 10 }
 git_url: "https://github.com/{repo}.git"
 repos: [acme/api, acme/web]
 agents:
-  claude: { command: claude-agent-acp, args: [], env: {}, sandbox: { egress: { anthropic: {} } } }
+  claude: { command: claude-agent-acp, args: [], env: {}, sandbox: { access: { anthropic: {} } } }
 sandbox:
   driver: host
   firecracker: { rootfs: ghcr.io/acme/orc-sandboxd:latest, vcpus: 2, memory_mib: 2048 }

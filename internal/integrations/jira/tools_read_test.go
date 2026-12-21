@@ -26,7 +26,7 @@ type fakeTunnel struct {
 	auth    []string
 }
 
-func (f *fakeTunnel) RoundTrip(ctx context.Context, proxy string, _ core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (f *fakeTunnel) RoundTrip(ctx context.Context, proxy string, _ core.JobGrant, req *http.Request) (*http.Response, error) {
 	f.mu.Lock()
 	f.proxies = append(f.proxies, proxy)
 	f.auth = append(f.auth, req.Header.Get("Authorization"))

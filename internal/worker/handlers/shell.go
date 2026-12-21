@@ -46,8 +46,8 @@ type shellParams struct {
 	TimeoutS float64 `json:"timeout_s"`
 	// Env is added to the environment of every command; ORC_WORKSPACE wins.
 	Env map[string]string `json:"env"`
-	// Egress is the proxies the job may reach, with settings
-	Egress map[string]map[string]any `json:"egress"`
+	// Access is the proxies the job may reach, with settings
+	Access map[string]map[string]any `json:"access"`
 }
 
 // commandEnv lists the node's env sorted by name, then ORC_WORKSPACE last.
@@ -66,13 +66,13 @@ func commandEnv(env map[string]string, ws core.WorkspaceDir) []string {
 	return append(out, WorkspaceEnv+"="+ws.Root)
 }
 
-// Egress is the proxies the job's grant holds.
-func (c *Shell) Egress(job core.Job) (map[string]map[string]any, error) {
+// Access is the proxies the job's grant holds.
+func (c *Shell) Access(job core.Job) (map[string]map[string]any, error) {
 	p, err := params[shellParams](job)
 	if err != nil {
 		return nil, err
 	}
-	return p.Egress, nil
+	return p.Access, nil
 }
 
 // Handle runs the commands until the first failure.
@@ -96,12 +96,12 @@ func (c *Shell) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	default:
 		return core.JobResult{}, fmt.Errorf("shell: unknown run %q", p.Run)
 	}
-	exec, done, err := jobExec(ctx, c.sandboxes, c.base, job, ws, false, p.Egress)
+	exec, done, err := jobExec(ctx, c.sandboxes, c.base, job, ws, false, p.Access)
 	if err != nil {
 		return core.JobResult{}, err
 	}
 	defer done()
-	emitGrant(ctx, sink, p.Egress, nil)
+	emitGrant(ctx, sink, p.Access, nil)
 	if p.TimeoutS > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(p.TimeoutS*float64(time.Second)))

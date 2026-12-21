@@ -86,11 +86,11 @@ type PluginSetupPlugin interface {
 	PluginSetup(cfg Decoder, granted map[string]map[string]any) (PluginSetup, error)
 }
 
-// EgressPlugin is implemented by plugins that check the settings a job
-// declares under sandbox.egress.<proxy>. CheckEgress rejects settings for a
+// AccessPlugin is implemented by plugins that check the settings a job
+// declares under sandbox.access.<proxy>. CheckAccess rejects settings for a
 // proxy the plugin does not provide.
-type EgressPlugin interface {
-	CheckEgress(cfg Decoder, proxy string, settings map[string]any) error
+type AccessPlugin interface {
+	CheckAccess(cfg Decoder, proxy string, settings map[string]any) error
 }
 
 // WorkerPlugin is implemented by plugins that add capabilities to the worker.

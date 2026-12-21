@@ -57,7 +57,7 @@ type lokiTunnel struct {
 	reqs []string
 }
 
-func (l *lokiTunnel) RoundTrip(_ context.Context, proxy string, _ core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (l *lokiTunnel) RoundTrip(_ context.Context, proxy string, _ core.JobGrant, req *http.Request) (*http.Response, error) {
 	l.mu.Lock()
 	l.reqs = append(l.reqs, proxy+" "+req.URL.RequestURI())
 	l.mu.Unlock()

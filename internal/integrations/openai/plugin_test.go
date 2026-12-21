@@ -50,7 +50,7 @@ func prepare(t *testing.T, cfg string) (*http.Request, error) {
 	req, _ := http.NewRequest(http.MethodPost, "http://gateway/v1/messages", nil)
 	req.Header.Set("X-Api-Key", "job-token")
 	req.Header.Set("Authorization", "Bearer job-token")
-	err := build(t, cfg).Proxies["openai"].Prepare(context.Background(), "e", core.SandboxAccess{}, req)
+	err := build(t, cfg).Proxies["openai"].Prepare(context.Background(), "e", core.JobGrant{}, req)
 	return req, err
 }
 
@@ -69,7 +69,7 @@ func TestPrepareSecretFailure(t *testing.T) {
 	require.ErrorIs(t, err, cp.ErrScript)
 }
 
-func TestSandboxAndEgress(t *testing.T) {
+func TestSandboxAndAccess(t *testing.T) {
 	px, err := openai.Plugin().(plugin.SandboxPlugin).SandboxProxies(nil)
 	require.NoError(t, err)
 	require.Len(t, px, 1)
@@ -77,9 +77,9 @@ func TestSandboxAndEgress(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"OPENAI_BASE_URL": "http://127.0.0.1:9/v1", "OPENAI_API_KEY": "tok"}, env)
 
-	eg := openai.Plugin().(plugin.EgressPlugin)
-	require.NoError(t, eg.CheckEgress(nil, "openai", nil))
-	require.NoError(t, eg.CheckEgress(nil, "openai", map[string]any{}))
-	require.ErrorContains(t, eg.CheckEgress(nil, "openai", map[string]any{"x": 1}), "no settings")
-	require.Error(t, eg.CheckEgress(nil, "anthropic", nil))
+	eg := openai.Plugin().(plugin.AccessPlugin)
+	require.NoError(t, eg.CheckAccess(nil, "openai", nil))
+	require.NoError(t, eg.CheckAccess(nil, "openai", map[string]any{}))
+	require.ErrorContains(t, eg.CheckAccess(nil, "openai", map[string]any{"x": 1}), "no settings")
+	require.Error(t, eg.CheckAccess(nil, "anthropic", nil))
 }

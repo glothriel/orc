@@ -34,7 +34,7 @@ Runs on the worker.
 | `output` | string | the commands and their combined stdout and stderr, the last 20000 bytes |
 | `error` | string | why the job failed, when it did |
 
-The node accepts the generic `sandbox` mapping `{ image, egress }`: the proxies the commands may reach, added to the workflow's `sandbox.egress`, see [sandbox egress](../../workflows.md#sandbox-egress). `run` takes a command list of the repository's [manifest](../../manifest.md).
+The node accepts the generic `sandbox` mapping `{ image, access }`: the proxies the commands may reach, added to the workflow's `sandbox.access`, see [sandbox access](../../workflows.md#sandbox-access). `run` takes a command list of the repository's [manifest](../../manifest.md).
 
 ## Pitfalls
 

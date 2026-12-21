@@ -26,7 +26,7 @@ type Agent struct {
 	caps      CapabilityLookup
 	reminder  string
 	base      Base
-	egress    map[string]map[string]map[string]any
+	access    map[string]map[string]map[string]any
 	skills    SkillSet
 }
 
@@ -52,10 +52,10 @@ func StaticCapabilities(m map[string]core.Capability) CapabilityLookup {
 // NewAgent returns the agent handler: the agent runs in its workflow run's
 // sandbox; capabilities are the registry a node's capabilities are looked up
 // in; reminder is sent when the first turn ends without a valid result;
-// base is what every job is granted; egress maps an agent to the proxies it
-// may reach, with settings (agents.<name>.sandbox.egress).
-func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities CapabilityLookup, reminder string, base Base, egress map[string]map[string]map[string]any, skills SkillSet) *Agent {
-	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder, base: base, egress: egress, skills: skills}
+// base is what every job is granted; access maps an agent to the proxies it
+// may reach, with settings (agents.<name>.sandbox.access).
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities CapabilityLookup, reminder string, base Base, access map[string]map[string]map[string]any, skills SkillSet) *Agent {
+	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder, base: base, access: access, skills: skills}
 }
 
 type agentParams struct {
@@ -78,8 +78,8 @@ type agentParams struct {
 	OnLimit bool `json:"on_limit"`
 	// Capabilities maps a granted capability's name to its parameters
 	Capabilities map[string]json.RawMessage `json:"capabilities"`
-	// Egress is the node's and workflow's proxies with settings, over the agent's
-	Egress map[string]map[string]any `json:"egress"`
+	// Access is the node's and workflow's proxies with settings, over the agent's
+	Access map[string]map[string]any `json:"access"`
 }
 
 // capabilityTools builds the tools of the granted capabilities, in the
@@ -103,13 +103,13 @@ func (a *Agent) capabilityTools(granted map[string]json.RawMessage) ([]core.Capa
 	return tools, nil
 }
 
-// Egress is the proxies the job's grant holds.
-func (a *Agent) Egress(job core.Job) (map[string]map[string]any, error) {
+// Access is the proxies the job's grant holds.
+func (a *Agent) Access(job core.Job) (map[string]map[string]any, error) {
 	p, err := params[agentParams](job)
 	if err != nil {
 		return nil, err
 	}
-	return mergeEgress(a.egress[a.base.agentName(p.Agent)], p.Egress), nil
+	return mergeAccess(a.access[a.base.agentName(p.Agent)], p.Access), nil
 }
 
 // Handle runs the agent in the workspace.
@@ -136,16 +136,16 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	egress, err := a.Egress(job)
+	access, err := a.Access(job)
 	if err != nil {
 		return core.JobResult{}, err
 	}
-	sb, grant, err := a.sandboxes.Grant(ctx, job.SandboxOwner(), a.base.access(job.ID, ws, egress))
+	sb, grant, err := a.sandboxes.Grant(ctx, job.SandboxOwner(), a.base.access(job.ID, ws, access))
 	if err != nil {
 		return failed(err)
 	}
 	defer sb.Revoke(grant.Token)
-	emitGrant(ctx, sink, egress, sortedNames(p.Capabilities))
+	emitGrant(ctx, sink, access, sortedNames(p.Capabilities))
 	tools, err := a.capabilityTools(p.Capabilities)
 	if err != nil {
 		return failed(err)

@@ -48,15 +48,15 @@ func (h *host) newProxy(full string) (*scriptProxy, error) {
 
 // Prepare runs prepare(cfg, {req, secret, refuse, settings}) on {method, path, query,
 // headers} (header names lower-cased), then points the request at the
-// upstream. settings are the egress settings the grant holds for this proxy
+// upstream. settings are the access settings the grant holds for this proxy
 // ({} for none). refuse(message) is a refusal (403); any other failure of the
 // script is cp.ErrScript.
-func (px *scriptProxy) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
+func (px *scriptProxy) Prepare(ctx context.Context, _ string, access core.JobGrant, req *http.Request) error {
 	return px.prepareWith(ctx, req, access, px.h.invoke)
 }
 
 // prepareNested is Prepare for a caller inside a call of the module.
-func (px *scriptProxy) prepareNested(ctx context.Context, rt *goja.Runtime, access core.SandboxAccess, req *http.Request) error {
+func (px *scriptProxy) prepareNested(ctx context.Context, rt *goja.Runtime, access core.JobGrant, req *http.Request) error {
 	return px.prepareWith(ctx, req, access, func(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error) {
 		return px.h.invokeNested(ctx, rt, export, path, mk)
 	})
@@ -64,7 +64,7 @@ func (px *scriptProxy) prepareNested(ctx context.Context, rt *goja.Runtime, acce
 
 type invokeFunc func(ctx context.Context, export string, path []string, mk func(e *env) []any) (any, *env, error)
 
-func (px *scriptProxy) prepareWith(ctx context.Context, req *http.Request, access core.SandboxAccess, invoke invokeFunc) error {
+func (px *scriptProxy) prepareWith(ctx context.Context, req *http.Request, access core.JobGrant, invoke invokeFunc) error {
 	if px.prepare {
 		if err := px.runPrepare(ctx, req, access, invoke); err != nil {
 			return err
@@ -77,7 +77,7 @@ func (px *scriptProxy) prepareWith(ctx context.Context, req *http.Request, acces
 	return nil
 }
 
-func (px *scriptProxy) runPrepare(ctx context.Context, req *http.Request, access core.SandboxAccess, invoke invokeFunc) error {
+func (px *scriptProxy) runPrepare(ctx context.Context, req *http.Request, access core.JobGrant, invoke invokeFunc) error {
 	orig := lowerHeaders(req.Header)
 	hdrs := map[string]any{}
 	for k, v := range orig {
@@ -85,7 +85,7 @@ func (px *scriptProxy) runPrepare(ctx context.Context, req *http.Request, access
 	}
 	reqObj := map[string]any{"method": req.Method, "path": req.URL.Path, "query": req.URL.RawQuery, "headers": hdrs}
 	settings := map[string]any{}
-	for k, v := range access.Egress[px.name] {
+	for k, v := range access.Access[px.name] {
 		settings[k] = v
 	}
 	_, e, err := invoke(ctx, "proxies", []string{px.key, "prepare"}, func(e *env) []any {

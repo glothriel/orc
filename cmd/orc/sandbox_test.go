@@ -229,7 +229,7 @@ func TestGrantedProxies(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"b"}, one)
 	_, err = grantedProxies(proxies, []string{"c"})
-	require.ErrorContains(t, err, "--egress c")
+	require.ErrorContains(t, err, "--access c")
 }
 
 func TestWorkerProxiesHostDriver(t *testing.T) {

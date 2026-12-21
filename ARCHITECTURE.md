@@ -595,12 +595,12 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   processes cannot use the CP's credentials (with `firecracker` the
   gateway listens only on sockets in a private directory anyway), and a
   job's token never reaches another job's tools.
-- **Egress.** What a job may reach is its `sandbox.egress`: a map from proxy
+- **Sandbox access.** What a job may reach is its `sandbox.access`: a map from proxy
   name to settings on the agent (worker.yaml), the workflow and the node. The CP
-  renders the workflow's and node's part into the job's `params.egress`; the
+  renders the workflow's and node's part into the job's `params.access`; the
   worker merges the agent's under it (node over workflow over agent per name) and
-  grants the result as `core.SandboxAccess{Egress, Tools, Push, Repos}`;
-  `Grants(gateway)` answers the gateway check. Without egress a job gets the
+  grants the result as `core.JobGrant{Access, Tools, Push, Repos}`;
+  `Grants(gateway)` answers the gateway check. Without `sandbox.access` a job gets the
   git host plugin's proxy (`GitHostPlugin.GitProxy()`, never named in core) and
   the tool server. A tokenless request (a `token: none` gateway) is attributed
   to the jobs in the sandbox: no grant is 401, a grant without that proxy 403
@@ -609,14 +609,14 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   port, no-token) comes from `SandboxPlugin.SandboxProxies` or the `env` script
   of a `sandbox.proxies` entry; a clash of names is a config error. The host
   driver gives plugin proxies no gateway and logs once that it does not enforce
-  egress.
-- **Access travels with each request.** A grant's access (its job, the
+  sandbox access.
+- **The grant travels with each request.** A grant's `Access` (its job, the
   branches it may push to, the workspace's repositories and only the called
   proxy's settings) goes with every egress request through the tunnel; the worker
   vouches for it, sandbox tokens never reach the CP. A hand-written proxy reads
-  the settings as `access.egress`.
-- **Checks.** `orc validate` and start-up reject an unknown egress name,
-  settings a plugin's `EgressPlugin.CheckEgress` rejects (templated values are
+  the settings as `grant.access`.
+- **Checks.** `orc validate` and start-up reject an unknown `sandbox.access` name,
+  settings a plugin's `AccessPlugin.CheckAccess` rejects (templated values are
   skipped), a plugin that is not configured and, with `--worker`, a hand-written
   proxy without a `sandbox.proxies` entry. The dispatcher checks the rendered
   settings and that the chosen worker has the hand-written proxies.

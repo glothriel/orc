@@ -72,7 +72,7 @@ func (c WorkflowRunLogs) Tools(params json.RawMessage) ([]core.CapabilityTool, e
 			if err != nil {
 				return nil, fmt.Errorf("request: %w", err)
 			}
-			access := core.SandboxAccess{Egress: map[string]map[string]any{c.Proxy: {"repo": p.Repo}}}
+			access := core.JobGrant{Access: map[string]map[string]any{c.Proxy: {"repo": p.Repo}}}
 			return c.Tunnel.RoundTrip(ctx, c.Proxy, access, req)
 		},
 	}

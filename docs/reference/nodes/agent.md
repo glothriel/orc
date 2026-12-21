@@ -49,7 +49,7 @@ Runs on the worker.
 
 ## Sandbox
 
-The node accepts the generic `sandbox` mapping `{ image, egress }`: `egress` adds to the agent's `sandbox.egress` of worker.yaml and the workflow's, see [sandbox egress](../../workflows.md#sandbox-egress). The `capabilities` it grants are described in [capabilities](../../capabilities/README.md). Unknown capability names fail the node through `failed`.
+The node accepts the generic `sandbox` mapping `{ image, access }`: `access` adds to the agent's `sandbox.access` of worker.yaml and the workflow's, see [sandbox access](../../workflows.md#sandbox-access). The `capabilities` it grants are described in [capabilities](../../capabilities/README.md). Unknown capability names fail the node through `failed`.
 
 ## The `limit` port
 
@@ -86,7 +86,7 @@ lists three sections; an empty one reads `none`.
   effective ones: the last `grant` event of the shown node run's job, from the
   same live job events as the transcript, so a late `grant` updates the block.
   Until it arrives the block shows the node's declared `capabilities` and
-  `sandbox.egress`, labelled `declared`, with templated values unrendered.
+  `sandbox.access`, labelled `declared`, with templated values unrendered.
 - Repositories (name, branch, `from`, `writable` or `read-only`) are those of
   the job's workspace, read once per job from `GET /api/jobs/{id}/workspace`.
   Without a job, or when the request fails, they read `not run yet`.

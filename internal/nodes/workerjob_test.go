@@ -343,7 +343,7 @@ func TestJobImage(t *testing.T) {
 
 func TestJobEgress(t *testing.T) {
 	ctx := context.Background()
-	eg := func(m map[string]any) map[string]any { return map[string]any{"egress": m} }
+	eg := func(m map[string]any) map[string]any { return map[string]any{"access": m} }
 	tests := []struct {
 		name   string
 		wf     map[string]any
@@ -388,10 +388,10 @@ func TestJobEgress(t *testing.T) {
 			}
 			require.NoError(t, err)
 			if tt.absent {
-				require.NotContains(t, params, "egress")
+				require.NotContains(t, params, "access")
 				return
 			}
-			require.Equal(t, tt.want, params["egress"])
+			require.Equal(t, tt.want, params["access"])
 		})
 	}
 }

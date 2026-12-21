@@ -1,0 +1,3 @@
+sandbox-access.yaml:4: sandbox.access must be a mapping of proxy names to settings
+sandbox-access.yaml:9: sandbox.access.github must be a mapping of settings
+sandbox-access.yaml:13: node "e": type end does not accept sandbox

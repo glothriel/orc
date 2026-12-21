@@ -15,10 +15,10 @@ import (
 type fakeTunnel struct {
 	handler  func(path string) (int, string, http.Header)
 	requests []string
-	accesses []core.SandboxAccess
+	accesses []core.JobGrant
 }
 
-func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	f.accesses = append(f.accesses, access)
 	f.requests = append(f.requests, service+" "+req.URL.RequestURI())
 	code, body, h := f.handler(req.URL.Path)
@@ -76,7 +76,7 @@ func TestRunLogsAllJobs(t *testing.T) {
 		}
 	}
 	for _, a := range ft.accesses {
-		if a.Egress["gh-logs"]["repo"] != "o/r" || len(a.Egress) != 1 {
+		if a.Access["gh-logs"]["repo"] != "o/r" || len(a.Access) != 1 {
 			t.Fatalf("access %+v names the proxy and the repo", a)
 		}
 	}

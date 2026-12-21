@@ -631,16 +631,16 @@ func (s *WorkflowRunSandboxes) DestroyKept(ctx context.Context, ids []string) er
 
 // Exec returns an Exec of the workflow run's sandbox with a grant of access,
 // after the plugin setups ran. A failing plugin setup revokes the grant.
-func (s *WorkflowRunSandboxes) Exec(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (s *WorkflowRunSandboxes) Exec(ctx context.Context, sandboxRunID string, access core.JobGrant) (core.Exec, func(), error) {
 	return s.exec(ctx, sandboxRunID, access, true)
 }
 
 // ExecWithoutPluginSetup is Exec without the plugin setups.
-func (s *WorkflowRunSandboxes) ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (s *WorkflowRunSandboxes) ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access core.JobGrant) (core.Exec, func(), error) {
 	return s.exec(ctx, sandboxRunID, access, false)
 }
 
-func (s *WorkflowRunSandboxes) exec(ctx context.Context, sandboxRunID string, access core.SandboxAccess, setups bool) (core.Exec, func(), error) {
+func (s *WorkflowRunSandboxes) exec(ctx context.Context, sandboxRunID string, access core.JobGrant, setups bool) (core.Exec, func(), error) {
 	sb, grant, err := s.grant(ctx, sandboxRunID, access, setups)
 	if err != nil {
 		return nil, nil, err
@@ -651,11 +651,11 @@ func (s *WorkflowRunSandboxes) exec(ctx context.Context, sandboxRunID string, ac
 
 // Grant returns the workflow run's sandbox and a grant of access, after the
 // plugin setups ran. A failing plugin setup revokes the grant.
-func (s *WorkflowRunSandboxes) Grant(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+func (s *WorkflowRunSandboxes) Grant(ctx context.Context, sandboxRunID string, access core.JobGrant) (core.GatewaySandbox, core.SandboxGrant, error) {
 	return s.grant(ctx, sandboxRunID, access, true)
 }
 
-func (s *WorkflowRunSandboxes) grant(ctx context.Context, sandboxRunID string, access core.SandboxAccess, setups bool) (core.GatewaySandbox, core.SandboxGrant, error) {
+func (s *WorkflowRunSandboxes) grant(ctx context.Context, sandboxRunID string, access core.JobGrant, setups bool) (core.GatewaySandbox, core.SandboxGrant, error) {
 	sb, err := s.Sandbox(ctx, sandboxRunID)
 	if err != nil {
 		return nil, core.SandboxGrant{}, err

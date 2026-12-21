@@ -64,7 +64,7 @@ func TestValidTestdata(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"child", "parent", "sandbox-egress", "sandbox-image"}, names)
+	require.Equal(t, []string{"child", "parent", "sandbox-access", "sandbox-image"}, names)
 }
 
 // TestInterruptedRoutes: every node leaving through a port has

@@ -79,7 +79,7 @@ func TestProxyPreparesAndRefuses(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodGet, "http://sandbox/v1/q?a=1", nil)
 	req.Header.Set("X-Drop", "1")
 	req.Header.Set("X-Keep", "2")
-	require.NoError(t, px.Prepare(context.Background(), "w", core.SandboxAccess{}, req))
+	require.NoError(t, px.Prepare(context.Background(), "w", core.JobGrant{}, req))
 	require.Equal(t, "http://up.example/base/v1/q?a=1", req.URL.String())
 	require.Equal(t, "up.example", req.Host)
 	require.Equal(t, "Bearer k1", req.Header.Get("Authorization"))
@@ -87,18 +87,18 @@ func TestProxyPreparesAndRefuses(t *testing.T) {
 	require.Equal(t, "2", req.Header.Get("X-Keep"))
 
 	req, _ = http.NewRequest(http.MethodPost, "http://sandbox/v1/q", nil)
-	err := px.Prepare(context.Background(), "w", core.SandboxAccess{}, req)
+	err := px.Prepare(context.Background(), "w", core.JobGrant{}, req)
 	require.ErrorIs(t, err, cp.ErrRefused)
 	require.Contains(t, err.Error(), "read only")
 
 	// a secret outside the plugin's config is not resolved
 	req, _ = http.NewRequest(http.MethodGet, "http://sandbox/other", nil)
-	err = px.Prepare(context.Background(), "w", core.SandboxAccess{}, req)
+	err = px.Prepare(context.Background(), "w", core.JobGrant{}, req)
 	require.ErrorIs(t, err, cp.ErrScript)
 	require.Contains(t, err.Error(), "not a ref of plugins.probe")
 
 	req, _ = http.NewRequest(http.MethodGet, "http://sandbox/boom", nil)
-	require.ErrorIs(t, px.Prepare(context.Background(), "w", core.SandboxAccess{}, req), cp.ErrScript)
+	require.ErrorIs(t, px.Prepare(context.Background(), "w", core.JobGrant{}, req), cp.ErrScript)
 }
 
 func TestProxyThroughEgress(t *testing.T) {
@@ -111,14 +111,14 @@ func TestProxyThroughEgress(t *testing.T) {
 	c := buildProbe(t, up.URL)
 	eg := cp.NewEgress(c.Proxies, nil, nil)
 	req, _ := http.NewRequest(http.MethodGet, "http://sandbox/v1/x", nil)
-	resp, err := eg.Egress(context.Background(), "w", "probe", core.SandboxAccess{}, req)
+	resp, err := eg.Egress(context.Background(), "w", "probe", core.JobGrant{}, req)
 	require.NoError(t, err)
 	require.Equal(t, 200, resp.StatusCode)
 	require.Equal(t, "Bearer k1", gotAuth)
 	require.Equal(t, "/v1/x", gotPath)
 
 	req, _ = http.NewRequest(http.MethodDelete, "http://sandbox/v1/x", nil)
-	resp, err = eg.Egress(context.Background(), "w", "probe", core.SandboxAccess{}, req)
+	resp, err = eg.Egress(context.Background(), "w", "probe", core.JobGrant{}, req)
 	require.NoError(t, err)
 	require.Equal(t, 403, resp.StatusCode)
 }

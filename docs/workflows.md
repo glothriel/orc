@@ -77,7 +77,7 @@ starts; every node must be reachable from it.
 | `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
 | `defaults` | mapping | no | Only `on` is allowed: ports every node falls back to. |
 | `workspace` | mapping | no | Default workspace of worker nodes, see [Workspace](#workspace). |
-| `sandbox` | mapping | no | `image` (the default [image](#sandbox-image) of the sandbox) and `egress` (a mapping from proxy name to settings, templated; merged with the node's, the node winning per name) for nodes that run a job. |
+| `sandbox` | mapping | no | `image` (the default [image](#sandbox-image) of the sandbox) and `access` (a mapping from proxy name to settings, templated; merged with the node's, the node winning per name) for nodes that run a job. |
 | `output` | mapping | no | Templates rendered when the workflow run ends; the result of the workflow run. |
 | `nodes` | mapping | yes | Non-empty mapping of node id to node. |
 
@@ -159,7 +159,7 @@ Every node has these keys; the rest depend on the `type`.
 | `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
 | `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
 | `workspace` | mapping | no | Overrides the workflow's workspace for this node (worker nodes only; other types reject it). |
-| `sandbox` | mapping | no | `{ image: <template>, egress: {<proxy>: {<settings>}} }`: overrides the workflow's image and entries of egress for this node; `egress` only on `agent` and `shell` (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](reference/nodes/map.md). |
+| `sandbox` | mapping | no | `{ image: <template>, access: {<proxy>: {<settings>}} }`: overrides the workflow's image and entries of access for this node; `access` only on `agent` and `shell` (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](reference/nodes/map.md). |
 
 ### Ports
 
@@ -337,28 +337,28 @@ agent loads on demand. Skills are available by name from the skill pool.
 The job of an agent node gets the sorted union of both lists, without
 duplicates.
 
-## Sandbox egress
+## Sandbox access
 
-`sandbox.egress` grants a job's sandbox the proxies it may reach, a mapping from proxy name to settings. It is accepted on the workflow, on `agent` and `shell` nodes and, in worker.yaml, on `agents.<name>.sandbox.egress`; `map` and the other node types reject it. Values are templates, rendered when the node runs.
+`sandbox.access` grants a job's sandbox the proxies it may reach, a mapping from proxy name to settings. It is accepted on the workflow, on `agent` and `shell` nodes and, in worker.yaml, on `agents.<name>.sandbox.access`; `map` and the other node types reject it. Values are templates, rendered when the node runs.
 
 ```yaml
 sandbox:
-  egress:
+  access:
     github: { read: ["{{input.event.data.shared_repo}}"] }   # whole workflow
 nodes:
   docs:
     type: agent
     sandbox:
-      egress:
+      access:
         github: { push: [{ repo: acme/api, branch: docs-bot }] }   # this node only
         oci-acr: {}
 ```
 
-- A job's grant is the union of the agent's, the workflow's and the node's egress. For one name the most specific settings win: node, workflow, agent. A `shell` node has no agent part.
-- Without egress a job gets only the git host's proxy (`github`) for the workspace's own repositories and the tool server. Grants are per job and end with it, and a job gets the environment of its granted proxies only.
-- Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.egress` entry.
+- A job's grant is the union of the agent's, the workflow's and the node's `sandbox.access`. For one name the most specific settings win: node, workflow, agent. A `shell` node has no agent part.
+- Without `sandbox.access` a job gets only the git host's proxy (`github`) for the workspace's own repositories and the tool server. Grants are per job and end with it, and a job gets the environment of its granted proxies only.
+- Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.access` entry.
 - `orc validate` and start-up reject an unknown name, settings the plugin rejects, a plugin that is not configured, and (with `--worker`) a hand-written proxy missing from `sandbox.proxies`. Templated values are checked when the job is dispatched; the dispatcher also fails a job whose worker lacks a hand-written proxy.
-- The node panel of an `agent` node shows a collapsed `Setup` block (see [`agent`](reference/nodes/agent.md#setup-in-the-node-panel)). The workflow run page also shows each job's egress and capabilities in its transcript. The host driver accepts `egress` but does not enforce it.
+- The node panel of an `agent` node shows a collapsed `Setup` block (see [`agent`](reference/nodes/agent.md#setup-in-the-node-panel)). The workflow run page also shows each job's sandbox access and capabilities in its transcript. The host driver accepts `sandbox.access` but does not enforce it.
 
 ## Sandbox image
 

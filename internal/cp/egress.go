@@ -25,7 +25,7 @@ type Proxy interface {
 	// Prepare checks a request of the worker, made within access, and
 	// points it at the upstream with the CP's credentials. An error refuses
 	// the request (403).
-	Prepare(ctx context.Context, workerID string, access core.SandboxAccess, req *http.Request) error
+	Prepare(ctx context.Context, workerID string, access core.JobGrant, req *http.Request) error
 }
 
 // ErrRefused marks a request an upstream does not allow.
@@ -67,7 +67,7 @@ var hopHeaders = []string{ //nolint:gochecknoglobals // constant list
 
 // Egress sends the request to the proxy's upstream. Refusals and
 // upstream failures are responses (403, 404, 502) so the caller sees why.
-func (e *Egress) Egress(ctx context.Context, workerID, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (e *Egress) Egress(ctx context.Context, workerID, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	up, ok := e.proxies[proxy]
 	if !ok {
 		return textResponse(http.StatusNotFound, fmt.Sprintf("orc egress: no proxy %q\n", proxy)), nil
@@ -82,10 +82,10 @@ func (e *Egress) Egress(ctx context.Context, workerID, proxy string, access core
 	}
 	if err := up.Prepare(ctx, workerID, access, req); err != nil {
 		if errors.Is(err, ErrScript) && !errors.Is(err, ErrRefused) {
-			e.logger.Warn("egress script failed", "worker", workerID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+			e.logger.Warn("egress script failed", "worker", workerID, "job", access.Job, "access", slices.Sorted(maps.Keys(access.Access)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 			return textResponse(http.StatusBadGateway, fmt.Sprintf("orc egress: %v\n", err)), nil
 		}
-		e.logger.Warn("egress refused", "worker", workerID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+		e.logger.Warn("egress refused", "worker", workerID, "job", access.Job, "access", slices.Sorted(maps.Keys(access.Access)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
 	}
 	cleanup, err := repeatableBody(req)
@@ -129,7 +129,7 @@ type outcome struct {
 }
 
 // send makes the attempts and returns the response for the worker.
-func (e *Egress) send(ctx context.Context, workerID, proxy string, access core.SandboxAccess, up Proxy, req *http.Request) *http.Response {
+func (e *Egress) send(ctx context.Context, workerID, proxy string, access core.JobGrant, up Proxy, req *http.Request) *http.Response {
 	policy := retry.ProxyPolicy()
 	rp, signal := up.(RetryProxy)
 	var waited time.Duration
@@ -153,7 +153,7 @@ func (e *Egress) send(ctx context.Context, workerID, proxy string, access core.S
 			e.logger.Warn("egress upstream", "worker", workerID, "proxy", proxy, "attempt", attempt, "error", err)
 		default:
 			oc = classifyResponse(rp, signal, req, resp)
-			e.logger.Debug("egress", "worker", workerID, "job", access.Job, "egress", slices.Sorted(maps.Keys(access.Egress)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode, "attempt", attempt)
+			e.logger.Debug("egress", "worker", workerID, "job", access.Job, "access", slices.Sorted(maps.Keys(access.Access)), "proxy", proxy, "method", req.Method, "path", req.URL.Path, "status", resp.StatusCode, "attempt", attempt)
 		}
 		if oc.reason == "" || ctx.Err() != nil {
 			return e.finish(proxy, signal, resp, err, oc)

@@ -44,7 +44,7 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 | both | `configSchema` | JSON Schema of `plugins.<name>` (orc.yaml for the control plane file, worker.yaml for the worker file), decoded strictly with defaults applied. `format: "ref"` marks a secret ref; a ref in a worker file is a load error. |
 | control plane | `uses` | a list of `<plugin>.<function>` script functions of other plugins that the file calls (see [Script functions of other plugins](#script-functions-of-other-plugins)). |
 | control plane | `eventTypes` | event types by bare name, each with a `summary` and a `data` schema. |
-| control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse, settings})`; `settings` are the egress settings the job's grant holds for this proxy (`{}` for none), so a script can `refuse` by them. |
+| control plane | `proxies` | proxies by name: `url(cfg)` and `prepare(cfg, {req, secret, refuse, settings})`; `settings` are the `sandbox.access` settings the job's grant holds for this proxy (`{}` for none), so a script can `refuse` by them. |
 | control plane | `hook` | `hook(cfg, {headers, body, secret, hmacSha256})`, served at `/hooks/<name>`: returns `{events}`, or with `poll` exported `{entities}`, or `{status: 401}`. |
 | control plane | `poll`, `diff`, `fetch` | polling: `poll.interval` (a duration of at least 10s, or a function of the config) and `poll.run(cfg, cursor, {fetch})` return entities; `diff(prev, cur)` returns the events (`prev` is null for a new entity); `fetch(cfg, ref, {fetch})` reads one entity for a ref of `hook`. |
 | control plane | `nodes` | node types by bare name: `params` (JSON Schema of the attributes), `ports` and `run(cfg, params, {fetch})`, which returns `{port, output}`. A node run is one durable step. |
@@ -54,14 +54,14 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 
 ### Plugin setup
 
-A worker file may export `pluginSetup(granted)`. The worker calls it at each grant that includes one of the plugin's proxies (a job's sandbox gets a grant when the job starts), right after the grant is issued, and runs the commands it returns in the job's sandbox through bash. `granted` is an object of the settings (the `sandbox.egress` settings of the job) of the plugin's own granted proxies, keyed by the bare key of `sandboxProxies` (`x`, not `loki-x`). It returns an array of strings, or `null` for none; anything else is an error naming the plugin and fails the job.
+A worker file may export `pluginSetup(granted)`. The worker calls it at each grant that includes one of the plugin's proxies (a job's sandbox gets a grant when the job starts), right after the grant is issued, and runs the commands it returns in the job's sandbox through bash. `granted` is an object of the settings (the `sandbox.access` settings of the job) of the plugin's own granted proxies, keyed by the bare key of `sandboxProxies` (`x`, not `loki-x`). It returns an array of strings, or `null` for none; anything else is an error naming the plugin and fails the job.
 
 - Plugin setups run in the order of the plugins' names; the commands of one plugin run one after the other, and the first failure stops it.
 - It runs at every grant, so commands must be idempotent and cheap.
 - The token is never an argument: a command reads it from the variables that `env` of the plugin's `sandboxProxies` sets.
 - The call of `pluginSetup` has the same 2 s limit as `env`; the commands are bounded by the worker's `sandbox.plugin_setup_timeout`.
 
-Example: a worker file `loki.worker.js` whose proxy `loki` gives the sandbox the variable `LOKI_URL` and the token in `LOKI_TOKEN`, and which sets up a `logcli` config at each grant. A job that grants the proxy `loki` with the egress settings `{use: true, org: "acme"}` calls `pluginSetup({loki: {use: true, org: "acme"}})`:
+Example: a worker file `loki.worker.js` whose proxy `loki` gives the sandbox the variable `LOKI_URL` and the token in `LOKI_TOKEN`, and which sets up a `logcli` config at each grant. A job that grants the proxy `loki` with the `sandbox.access` settings `{use: true, org: "acme"}` calls `pluginSetup({loki: {use: true, org: "acme"}})`:
 
 ```js
 export const sandboxProxies = {
@@ -183,7 +183,7 @@ A plugin implements `plugin.Plugin` (`internal/plugin`):
 - Skills: `Contribution.Skills` maps a skill name (the plugin name or `<name>-*`) to a `core.Skill`; the registry checks the name and the skill strictly (a `description` is required), and `Offline` and `Build` may both set it.
 - `Capabilities(tunnel, cfg)` (optional, `WorkerPlugin`): the worker side. For a plugin configured under `plugins:` in `worker.yaml` it returns capabilities (the jira plugin gives `jira.read` and `jira.write`, with an empty `plugins.jira`) and the names of the CP proxies they read, which the worker sends when it connects.
 - `SandboxProxies(cfg)` (optional, `SandboxPlugin`): the sandbox side of the plugin's proxies on the worker, one `plugin.SandboxProxy` per proxy: the `env` function (variables from the gateway's `url` and the job's `token`), an optional fixed port and an optional no-token flag. It gets the plugin's node of worker.yaml, or nil when there is none, and then returns the config-free proxies (`anthropic`, `openai`, `github`); `oci` and `github.workflow-run-logs` need a node. A proxy without a sandbox side (`github-actions`) lists none. With the `host` driver plugin proxies get no gateway.
-- `CheckEgress(cfg, proxy, settings)` (optional, `EgressPlugin`): rejects settings a job gives a proxy of the plugin under `sandbox.egress` (a repository outside `plugins.github.repos`, any settings for a proxy that takes none). `orc validate` and start-up call it with the plugin's config node and skip values with a template; the dispatcher checks the rendered ones.
+- `CheckAccess(cfg, proxy, settings)` (optional, `AccessPlugin`): rejects settings a job gives a proxy of the plugin under `sandbox.access` (a repository outside `plugins.github.repos`, any settings for a proxy that takes none). `orc validate` and start-up call it with the plugin's config node and skip values with a template; the dispatcher checks the rendered ones.
 - `GitProxy()` (`GitHostPlugin`): the name of the git host's proxy (`github`) for the workspace's own repositories; exactly one bundled git host plugin must provide it. Core passes the name on and never names the plugin.
 - `Offline(cfg)`: node types, proxy names and UI metadata only, with no clients, for `orc validate` without a config; it gets the config node, so a plugin whose proxies depend on it (`oci`) lists them.
 - `Check(cfg, refs)`: decodes and statically checks the plugin's config and every ref key with the `secret.Checker` `refs`, with no environment and no clients; `orc validate --config` runs it for every configured plugin.

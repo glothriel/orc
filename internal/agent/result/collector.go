@@ -196,7 +196,7 @@ func (c *Collector) Forget(jobID string) {
 type jobKey struct{}
 
 // ServeSandbox serves the MCP server of the grant's job.
-func (c *Collector) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.SandboxAccess) {
+func (c *Collector) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.JobGrant) {
 	if _, ok := c.job(access.Job); !ok {
 		http.Error(w, fmt.Sprintf("orc: no tools for job %q", access.Job), http.StatusNotFound)
 		return

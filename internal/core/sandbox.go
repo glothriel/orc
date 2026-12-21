@@ -95,8 +95,8 @@ type SandboxExec struct {
 // (submit_result, send_to_workflow).
 const ToolServer = "orc"
 
-// GatewaySandboxes creates sandboxes with the egress gateways and the tool server:
-// the egress gateways (tunnelled to the control plane) and the tool server
+// GatewaySandboxes creates sandboxes with the access gateways and the tool server:
+// the access gateways (tunnelled to the control plane) and the tool server
 // (core.ToolServer). Commands reach them only with a grant's token.
 type GatewaySandboxes interface {
 	Create(ctx context.Context, spec SandboxSpec) (GatewaySandbox, error)
@@ -108,7 +108,7 @@ type GatewaySandbox interface {
 	// Grant issues a token for commands that work with access; the
 	// gateways take it until Revoke. Pass the grant's Env to those
 	// commands' Exec.
-	Grant(access SandboxAccess) (SandboxGrant, error)
+	Grant(access JobGrant) (SandboxGrant, error)
 	Revoke(token string)
 }
 
@@ -122,14 +122,14 @@ type WorkflowRunSandboxes interface { //nolint:interfacebloat // the whole worke
 	// sandbox with a grant of access (after the plugins' plugin setups), in the sandbox's default directory
 	// unless ExecSpec.Dir says otherwise. Call done when the commands are
 	// over: it revokes the grant.
-	Exec(ctx context.Context, sandboxRunID string, access SandboxAccess) (exec Exec, done func(), err error)
+	Exec(ctx context.Context, sandboxRunID string, access JobGrant) (exec Exec, done func(), err error)
 	// ExecWithoutPluginSetup is Exec without the plugins' plugin setups.
-	ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access SandboxAccess) (exec Exec, done func(), err error)
+	ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access JobGrant) (exec Exec, done func(), err error)
 	// Grant returns the owner's sandbox and a grant of access, after the
 	// plugins' plugin setups ran with the grant's environment (in
 	// alphabetical order of the plugins). When one fails Grant revokes the
 	// grant and returns the error. Revoke the grant when the job ends.
-	Grant(ctx context.Context, sandboxRunID string, access SandboxAccess) (GatewaySandbox, SandboxGrant, error)
+	Grant(ctx context.Context, sandboxRunID string, access JobGrant) (GatewaySandbox, SandboxGrant, error)
 	// Release destroys the owner's sandbox (nothing when it has none);
 	// later calls for the owner fail with ErrReleased.
 	Release(ctx context.Context, sandboxRunID string) error
@@ -190,32 +190,32 @@ func WorkflowRunSandboxID(workflowRunID string) string {
 	return "inst-" + hex.EncodeToString(sum[:8])
 }
 
-// SandboxAccess is what the commands of a grant may do through the
+// JobGrant is what the commands of a grant may do through the
 // sandbox's gateways. A gateway enforces Grants; the rest travels with
-// the egress requests to the CP.
-type SandboxAccess struct {
+// the access requests to the CP.
+type JobGrant struct {
 	// Job is the job the commands work for: ToolServer serves its tools
-	// (none without a job); it labels egress requests.
+	// (none without a job); it labels access requests.
 	Job string
 	// Push are the branches and tags the commands may push to through the git
 	// gateway; none: git is read only.
 	Push []PushRef
-	// Egress are the proxies the grant may use, each with the settings of
-	// its sandbox.egress entry (nil: none). The other proxies answer 403.
-	Egress map[string]map[string]any
+	// Access are the proxies the grant may use, each with the settings of
+	// its sandbox.access entry (nil: none). The other proxies answer 403.
+	Access map[string]map[string]any
 	// Tools grants the tool server.
 	Tools bool
 	// Repos are the repositories (owner/name) of the workspace.
 	Repos []string
 }
 
-// Grants reports whether the grant includes the gateway: a proxy in Egress,
+// Grants reports whether the grant includes the gateway: a proxy in Access,
 // or the tool server with Tools.
-func (a SandboxAccess) Grants(gateway string) bool {
+func (a JobGrant) Grants(gateway string) bool {
 	if gateway == ToolServer {
 		return a.Tools
 	}
-	_, ok := a.Egress[gateway]
+	_, ok := a.Access[gateway]
 	return ok
 }
 
@@ -246,7 +246,7 @@ type SandboxGrant struct {
 // LocalGateway is a gateway the worker itself serves in its sandboxes;
 // each request comes with the access of the token it carried.
 type LocalGateway interface {
-	ServeSandbox(w http.ResponseWriter, r *http.Request, access SandboxAccess)
+	ServeSandbox(w http.ResponseWriter, r *http.Request, access JobGrant)
 }
 
 type withoutCreateKey struct{}

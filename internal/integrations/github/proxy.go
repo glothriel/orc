@@ -28,7 +28,7 @@ var (
 	actionsPathRE = regexp.MustCompile(`^/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/(runs/[0-9]+/jobs|jobs/[0-9]+/logs)$`)
 )
 
-// proxySettings are the sandbox.egress.github settings.
+// proxySettings are the sandbox.access.github settings.
 type proxySettings struct {
 	read []string
 	push []core.PushRef
@@ -124,8 +124,8 @@ func (p *gitProxyImpl) repoAllowed(repo string) bool {
 
 // Prepare enforces paths, methods, fetch and push rules, then sets the
 // credential.
-func (p *gitProxyImpl) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
-	set, err := readSettings(access.Egress[gitProxy])
+func (p *gitProxyImpl) Prepare(ctx context.Context, _ string, access core.JobGrant, req *http.Request) error {
+	set, err := readSettings(access.Access[gitProxy])
 	if err != nil {
 		return refuse("%v", err)
 	}
@@ -219,8 +219,8 @@ func (p *actionsProxyImpl) RateLimited(resp *http.Response) bool { return github
 
 // Prepare allows GET of a run's jobs and a job's logs for the repository of
 // the settings, if it is inside the plugin's repos.
-func (p *actionsProxyImpl) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
-	repo, _ := access.Egress[ActionsProxy]["repo"].(string)
+func (p *actionsProxyImpl) Prepare(ctx context.Context, _ string, access core.JobGrant, req *http.Request) error {
+	repo, _ := access.Access[ActionsProxy]["repo"].(string)
 	if !validRepo(repo) {
 		return refuse("%s needs the setting repo (owner/name)", ActionsProxy)
 	}
@@ -250,7 +250,7 @@ type scriptClientImpl struct {
 
 // Prepare refuses a relative path or one with a .. segment, then sets the
 // credential and the target.
-func (p *scriptClientImpl) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (p *scriptClientImpl) Prepare(ctx context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	path := req.URL.Path
 	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || slices.Contains(strings.Split(path, "/"), "..") {
 		return refuse("%q is not an absolute path without ..", path)

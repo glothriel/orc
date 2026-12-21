@@ -40,13 +40,13 @@ type Chat struct {
 	snaps     ChatSnapshots
 	feedback  FeedbackSender
 	base      Base
-	egress    map[string]map[string]map[string]any
+	access    map[string]map[string]map[string]any
 }
 
 // NewChat returns the agent.chat handler; the agent runs in the
-// workflow run's sandbox; egress maps an agent to the proxies it may reach, with settings.
-func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender, base Base, egress map[string]map[string]map[string]any) *Chat {
-	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback, base: base, egress: egress}
+// workflow run's sandbox; access maps an agent to the proxies it may reach, with settings.
+func NewChat(agent core.Agents, sandboxes core.WorkflowRunSandboxes, tools ChatTools, snaps ChatSnapshots, feedback FeedbackSender, base Base, access map[string]map[string]map[string]any) *Chat {
+	return &Chat{agent: agent, sandboxes: sandboxes, tools: tools, snaps: snaps, feedback: feedback, base: base, access: access}
 }
 
 // ChatParams are the parameters of an agent.chat job.
@@ -71,13 +71,13 @@ type ChatTurn struct {
 	At     string `json:"at"`
 }
 
-// Egress is the proxies the job's grant holds.
-func (c *Chat) Egress(job core.Job) (map[string]map[string]any, error) {
+// Access is the proxies the job's grant holds.
+func (c *Chat) Access(job core.Job) (map[string]map[string]any, error) {
 	p, err := params[ChatParams](job)
 	if err != nil {
 		return nil, err
 	}
-	return mergeEgress(c.egress[c.base.agentName(p.Agent)]), nil
+	return mergeAccess(c.access[c.base.agentName(p.Agent)]), nil
 }
 
 // Handle runs the turn; the output carries the chat's session_id and the
@@ -96,16 +96,16 @@ func (c *Chat) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, si
 	if err != nil {
 		return failed(fmt.Errorf("chat snapshot: %w", err))
 	}
-	egress, err := c.Egress(job)
+	access, err := c.Access(job)
 	if err != nil {
 		return failed(err)
 	}
-	sb, grant, err := c.sandboxes.Grant(ctx, job.SandboxOwner(), c.base.access(job.ID, ws, egress))
+	sb, grant, err := c.sandboxes.Grant(ctx, job.SandboxOwner(), c.base.access(job.ID, ws, access))
 	if err != nil {
 		return failed(err)
 	}
 	defer sb.Revoke(grant.Token)
-	emitGrant(ctx, sink, mergeEgress(egress), nil)
+	emitGrant(ctx, sink, mergeAccess(access), nil)
 	if err := c.tools.ExpectChat(ctx, job.ID, func(ctx context.Context, text string) (string, error) {
 		return c.feedback.SendFeedback(ctx, job.ID, text)
 	}); err != nil {

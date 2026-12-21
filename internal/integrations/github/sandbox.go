@@ -39,10 +39,10 @@ func gitEnv(gateway, token string) (map[string]string, error) {
 	}, nil
 }
 
-// CheckEgress checks the settings of a proxy of the plugin: github takes
+// CheckAccess checks the settings of a proxy of the plugin: github takes
 // read and push, github-actions takes repo (a literal repository must be
 // inside plugins.github.repos; a template is checked when the job starts).
-func (githubPlugin) CheckEgress(cfg plugin.Decoder, proxy string, settings map[string]any) error {
+func (githubPlugin) CheckAccess(cfg plugin.Decoder, proxy string, settings map[string]any) error {
 	switch proxy {
 	case gitProxy:
 		set, err := readSettings(settings)

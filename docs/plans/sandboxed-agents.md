@@ -57,7 +57,7 @@ Done (A1):
 
 Done (A2):
 
-- `SandboxAccess.Push` (repository, branch) is the grant's scope; the
+- `JobGrant.Push` (repository, branch) is the grant's scope; the
   gateway sends the access with every request through the tunnel
   (`RequestHead.job`, `push`); the CP enforces it.
 - `GitUpstream`: receive-pack (and its `info/refs`) only with a push

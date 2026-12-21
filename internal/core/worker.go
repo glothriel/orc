@@ -103,19 +103,19 @@ type JobHandler interface {
 	Handle(ctx context.Context, job Job, ws WorkspaceDir, sink ProgressSink) (JobResult, error)
 }
 
-// JobEgressSource is a JobHandler that knows the egress of its jobs (the
+// JobAccessSource is a JobHandler that knows the access of its jobs (the
 // proxies with settings its grant holds); the worker passes it to
 // Workspaces.Acquire so that the manifest's setup runs with it.
-type JobEgressSource interface {
-	Egress(job Job) (map[string]map[string]any, error)
+type JobAccessSource interface {
+	Access(job Job) (map[string]map[string]any, error)
 }
 
 // Workspaces allocates worktrees on a worker.
 type Workspaces interface {
 	// Acquire prepares the workspace and locks it until release is called.
-	// egress is the job's egress (nil for none): the manifest's setup of a
+	// access is the job's access (nil for none): the manifest's setup of a
 	// new worktree runs with it and the plugin setups.
-	Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref WorkspaceRef, egress map[string]map[string]any) (ws WorkspaceDir, release func(), err error)
+	Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref WorkspaceRef, access map[string]map[string]any) (ws WorkspaceDir, release func(), err error)
 	// Release cleans up after a workflow run: for one that is not the
 	// sandbox owner it removes its files in the owner's sandbox (which it
 	// never creates; a sandbox that is gone is fine) and forgets its locks;
