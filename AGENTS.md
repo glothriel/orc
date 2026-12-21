@@ -151,30 +151,35 @@ GitHub workflow run.
   (`concurrency_pools` in worker.yaml, `ConcurrencyPool` on a job); `heavy` and
   `light` always exist and a node of type `shell` or `agent` picks one with
   `concurrency_pool`. Not the skill pool and not `sandbox.max_running`.
-- **grant**: what one job may reach in its sandbox (`SandboxGrant`,
-  `core.JobGrant`): a token for the job's commands, the proxies of its
-  egress with their settings and the tool server. Revoked when the job ends. Not
-  a credential of a user.
-- **egress**: what a job's sandbox may reach, granted by proxy name with
-  settings in `sandbox.access` on an agent (worker.yaml), a workflow or a node;
-  the grant is the union, the most specific settings of a name win. Not the
-  egress tunnel (the transport) and not a proxy.
+- **grant**: what one job may reach (`core.JobGrant`): a token for the job's
+  commands, its sandbox access with settings, its tools and the tool server.
+  Revoked when the job ends. Not a credential of a user and not `SandboxGrant`
+  (the sandbox's issued URLs and token).
+- **sandbox access**: the proxies every process in a job's sandbox may reach,
+  by proxy name with settings in `sandbox.access` on an agent (worker.yaml), a
+  workflow or a node; the grant is the union, the most specific settings of a
+  name win. Not a tool, not the egress tunnel (the transport) and not a proxy.
+- **tool**: a named entry an `agent` node grants under `tools` (`jira.read`),
+  with parameters; the worker serves its MCP tools (`core.Tool`, `core.MCPTool`)
+  through the tool server, and a tool call carries its job to the control plane,
+  which checks it. Not a proxy, not an ACP capability and not a node type.
 - **proxy**: a named outside service (a model provider, GitHub, Jira, an OCI
   registry) that a sandbox may reach through the control plane's egress tunnel,
   with a control plane side and a sandbox side. Plugins provide them (`anthropic`,
   `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`); a deployment can write one
   in the control plane's `proxies` (a `url` and a `prepare` script, reading
   `grant.access`) and in the worker's `sandbox.proxies` (an `env` script). Not the
-  gateway itself and not the tool server.
+  gateway itself and not the tool server. A tool reaches a proxy only by the
+  proxies it declares.
 - **gateway**: the worker's endpoint inside a sandbox (`127.0.0.1:<port>`): one per
   proxy, which tunnels requests to the control plane, and one for the tool
   server. Checks the grant's token. Not the proxy (the config entry) and not the
   sandbox.
 - **tool server**: the sandbox's own `orc` MCP server, served by the worker through
-  a gateway (for example `submit_result`). Not a proxy.
+  a gateway (for example `submit_result`, and the granted tools). Not a proxy.
 - **plugin**: a package that adds one integration (GitHub, Jira, Slack, Discord, Webhook, Anthropic, OpenAI, 1Password, Bitwarden, OCI registries) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
-  linkers, event describers, script functions, proxies, secret stores, a git host, worker capabilities and UI metadata, all
+  linkers, event describers, script functions, proxies, secret stores, a git host, tools and UI metadata, all
   carrying its name. Not a node type, not an agent and not a worker.
 - **plugin setup**: a command a plugin returns (`plugin.PluginSetupPlugin`) for the
   worker to run in a job's sandbox at each grant, right after the grant is
@@ -266,5 +271,6 @@ maps to:
 | Atlassian API gateway | `api.atlassian.com/ex/jira/<cloudId>`, the address of the Jira REST API for a token with scopes (`plugins.jira.api_url`) | none: always "Atlassian API gateway" |
 | Firecracker guest | the microVM Firecracker runs | sandbox |
 | Firecracker runner | the container hosting the microVM | runner |
+| ACP capabilities | `acp.AgentCapabilities`, `McpCapabilities`, `SessionCapabilities`, `cmd/fakeagent` | none: always "ACP capabilities"; orc's granted MCP tools are **tools** |
 | `EgressService` | gRPC service of the egress tunnel (`proto/orc/v1`) | egress tunnel |
 | `WorkerService` | gRPC service between the control plane and a worker | none: the protocol between control plane and worker |
