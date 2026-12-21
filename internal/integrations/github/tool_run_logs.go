@@ -72,8 +72,7 @@ func (c WorkflowRunLogs) MCPTools(params json.RawMessage) ([]core.MCPTool, error
 			if err != nil {
 				return nil, fmt.Errorf("request: %w", err)
 			}
-			access := core.JobGrant{Access: map[string]map[string]any{c.Proxy: {"repo": p.Repo}}}
-			return c.Tunnel.RoundTrip(ctx, c.Proxy, access, req)
+			return c.Tunnel.ToolRoundTrip(ctx, c.Proxy, req)
 		},
 	}
 	return []core.MCPTool{{

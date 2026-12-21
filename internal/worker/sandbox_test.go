@@ -486,3 +486,7 @@ func TestSandboxDynamicProxies(t *testing.T) {
 	require.Equal(t, []string{"git"}, drv.spec.Gateways)
 	require.NoError(t, first.Destroy(ctx))
 }
+
+func (t recordingTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	return t.RoundTrip(ctx, proxy, core.JobGrant{}, req)
+}

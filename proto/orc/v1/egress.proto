@@ -50,6 +50,9 @@ message RequestHead {
   bytes settings = 10;
   // The repositories (owner/name) of the job's workspace.
   repeated string repos = 11;
+  // The tool of the tool call the request comes from (empty: a sandbox
+  // request); settings then holds the tool's parameters.
+  string tool = 12;
 }
 
 message PushRef {

@@ -158,3 +158,17 @@ func TestEgressWrongToken(t *testing.T) {
 		_ = cc.Close()
 	}
 }
+
+func TestEgressToolRoundTrip(t *testing.T) {
+	c, _ := connectedClient(t, "secret-2")
+	req, err := http.NewRequest(http.MethodGet, "http://ignored.invalid/x", http.NoBody)
+	require.NoError(t, err)
+	_, err = c.ToolRoundTrip(context.Background(), "jira", req)
+	require.ErrorIs(t, err, core.ErrNoToolCall, "a tool request needs a tool call")
+
+	ctx := core.WithToolCall(context.Background(), core.ToolCall{Job: "i/n/1", Tool: "jira.read", Params: []byte(`{"project":"A"}`)})
+	resp, err := c.ToolRoundTrip(ctx, "jira", req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, "{i/n/1 jira.read [] map[jira:map[project:A]] false []}", resp.Header.Get("X-Access"))
+}

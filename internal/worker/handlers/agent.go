@@ -84,7 +84,7 @@ type agentParams struct {
 
 // mcpTools builds the tools of the granted tools, in the
 // order of their names.
-func (a *Agent) mcpTools(granted map[string]json.RawMessage) ([]core.MCPTool, error) {
+func (a *Agent) mcpTools(jobID string, granted map[string]json.RawMessage) ([]core.MCPTool, error) {
 	var tools []core.MCPTool
 	for _, name := range slices.Sorted(maps.Keys(granted)) {
 		c, err := a.tools(name)
@@ -97,6 +97,15 @@ func (a *Agent) mcpTools(granted map[string]json.RawMessage) ([]core.MCPTool, er
 		t, err := c.MCPTools(granted[name])
 		if err != nil {
 			return nil, fmt.Errorf("tool %q: %w", name, err)
+		}
+		// the tool call tells the CP which job, tool and parameters the
+		// request of the tool comes from
+		tc := core.ToolCall{Job: jobID, Tool: name, Params: granted[name]}
+		for i := range t {
+			call := t[i].Call
+			t[i].Call = func(ctx context.Context, args json.RawMessage) (string, error) {
+				return call(core.WithToolCall(ctx, tc), args)
+			}
 		}
 		tools = append(tools, t...)
 	}
@@ -146,7 +155,7 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 	}
 	defer sb.Revoke(grant.Token)
 	emitGrant(ctx, sink, access, sortedNames(p.Tools))
-	tools, err := a.mcpTools(p.Tools)
+	tools, err := a.mcpTools(job.ID, p.Tools)
 	if err != nil {
 		return failed(err)
 	}

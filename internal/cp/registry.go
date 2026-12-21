@@ -270,6 +270,19 @@ func (r *Registry) IsConnected(workerID string) bool {
 	return ok && st.connected
 }
 
+// WorkerToolProxies returns the proxies a tool of the worker may call, as it
+// reported them in its registration.
+func (r *Registry) WorkerToolProxies(workerID, tool string) ([]string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.workers[workerID]
+	if !ok {
+		return nil, false
+	}
+	proxies, ok := st.info.Tools[tool]
+	return proxies, ok
+}
+
 // Workers returns the known workers ordered by ID.
 func (r *Registry) Workers() []core.WorkerInfo {
 	r.mu.Lock()

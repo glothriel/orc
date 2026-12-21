@@ -28,6 +28,14 @@ func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.Jo
 	return &http.Response{StatusCode: code, Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
+// ToolRoundTrip records the grant the CP would build from the tool call in ctx.
+func (f *fakeTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	tc, _ := core.ToolCallFrom(ctx)
+	var params map[string]any
+	_ = json.Unmarshal(tc.Params, &params)
+	return f.RoundTrip(ctx, proxy, core.JobGrant{Job: tc.Job, Tool: tc.Tool, Access: map[string]map[string]any{proxy: params}}, req)
+}
+
 func tool(t *testing.T, c WorkflowRunLogs, params string) core.MCPTool {
 	t.Helper()
 	tools, err := c.MCPTools(json.RawMessage(params))
@@ -58,7 +66,7 @@ func jobsHandler(p string) (int, string, http.Header) {
 func call(t *testing.T, args string) (string, *fakeTunnel, error) {
 	t.Helper()
 	ft := &fakeTunnel{handler: jobsHandler}
-	out, err := tool(t, WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), json.RawMessage(args))
+	out, err := tool(t, WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(core.WithToolCall(context.Background(), core.ToolCall{Job: "j1", Tool: RunLogsTool, Params: json.RawMessage(runParams)}), json.RawMessage(args))
 	return out, ft, err
 }
 

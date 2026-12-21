@@ -216,6 +216,18 @@ func (s *WorkerSet) liveEntries() []*workerEntry {
 	return out
 }
 
+// ToolProxies are the proxies the tools of the loaded plugins declare, by
+// full tool name.
+func (s *WorkerSet) ToolProxies() map[string][]string {
+	out := map[string][]string{}
+	for _, e := range s.liveEntries() {
+		for _, c := range e.p.tools {
+			out[c.full] = slices.Clone(c.proxies)
+		}
+	}
+	return out
+}
+
 // Proxies are the names of the CP's proxies the loaded plugins use: the
 // ones their tools read and their sandbox proxies, sorted.
 func (s *WorkerSet) Proxies() []string {
@@ -492,8 +504,7 @@ func (w *workerTool) tunnelFetch(ctx context.Context, rt *goja.Runtime, call goj
 	for k, v := range r.headers {
 		req.Header.Set(k, v)
 	}
-	access := core.JobGrant{Access: map[string]map[string]any{r.proxy: {}}}
-	resp, err := w.set.tunnel.RoundTrip(ctx, r.proxy, access, req)
+	resp, err := w.set.tunnel.ToolRoundTrip(ctx, r.proxy, req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", r.proxy, err)
 	}

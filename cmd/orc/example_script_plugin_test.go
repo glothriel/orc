@@ -65,6 +65,10 @@ func (l *lokiTunnel) RoundTrip(_ context.Context, proxy string, _ core.JobGrant,
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
+func (l *lokiTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	return l.RoundTrip(ctx, proxy, core.JobGrant{}, req)
+}
+
 // workerClient serves the worker file of the example as the control plane.
 type workerClient struct {
 	core.CPClient

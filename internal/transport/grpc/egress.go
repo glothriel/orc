@@ -96,10 +96,13 @@ func (e egressService) Forward(stream grpc.BidiStreamingServer[pb.ForwardRequest
 		}
 		access.Push = append(access.Push, ref)
 	}
-	if raw := head.GetSettings(); len(raw) > 0 {
-		var settings map[string]any
-		if err := json.Unmarshal(raw, &settings); err != nil {
-			return status.Errorf(codes.InvalidArgument, "egress settings: %v", err)
+	access.Tool = head.GetTool()
+	if raw := head.GetSettings(); len(raw) > 0 || access.Tool != "" {
+		settings := map[string]any{}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &settings); err != nil {
+				return status.Errorf(codes.InvalidArgument, "egress settings: %v", err)
+			}
 		}
 		access.Access = map[string]map[string]any{head.GetProxy(): settings}
 	}
@@ -162,6 +165,19 @@ func (c *EgressClient) Close() error {
 
 // RoundTrip carries one HTTP exchange to the CP.
 func (c *EgressClient) RoundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
+	return c.roundTrip(ctx, proxy, access, req)
+}
+
+// ToolRoundTrip carries the request of the tool call in ctx to the CP.
+func (c *EgressClient) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	tc, ok := core.ToolCallFrom(ctx)
+	if !ok {
+		return nil, fmt.Errorf("egress %s: %w", proxy, core.ErrNoToolCall)
+	}
+	return c.roundTrip(ctx, proxy, core.JobGrant{Job: tc.Job, Tool: tc.Tool}, req, tc.Params...)
+}
+
+func (c *EgressClient) roundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request, toolParams ...byte) (*http.Response, error) {
 	cc, err := c.conn()
 	if err != nil {
 		return nil, err
@@ -178,8 +194,10 @@ func (c *EgressClient) RoundTrip(ctx context.Context, proxy string, access core.
 	} else if length == 0 {
 		length = -1
 	}
-	head := &pb.RequestHead{Proxy: proxy, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job, Repos: access.Repos}
-	if settings, ok := access.Access[proxy]; ok {
+	head := &pb.RequestHead{Proxy: proxy, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job, Tool: access.Tool, Repos: access.Repos}
+	if access.Tool != "" {
+		head.Settings = toolParams
+	} else if settings, ok := access.Access[proxy]; ok {
 		raw, err := json.Marshal(settings)
 		if err != nil {
 			cancel()

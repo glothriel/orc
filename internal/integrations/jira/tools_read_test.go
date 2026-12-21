@@ -41,6 +41,10 @@ func (f *fakeTunnel) RoundTrip(ctx context.Context, proxy string, _ core.JobGran
 	return http.DefaultClient.Do(out)
 }
 
+func (f *fakeTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	return f.RoundTrip(ctx, proxy, core.JobGrant{}, req)
+}
+
 func readTools(t *testing.T, e *env, params string) (map[string]core.MCPTool, *fakeTunnel) {
 	t.Helper()
 	tun := &fakeTunnel{base: e.fj.Server().URL}

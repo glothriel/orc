@@ -197,6 +197,9 @@ type JobGrant struct {
 	// Job is the job the commands work for: ToolServer serves its tools
 	// (none without a job); it labels access requests.
 	Job string
+	// Tool is the tool a tool call comes from (empty: a sandbox request).
+	// Access then holds the proxy with the tool's parameters.
+	Tool string
 	// Push are the branches and tags the commands may push to through the git
 	// gateway; none: git is read only.
 	Push []PushRef

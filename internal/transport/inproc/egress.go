@@ -2,6 +2,7 @@ package inproc
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -43,4 +44,20 @@ func (c egressClient) RoundTrip(ctx context.Context, proxy string, access core.J
 		return nil, fmt.Errorf("egress %s: %w", proxy, err)
 	}
 	return resp, nil
+}
+
+// ToolRoundTrip passes the request of the tool call in ctx to the hub's
+// egress handler as the worker.
+func (c egressClient) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	tc, ok := core.ToolCallFrom(ctx)
+	if !ok {
+		return nil, fmt.Errorf("egress %s: %w", proxy, core.ErrNoToolCall)
+	}
+	settings := map[string]any{}
+	if len(tc.Params) > 0 {
+		if err := json.Unmarshal(tc.Params, &settings); err != nil {
+			return nil, fmt.Errorf("egress settings: %w", err)
+		}
+	}
+	return c.RoundTrip(ctx, proxy, core.JobGrant{Job: tc.Job, Tool: tc.Tool, Access: map[string]map[string]any{proxy: settings}}, req)
 }

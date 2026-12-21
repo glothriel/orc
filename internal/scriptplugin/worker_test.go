@@ -79,6 +79,11 @@ type fakeTunnel struct {
 	acc  []core.JobGrant
 }
 
+func (f *fakeTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	tc, _ := core.ToolCallFrom(ctx)
+	return f.RoundTrip(ctx, proxy, core.JobGrant{Job: tc.Job, Tool: tc.Tool}, req)
+}
+
 func (f *fakeTunnel) RoundTrip(_ context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	f.reqs = append(f.reqs, req)
 	f.acc = append(f.acc, access)
@@ -115,11 +120,13 @@ func TestWorkerSetSyncAndTool(t *testing.T) {
 	require.Equal(t, "query_logs", tools[0].Name)
 	require.Contains(t, string(tools[0].InputSchema), "minutes")
 	require.JSONEq(t, `{"type":"object"}`, string(tools[1].InputSchema))
-	out, err := tools[0].Call(ctx, json.RawMessage(`{"minutes":7}`))
+	require.Equal(t, map[string][]string{"loki.logs": {"loki"}}, set.ToolProxies())
+	out, err := tools[0].Call(core.WithToolCall(ctx, core.ToolCall{Job: "j1", Tool: "loki.logs"}), json.RawMessage(`{"minutes":7}`))
 	require.NoError(t, err)
 	require.Equal(t, "b\nc|200|yes", out, "the default of max_lines is 2")
 	require.Equal(t, "/q?svc=api&m=7", tun.reqs[0].URL.RequestURI())
-	require.Equal(t, map[string]map[string]any{"loki": {}}, tun.acc[0].Access)
+	require.Equal(t, "j1", tun.acc[0].Job, "tunnel.fetch sends the tool call, not an empty grant")
+	require.Equal(t, "loki.logs", tun.acc[0].Tool)
 
 	_, err = tools[1].Call(ctx, nil)
 	require.ErrorContains(t, err, `the proxy "github" is not declared`)
