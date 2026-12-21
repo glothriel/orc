@@ -1,4 +1,4 @@
-// The Setup section of an agent node's panel: capabilities, egress proxies and repositories.
+// The Setup section of an agent node's panel: tools, access proxies and repositories.
 import { useEffect, useState } from 'react'
 import { type DefNode, type JobEvent, type JobWorkspace, enc, getJSON } from './api'
 import { Section } from './Section'
@@ -33,20 +33,20 @@ export function AgentSetup({ node, jobId, events }: { node: DefNode; jobId?: str
       }
     >
       <div className="setup-grid">
-        <div className="setup-title">Capabilities</div>
+        <div className="setup-title">Tools</div>
         <div>
-          {s.capabilities.length === 0 && <span className="muted">none</span>}
-          {s.capabilities.map((c) => (
+          {s.tools.length === 0 && <span className="muted">none</span>}
+          {s.tools.map((c) => (
             <span key={c} className="t-tag">
               {c}
             </span>
           ))}
         </div>
-        <div className="setup-title">Proxies</div>
+        <div className="setup-title">Sandbox access</div>
         <div>
           {proxies.length === 0 && <span className="muted">none</span>}
           {proxies.map(([n, v]) => (
-            <span key={n} className="t-egress">
+            <span key={n} className="t-access">
               <span className="t-tag">{n}</span> {v && typeof v === 'object' && Object.keys(v).length > 0 ? <code>{JSON.stringify(v)}</code> : null}
             </span>
           ))}

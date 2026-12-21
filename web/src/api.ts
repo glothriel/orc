@@ -124,7 +124,7 @@ export type DefNode = {
   budget?: string
   budget_max?: number
   attrs?: Record<string, unknown>
-  sandbox?: { egress?: Record<string, unknown> }
+  sandbox?: { access?: Record<string, unknown> }
 }
 
 export type DefEdge = { from: string; port: string; to: string }
