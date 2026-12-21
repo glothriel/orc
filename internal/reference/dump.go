@@ -34,9 +34,9 @@ type Event struct {
 	Prose string `json:"prose,omitempty"`
 }
 
-// Capability is a worker capability with its resolved prose.
-type Capability struct {
-	core.CapabilityDef
+// Tool is a worker tool with its resolved prose.
+type Tool struct {
+	core.ToolDef
 	Prose string `json:"prose,omitempty"`
 }
 
@@ -67,23 +67,23 @@ type Store struct {
 
 // Entry is everything the core or one plugin defines.
 type Entry struct {
-	Name         string       `json:"name"`
-	Prose        string       `json:"prose,omitempty"`
-	PluginSetup  string       `json:"plugin_setup,omitempty"`
-	NodesProse   string       `json:"nodes_prose,omitempty"`
-	EventsProse  string       `json:"events_prose,omitempty"`
-	Nodes        []Node       `json:"nodes,omitempty"`
-	Events       []Event      `json:"events,omitempty"`
-	Capabilities []Capability `json:"capabilities,omitempty"`
-	Configs      []Config     `json:"configs,omitempty"`
-	Proxies      []Proxy      `json:"proxies,omitempty"`
-	Functions    []Function   `json:"functions,omitempty"`
-	Stores       []Store      `json:"stores,omitempty"`
+	Name        string     `json:"name"`
+	Prose       string     `json:"prose,omitempty"`
+	PluginSetup string     `json:"plugin_setup,omitempty"`
+	NodesProse  string     `json:"nodes_prose,omitempty"`
+	EventsProse string     `json:"events_prose,omitempty"`
+	Nodes       []Node     `json:"nodes,omitempty"`
+	Events      []Event    `json:"events,omitempty"`
+	Tools       []Tool     `json:"tools,omitempty"`
+	Configs     []Config   `json:"configs,omitempty"`
+	Proxies     []Proxy    `json:"proxies,omitempty"`
+	Functions   []Function `json:"functions,omitempty"`
+	Stores      []Store    `json:"stores,omitempty"`
 }
 
 // Empty reports that the entry defines nothing.
 func (e Entry) Empty() bool {
-	return len(e.Nodes)+len(e.Events)+len(e.Capabilities)+len(e.Configs)+
+	return len(e.Nodes)+len(e.Events)+len(e.Tools)+len(e.Configs)+
 		len(e.Proxies)+len(e.Functions)+len(e.Stores) == 0 && e.Prose == "" && e.PluginSetup == ""
 }
 
@@ -126,8 +126,8 @@ func entryOf(name string, defs core.Definitions) (Entry, error) {
 	for _, v := range defs.Events {
 		e.Events = append(e.Events, Event{v, prose(v.Prose)})
 	}
-	for _, c := range defs.Capabilities {
-		e.Capabilities = append(e.Capabilities, Capability{c, prose(c.Prose)})
+	for _, c := range defs.Tools {
+		e.Tools = append(e.Tools, Tool{c, prose(c.Prose)})
 	}
 	for _, c := range defs.Configs {
 		keys := c.Keys
@@ -150,7 +150,7 @@ func entryOf(name string, defs core.Definitions) (Entry, error) {
 	}
 	sort.Slice(e.Nodes, func(i, j int) bool { return e.Nodes[i].Type < e.Nodes[j].Type })
 	sort.Slice(e.Events, func(i, j int) bool { return e.Events[i].Type < e.Events[j].Type })
-	sort.Slice(e.Capabilities, func(i, j int) bool { return e.Capabilities[i].Name < e.Capabilities[j].Name })
+	sort.Slice(e.Tools, func(i, j int) bool { return e.Tools[i].Name < e.Tools[j].Name })
 	sort.Slice(e.Configs, func(i, j int) bool { return configName(e.Configs[i]) < configName(e.Configs[j]) })
 	sort.Slice(e.Proxies, func(i, j int) bool { return e.Proxies[i].Name < e.Proxies[j].Name })
 	sort.Slice(e.Functions, func(i, j int) bool { return e.Functions[i].Name < e.Functions[j].Name })

@@ -28,9 +28,9 @@ func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.Jo
 	return &http.Response{StatusCode: code, Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
-func tool(t *testing.T, c WorkflowRunLogs, params string) core.CapabilityTool {
+func tool(t *testing.T, c WorkflowRunLogs, params string) core.MCPTool {
 	t.Helper()
-	tools, err := c.Tools(json.RawMessage(params))
+	tools, err := c.MCPTools(json.RawMessage(params))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRunLogsRunScoping(t *testing.T) {
 	if err != nil || out != "" {
 		t.Fatalf("out %q err %v", out, err)
 	}
-	if _, err := (WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}).Tools(json.RawMessage(`{"repo":"o/r","runs":["https://github.com/x/y/actions/runs/7"]}`)); err == nil {
+	if _, err := (WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}).MCPTools(json.RawMessage(`{"repo":"o/r","runs":["https://github.com/x/y/actions/runs/7"]}`)); err == nil {
 		t.Fatal("foreign run URL granted")
 	}
 }

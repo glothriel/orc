@@ -8,7 +8,7 @@ export const configSchema = {
   },
 };
 
-export const capabilities = {
+export const tools = {
   logs: {
     params: {
       type: "object", additionalProperties: false, required: ["service"],

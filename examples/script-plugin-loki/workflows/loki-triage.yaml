@@ -1,5 +1,5 @@
 # Triages a Loki alert: a LogQL query of the service, then an agent with the
-# loki.logs capability.
+# loki.logs tool.
 version: 1
 name: loki-triage
 trigger: { on: loki.alert, match: { rule: HighErrorRate } }
@@ -18,7 +18,7 @@ nodes:
       Alert {{input.event.data.rule}} fired. Last errors:
       {{nodes["first-look"].lines}}
       Use query_logs for more, then say what you think happened.
-    capabilities:
+    tools:
       loki.logs: { service: "{{input.event.data.labels.service}}" }
     on: { done: done }
   quiet: { type: end }

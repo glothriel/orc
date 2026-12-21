@@ -621,10 +621,10 @@ func (v *validator) checkNode(def *core.Workflow, n core.NodeSpec) core.NodeSpec
 			v.checkEventType(n.Lines["event"], fmt.Sprintf("node %q: event", n.ID), t)
 		}
 	}
-	if caps, ok := n.Attrs["capabilities"].(map[string]any); ok && v.l.checks.Capability != nil {
+	if caps, ok := n.Attrs["tools"].(map[string]any); ok && v.l.checks.Tool != nil {
 		for _, name := range sortedKeys(caps) {
-			if err := v.l.checks.Capability(name); err != nil {
-				v.add(n.Lines["capabilities"], "node %q: capability %q: %v", n.ID, name, err)
+			if err := v.l.checks.Tool(name); err != nil {
+				v.add(n.Lines["tools"], "node %q: tool %q: %v", n.ID, name, err)
 			}
 		}
 	}

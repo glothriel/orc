@@ -111,9 +111,9 @@ func TestSlowToolCallDoesNotBlockOthers(t *testing.T) {
 	worker := strings.Replace(lokiWorker, `"/q?svc="`, `(minutes === 99 ? "/hang" : "/q") + "?svc="`, 1)
 	set := newSet(tun, map[string]any{"loki": map[string]any{}})
 	require.NoError(t, set.Sync(context.Background(), &fakeClient{files: map[string]string{"loki": worker}}))
-	c, err := set.Capability("loki.logs")
+	c, err := set.Tool("loki.logs")
 	require.NoError(t, err)
-	tools, err := c.Tools(json.RawMessage(`{"service":"api"}`))
+	tools, err := c.MCPTools(json.RawMessage(`{"service":"api"}`))
 	require.NoError(t, err)
 
 	done := make(chan error, 1)

@@ -100,17 +100,17 @@ func TestPluginEnsuresLabels(t *testing.T) {
 	})
 }
 
-func TestWorkerCapabilities(t *testing.T) {
+func TestWorkerTools(t *testing.T) {
 	ep, ok := github.Plugin().(plugin.WorkerPlugin)
 	require.True(t, ok)
-	got, err := ep.Capabilities(nil, yamlDecoder("{}"))
+	got, err := ep.Tools(nil, yamlDecoder("{}"))
 	require.NoError(t, err)
-	require.Len(t, got.Capabilities, 1)
-	require.Equal(t, "github.workflow-run-logs", got.Capabilities[0].Name())
+	require.Len(t, got.Tools, 1)
+	require.Equal(t, "github.workflow-run-logs", got.Tools[0].Name())
 	require.Equal(t, []string{"github-actions"}, got.Proxies)
-	_, err = ep.Capabilities(nil, yamlDecoder("{ci_logs_proxy: gh-logs}"))
+	_, err = ep.Tools(nil, yamlDecoder("{ci_logs_proxy: gh-logs}"))
 	require.Error(t, err, "ci_logs_proxy is removed")
-	_, err = ep.Capabilities(nil, yamlDecoder("{bogus: 1}"))
+	_, err = ep.Tools(nil, yamlDecoder("{bogus: 1}"))
 	require.Error(t, err)
 }
 

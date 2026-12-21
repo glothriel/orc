@@ -54,14 +54,14 @@ func mergeAccess(maps_ ...map[string]map[string]any) map[string]map[string]any {
 }
 
 // emitGrant records what a job's grant holds as the job event grant.
-func emitGrant(ctx context.Context, sink core.ProgressSink, access map[string]map[string]any, capabilities []string) {
+func emitGrant(ctx context.Context, sink core.ProgressSink, access map[string]map[string]any, tools []string) {
 	if access == nil {
 		access = map[string]map[string]any{}
 	}
-	if capabilities == nil {
-		capabilities = []string{}
+	if tools == nil {
+		tools = []string{}
 	}
-	_ = sink.Emit(ctx, "grant", map[string]any{"access": access, "capabilities": capabilities})
+	_ = sink.Emit(ctx, "grant", map[string]any{"access": access, "tools": tools})
 }
 
 // orcMCP is the worker's MCP server for the grant's job (core.ToolServer).

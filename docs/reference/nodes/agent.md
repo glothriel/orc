@@ -20,7 +20,7 @@ Runs on the worker.
 | `agent` | string | no | no | `the default agent of the worker` | which agent the worker starts, a name under `agents` in worker.yaml |
 | `commit` | string | no | yes | `<node>#<number>` | message of the commit of the turn's changes |
 | `model` | string | no | yes |  | the model the agent runs with; the agent's default when absent |
-| `capabilities` | mapping | no | yes |  | capabilities granted to the agent, name to mapping of parameters; each adds tools to the tool server |
+| `tools` | mapping | no | yes |  | tools granted to the agent, name to mapping of parameters; each adds tools to the tool server |
 | `concurrency_pool` | string | no | no | `heavy` | the concurrency pool of the worker whose limit the turn counts against; a name matching `^[a-z][a-z0-9_]{0,30}$` that the worker lists under `concurrency_pools` |
 | `skills` | string list | no | no |  | names of skills from the skill pool the agent gets, added to the workflow's `skills` |
 
@@ -49,7 +49,7 @@ Runs on the worker.
 
 ## Sandbox
 
-The node accepts the generic `sandbox` mapping `{ image, access }`: `access` adds to the agent's `sandbox.access` of worker.yaml and the workflow's, see [sandbox access](../../workflows.md#sandbox-access). The `capabilities` it grants are described in [capabilities](../../capabilities/README.md). Unknown capability names fail the node through `failed`.
+The node accepts the generic `sandbox` mapping `{ image, access }`: `access` adds to the agent's `sandbox.access` of worker.yaml and the workflow's, see [sandbox access](../../workflows.md#sandbox-access). The `tools` it grants are described in [tools](../../tools/README.md). Unknown tool names fail the node through `failed`.
 
 ## The `limit` port
 
@@ -79,13 +79,13 @@ review:
 ## Setup in the node panel
 
 The node panel of an `agent` node shows a `Setup` block, collapsed to one line
-such as `2 capabilities · 3 proxies · 2 repositories (1 writable)`. Expanded it
+such as `2 tools · 3 proxies · 2 repositories (1 writable)`. Expanded it
 lists three sections; an empty one reads `none`.
 
-- Capabilities and proxies (name and settings as in the event) are the
+- Tools and proxies (name and settings as in the event) are the
   effective ones: the last `grant` event of the shown node run's job, from the
   same live job events as the transcript, so a late `grant` updates the block.
-  Until it arrives the block shows the node's declared `capabilities` and
+  Until it arrives the block shows the node's declared `tools` and
   `sandbox.access`, labelled `declared`, with templated values unrendered.
 - Repositories (name, branch, `from`, `writable` or `read-only`) are those of
   the job's workspace, read once per job from `GET /api/jobs/{id}/workspace`.

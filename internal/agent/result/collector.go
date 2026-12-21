@@ -89,8 +89,8 @@ type expectation struct {
 	last   *core.AgentResult
 	// send is set for a chat job: its tool is send_to_workflow
 	send SendFunc
-	// tools are the extra tools of the job's capabilities
-	tools []core.CapabilityTool
+	// tools are the extra tools of the job's tools
+	tools []core.MCPTool
 }
 
 // Collector is the tool server (core.ToolServer): an

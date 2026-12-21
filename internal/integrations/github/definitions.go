@@ -259,14 +259,15 @@ func definitions() core.Definitions {
 	return core.Definitions{
 		Nodes:  nodeDefList(),
 		Events: eventDefs(),
-		Capabilities: []core.CapabilityDef{{
-			Name:    RunLogsCapability,
+		Tools: []core.ToolDef{{
+			Name:    RunLogsTool,
 			Summary: "Gives the agent the tool `workflow_run_logs`: the logs of the jobs of the GitHub workflow runs granted to it.",
 			Params: []core.Key{
 				{Name: "repo", Kind: core.KindString, Required: true, Meaning: "`owner/name` of the repository the GitHub workflow runs belong to"},
 				{Name: "runs", Kind: core.KindAny, Meaning: "the granted GitHub workflow runs: URLs, ids, or objects with a `url` (the `failed` list of a `github.pr_ci_failed` event)"},
 			},
-			Prose: prose("github.workflow-run-logs.capability"),
+			Proxies: []string{ActionsProxy},
+			Prose:   prose("github.workflow-run-logs.tool"),
 		}},
 		Configs: []core.ConfigDef{{
 			File:    "orc.yaml",
@@ -276,7 +277,7 @@ func definitions() core.Definitions {
 		}},
 		Proxies: []core.ProxyDef{
 			{Name: gitProxy, Summary: "Git fetch and push of the repositories of a job through the control plane, with the plugin's token; every job gets it for the workspace's own repositories."},
-			{Name: ActionsProxy, Summary: "Read-only requests for the job logs of one repository (`repo`, inside `repos`); the capability `github.workflow-run-logs` uses it."},
+			{Name: ActionsProxy, Summary: "Read-only requests for the job logs of one repository (`repo`, inside `repos`); the tool `github.workflow-run-logs` uses it."},
 		},
 		Functions: []core.FunctionDef{{
 			Name:    "github.token",

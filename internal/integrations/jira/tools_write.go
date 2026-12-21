@@ -12,8 +12,8 @@ import (
 	"orc/internal/core"
 )
 
-// WriteCapability is the name of the capability with the write tools.
-const WriteCapability = "jira.write"
+// WriteTool is the name of the tool with the write tools.
+const WriteTool = "jira.write"
 
 // agentMarker is the marker of the comments the agent tools write.
 const agentMarker = "agent"
@@ -21,14 +21,14 @@ const agentMarker = "agent"
 // reservedLabelPrefix starts the labels orc owns; agents never touch them.
 const reservedLabelPrefix = "orc:"
 
-type writeCapability struct {
+type writeTool struct {
 	client *Client
 }
 
-var _ core.Capability = writeCapability{}
+var _ core.Tool = writeTool{}
 
-// Name is the name in `capabilities`.
-func (writeCapability) Name() string { return WriteCapability }
+// Name is the name in `tools`.
+func (writeTool) Name() string { return WriteTool }
 
 type writeParams struct {
 	Issues  []string `json:"issues"`
@@ -37,10 +37,10 @@ type writeParams struct {
 	Fields  []string `json:"fields"`
 }
 
-// Tools returns the write tools; each is offered only when the grant asks
+// MCPTools returns the write tools; each is offered only when the grant asks
 // for it, and all touch only the issues of the grant.
-func (c writeCapability) Tools(params json.RawMessage) ([]core.CapabilityTool, error) {
-	if err := checkParams(WriteCapability, writeParamKeys(), params); err != nil {
+func (c writeTool) MCPTools(params json.RawMessage) ([]core.MCPTool, error) {
+	if err := checkParams(WriteTool, writeParamKeys(), params); err != nil {
 		return nil, err
 	}
 	var p writeParams
@@ -62,9 +62,9 @@ func (c writeCapability) Tools(params json.RawMessage) ([]core.CapabilityTool, e
 	}
 	t := &writeTools{client: c.client, issues: p.Issues, fields: p.Fields}
 	const keyProp = `"key":{"type":"string","description":"issue key, like PROJ-123"}`
-	var tools []core.CapabilityTool
+	var tools []core.MCPTool
 	if p.Comment {
-		tools = append(tools, core.CapabilityTool{
+		tools = append(tools, core.MCPTool{
 			Name:        "jira_add_comment",
 			Description: "Adds a comment to one of the issues granted to you.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` + keyProp +
@@ -73,7 +73,7 @@ func (c writeCapability) Tools(params json.RawMessage) ([]core.CapabilityTool, e
 		})
 	}
 	if p.Labels {
-		tools = append(tools, core.CapabilityTool{
+		tools = append(tools, core.MCPTool{
 			Name:        "jira_update_labels",
 			Description: "Adds and removes labels of one of the issues granted to you. Labels starting with orc: are refused.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{` + keyProp +
@@ -84,14 +84,14 @@ func (c writeCapability) Tools(params json.RawMessage) ([]core.CapabilityTool, e
 	}
 	if len(p.Fields) > 0 {
 		tools = append(tools,
-			core.CapabilityTool{
+			core.MCPTool{
 				Name:        "jira_editable_fields",
 				Description: "Lists the fields you may edit on one of the issues granted to you: id, name, type and allowed values (truncated).",
 				InputSchema: json.RawMessage(`{"type":"object","properties":{` + keyProp +
 					`},"required":["key"],"additionalProperties":false}`),
 				Call: t.editableFields,
 			},
-			core.CapabilityTool{
+			core.MCPTool{
 				Name: "jira_edit_fields",
 				Description: "Sets fields of one of the issues granted to you. fields maps a field id, or a name unique on the issue, to its " +
 					"value; rich-text fields take text, others their JSON value.",
@@ -237,3 +237,6 @@ func (t *writeTools) editFields(ctx context.Context, args json.RawMessage) (stri
 	recordIssueEffect(ctx, "Fields edited on jira:"+in.Key)
 	return "fields of " + in.Key + " updated", nil
 }
+
+// Proxies is the proxy the write tools call.
+func (writeTool) Proxies() []string { return []string{ProxyName} }

@@ -12,24 +12,24 @@ import (
 
 var _ plugin.WorkerPlugin = jiraPlugin{}
 
-// ReadCapability is the name of the capability with the read tools.
-const ReadCapability = "jira.read"
+// ReadTool is the name of the tool with the read tools.
+const ReadTool = "jira.read"
 
 // WorkerConfig is the plugins.jira section of worker.yaml: it has no keys, the
-// node only turns the capabilities on.
+// node only turns the tools on.
 type WorkerConfig struct{}
 
-// Capabilities are the worker capabilities of the plugin: jira.read and jira.write. Every
+// Tools are the worker tools of the plugin: jira.read and jira.write. Every
 // request goes through the tunnel to the proxy jira.
-func (jiraPlugin) Capabilities(tunnel core.EgressTunnel, dec plugin.Decoder) (plugin.WorkerContribution, error) {
+func (jiraPlugin) Tools(tunnel core.EgressTunnel, dec plugin.Decoder) (plugin.WorkerContribution, error) {
 	var c WorkerConfig
 	if err := dec.Decode(&c); err != nil {
 		return plugin.WorkerContribution{}, err
 	}
 	client := newTunnelClient(tunnel)
 	return plugin.WorkerContribution{
-		Capabilities: []core.Capability{readCapability{client: client}, writeCapability{client: client}},
-		Proxies:      []string{ProxyName},
+		Tools:   []core.Tool{readTool{client: client}, writeTool{client: client}},
+		Proxies: []string{ProxyName},
 	}, nil
 }
 

@@ -113,7 +113,7 @@ func checkProxyClashes(cfg cpConfig) error {
 }
 
 // workerCPProxies are the proxy names the worker needs the CP to have: the
-// hand-written ones, the ones its capabilities read and the sandbox proxies
+// hand-written ones, the ones its tools read and the sandbox proxies
 // of plugins configured in worker.yaml (the config-free ones are not listed).
 func workerCPProxies(workerCfg workerConfig) ([]string, error) {
 	_, names, err := workerPlugins(workerCfg.Plugins, nil)

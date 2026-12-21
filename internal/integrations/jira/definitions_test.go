@@ -67,19 +67,19 @@ func TestPluginConfigKeysAreDocumented(t *testing.T) {
 	require.Equal(t, []string{"base_url", "api_url", "email", "token", "bot_account_id", "webhook_token", "jql", "poll_interval"}, paths)
 }
 
-// TestCapabilityParamsAreTheDefined checks that the parameter check reads the
+// TestToolParamsAreTheDefined checks that the parameter check reads the
 // keys the definitions declare.
-func TestCapabilityParamsAreTheDefined(t *testing.T) {
+func TestToolParamsAreTheDefined(t *testing.T) {
 	byName := map[string][]core.Key{}
-	for _, c := range definitions().Capabilities {
+	for _, c := range definitions().Tools {
 		byName[c.Name] = c.Params
 	}
-	require.Equal(t, readParamKeys(), byName[ReadCapability])
-	require.Equal(t, writeParamKeys(), byName[WriteCapability])
+	require.Equal(t, readParamKeys(), byName[ReadTool])
+	require.Equal(t, writeParamKeys(), byName[WriteTool])
 
-	require.NoError(t, checkParams(WriteCapability, writeParamKeys(), json.RawMessage(`{"issues":["A-1"],"comment":true,"fields":["x"]}`)))
+	require.NoError(t, checkParams(WriteTool, writeParamKeys(), json.RawMessage(`{"issues":["A-1"],"comment":true,"fields":["x"]}`)))
 	for _, bad := range []string{``, `{}`, `{"issues":"A-1"}`, `{"issues":["A-1"],"comment":"yes"}`, `{"issues":["A-1"],"other":1}`} {
-		require.Error(t, checkParams(WriteCapability, writeParamKeys(), json.RawMessage(bad)), bad)
+		require.Error(t, checkParams(WriteTool, writeParamKeys(), json.RawMessage(bad)), bad)
 	}
-	require.ErrorContains(t, checkParams(ReadCapability, readParamKeys(), json.RawMessage(`{"jql":1}`)), "jql must be a string")
+	require.ErrorContains(t, checkParams(ReadTool, readParamKeys(), json.RawMessage(`{"jql":1}`)), "jql must be a string")
 }

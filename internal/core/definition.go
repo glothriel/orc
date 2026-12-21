@@ -105,11 +105,13 @@ type EventDef struct {
 	Prose   func() string `json:"-"`
 }
 
-// CapabilityDef defines a worker capability.
-type CapabilityDef struct {
-	Name    string        `json:"name"`
-	Summary string        `json:"summary"`
-	Params  []Key         `json:"params,omitempty"`
+// ToolDef defines a worker tool.
+type ToolDef struct {
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+	Params  []Key  `json:"params,omitempty"`
+	// Proxies are the names of the proxies the tool's MCP tools may call.
+	Proxies []string      `json:"proxies,omitempty"`
 	Prose   func() string `json:"-"`
 }
 
@@ -155,13 +157,13 @@ type StoreDef struct {
 
 // Definitions is everything one plugin, or the core, defines.
 type Definitions struct {
-	Nodes        []NodeDef       `json:"nodes,omitempty"`
-	Events       []EventDef      `json:"events,omitempty"`
-	Capabilities []CapabilityDef `json:"capabilities,omitempty"`
-	Configs      []ConfigDef     `json:"configs,omitempty"`
-	Proxies      []ProxyDef      `json:"proxies,omitempty"`
-	Functions    []FunctionDef   `json:"functions,omitempty"`
-	Stores       []StoreDef      `json:"stores,omitempty"`
+	Nodes     []NodeDef     `json:"nodes,omitempty"`
+	Events    []EventDef    `json:"events,omitempty"`
+	Tools     []ToolDef     `json:"tools,omitempty"`
+	Configs   []ConfigDef   `json:"configs,omitempty"`
+	Proxies   []ProxyDef    `json:"proxies,omitempty"`
+	Functions []FunctionDef `json:"functions,omitempty"`
+	Stores    []StoreDef    `json:"stores,omitempty"`
 	// Prose is the plugin-level text of the plugin's page.
 	Prose func() string `json:"-"`
 	// PluginSetup is the text of the plugin's "Plugin setup" section: what the
@@ -176,7 +178,7 @@ type Definitions struct {
 
 // Empty reports that nothing is defined.
 func (d Definitions) Empty() bool {
-	return len(d.Nodes)+len(d.Events)+len(d.Capabilities)+len(d.Configs)+
+	return len(d.Nodes)+len(d.Events)+len(d.Tools)+len(d.Configs)+
 		len(d.Proxies)+len(d.Functions)+len(d.Stores) == 0 && d.Prose == nil && d.PluginSetup == nil
 }
 

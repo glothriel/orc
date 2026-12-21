@@ -14,9 +14,9 @@ import (
 	"orc/internal/core"
 )
 
-// RunLogsCapability is the name of the capability with the tool
+// RunLogsTool is the name of the tool with the tool
 // workflow_run_logs.
-const RunLogsCapability = "github.workflow-run-logs"
+const RunLogsTool = "github.workflow-run-logs"
 
 var (
 	runURLPattern = regexp.MustCompile(`^https://[^/]+/([^/]+)/([^/]+)/actions/runs/(\d+)(?:/|$)`)
@@ -24,7 +24,7 @@ var (
 	repoPattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 )
 
-// WorkflowRunLogs is the capability github.workflow-run-logs: the tool
+// WorkflowRunLogs is the tool github.workflow-run-logs: the tool
 // workflow_run_logs returns the logs of the jobs of the granted GitHub
 // workflow runs. It uses only the worker's egress tunnel, so it works with
 // every sandbox driver.
@@ -36,24 +36,24 @@ type WorkflowRunLogs struct {
 	Redirects *http.Client
 }
 
-var _ core.Capability = WorkflowRunLogs{}
+var _ core.Tool = WorkflowRunLogs{}
 
-// Name is the name in `capabilities`.
-func (WorkflowRunLogs) Name() string { return RunLogsCapability }
+// Name is the name in `tools`.
+func (WorkflowRunLogs) Name() string { return RunLogsTool }
 
 type runLogsParams struct {
 	Repo string          `json:"repo"`
 	Runs json.RawMessage `json:"runs"`
 }
 
-// Tools returns workflow_run_logs for the runs in params.
-func (c WorkflowRunLogs) Tools(params json.RawMessage) ([]core.CapabilityTool, error) {
+// MCPTools returns workflow_run_logs for the runs in params.
+func (c WorkflowRunLogs) MCPTools(params json.RawMessage) ([]core.MCPTool, error) {
 	var p runLogsParams
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, fmt.Errorf("%s: parameters: %w", RunLogsCapability, err)
+		return nil, fmt.Errorf("%s: parameters: %w", RunLogsTool, err)
 	}
 	if !repoPattern.MatchString(p.Repo) || strings.Contains(p.Repo, "..") {
-		return nil, fmt.Errorf("%s: repo %q is not owner/name", RunLogsCapability, p.Repo)
+		return nil, fmt.Errorf("%s: repo %q is not owner/name", RunLogsTool, p.Repo)
 	}
 	runs, err := parseRuns(p.Repo, p.Runs)
 	if err != nil {
@@ -76,7 +76,7 @@ func (c WorkflowRunLogs) Tools(params json.RawMessage) ([]core.CapabilityTool, e
 			return c.Tunnel.RoundTrip(ctx, c.Proxy, access, req)
 		},
 	}
-	return []core.CapabilityTool{{
+	return []core.MCPTool{{
 		Name: "workflow_run_logs",
 		Description: "Returns the logs of the jobs of the GitHub workflow runs granted to you, " +
 			"each headed by workflow and job; long logs keep their end. " +
@@ -99,7 +99,7 @@ func parseRuns(repo string, raw json.RawMessage) ([]int64, error) {
 	}
 	var items []json.RawMessage
 	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, fmt.Errorf("%s: runs must be a list: %w", RunLogsCapability, err)
+		return nil, fmt.Errorf("%s: runs must be a list: %w", RunLogsTool, err)
 	}
 	var ids []int64
 	for _, it := range items {
@@ -109,13 +109,13 @@ func parseRuns(repo string, raw json.RawMessage) ([]int64, error) {
 				URL string `json:"url"`
 			}
 			if err := json.Unmarshal(it, &obj); err != nil {
-				return nil, fmt.Errorf("%s: a run is a URL, an id or an object with url: %w", RunLogsCapability, err)
+				return nil, fmt.Errorf("%s: a run is a URL, an id or an object with url: %w", RunLogsTool, err)
 			}
 			u = obj.URL
 		}
 		id, err := runRef(repo, u)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", RunLogsCapability, err)
+			return nil, fmt.Errorf("%s: %w", RunLogsTool, err)
 		}
 		if !containsID(ids, id) {
 			ids = append(ids, id)
@@ -187,3 +187,6 @@ func (t *runLogsTool) call(ctx context.Context, args json.RawMessage) (string, e
 	out, _, err := t.reader.Read(ctx, t.repo, runs, RunLogOptions{FailedOnly: in.FailedOnly, Job: in.Job})
 	return out, err
 }
+
+// Proxies is the proxy the tool reads the logs through.
+func (c WorkflowRunLogs) Proxies() []string { return []string{c.Proxy} }

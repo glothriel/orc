@@ -41,40 +41,40 @@ func (f *fakeTunnel) RoundTrip(ctx context.Context, proxy string, _ core.JobGran
 	return http.DefaultClient.Do(out)
 }
 
-func readTools(t *testing.T, e *env, params string) (map[string]core.CapabilityTool, *fakeTunnel) {
+func readTools(t *testing.T, e *env, params string) (map[string]core.MCPTool, *fakeTunnel) {
 	t.Helper()
 	tun := &fakeTunnel{base: e.fj.Server().URL}
 	ep, ok := jira.Plugin().(plugin.WorkerPlugin)
 	require.True(t, ok)
-	c, err := ep.Capabilities(tun, yamlDecoder("{}"))
+	c, err := ep.Tools(tun, yamlDecoder("{}"))
 	require.NoError(t, err)
 	require.Equal(t, []string{"jira"}, c.Proxies)
-	require.Len(t, c.Capabilities, 2)
-	require.Equal(t, "jira.read", c.Capabilities[0].Name())
-	tools, err := c.Capabilities[0].Tools(json.RawMessage(params))
+	require.Len(t, c.Tools, 2)
+	require.Equal(t, "jira.read", c.Tools[0].Name())
+	tools, err := c.Tools[0].MCPTools(json.RawMessage(params))
 	require.NoError(t, err)
-	out := map[string]core.CapabilityTool{}
+	out := map[string]core.MCPTool{}
 	for _, tl := range tools {
 		out[tl.Name] = tl
 	}
 	return out, tun
 }
 
-func TestReadCapabilityParams(t *testing.T) {
+func TestReadToolParams(t *testing.T) {
 	ep := jira.Plugin().(plugin.WorkerPlugin)
-	c, err := ep.Capabilities(nil, yamlDecoder("{}"))
+	c, err := ep.Tools(nil, yamlDecoder("{}"))
 	require.NoError(t, err)
 	for _, p := range []string{``, `{}`, `{"jql":""}`, `{"jql":"  "}`} {
-		_, err := c.Capabilities[0].Tools(json.RawMessage(p))
+		_, err := c.Tools[0].MCPTools(json.RawMessage(p))
 		require.ErrorContains(t, err, "jql is required", p)
 	}
-	_, err = c.Capabilities[0].Tools(json.RawMessage(`{"jql":"a = (b"}`))
+	_, err = c.Tools[0].MCPTools(json.RawMessage(`{"jql":"a = (b"}`))
 	require.ErrorContains(t, err, "jql")
-	_, err = c.Capabilities[0].Tools(json.RawMessage(`{"jql":"a = b","other":1}`))
+	_, err = c.Tools[0].MCPTools(json.RawMessage(`{"jql":"a = b","other":1}`))
 	require.Error(t, err)
-	_, err = ep.Capabilities(nil, yamlDecoder("{bogus: 1}"))
+	_, err = ep.Tools(nil, yamlDecoder("{bogus: 1}"))
 	require.Error(t, err)
-	tools, err := c.Capabilities[0].Tools(json.RawMessage(`{"jql":"project = ABC"}`))
+	tools, err := c.Tools[0].MCPTools(json.RawMessage(`{"jql":"project = ABC"}`))
 	require.NoError(t, err)
 	require.Len(t, tools, 3)
 }
@@ -153,9 +153,9 @@ func TestReadToolsCapAnswer(t *testing.T) {
 
 func TestTunnelClientNoTunnel(t *testing.T) {
 	ep := jira.Plugin().(plugin.WorkerPlugin)
-	c, err := ep.Capabilities(nil, yamlDecoder("{}"))
+	c, err := ep.Tools(nil, yamlDecoder("{}"))
 	require.NoError(t, err)
-	tools, err := c.Capabilities[0].Tools(json.RawMessage(`{"jql":"project = ABC"}`))
+	tools, err := c.Tools[0].MCPTools(json.RawMessage(`{"jql":"project = ABC"}`))
 	require.NoError(t, err)
 	_, err = tools[0].Call(context.Background(), json.RawMessage(`{}`))
 	require.ErrorContains(t, err, "no egress tunnel")

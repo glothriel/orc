@@ -316,14 +316,14 @@ func isBundled(name string) bool {
 	return ok
 }
 
-// capabilityLookup finds a capability among the bundled plugins' (caps) and
+// toolLookup finds a tool among the bundled plugins' (caps) and
 // the script plugins' (the set).
-func capabilityLookup(caps map[string]core.Capability, scripts *scriptplugin.WorkerSet) handlers.CapabilityLookup {
-	return func(name string) (core.Capability, error) {
+func toolLookup(caps map[string]core.Tool, scripts *scriptplugin.WorkerSet) handlers.ToolLookup {
+	return func(name string) (core.Tool, error) {
 		if c, ok := caps[name]; ok {
 			return c, nil
 		}
-		return scripts.Capability(name)
+		return scripts.Tool(name)
 	}
 }
 
@@ -355,13 +355,13 @@ func scriptPluginSetups(scripts *scriptplugin.WorkerSet) []worker.PluginSetup {
 	return out
 }
 
-// workerPlugins checks the plugins: of worker.yaml and returns the capabilities
+// workerPlugins checks the plugins: of worker.yaml and returns the tools
 // an agent node can grant, by name, and the proxy names they read. Only
 // configured plugins contribute. tunnel is nil when only checking.
-func workerPlugins(cfg map[string]any, tunnel core.EgressTunnel) (map[string]core.Capability, []string, error) {
+func workerPlugins(cfg map[string]any, tunnel core.EgressTunnel) (map[string]core.Tool, []string, error) {
 	reg := newPluginRegistry(nil)
 	cfg = bundledNodes(reg, cfg)
-	caps := map[string]core.Capability{}
+	caps := map[string]core.Tool{}
 	var proxies []string
 	for _, name := range reg.Names() {
 		node, ok := cfg[name]
@@ -376,11 +376,11 @@ func workerPlugins(cfg map[string]any, tunnel core.EgressTunnel) (map[string]cor
 			}
 			return nil, nil, fmt.Errorf("config: plugin %q has nothing to configure on the worker (plugins.%s)", name, name)
 		}
-		c, err := ep.Capabilities(tunnel, nodeDecoder(name, node))
+		c, err := ep.Tools(tunnel, nodeDecoder(name, node))
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, capab := range c.Capabilities {
+		for _, capab := range c.Tools {
 			caps[capab.Name()] = capab
 		}
 		proxies = append(proxies, c.Proxies...)
