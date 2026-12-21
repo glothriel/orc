@@ -8,7 +8,7 @@ import (
 	"orc/internal/core"
 )
 
-// readParamKeys returns the parameters of the capability jira.read; the
+// readParamKeys returns the parameters of the tool jira.read; the
 // definition and the parameter check read the same list.
 func readParamKeys() []core.Key {
 	return []core.Key{
@@ -16,7 +16,7 @@ func readParamKeys() []core.Key {
 	}
 }
 
-// writeParamKeys are the parameters of the capability jira.write.
+// writeParamKeys are the parameters of the tool jira.write.
 func writeParamKeys() []core.Key {
 	return []core.Key{
 		{Name: "issues", Kind: core.KindStringList, Required: true, Meaning: "the only issues the tools touch (`PROJ-123`)"},
@@ -26,30 +26,30 @@ func writeParamKeys() []core.Key {
 	}
 }
 
-// checkParams checks the raw parameters of a capability against its keys:
+// checkParams checks the raw parameters of a tool against its keys:
 // the names, the required ones and the JSON type of each value. Empty and
 // null parameters count as none.
-func checkParams(capability string, keys []core.Key, raw json.RawMessage) error {
+func checkParams(tool string, keys []core.Key, raw json.RawMessage) error {
 	got := map[string]json.RawMessage{}
 	if s := bytes.TrimSpace(raw); len(s) > 0 && string(s) != "null" {
 		if err := json.Unmarshal(s, &got); err != nil {
-			return fmt.Errorf("%s: parameters: %w", capability, err)
+			return fmt.Errorf("%s: parameters: %w", tool, err)
 		}
 	}
 	known := map[string]core.Key{}
 	for _, k := range keys {
 		known[k.Name] = k
 		if _, ok := got[k.Name]; k.Required && !ok {
-			return fmt.Errorf("%s: parameter %s is required", capability, k.Name)
+			return fmt.Errorf("%s: parameter %s is required", tool, k.Name)
 		}
 	}
 	for name, v := range got {
 		k, ok := known[name]
 		if !ok {
-			return fmt.Errorf("%s: parameters: unknown parameter %q", capability, name)
+			return fmt.Errorf("%s: parameters: unknown parameter %q", tool, name)
 		}
 		if !jsonHasKind(v, k.Kind) {
-			return fmt.Errorf("%s: parameter %s must be %s", capability, name, k.Kind)
+			return fmt.Errorf("%s: parameter %s must be %s", tool, name, k.Kind)
 		}
 	}
 	return nil

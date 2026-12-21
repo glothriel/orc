@@ -117,7 +117,7 @@ type workerConfig struct {
 	defaultAgent string
 	Sandbox      sandboxConfig `yaml:"sandbox" doc:"Where sandboxed work runs and which proxies it reaches."`
 	// Plugins are the worker configs of the bundled plugins, by plugin name.
-	Plugins map[string]any `yaml:"plugins" doc:"Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs capability and plugins.jira: {} offers jira.read and jira.write. Default none."`
+	Plugins map[string]any `yaml:"plugins" doc:"Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs tool and plugins.jira: {} offers jira.read and jira.write. Default none."`
 }
 
 func loadYAML(path string, v any) error {

@@ -28,12 +28,12 @@ func fixtureDump(t *testing.T) Dump {
 			Outputs: []core.Field{{Name: "id", Type: "string"}},
 			Prose:   func() string { return "Node prose.\n" },
 		}},
-		Events:       []core.EventDef{{Type: "acme.said", Summary: "It was said.", Data: []core.Field{{Name: "text", Type: "string"}}}},
-		Capabilities: []core.CapabilityDef{{Name: "acme.read", Summary: "Reads.", Params: []core.Key{{Name: "repo", Kind: core.KindString}}}},
-		Configs:      []core.ConfigDef{{File: "orc.yaml", Path: "plugins.acme", Summary: "Config.", Struct: cfgFixture{}}},
-		Proxies:      []core.ProxyDef{{Name: "acme", Summary: "Proxy."}},
-		Functions:    []core.FunctionDef{{Name: "acme.token", Summary: "Token.", Args: []core.Field{{Name: "repo", Type: "string"}}, Returns: "string"}},
-		Stores:       []core.StoreDef{{Name: "acme", Summary: "Store."}},
+		Events:    []core.EventDef{{Type: "acme.said", Summary: "It was said.", Data: []core.Field{{Name: "text", Type: "string"}}}},
+		Tools:     []core.ToolDef{{Name: "acme.read", Summary: "Reads.", Params: []core.Key{{Name: "repo", Kind: core.KindString}}}},
+		Configs:   []core.ConfigDef{{File: "orc.yaml", Path: "plugins.acme", Summary: "Config.", Struct: cfgFixture{}}},
+		Proxies:   []core.ProxyDef{{Name: "acme", Summary: "Proxy."}},
+		Functions: []core.FunctionDef{{Name: "acme.token", Summary: "Token.", Args: []core.Field{{Name: "repo", Type: "string"}}, Returns: "string"}},
+		Stores:    []core.StoreDef{{Name: "acme", Summary: "Store."}},
 	})
 	require.NoError(t, err)
 	return Dump{Version: Version, Entries: []Entry{{Name: CoreName, NodesProse: "Nodes intro.", EventsProse: "Events intro.", Prose: "Core prose.", Stores: []Store{{StoreDef: core.StoreDef{Name: "env", Summary: "Built in."}}}}, d}}
@@ -54,7 +54,7 @@ func TestRender(t *testing.T) {
 	for _, p := range []string{
 		"reference/nodes/acme.say.md", "reference/nodes/README.md",
 		"reference/events/acme.said.md", "reference/events/README.md",
-		"reference/capabilities/acme.read.md", "reference/config/orc.plugins.acme.md",
+		"reference/tools/acme.read.md", "reference/config/orc.plugins.acme.md",
 		"reference/plugins/acme.md", "reference/plugins/README.md",
 	} {
 		require.Contains(t, m, p)

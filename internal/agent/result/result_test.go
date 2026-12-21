@@ -179,8 +179,8 @@ func TestSendToWorkflowThroughMCP(t *testing.T) {
 	require.Error(t, err)
 }
 
-func fakeTool(name string) core.CapabilityTool {
-	return core.CapabilityTool{Name: name, Description: "d", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string"}}}`),
+func fakeTool(name string) core.MCPTool {
+	return core.MCPTool{Name: name, Description: "d", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string"}}}`),
 		Call: func(_ context.Context, args json.RawMessage) (string, error) {
 			if strings.Contains(string(args), "boom") {
 				return "", errors.New("it broke")
@@ -189,10 +189,10 @@ func fakeTool(name string) core.CapabilityTool {
 		}}
 }
 
-func TestCapabilityTools(t *testing.T) {
+func TestMCPTools(t *testing.T) {
 	ctx := context.Background()
 	c := result.NewCollector(nil)
-	require.NoError(t, c.Expect(ctx, "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("fake")}}))
+	require.NoError(t, c.Expect(ctx, "a", core.ResultContract{Tools: []core.MCPTool{fakeTool("fake")}}))
 	require.NoError(t, c.Expect(ctx, "b", core.ResultContract{}))
 
 	cs := mcpClient(t, c, "a")
@@ -215,10 +215,10 @@ func TestCapabilityTools(t *testing.T) {
 	require.Len(t, other.Tools, 1, "another job's grant does not see the tool")
 }
 
-func TestCapabilityToolClash(t *testing.T) {
+func TestMCPToolClash(t *testing.T) {
 	c := result.NewCollector(nil)
-	err := c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("submit_result")}})
+	err := c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.MCPTool{fakeTool("submit_result")}})
 	require.ErrorIs(t, err, core.ErrInvalidTools)
-	err = c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("x"), fakeTool("x")}})
+	err = c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.MCPTool{fakeTool("x"), fakeTool("x")}})
 	require.ErrorIs(t, err, core.ErrInvalidTools)
 }

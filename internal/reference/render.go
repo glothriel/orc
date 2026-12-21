@@ -19,7 +19,7 @@ const (
 	RefDir        = "reference"
 	nodesDir      = RefDir + "/nodes"
 	eventsDir     = RefDir + "/events"
-	capsDir       = RefDir + "/capabilities"
+	capsDir       = RefDir + "/tools"
 	configDir     = RefDir + "/config"
 	pluginsDir    = RefDir + "/plugins"
 	corePath      = RefDir + "/core.md"
@@ -61,8 +61,8 @@ func Render(d Dump) ([]File, error) {
 				return nil, err
 			}
 		}
-		for _, c := range e.Capabilities {
-			if err := add(capsDir+"/"+c.Name+".md", e.Name, capabilityPage(e, c)); err != nil {
+		for _, c := range e.Tools {
+			if err := add(capsDir+"/"+c.Name+".md", e.Name, toolPage(e, c)); err != nil {
 				return nil, err
 			}
 		}
@@ -85,7 +85,7 @@ func Render(d Dump) ([]File, error) {
 	indexes := map[string]*page{
 		nodesDir + "/README.md":   nodesIndex(d),
 		eventsDir + "/README.md":  eventsIndex(d),
-		capsDir + "/README.md":    capabilitiesIndex(d),
+		capsDir + "/README.md":    toolsIndex(d),
 		configDir + "/README.md":  configIndex(d),
 		pluginsDir + "/README.md": pluginsIndex(d),
 	}
@@ -234,7 +234,7 @@ func eventPage(e Entry, v Event) *page {
 	return p
 }
 
-func capabilityPage(e Entry, c Capability) *page {
+func toolPage(e Entry, c Tool) *page {
 	p := newPage("`"+c.Name+"`", c.Summary)
 	p.para("Defined by " + owner(e) + ".")
 	if len(c.Params) > 0 {
@@ -296,10 +296,10 @@ func pluginPage(e Entry) *page {
 	}
 	p.list("Event types", items)
 	items = nil
-	for _, c := range e.Capabilities {
-		items = append(items, fmt.Sprintf("[`%s`](%scapabilities/%s.md): %s", c.Name, up, c.Name, c.Summary))
+	for _, c := range e.Tools {
+		items = append(items, fmt.Sprintf("[`%s`](%stools/%s.md): %s", c.Name, up, c.Name, c.Summary))
 	}
-	p.list("Capabilities", items)
+	p.list("Tools", items)
 	if len(e.Proxies) > 0 {
 		p.heading("Proxies")
 		rows := make([][]string, len(e.Proxies))
@@ -388,18 +388,18 @@ func eventsIndex(d Dump) *page {
 	return p
 }
 
-func capabilitiesIndex(d Dump) *page {
-	p := newPage("Worker capabilities", "Every capability a worker can add to the tools of an agent.")
+func toolsIndex(d Dump) *page {
+	p := newPage("Worker tools", "Every tool a worker can add to the tools of an agent.")
 	var rows [][]string
 	for _, e := range d.Entries {
-		for _, c := range e.Capabilities {
+		for _, c := range e.Tools {
 			rows = append(rows, []string{link(c.Name), e.Name, c.Summary})
 		}
 	}
 	if len(rows) == 0 {
-		p.para("No capability is defined here yet.")
+		p.para("No tool is defined here yet.")
 	}
-	p.table([]string{"Capability", "Defined by", "Summary"}, sortRows(rows))
+	p.table([]string{"Tool", "Defined by", "Summary"}, sortRows(rows))
 	return p
 }
 

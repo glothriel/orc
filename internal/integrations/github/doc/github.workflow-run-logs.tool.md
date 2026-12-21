@@ -3,7 +3,7 @@ nodes:
   fix_ci:
     type: agent
     prompt: "CI failed. Read the logs, fix the cause."
-    capabilities:
+    tools:
       github.workflow-run-logs:
         repo: "{{input.repo}}"
         runs: "{{nodes.ci.data.failed}}"
@@ -22,7 +22,7 @@ nodes:
 
 ## Proxy
 
-The tool reads through the worker's tunnel to the CP, so it works with the `host` and `firecracker` sandbox drivers and the agent never holds a token. `plugins.github: {}` in worker.yaml offers the capability; without the key granting it fails as an unknown capability:
+The tool reads through the worker's tunnel to the CP, so it works with the `host` and `firecracker` sandbox drivers and the agent never holds a token. `plugins.github: {}` in worker.yaml offers the tool; without the key granting it fails as an unknown tool:
 
 ```yaml
 # worker.yaml
@@ -30,6 +30,6 @@ plugins:
   github: {}
 ```
 
-The reads go through the proxy `github-actions`, which the github plugin provides on the control plane (it needs `plugins.github` there, with a token that has `actions: read`). The worker sends each call with the capability's `repo`; the proxy allows only `GET` of a run's jobs and a job's logs of that repository, and only when it is inside `plugins.github.repos`. No hand-written proxy is needed.
+The reads go through the proxy `github-actions`, which the github plugin provides on the control plane (it needs `plugins.github` there, with a token that has `actions: read`). The worker sends each call with the tool's `repo`; the proxy allows only `GET` of a run's jobs and a job's logs of that repository, and only when it is inside `plugins.github.repos`. No hand-written proxy is needed.
 
 A worker whose control plane lacks `plugins.github` is rejected when it connects. A 404 answer says the proxy is not configured on the control plane.

@@ -8,10 +8,10 @@ import (
 	"orc/internal/plugin"
 )
 
-// accessChecks returns the checks of sandbox.access and of capabilities
+// accessChecks returns the checks of sandbox.access and of tools
 // against the control plane's configuration: an access name must be the
 // proxy of a configured plugin or a hand-written proxy, a plugin that
-// checks settings must accept them, and a capability must belong to a
+// checks settings must accept them, and a tool must belong to a
 // configured plugin. With worker, a hand-written proxy named in access must
 // also have an entry in the worker's sandbox.proxies.
 func accessChecks(cfg cpConfig, worker *workerConfig) dsl.Checks {
@@ -40,10 +40,10 @@ func accessChecks(cfg cpConfig, worker *workerConfig) dsl.Checks {
 			}
 			return nil
 		},
-		Capability: func(name string) error {
+		Tool: func(name string) error {
 			owner, _, _ := strings.Cut(name, ".")
 			if _, bundled := reg.Get(owner); !bundled {
-				return fmt.Errorf("unknown capability")
+				return fmt.Errorf("unknown tool")
 			}
 			if _, on := cfg.Plugins[owner]; !on {
 				return fmt.Errorf("plugin %q is not configured (add plugins.%s to orc.yaml)", owner, owner)

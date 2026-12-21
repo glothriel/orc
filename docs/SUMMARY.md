@@ -21,7 +21,7 @@
 - [Writing workflows](workflows.md)
 - [Testing workflows](testing.md)
 - [Skills](skills.md)
-- [Capabilities](capabilities/README.md)
+- [Tools](tools/README.md)
 - [Repository manifests](manifest.md)
 
 # Reference
@@ -87,10 +87,10 @@
   - [`slack.thread_message_added`](reference/events/slack.thread_message_added.md)
   - [`slack.thread_started`](reference/events/slack.thread_started.md)
   - [`webhook.received`](reference/events/webhook.received.md)
-- [Worker capabilities](reference/capabilities/README.md)
-  - [`github.workflow-run-logs`](reference/capabilities/github.workflow-run-logs.md)
-  - [`jira.read`](reference/capabilities/jira.read.md)
-  - [`jira.write`](reference/capabilities/jira.write.md)
+- [Worker tools](reference/tools/README.md)
+  - [`github.workflow-run-logs`](reference/tools/github.workflow-run-logs.md)
+  - [`jira.read`](reference/tools/jira.read.md)
+  - [`jira.write`](reference/tools/jira.write.md)
 - [Configuration reference](reference/config/README.md)
   - [`orc.yaml`](reference/config/orc.md)
   - [`orc.yaml` section `plugins.anthropic`](reference/config/orc.plugins.anthropic.md)

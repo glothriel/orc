@@ -49,7 +49,7 @@ Done (A1):
 - `orc` tool server: the collector's MCP server over streamable HTTP
   (stateless), tools of the grant's job; the agent gets it as
   `McpServerHttp` with `Authorization: Bearer <token>`; the agent
-  requires `mcpCapabilities.http`.
+  requires `mcpTools.http`.
 - Removed: `orc mcp-result`, the line protocol, per-job keys and
   listeners, `mcp_command`. fakeagent uses MCP over HTTP.
 - Verified with the real `claude-agent-acp` on `host`: submit_result

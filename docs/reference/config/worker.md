@@ -51,7 +51,7 @@ Defined by the core.
 | `sandbox.firecracker.vcpus` | integer | vCPUs of the microVM. Default 2. |
 | `sandbox.firecracker.memory_mib` | integer | Memory of the microVM in MiB. Default 2048. |
 | `sandbox.firecracker.disk_size_gib` | integer | Writable disk per sandbox in GiB. Default 20. |
-| `plugins` | mapping | Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs capability and plugins.jira: {} offers jira.read and jira.write. Default none. |
+| `plugins` | mapping | Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs tool and plugins.jira: {} offers jira.read and jira.write. Default none. |
 
 ## Example
 

@@ -26,7 +26,7 @@ func cpExports() []string {
 }
 
 func workerExports() []string {
-	return []string{"configSchema", "capabilities", "sandboxProxies", "pluginSetup"}
+	return []string{"configSchema", "tools", "sandboxProxies", "pluginSetup"}
 }
 
 // Load reads the plugins in dir: <name>.js is the control plane file and
@@ -304,38 +304,38 @@ func (p *scriptPlugin) loadWorker(src string) error {
 			return fmt.Errorf("%s: configSchema uses format %q: a worker holds no secrets", path, formatRef)
 		}
 	}
-	caps, err := objectExport(m, path, "capabilities")
+	caps, err := objectExport(m, path, "tools")
 	if err != nil {
 		return err
 	}
 	for _, bare := range sortedKeys(caps) {
-		full, err := Capability(p.name, bare)
+		full, err := Tool(p.name, bare)
 		if err != nil {
-			return fmt.Errorf("%s: capabilities: %w", path, err)
+			return fmt.Errorf("%s: tools: %w", path, err)
 		}
 		c, ok := caps[bare].(map[string]any)
 		if !ok {
-			return fmt.Errorf("%s: capabilities.%s must be an object", path, bare)
+			return fmt.Errorf("%s: tools.%s must be an object", path, bare)
 		}
 		if !isFunc(c["tools"]) {
-			return fmt.Errorf("%s: capabilities.%s.tools must be a function", path, bare)
+			return fmt.Errorf("%s: tools.%s.tools must be a function", path, bare)
 		}
-		cp := capability{full: full}
-		if cp.params, err = schemaExport(path, "capabilities."+bare+".params", c["params"]); err != nil {
+		cp := tool{full: full}
+		if cp.params, err = schemaExport(path, "tools."+bare+".params", c["params"]); err != nil {
 			return err
 		}
 		if cp.params.hasRef() {
-			return fmt.Errorf("%s: capabilities.%s.params uses format %q: a worker holds no secrets", path, bare, formatRef)
+			return fmt.Errorf("%s: tools.%s.params uses format %q: a worker holds no secrets", path, bare, formatRef)
 		}
 		proxies, _ := c["proxies"].([]any)
 		for _, px := range proxies {
 			s, _ := px.(string)
 			if s != p.name && !strings.HasPrefix(s, p.name+"-") {
-				return fmt.Errorf("%s: capabilities.%s.proxies: %v must equal %q or start with %q", path, bare, px, p.name, p.name+"-")
+				return fmt.Errorf("%s: tools.%s.proxies: %v must equal %q or start with %q", path, bare, px, p.name, p.name+"-")
 			}
 			cp.proxies = append(cp.proxies, s)
 		}
-		p.capabilities = append(p.capabilities, cp)
+		p.tools = append(p.tools, cp)
 	}
 	sandbox, err := objectExport(m, path, "sandboxProxies")
 	if err != nil {

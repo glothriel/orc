@@ -153,22 +153,24 @@ type WorkerInfo struct {
 type ResultContract struct {
 	Verdicts     []string
 	ResultSchema json.RawMessage
-	// Tools are the extra MCP tools of the granted capabilities, served next
+	// Tools are the extra MCP tools of the granted tools, served next
 	// to submit_result.
-	Tools []CapabilityTool
+	Tools []MCPTool
 }
 
-// Capability is a named set of MCP tools the worker adds to the tool server of
+// Tool is a named set of MCP tools the worker adds to the tool server of
 // an agent job that the workflow granted it to.
-type Capability interface {
+type Tool interface {
 	Name() string
-	// Tools returns the tools for the rendered parameters of the grant; an
+	// MCPTools returns the MCP tools for the rendered parameters of the grant; an
 	// error rejects the parameters.
-	Tools(params json.RawMessage) ([]CapabilityTool, error)
+	MCPTools(params json.RawMessage) ([]MCPTool, error)
+	// Proxies returns the names of the proxies its MCP tools may call.
+	Proxies() []string
 }
 
-// CapabilityTool is one MCP tool of a capability.
-type CapabilityTool struct {
+// MCPTool is one MCP tool of a tool.
+type MCPTool struct {
 	Name        string
 	Description string
 	InputSchema json.RawMessage

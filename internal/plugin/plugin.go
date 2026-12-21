@@ -1,7 +1,7 @@
 // Package plugin is the abstraction GitHub, Jira and Slack sit behind: a
 // plugin is named, built from its own config node, and contributes sources,
 // differs, event types, node types, subject linkers, script functions, proxies, a git host, worker
-// capabilities and UI metadata only through Contribution. The Registry
+// tools and UI metadata only through Contribution. The Registry
 // enforces that everything a plugin contributes carries the plugin's name.
 package plugin
 
@@ -93,18 +93,18 @@ type AccessPlugin interface {
 	CheckAccess(cfg Decoder, proxy string, settings map[string]any) error
 }
 
-// WorkerPlugin is implemented by plugins that add capabilities to the worker.
-// Capabilities is called for a plugin configured under plugins: in
+// WorkerPlugin is implemented by plugins that add tools to the worker.
+// Tools is called for a plugin configured under plugins: in
 // worker.yaml, with that node; the tunnel is nil when only the config is
 // checked.
 type WorkerPlugin interface {
-	Capabilities(tunnel core.EgressTunnel, cfg Decoder) (WorkerContribution, error)
+	Tools(tunnel core.EgressTunnel, cfg Decoder) (WorkerContribution, error)
 }
 
 // WorkerContribution is what a plugin adds to the worker.
 type WorkerContribution struct {
-	Capabilities []core.Capability
-	// Proxies are the names of the CP's proxies the capabilities read; they
+	Tools []core.Tool
+	// Proxies are the names of the CP's proxies the tools read; they
 	// count as proxy names the CP must have.
 	Proxies []string
 }

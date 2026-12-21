@@ -316,7 +316,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 	if err != nil {
 		return nil, nil, err
 	}
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, capabilityLookup(caps, scripts), result.Reminder, base, agentEgress, handlers.SkillSet{Names: cfg.Skills, Loader: skills.Loader{Pool: cfg.skills, Names: cfg.Skills}, Layout: acp.SkillLayoutOf})
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, toolLookup(caps, scripts), result.Reminder, base, agentEgress, handlers.SkillSet{Names: cfg.Skills, Loader: skills.Loader{Pool: cfg.skills, Names: cfg.Skills}, Layout: acp.SkillLayoutOf})
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string

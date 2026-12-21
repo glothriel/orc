@@ -206,7 +206,7 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 	for _, d := range defs.Functions {
 		funcs = append(funcs, d.Name)
 	}
-	for _, d := range defs.Capabilities {
+	for _, d := range defs.Tools {
 		caps = append(caps, d.Name)
 	}
 	for _, d := range defs.Stores {
@@ -220,7 +220,7 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 	probs = append(probs, compareNames(name, "event type", events, nonNil(off.EventTypes), dot, "start with "+name+".")...)
 	probs = append(probs, compareNames(name, "proxy", proxies, nonNil(off.ProxyNames), dash, "equal "+name+" or start with "+name+"-")...)
 	probs = append(probs, compareNames(name, "script function", funcs, nil, dot, "start with "+name+".")...)
-	probs = append(probs, compareNames(name, "capability", caps, nil, dot, "start with "+name+".")...)
+	probs = append(probs, compareNames(name, "tool", caps, nil, dot, "start with "+name+".")...)
 	storeNames := []string{}
 	if off.HasSecretStore {
 		storeNames = append(storeNames, name)
@@ -231,17 +231,17 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 		if workerCfg == nil {
 			workerCfg = emptyConfig{}
 		}
-		if ec, err := ep.Capabilities(nil, workerCfg); err == nil {
-			actual := make([]string, 0, len(ec.Capabilities))
-			for _, c := range ec.Capabilities {
+		if ec, err := ep.Tools(nil, workerCfg); err == nil {
+			actual := make([]string, 0, len(ec.Tools))
+			for _, c := range ec.Tools {
 				actual = append(actual, c.Name())
 			}
 			if !slices.Equal(sortedCopy(caps), sortedCopy(actual)) {
-				probs = append(probs, fmt.Errorf("plugin %q: defined capabilities %v differ from Capabilities %v", name, sortedCopy(caps), sortedCopy(actual)))
+				probs = append(probs, fmt.Errorf("plugin %q: defined tools %v differ from Tools %v", name, sortedCopy(caps), sortedCopy(actual)))
 			}
 		}
 	} else if len(caps) > 0 {
-		probs = append(probs, fmt.Errorf("plugin %q: defines capabilities but is no WorkerPlugin", name))
+		probs = append(probs, fmt.Errorf("plugin %q: defines tools but is no WorkerPlugin", name))
 	}
 	for _, c := range built {
 		fn := make([]string, 0, len(c.ScriptFunctions))
