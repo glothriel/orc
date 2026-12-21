@@ -21,9 +21,9 @@ import type {
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 
 const nodes: DefNode[] = [
-  { id: 'plan', type: 'agent', ports: ['next', 'failed'], attrs: { capabilities: { 'github.workflow-run-logs': {} } }, sandbox: { egress: { anthropic: {}, github: { read: ['glothriel/orc'] } } } },
+  { id: 'plan', type: 'agent', ports: ['next', 'failed'], attrs: { tools: { 'github.workflow-run-logs': {} } }, sandbox: { access: { anthropic: {}, github: { read: ['glothriel/orc'] } } } },
   { id: 'tasks', type: 'map', ports: ['next', 'failed'] },
-  { id: 'develop', type: 'agent', ports: ['next', 'failed'], attrs: { capabilities: { 'github.workflow-run-logs': {}, 'jira.comment': {} } }, sandbox: { egress: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-{{ .number }}' }] }, 'oci-ghcr': {} } } },
+  { id: 'develop', type: 'agent', ports: ['next', 'failed'], attrs: { tools: { 'github.workflow-run-logs': {}, 'jira.comment': {} } }, sandbox: { access: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-{{ .number }}' }] }, 'oci-ghcr': {} } } },
   { id: 'check', type: 'shell', ports: ['pass', 'fail', 'exhausted'], budget: 'rework', budget_max: 3 },
   { id: 'wait_review', type: 'wait', ports: ['next'] },
   { id: 'finish', type: 'end', ports: [] },
@@ -544,16 +544,16 @@ export function jobEvents(jobId: string): JobEvent[] {
       ...(item.reply ? [ev(1, 'agent_message', { content: { type: 'text', text: item.reply } })] : item.status === 'running' ? [ev(1, 'tool_call', { toolCallId: 't1', title: 'Read web/src/pages/WorkflowRuns.tsx', status: 'in_progress' })] : []),
     ]
   if (jobId === 'job-nogrant') return [ev(0, 'user_message', { text: 'prompt' })]
-  if (jobId === 'job-bare') return [ev(0, 'grant', { egress: {}, capabilities: [] }), ev(1, 'user_message', { text: 'prompt' })]
+  if (jobId === 'job-bare') return [ev(0, 'grant', { access: {}, tools: [] }), ev(1, 'user_message', { text: 'prompt' })]
   if (jobId === 'job-check')
     return [
-      ev(0, 'grant', { egress: {}, capabilities: [] }),
+      ev(0, 'grant', { access: {}, tools: [] }),
       ev(1, 'shell_output', { output: 'ok  \tgithub.com/glothriel/orc/internal/cp\t1.2s\nok  \tgithub.com/glothriel/orc/internal/worker\t0.8s\n', exit_code: 0 }),
     ]
   return [
     ev(0, 'grant', {
-      egress: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-101' }] }, 'oci-ghcr': {} },
-      capabilities: ['github.workflow-run-logs', 'jira.comment'],
+      access: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-101' }] }, 'oci-ghcr': {} },
+      tools: ['github.workflow-run-logs', 'jira.comment'],
     }),
     ev(1, 'user_message', { text: `prompt of ${jobId}` }),
     ev(2, 'agent_message', { text: 'Reading the code, then ' }),

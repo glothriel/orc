@@ -107,13 +107,13 @@ test('plugin UI: entries by default, none with nometa', () => {
   assert.deepEqual(links(parseScenarios('nometa')), [])
 })
 
-test('every job stream starts with a grant event; a shell job has no egress', () => {
-  const first = (id: string) => jobEvents(id)[0] as { kind: string; data: { egress: Record<string, unknown>; capabilities: string[] } }
+test('every job stream starts with a grant event; a shell job has no access', () => {
+  const first = (id: string) => jobEvents(id)[0] as { kind: string; data: { access: Record<string, unknown>; tools: string[] } }
   assert.equal(first('job-develop').kind, 'grant')
-  assert.ok(Object.keys(first('job-develop').data.egress).length > 0)
-  assert.ok(first('job-develop').data.capabilities.length > 0)
+  assert.ok(Object.keys(first('job-develop').data.access).length > 0)
+  assert.ok(first('job-develop').data.tools.length > 0)
   assert.equal(first('job-check').kind, 'grant')
-  assert.deepEqual(first('job-check').data.egress, {})
+  assert.deepEqual(first('job-check').data.access, {})
   assert.equal(jobEvents('job-check')[1].kind, 'shell_output')
 })
 

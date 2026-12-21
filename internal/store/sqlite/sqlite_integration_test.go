@@ -186,3 +186,42 @@ func TestMigrationWorkersRenamesColumnsAndKeys(t *testing.T) {
 	require.Equal(t, map[string]any{"worker": "e1", "summary": "s"}, st.Outputs["a"])
 	require.Equal(t, map[string]any{"x": float64(1)}, st.Outputs["b"])
 }
+
+func TestMigrationGrantEventKeys(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "orc.db")
+	// a database at version 6, with grant events in the old and the new forms
+	before := fstest.MapFS{}
+	files, err := filepath.Glob("migrations/000[1-6]_*.sql")
+	require.NoError(t, err)
+	require.Len(t, files, 6)
+	for _, f := range files {
+		body, err := os.ReadFile(f)
+		require.NoError(t, err)
+		before[f] = &fstest.MapFile{Data: body}
+	}
+	require.NoError(t, sqlite.Migrate(ctx, path, before))
+	raw, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	for _, q := range []string{
+		`INSERT INTO job_events (job_id, seq, data) VALUES ('j', 1, '{"JobID":"j","Seq":1,"Kind":"grant","Data":{"egress":{"github":{"read":["o/r"]}},"capabilities":["jira.comment"]}}')`,
+		`INSERT INTO job_events (job_id, seq, data) VALUES ('j', 2, '{"JobID":"j","Seq":2,"Kind":"grant","Data":{"access":{"anthropic":{}},"tools":["a.b"]}}')`,
+		`INSERT INTO job_events (job_id, seq, data) VALUES ('j', 3, '{"JobID":"j","Seq":3,"Kind":"grant","Data":{"egress":{"old":{}},"access":{"new":{}},"capabilities":["old"],"tools":["new"]}}')`,
+		`INSERT INTO job_events (job_id, seq, data) VALUES ('j', 4, '{"JobID":"j","Seq":4,"Kind":"message","Data":{"egress":{"x":{}},"capabilities":["y"]}}')`,
+	} {
+		_, err = raw.ExecContext(ctx, q)
+		require.NoError(t, err, q)
+	}
+	require.NoError(t, raw.Close())
+
+	db, err := sqlite.Open(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	events, err := db.JobEvents().After(ctx, "j", 0)
+	require.NoError(t, err)
+	require.Len(t, events, 4)
+	require.JSONEq(t, `{"access":{"github":{"read":["o/r"]}},"tools":["jira.comment"]}`, string(events[0].Data))
+	require.JSONEq(t, `{"access":{"anthropic":{}},"tools":["a.b"]}`, string(events[1].Data))
+	require.JSONEq(t, `{"access":{"new":{}},"tools":["new"]}`, string(events[2].Data))
+	require.JSONEq(t, `{"egress":{"x":{}},"capabilities":["y"]}`, string(events[3].Data))
+}

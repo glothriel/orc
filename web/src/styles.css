@@ -1077,12 +1077,12 @@ tr.needs-you .subject { font-weight: 700; }
   margin-right: 2px;
 }
 
-.t-egress {
+.t-access {
   display: inline-block;
   margin-right: 12px;
 }
 
-.t-egress code {
+.t-access code {
   margin-left: 6px;
   font-size: 12px;
 }
@@ -1107,7 +1107,7 @@ tr.needs-you .subject { font-weight: 700; }
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.setup-grid .t-egress {
+.setup-grid .t-access {
   display: block;
   margin: 0 0 4px;
 }
