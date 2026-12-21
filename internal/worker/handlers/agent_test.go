@@ -64,7 +64,7 @@ func TestAgentHandler(t *testing.T) {
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
 		require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}}}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
-		require.Equal(t, []string{"i {i/n/1 [] map[git:map[]] true [org/api]}", "i {i/n/1 [] map[git:map[]] true [org/api]}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
+		require.Equal(t, []string{"i {i/n/1  [] map[git:map[]] true [org/api]}", "i {i/n/1  [] map[git:map[]] true [org/api]}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
 		require.Equal(t, 2, sbs.done)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
@@ -453,7 +453,7 @@ func TestJobExecGrantsGitAndToolServerOnly(t *testing.T) {
 	f := core.Job{ID: "i/c/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}
 	_, err := handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(context.Background(), f, core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}}}, sink)
 	require.NoError(t, err)
-	require.Equal(t, []string{"i {i/c/1 [] map[git:map[]] true [org/api]}"}, sbs.execs, "no model proxy")
+	require.Equal(t, []string{"i {i/c/1  [] map[git:map[]] true [org/api]}"}, sbs.execs, "no model proxy")
 }
 
 // eventSink collects the job events of a handler.
@@ -482,8 +482,8 @@ func TestShellGrantsParamsAccessOnlyAndEmitsGrant(t *testing.T) {
 	run("i/a/1", `{"cmd":"true","access":{"oci-x":{"k":"v"}}}`)
 	run("i/b/1", `{"cmd":"true"}`)
 	require.Equal(t, []string{
-		"i {i/a/1 [] map[git:map[] oci-x:map[k:v]] true [org/api org/lib]}",
-		"i {i/b/1 [] map[git:map[]] true [org/api org/lib]}",
+		"i {i/a/1  [] map[git:map[] oci-x:map[k:v]] true [org/api org/lib]}",
+		"i {i/b/1  [] map[git:map[]] true [org/api org/lib]}",
 	}, sbs.execs, "no inheritance between jobs")
 	var grants []any
 	for _, e := range sink.events {
@@ -520,7 +520,7 @@ func TestAgentGrantEventAndNoInheritance(t *testing.T) {
 	// the next job in the sandbox does not inherit it
 	_, err = handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(ctx, core.Job{ID: "i/s/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}, ws, sink)
 	require.NoError(t, err)
-	require.Equal(t, "i {i/s/1 [] map[git:map[]] true [org/api]}", sbs.execs[len(sbs.execs)-1])
+	require.Equal(t, "i {i/s/1  [] map[git:map[]] true [org/api]}", sbs.execs[len(sbs.execs)-1])
 }
 
 // TestAgentDefault: a job that names no agent gets the worker's default agent,

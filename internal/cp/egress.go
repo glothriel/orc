@@ -35,6 +35,7 @@ var ErrRefused = errors.New("refused")
 // upstream named by the proxy.
 type Egress struct {
 	proxies map[string]Proxy
+	tools   *toolGate
 	client  *http.Client
 	logger  *slog.Logger
 }
@@ -68,6 +69,12 @@ var hopHeaders = []string{ //nolint:gochecknoglobals // constant list
 // Egress sends the request to the proxy's upstream. Refusals and
 // upstream failures are responses (403, 404, 502) so the caller sees why.
 func (e *Egress) Egress(ctx context.Context, workerID, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
+	if access.Tool != "" {
+		if err := e.tools.check(ctx, workerID, proxy, access); err != nil {
+			e.logger.Warn("egress refused", "worker", workerID, "job", access.Job, "tool", access.Tool, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
+			return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil
+		}
+	}
 	up, ok := e.proxies[proxy]
 	if !ok {
 		return textResponse(http.StatusNotFound, fmt.Sprintf("orc egress: no proxy %q\n", proxy)), nil

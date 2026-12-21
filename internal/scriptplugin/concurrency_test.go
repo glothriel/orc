@@ -103,6 +103,10 @@ func (b *blockingTunnel) RoundTrip(ctx context.Context, proxy string, access cor
 	return (&fakeTunnel{}).RoundTrip(ctx, proxy, access, req)
 }
 
+func (b *blockingTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	return b.RoundTrip(ctx, proxy, core.JobGrant{}, req)
+}
+
 // A tool call whose tunnel.fetch hangs does not hold up the tool call of
 // another workflow run.
 func TestSlowToolCallDoesNotBlockOthers(t *testing.T) {

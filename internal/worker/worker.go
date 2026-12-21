@@ -50,6 +50,9 @@ type Config struct {
 	Proxies []string
 	// Images are the image names the worker has, sent in the registration.
 	Images []string
+	// Tools are the proxies the bundled tools of the worker may call, by tool
+	// name, sent in the registration.
+	Tools map[string][]string
 }
 
 // OrphanSandboxes destroys kept sandboxes by ID.
@@ -64,6 +67,9 @@ type Plugins interface {
 	Sync(ctx context.Context, client core.CPClient) error
 	// Proxies are the names of the proxies the plugins use.
 	Proxies() []string
+	// ToolProxies are the proxies the tools of the plugins may call, by tool
+	// name.
+	ToolProxies() map[string][]string
 }
 
 // Deps are the worker dependencies.
@@ -165,6 +171,7 @@ func nextBackoff(prev time.Duration, connected bool) time.Duration {
 // serve runs one connection; connected reports whether Connect succeeded.
 func (e *Worker) serve(ctx context.Context) (connected bool, err error) {
 	proxies := e.cfg.Proxies
+	tools := maps.Clone(e.cfg.Tools)
 	if e.d.Plugins != nil {
 		// the bundles come in before the worker registers, so no job arrives
 		// that needs one that is not there
@@ -172,8 +179,12 @@ func (e *Worker) serve(ctx context.Context) (connected bool, err error) {
 			return false, fmt.Errorf("sync plugins: %w", err)
 		}
 		proxies = slices.Concat(proxies, e.d.Plugins.Proxies())
+		if tools == nil {
+			tools = map[string][]string{}
+		}
+		maps.Copy(tools, e.d.Plugins.ToolProxies())
 	}
-	info := core.WorkerInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: proxies, Images: e.cfg.Images, ConcurrencyPools: slices.Sorted(maps.Keys(e.pools))}
+	info := core.WorkerInfo{ID: e.cfg.ID, Version: e.cfg.Version, Repos: e.cfg.Repos, Agents: e.cfg.Agents, ActiveJobs: int(e.active.Load()), Sandboxes: e.cfg.Sandboxes, Proxies: proxies, Images: e.cfg.Images, ConcurrencyPools: slices.Sorted(maps.Keys(e.pools)), Tools: tools}
 	if err := e.d.Client.Connect(ctx, info); err != nil {
 		return false, fmt.Errorf("connect: %w", err)
 	}

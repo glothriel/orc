@@ -137,7 +137,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 		return nil, err
 	}
 	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger, HandWritten: sortedKeys(cpCfg.Proxies), CheckAccess: accessChecker(cpCfg), Skills: skills})
-	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
+	server.HandleEgress(cp.NewEgress(upstreams, nil, logger).WithTools(db.Jobs(), registry, declaredToolProxies(ints.built)))
 	server.HandlePluginBundles(scriptplugin.Bundles(cpCfg.script, logger))
 	maps := pub.Maps(db.Maps())
 	nd := deps{maps: maps, defs: db.Workflows(), contract: newContract(), title: uiTitle(cpCfg, slog.New(slog.DiscardHandler)), plugins: ints.pluginTypes}
@@ -247,11 +247,15 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 		return err
 	}
 	feedback := &feedbackForwarder{}
-	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, egress, scripts, gitProxy, workerCfg, logger)
+	tools, _, err := workerPlugins(workerCfg.Plugins, egress)
 	if err != nil {
 		return err
 	}
-	e := worker.New(worker.Config{ID: workerCfg.ID, Version: version, Repos: workerCfg.Repos, Agents: agents, Root: workerCfg.Root, ConcurrencyPools: workerCfg.ConcurrencyPools, Sandboxes: recovered, Proxies: cpProxies, Images: workerCfg.Sandbox.imageNames()},
+	jobHandlers, agents, err := newJobHandlers(ws, sandboxes, collector, feedback, tools, scripts, gitProxy, workerCfg, logger)
+	if err != nil {
+		return err
+	}
+	e := worker.New(worker.Config{Tools: bundledToolProxies(tools), ID: workerCfg.ID, Version: version, Repos: workerCfg.Repos, Agents: agents, Root: workerCfg.Root, ConcurrencyPools: workerCfg.ConcurrencyPools, Sandboxes: recovered, Proxies: cpProxies, Images: workerCfg.Sandbox.imageNames()},
 		worker.Deps{Client: client, Plugins: scripts, Handlers: jobHandlers, Workspaces: ws, Sandboxes: sandboxes, Orphans: sandboxes, Clock: clock, Logger: logger})
 	feedback.worker = e
 	s.background(e.Run)
@@ -301,7 +305,7 @@ func loadWorkflows(ctx context.Context, dir string, types core.Lookup[core.NodeT
 
 // newJobHandlers registers one handler per job kind; it returns the names
 // of the agents.
-func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, egress core.EgressTunnel, scripts *scriptplugin.WorkerSet, gitProxy string, cfg workerConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
+func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, collector *result.Collector, feedback handlers.FeedbackSender, tools map[string]core.Tool, scripts *scriptplugin.WorkerSet, gitProxy string, cfg workerConfig, logger *slog.Logger) (*core.Registry[core.JobHandler], []string, error) {
 	agentCfgs := map[string]acp.AgentConfig{}
 	for name, r := range cfg.Agents {
 		agentCfgs[name] = acp.AgentConfig{Command: r.Command, Args: r.Args, Env: r.Env}
@@ -312,11 +316,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 	}
 	base := handlers.Base{GitProxy: gitProxy, DefaultAgent: cfg.defaultAgent}
 	agent := acp.NewAgent(agentCfgs, logger)
-	caps, _, err := workerPlugins(cfg.Plugins, egress)
-	if err != nil {
-		return nil, nil, err
-	}
-	agentHandler := handlers.NewAgent(agent, sandboxes, collector, toolLookup(caps, scripts), result.Reminder, base, agentEgress, handlers.SkillSet{Names: cfg.Skills, Loader: skills.Loader{Pool: cfg.skills, Names: cfg.Skills}, Layout: acp.SkillLayoutOf})
+	agentHandler := handlers.NewAgent(agent, sandboxes, collector, toolLookup(tools, scripts), result.Reminder, base, agentEgress, handlers.SkillSet{Names: cfg.Skills, Loader: skills.Loader{Pool: cfg.skills, Names: cfg.Skills}, Layout: acp.SkillLayoutOf})
 	reg := core.NewRegistry[core.JobHandler]()
 	for _, h := range []struct {
 		kind string

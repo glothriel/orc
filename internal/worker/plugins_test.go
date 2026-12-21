@@ -52,6 +52,10 @@ func (f *fakePlugins) Sync(context.Context, core.CPClient) error {
 
 func (f *fakePlugins) Proxies() []string { return []string{"loki"} }
 
+func (f *fakePlugins) ToolProxies() map[string][]string {
+	return map[string][]string{"loki.logs": {"loki"}}
+}
+
 func runWithPlugins(t *testing.T, failures int) (infos chan core.WorkerInfo, events func() []string, clock *sysmem.Clock) {
 	t.Helper()
 	var mu sync.Mutex

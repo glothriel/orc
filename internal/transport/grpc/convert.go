@@ -105,7 +105,7 @@ func toPBRequest(m core.WorkerMessage) (*pb.ConnectRequest, error) {
 	case m.Register != nil:
 		r := m.Register
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Register{Register: &pb.Register{
-			WorkerId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs), Sandboxes: r.Sandboxes, Proxies: r.Proxies, Images: r.Images, ConcurrencyPools: r.ConcurrencyPools}}}, nil //nolint:gosec // job counts are small
+			WorkerId: r.ID, Version: r.Version, Repos: r.Repos, Agents: r.Agents, ActiveJobs: int32(r.ActiveJobs), Sandboxes: r.Sandboxes, Proxies: r.Proxies, Images: r.Images, ConcurrencyPools: r.ConcurrencyPools, Tools: toPBTools(r.Tools)}}}, nil //nolint:gosec // job counts are small
 	case m.Accepted != "":
 		return &pb.ConnectRequest{Msg: &pb.ConnectRequest_Accepted{Accepted: &pb.Accepted{JobId: m.Accepted}}}, nil
 	case m.Event != nil:
@@ -134,7 +134,7 @@ func fromPBRequest(r *pb.ConnectRequest) (core.WorkerMessage, error) {
 	switch {
 	case r.GetRegister() != nil:
 		g := r.GetRegister()
-		m.Register = &core.WorkerInfo{ID: g.GetWorkerId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs()), Sandboxes: g.GetSandboxes(), Proxies: g.GetProxies(), Images: g.GetImages(), ConcurrencyPools: g.GetConcurrencyPools()}
+		m.Register = &core.WorkerInfo{ID: g.GetWorkerId(), Version: g.GetVersion(), Repos: g.GetRepos(), Agents: g.GetAgents(), ActiveJobs: int(g.GetActiveJobs()), Sandboxes: g.GetSandboxes(), Proxies: g.GetProxies(), Images: g.GetImages(), ConcurrencyPools: g.GetConcurrencyPools(), Tools: fromPBTools(g.GetTools())}
 	case r.GetAccepted() != nil:
 		m.Accepted = r.GetAccepted().GetJobId()
 	case r.GetEvent() != nil:
@@ -157,4 +157,26 @@ func fromPBRequest(r *pb.ConnectRequest) (core.WorkerMessage, error) {
 		m.Feedback = &core.Feedback{RequestID: f.GetRequestId(), JobID: f.GetJobId(), Text: f.GetText()}
 	}
 	return m, nil
+}
+
+func toPBTools(tools map[string][]string) map[string]*pb.ToolProxies {
+	if len(tools) == 0 {
+		return nil
+	}
+	out := make(map[string]*pb.ToolProxies, len(tools))
+	for name, proxies := range tools {
+		out[name] = &pb.ToolProxies{Proxies: proxies}
+	}
+	return out
+}
+
+func fromPBTools(tools map[string]*pb.ToolProxies) map[string][]string {
+	if len(tools) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(tools))
+	for name, t := range tools {
+		out[name] = t.GetProxies()
+	}
+	return out
 }

@@ -590,3 +590,25 @@ func workerSandboxPlugins(cfg map[string]any) (sandboxPlugins, error) {
 	}
 	return out, nil
 }
+
+// declaredToolProxies are the proxies the control plane's plugins declare for
+// their tools, by tool name.
+func declaredToolProxies(built map[string]plugin.Contribution) map[string][]string {
+	out := map[string][]string{}
+	for _, c := range built {
+		for _, t := range c.Definitions.Tools {
+			out[t.Name] = t.Proxies
+		}
+	}
+	return out
+}
+
+// bundledToolProxies are the proxies the bundled tools of a worker may call,
+// by tool name.
+func bundledToolProxies(tools map[string]core.Tool) map[string][]string {
+	out := make(map[string][]string, len(tools))
+	for name, t := range tools {
+		out[name] = t.Proxies()
+	}
+	return out
+}

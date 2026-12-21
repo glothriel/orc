@@ -147,6 +147,9 @@ type WorkerInfo struct {
 	// ConcurrencyPools are the concurrency pool names the worker has (set in
 	// the registration only).
 	ConcurrencyPools []string
+	// Tools are the proxies the tools of the worker may call, by tool name
+	// (set in the registration only).
+	Tools map[string][]string
 }
 
 // ResultContract is the decision contract of an agent job.

@@ -44,7 +44,7 @@ func newTunnelClient(tunnel core.EgressTunnel) *Client {
 	return NewClientFunc(tunnelBase, creds, &http.Client{Transport: tunnelTransport{tunnel: tunnel}})
 }
 
-// tunnelTransport is a RoundTripper over EgressTunnel.RoundTrip.
+// tunnelTransport is a RoundTripper over EgressTunnel.ToolRoundTrip.
 type tunnelTransport struct {
 	tunnel core.EgressTunnel
 }
@@ -59,5 +59,5 @@ func (t tunnelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	out.URL = &url.URL{Path: req.URL.Path, RawPath: req.URL.RawPath, RawQuery: req.URL.RawQuery}
 	out.Host = ""
 	out.RequestURI = ""
-	return t.tunnel.RoundTrip(req.Context(), ProxyName, core.JobGrant{}, out)
+	return t.tunnel.ToolRoundTrip(req.Context(), ProxyName, out)
 }
