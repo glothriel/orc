@@ -241,7 +241,7 @@ if (!m) refuse(req.path + " is not a git smart HTTP path");
 const repo = m[1] + "/" + m[2];
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 if (!repos.some(r => same(r, repo))) refuse("repository " + repo + " is not allowed");
-const mayPush = access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
+const mayPush = grant.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
 if (m[3] === "info/refs") {
   const svc = req.query.service;
   if (req.method !== "GET" || (svc !== "git-upload-pack" && svc !== "git-receive-pack")) refuse(req.method + " " + req.path);
@@ -254,7 +254,7 @@ if (m[3] === "info/refs") {
       if (!ref.startsWith("refs/heads/")) refuse("push to " + repo + ": " + ref + " is not a branch");
       const b = ref.slice("refs/heads/".length);
       if (!pushBranches.some(p => b.startsWith(p) && b.length > p.length)) refuse("push to " + repo + ": branch " + b + " is not a push branch");
-      if (!access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase() && p.branch === b)) refuse("push to " + repo + ": branch " + b + " is not this access's");
+      if (!grant.push.some(p => p.repo.toLowerCase() === repo.toLowerCase() && p.branch === b)) refuse("push to " + repo + ": branch " + b + " is not this access's");
     }
   }
 }
