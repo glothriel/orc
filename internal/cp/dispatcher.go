@@ -43,9 +43,9 @@ type DispatcherDeps struct {
 	// (the `proxies` section): a worker must have them to run a job that
 	// grants them. Plugin proxy names are not in it.
 	HandWritten []string
-	// CheckEgress validates the rendered settings of one egress entry
+	// CheckAccess validates the rendered settings of one access entry
 	// (optional); the dispatcher fails the node run with its error.
-	CheckEgress func(proxy string, settings map[string]any) error
+	CheckAccess func(proxy string, settings map[string]any) error
 	// Skills is the control plane's skill pool (optional): agent jobs carry
 	// its selection and the files of the skills it has.
 	Skills core.SkillCatalog
@@ -225,14 +225,14 @@ func (s *Dispatcher) fillManifests(ctx context.Context, req *core.JobRequest) er
 func (s *Dispatcher) pick(ctx context.Context, req core.JobRequest) (string, error) {
 	var params struct {
 		Worker string                    `json:"worker"`
-		Egress map[string]map[string]any `json:"egress"`
+		Access map[string]map[string]any `json:"access"`
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return "", fmt.Errorf("job params: %w", err)
 		}
 	}
-	proxies, err := s.checkEgress(params.Egress)
+	proxies, err := s.checkAccess(params.Access)
 	if err != nil {
 		return "", err
 	}
@@ -300,14 +300,14 @@ func (s *Dispatcher) checkWorker(worker, agent, image, pool string, proxies []st
 	return nil
 }
 
-// checkEgress validates the rendered settings of the job's egress entries
+// checkAccess validates the rendered settings of the job's access entries
 // and returns the sorted names of the hand-written proxies among them.
-func (s *Dispatcher) checkEgress(egress map[string]map[string]any) ([]string, error) {
+func (s *Dispatcher) checkAccess(access map[string]map[string]any) ([]string, error) {
 	var hand []string
-	for name, settings := range egress {
-		if s.d.CheckEgress != nil {
-			if err := s.d.CheckEgress(name, settings); err != nil {
-				return nil, fmt.Errorf("sandbox.egress.%s: %w", name, err)
+	for name, settings := range access {
+		if s.d.CheckAccess != nil {
+			if err := s.d.CheckAccess(name, settings); err != nil {
+				return nil, fmt.Errorf("sandbox.access.%s: %w", name, err)
 			}
 		}
 		if slices.Contains(s.d.HandWritten, name) {

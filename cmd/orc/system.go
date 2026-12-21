@@ -136,7 +136,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	if err != nil {
 		return nil, err
 	}
-	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger, HandWritten: sortedKeys(cpCfg.Proxies), CheckEgress: egressChecker(cpCfg), Skills: skills})
+	dispatcher := cp.NewDispatcher(cp.DispatcherDeps{Manifests: central, Registry: registry, Jobs: db.Jobs(), Affinity: db.Affinity(), Server: server, Clock: clock, Logger: logger, HandWritten: sortedKeys(cpCfg.Proxies), CheckAccess: accessChecker(cpCfg), Skills: skills})
 	server.HandleEgress(cp.NewEgress(upstreams, nil, logger))
 	server.HandlePluginBundles(scriptplugin.Bundles(cpCfg.script, logger))
 	maps := pub.Maps(db.Maps())
@@ -148,7 +148,7 @@ func newControlPlane(ctx context.Context, cpCfg cpConfig, server cpTransport, lo
 	s.types, s.linkers, s.ui = types, ints.linkers, pluginUI(ints.built)
 	s.describers = ints.describers
 	hint := unknownTypeHint(newPluginRegistry(cpCfg.script), cpCfg.Plugins)
-	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, builtEventTypes(ints.built), egressChecks(cpCfg, nil), eval, db.Workflows())
+	defs, err := loadWorkflows(ctx, cpCfg.WorkflowsDir, types, hint, builtEventTypes(ints.built), accessChecks(cpCfg, nil), eval, db.Workflows())
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +308,7 @@ func newJobHandlers(ws *workspace.Git, sandboxes core.WorkflowRunSandboxes, coll
 	}
 	agentEgress := map[string]map[string]map[string]any{}
 	for name, r := range cfg.Agents {
-		agentEgress[name] = r.Sandbox.Egress
+		agentEgress[name] = r.Sandbox.Access
 	}
 	base := handlers.Base{GitProxy: gitProxy, DefaultAgent: cfg.defaultAgent}
 	agent := acp.NewAgent(agentCfgs, logger)

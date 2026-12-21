@@ -391,8 +391,8 @@ func (v *validator) defaults(p ypair) core.Defaults {
 func (v *validator) sandbox(p ypair, what string) map[string]any {
 	m := v.mapping(p, what)
 	for _, q := range p.val.pairs {
-		if q.key == "egress" {
-			v.egress(q)
+		if q.key == "access" {
+			v.access(q)
 			continue
 		}
 		if q.key != "image" {
@@ -407,27 +407,27 @@ func (v *validator) sandbox(p ypair, what string) map[string]any {
 	return m
 }
 
-// egress checks sandbox.egress: a mapping from a proxy name to a mapping of
+// access checks sandbox.access: a mapping from a proxy name to a mapping of
 // settings (possibly empty).
-func (v *validator) egress(p ypair) {
+func (v *validator) access(p ypair) {
 	if !p.val.isMap {
-		v.add(p.line, "sandbox.egress must be a mapping of proxy names to settings")
+		v.add(p.line, "sandbox.access must be a mapping of proxy names to settings")
 		return
 	}
 	for _, q := range p.val.pairs {
 		if q.key == "" {
-			v.add(q.line, "sandbox.egress has an empty proxy name")
+			v.add(q.line, "sandbox.access has an empty proxy name")
 			continue
 		}
 		if q.val.isMap {
-			if settings, _ := q.val.toAny().(map[string]any); v.l.checks.Egress != nil && !hasTemplate(settings) {
-				if err := v.l.checks.Egress(q.key, settings); err != nil {
-					v.add(q.line, "sandbox.egress.%s: %v", q.key, err)
+			if settings, _ := q.val.toAny().(map[string]any); v.l.checks.Access != nil && !hasTemplate(settings) {
+				if err := v.l.checks.Access(q.key, settings); err != nil {
+					v.add(q.line, "sandbox.access.%s: %v", q.key, err)
 				}
 			}
 			continue
 		}
-		v.add(q.line, "sandbox.egress.%s must be a mapping of settings", q.key)
+		v.add(q.line, "sandbox.access.%s must be a mapping of settings", q.key)
 	}
 }
 

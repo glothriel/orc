@@ -49,13 +49,13 @@ func pushBody(refs ...string) string {
 	return b.String() + "0000PACK"
 }
 
-func prep(px cp.Proxy, method, target, body string, access core.SandboxAccess) (*http.Request, error) {
+func prep(px cp.Proxy, method, target, body string, access core.JobGrant) (*http.Request, error) {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	return req, px.Prepare(context.Background(), "worker", access, req)
 }
 
-func gitAccess(settings map[string]any, repos []string, push ...core.PushRef) core.SandboxAccess {
-	return core.SandboxAccess{Egress: map[string]map[string]any{"github": settings}, Repos: repos, Push: push}
+func gitAccess(settings map[string]any, repos []string, push ...core.PushRef) core.JobGrant {
+	return core.JobGrant{Access: map[string]map[string]any{"github": settings}, Repos: repos, Push: push}
 }
 
 func TestGitProxy(t *testing.T) {
@@ -81,7 +81,7 @@ func TestGitProxy(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		method, target, body string
-		access               core.SandboxAccess
+		access               core.JobGrant
 	}{
 		"other path":      {"GET", "/org/api/issues", "", own},
 		"get on service":  {"GET", "/org/api/git-upload-pack", "", own},
@@ -147,7 +147,7 @@ func TestGitProxy(t *testing.T) {
 
 func TestActionsProxy(t *testing.T) {
 	px := buildProxies(t)["github-actions"]
-	acc := core.SandboxAccess{Egress: map[string]map[string]any{"github-actions": {"repo": "Org/Api"}}}
+	acc := core.JobGrant{Access: map[string]map[string]any{"github-actions": {"repo": "Org/Api"}}}
 	for _, target := range []string{"/repos/org/api/actions/runs/12/jobs?per_page=100&page=1", "/repos/org/api/actions/jobs/7/logs"} {
 		req, err := prep(px, "GET", target, "", acc)
 		require.NoError(t, err, target)
@@ -156,23 +156,23 @@ func TestActionsProxy(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		method, target string
-		access         core.SandboxAccess
+		access         core.JobGrant
 	}{
 		"post":        {"POST", "/repos/org/api/actions/jobs/7/logs", acc},
 		"other repo":  {"GET", "/repos/org/other/actions/jobs/7/logs", acc},
 		"other path":  {"GET", "/repos/org/api/pulls", acc},
 		"rerun":       {"GET", "/repos/org/api/actions/runs/1/rerun", acc},
-		"no settings": {"GET", "/repos/org/api/actions/jobs/7/logs", core.SandboxAccess{}},
+		"no settings": {"GET", "/repos/org/api/actions/jobs/7/logs", core.JobGrant{}},
 		"outside repos": {"GET", "/repos/evil/x/actions/jobs/7/logs",
-			core.SandboxAccess{Egress: map[string]map[string]any{"github-actions": {"repo": "evil/x"}}}},
+			core.JobGrant{Access: map[string]map[string]any{"github-actions": {"repo": "evil/x"}}}},
 	} {
 		_, err := prep(px, tc.method, tc.target, "", tc.access)
 		require.ErrorIs(t, err, cp.ErrRefused, name)
 	}
 }
 
-func TestCheckEgress(t *testing.T) {
-	ep, ok := github.Plugin().(plugin.EgressPlugin)
+func TestCheckAccess(t *testing.T) {
+	ep, ok := github.Plugin().(plugin.AccessPlugin)
 	require.True(t, ok)
 	cfg := yamlDecoder("{repos: [org/*]}")
 	list := func(s string) map[string]any {
@@ -180,17 +180,17 @@ func TestCheckEgress(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(s), &m))
 		return m
 	}
-	require.NoError(t, ep.CheckEgress(cfg, "github", list(`{"read":["org/a"],"push":[{"repo":"org/a","branch":"x"}]}`)))
-	require.NoError(t, ep.CheckEgress(nil, "github", list(`{"read":["any/a"]}`)))
-	require.Error(t, ep.CheckEgress(cfg, "github", list(`{"read":["other/a"]}`)))
-	require.Error(t, ep.CheckEgress(cfg, "github", list(`{"push":[{"repo":"other/a","branch":"x"}]}`)))
-	require.Error(t, ep.CheckEgress(cfg, "github", list(`{"push":[{"repo":"org/a"}]}`)))
-	require.Error(t, ep.CheckEgress(cfg, "github", list(`{"read":"org/a"}`)))
-	require.Error(t, ep.CheckEgress(cfg, "github", list(`{"bogus":1}`)))
-	require.NoError(t, ep.CheckEgress(cfg, "github-actions", list(`{"repo":"org/a"}`)))
-	require.Error(t, ep.CheckEgress(cfg, "github-actions", list(`{"repo":"other/a"}`)))
-	require.Error(t, ep.CheckEgress(cfg, "github-actions", list(`{}`)))
-	require.Error(t, ep.CheckEgress(cfg, "jira", nil))
+	require.NoError(t, ep.CheckAccess(cfg, "github", list(`{"read":["org/a"],"push":[{"repo":"org/a","branch":"x"}]}`)))
+	require.NoError(t, ep.CheckAccess(nil, "github", list(`{"read":["any/a"]}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"read":["other/a"]}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"push":[{"repo":"other/a","branch":"x"}]}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"push":[{"repo":"org/a"}]}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"read":"org/a"}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"bogus":1}`)))
+	require.NoError(t, ep.CheckAccess(cfg, "github-actions", list(`{"repo":"org/a"}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github-actions", list(`{"repo":"other/a"}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github-actions", list(`{}`)))
+	require.Error(t, ep.CheckAccess(cfg, "jira", nil))
 }
 
 func TestRetryProxy(t *testing.T) {
@@ -246,7 +246,7 @@ func TestScriptClient(t *testing.T) {
 	px := c.ScriptClients["github"]
 	require.NotNil(t, px)
 	for _, tc := range []struct{ method, target string }{{"GET", "/search/issues?q=x"}, {"POST", "/graphql"}} {
-		req, err := prep(px, tc.method, tc.target, "", core.SandboxAccess{})
+		req, err := prep(px, tc.method, tc.target, "", core.JobGrant{})
 		require.NoError(t, err)
 		require.Equal(t, strings.TrimPrefix(e.gh.Server().URL, "http://"), req.URL.Host)
 		require.Equal(t, "Bearer pat", req.Header.Get("Authorization"))
@@ -254,8 +254,8 @@ func TestScriptClient(t *testing.T) {
 	for _, p := range []string{"search/issues", "/repos/../user", "//evil/x"} {
 		req := httptest.NewRequest("GET", "/x", nil)
 		req.URL.Path = p
-		require.ErrorIs(t, px.Prepare(context.Background(), "w", core.SandboxAccess{}, req), cp.ErrRefused, p)
+		require.ErrorIs(t, px.Prepare(context.Background(), "w", core.JobGrant{}, req), cp.ErrRefused, p)
 	}
-	_, err = prep(px, "GET", "/a/%2e%2e/b", "", core.SandboxAccess{})
+	_, err = prep(px, "GET", "/a/%2e%2e/b", "", core.JobGrant{})
 	require.ErrorIs(t, err, cp.ErrRefused)
 }

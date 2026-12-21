@@ -43,7 +43,7 @@ func (m *MockEgressTunnel) EXPECT() *MockEgressTunnelMockRecorder {
 }
 
 // RoundTrip mocks base method.
-func (m *MockEgressTunnel) RoundTrip(ctx context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (m *MockEgressTunnel) RoundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "RoundTrip", ctx, proxy, access, req)
 	ret0, _ := ret[0].(*http.Response)
@@ -82,7 +82,7 @@ func (m *MockEgressHandler) EXPECT() *MockEgressHandlerMockRecorder {
 }
 
 // Egress mocks base method.
-func (m *MockEgressHandler) Egress(ctx context.Context, workerID, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (m *MockEgressHandler) Egress(ctx context.Context, workerID, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Egress", ctx, workerID, proxy, access, req)
 	ret0, _ := ret[0].(*http.Response)

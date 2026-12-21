@@ -37,7 +37,7 @@ func buildProxyConfig(t *testing.T, urls, email string) cp.Proxy {
 
 func prepare(px cp.Proxy, method, target string) (*http.Request, error) {
 	req := httptest.NewRequest(method, target, nil)
-	return req, px.Prepare(context.Background(), "worker", core.SandboxAccess{}, req)
+	return req, px.Prepare(context.Background(), "worker", core.JobGrant{}, req)
 }
 
 func TestProxyAllowed(t *testing.T) {
@@ -130,7 +130,7 @@ func TestScriptClient(t *testing.T) {
 
 	do := func(method, target, body string) (*http.Response, error) {
 		req := httptest.NewRequest(method, target, nil)
-		if err := cl.Prepare(context.Background(), "", core.SandboxAccess{}, req); err != nil {
+		if err := cl.Prepare(context.Background(), "", core.JobGrant{}, req); err != nil {
 			return nil, err
 		}
 		out, err := http.NewRequest(method, req.URL.String(), strings.NewReader(body))

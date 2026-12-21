@@ -1,4 +1,4 @@
-Agents run on workers, usually in a sandbox. The worker does not hold provider API keys, and neither does the sandbox. The CP does, and forwards the sandbox's requests to the provider with the key added. The plugin `openai` does this for the OpenAI API; `sandbox.egress` says which proxies a job may call. See [sandboxes](../../setup/sandboxes.md).
+Agents run on workers, usually in a sandbox. The worker does not hold provider API keys, and neither does the sandbox. The CP does, and forwards the sandbox's requests to the provider with the key added. The plugin `openai` does this for the OpenAI API; `sandbox.access` says which proxies a job may call. See [sandboxes](../../setup/sandboxes.md).
 
 ## 1. Add the key to the CP
 
@@ -17,10 +17,10 @@ The CP drops the sandbox's credential headers and adds the key when the request 
 ```yaml
 # worker.yaml
 agents:
-  my-agent: { command: <an agent that uses the OpenAI API>, sandbox: { egress: { openai: {} } } }
+  my-agent: { command: <an agent that uses the OpenAI API>, sandbox: { access: { openai: {} } } }
 ```
 
-`sandbox.egress` maps a proxy name to its settings. The proxy's sandbox side is built in: a job gets `OPENAI_BASE_URL` (the gateway's address plus `/v1`) and `OPENAI_API_KEY` (the job's token, not the key). The worker needs no `sandbox.proxies` entry. A job reaches only the proxies of its grant, the union of the agent's, the workflow's and the node's `sandbox.egress` (see [workflows](../../workflows.md#sandbox-egress)); the other gateways answer 403 naming the missing `sandbox.egress` entry. With the `host` driver the entry is accepted but not enforced.
+`sandbox.access` maps a proxy name to its settings. The proxy's sandbox side is built in: a job gets `OPENAI_BASE_URL` (the gateway's address plus `/v1`) and `OPENAI_API_KEY` (the job's token, not the key). The worker needs no `sandbox.proxies` entry. A job reaches only the proxies of its grant, the union of the agent's, the workflow's and the node's `sandbox.access` (see [workflows](../../workflows.md#sandbox-access)); the other gateways answer 403 naming the missing `sandbox.access` entry. With the `host` driver the entry is accepted but not enforced.
 
 A provider of your own (another model API) is a hand-written proxy: an entry of `proxies` on the CP and of `sandbox.proxies` on the worker, see [configuration](../../configuration.md#proxies). The [anthropic plugin](anthropic.md) does the same for the Anthropic API.
 

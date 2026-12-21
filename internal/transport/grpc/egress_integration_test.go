@@ -32,7 +32,7 @@ import (
 // headers in response headers, the body as the body.
 type echoEgress struct{ workers chan string }
 
-func (e echoEgress) Egress(_ context.Context, workerID, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (e echoEgress) Egress(_ context.Context, workerID, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	if proxy == "broken" {
 		return nil, errors.New("no such proxy")
 	}
@@ -83,7 +83,7 @@ func TestEgressRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Add("X-Multi", "a")
 	req.Header.Add("X-Multi", "b")
-	access := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "org/repo", Branch: "bot/1"}, {Repo: "org/repo", Tag: "v1"}}, Egress: map[string]map[string]any{"git": {"read": []any{"a/b"}}, "other": {"x": "y"}}, Tools: true, Repos: []string{"org/repo"}}
+	access := core.JobGrant{Job: "i/n/1", Push: []core.PushRef{{Repo: "org/repo", Branch: "bot/1"}, {Repo: "org/repo", Tag: "v1"}}, Access: map[string]map[string]any{"git": {"read": []any{"a/b"}}, "other": {"x": "y"}}, Tools: true, Repos: []string{"org/repo"}}
 	resp, err := c.RoundTrip(ctx, "git", access, req)
 	require.NoError(t, err)
 	got, err := io.ReadAll(resp.Body)
@@ -98,14 +98,14 @@ func TestEgressRoundTrip(t *testing.T) {
 	require.Equal(t, "x=1&y=2", resp.Header.Get("X-Query"))
 	require.Equal(t, []string{"a", "b"}, resp.Header["X-Multi"])
 	// the CP sees the job, the pushes, the repos and the called proxy's settings only
-	seen := core.SandboxAccess{Job: access.Job, Push: access.Push, Egress: map[string]map[string]any{"git": access.Egress["git"]}, Repos: access.Repos}
+	seen := core.JobGrant{Job: access.Job, Push: access.Push, Access: map[string]map[string]any{"git": access.Access["git"]}, Repos: access.Repos}
 	require.Equal(t, fmt.Sprint(seen), resp.Header.Get("X-Access"), "the access reaches the CP")
 	require.True(t, bytes.Equal(big, got), "the body survives both ways")
 
 	// no body
 	req, err = http.NewRequestWithContext(ctx, http.MethodGet, "/info/refs", nil)
 	require.NoError(t, err)
-	resp, err = c.RoundTrip(ctx, "git", core.SandboxAccess{}, req)
+	resp, err = c.RoundTrip(ctx, "git", core.JobGrant{}, req)
 	require.NoError(t, err)
 	got, err = io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -117,7 +117,7 @@ func TestEgressHandlerError(t *testing.T) {
 	c, _ := connectedClient(t, "secret-1")
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil)
 	require.NoError(t, err)
-	_, err = c.RoundTrip(context.Background(), "broken", core.SandboxAccess{}, req)
+	_, err = c.RoundTrip(context.Background(), "broken", core.JobGrant{}, req)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "no such proxy"), err.Error())
 }
@@ -127,7 +127,7 @@ func TestEgressNotConnected(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil)
 	require.NoError(t, err)
-	_, err = c.RoundTrip(context.Background(), "git", core.SandboxAccess{}, req)
+	_, err = c.RoundTrip(context.Background(), "git", core.JobGrant{}, req)
 	require.ErrorIs(t, err, core.ErrNotConnected)
 }
 

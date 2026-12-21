@@ -51,7 +51,7 @@ func prepare(t *testing.T, cfg string) (*http.Request, error) {
 	req, _ := http.NewRequest(http.MethodPost, "http://gateway/v1/messages", nil)
 	req.Header.Set("X-Api-Key", "job-token")
 	req.Header.Set("Authorization", "Bearer job-token")
-	err := build(t, cfg).Proxies["anthropic"].Prepare(context.Background(), "e", core.SandboxAccess{}, req)
+	err := build(t, cfg).Proxies["anthropic"].Prepare(context.Background(), "e", core.JobGrant{}, req)
 	return req, err
 }
 
@@ -78,7 +78,7 @@ func TestPrepareSecretFailure(t *testing.T) {
 	require.ErrorIs(t, err, cp.ErrScript)
 }
 
-func TestSandboxAndEgress(t *testing.T) {
+func TestSandboxAndAccess(t *testing.T) {
 	px, err := anthropic.Plugin().(plugin.SandboxPlugin).SandboxProxies(nil)
 	require.NoError(t, err)
 	require.Len(t, px, 1)
@@ -86,9 +86,9 @@ func TestSandboxAndEgress(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"ANTHROPIC_BASE_URL": "http://127.0.0.1:9", "ANTHROPIC_API_KEY": "tok"}, env)
 
-	eg := anthropic.Plugin().(plugin.EgressPlugin)
-	require.NoError(t, eg.CheckEgress(nil, "anthropic", nil))
-	require.NoError(t, eg.CheckEgress(nil, "anthropic", map[string]any{}))
-	require.ErrorContains(t, eg.CheckEgress(nil, "anthropic", map[string]any{"x": 1}), "no settings")
-	require.Error(t, eg.CheckEgress(nil, "openai", nil))
+	eg := anthropic.Plugin().(plugin.AccessPlugin)
+	require.NoError(t, eg.CheckAccess(nil, "anthropic", nil))
+	require.NoError(t, eg.CheckAccess(nil, "anthropic", map[string]any{}))
+	require.ErrorContains(t, eg.CheckAccess(nil, "anthropic", map[string]any{"x": 1}), "no settings")
+	require.Error(t, eg.CheckAccess(nil, "openai", nil))
 }

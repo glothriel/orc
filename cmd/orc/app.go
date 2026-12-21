@@ -97,7 +97,7 @@ func validateAction(c *cli.Context) error {
 			}
 			workerCfg = &ec
 		}
-		checks = egressChecks(cfg, workerCfg)
+		checks = accessChecks(cfg, workerCfg)
 		if rel, err := filepath.Rel(cfg.WorkflowsDir, cfg.ManifestsDir); err == nil {
 			manifestsName = rel
 		}

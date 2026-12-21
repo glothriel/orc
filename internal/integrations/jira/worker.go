@@ -54,10 +54,10 @@ func (t tunnelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("jira: no egress tunnel")
 	}
 	out := req.Clone(req.Context())
-	// The egress sets the credentials itself; none travel through it.
+	// The proxy sets the credentials itself; none travel through it.
 	out.Header.Del("Authorization")
 	out.URL = &url.URL{Path: req.URL.Path, RawPath: req.URL.RawPath, RawQuery: req.URL.RawQuery}
 	out.Host = ""
 	out.RequestURI = ""
-	return t.tunnel.RoundTrip(req.Context(), ProxyName, core.SandboxAccess{}, out)
+	return t.tunnel.RoundTrip(req.Context(), ProxyName, core.JobGrant{}, out)
 }

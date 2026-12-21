@@ -72,7 +72,7 @@ func newProxy(apiURL *url.URL, creds func(context.Context) (string, string, erro
 // Prepare refuses a request outside the list, otherwise points it at the
 // API URL with the credentials. A secret that does not resolve is a
 // script failure, not a refusal.
-func (p *jiraProxy) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (p *jiraProxy) Prepare(ctx context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	path := req.URL.Path
 	rest, ok := strings.CutPrefix(path, apiPrefix)
 	if !ok || strings.Contains(req.URL.EscapedPath(), "%") {
@@ -123,7 +123,7 @@ func newScriptClient(apiURL *url.URL, creds func(context.Context) (string, strin
 
 // Prepare refuses a path with a dot segment or a percent escape, otherwise
 // points the request at the API URL with the credentials.
-func (s *scriptClient) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (s *scriptClient) Prepare(ctx context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	path := req.URL.Path
 	if !strings.HasPrefix(path, "/") || strings.Contains(req.URL.EscapedPath(), "%") {
 		return fmt.Errorf("%w: jira: %s %s is not allowed", cp.ErrRefused, req.Method, path)

@@ -8,13 +8,13 @@ import (
 	"orc/internal/plugin"
 )
 
-// egressChecks returns the checks of sandbox.egress and of capabilities
-// against the control plane's configuration: an egress name must be the
+// accessChecks returns the checks of sandbox.access and of capabilities
+// against the control plane's configuration: an access name must be the
 // proxy of a configured plugin or a hand-written proxy, a plugin that
 // checks settings must accept them, and a capability must belong to a
-// configured plugin. With worker, a hand-written proxy named in egress must
+// configured plugin. With worker, a hand-written proxy named in access must
 // also have an entry in the worker's sandbox.proxies.
-func egressChecks(cfg cpConfig, worker *workerConfig) dsl.Checks {
+func accessChecks(cfg cpConfig, worker *workerConfig) dsl.Checks {
 	reg := newPluginRegistry(cfg.script)
 	provided := pluginProxyNames(cfg.script, cfg.Plugins)
 	onWorker := map[string]bool{}
@@ -24,11 +24,11 @@ func egressChecks(cfg cpConfig, worker *workerConfig) dsl.Checks {
 		}
 	}
 	return dsl.Checks{
-		Egress: func(name string, settings map[string]any) error {
+		Access: func(name string, settings map[string]any) error {
 			if owner, ok := provided[name]; ok {
 				p, _ := reg.Get(owner)
-				if ep, ok := p.(plugin.EgressPlugin); ok {
-					return ep.CheckEgress(nodeDecoder(owner, cfg.Plugins[owner]), name, settings)
+				if ep, ok := p.(plugin.AccessPlugin); ok {
+					return ep.CheckAccess(nodeDecoder(owner, cfg.Plugins[owner]), name, settings)
 				}
 				return nil
 			}

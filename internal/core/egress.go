@@ -16,14 +16,14 @@ import (
 // CP decides the host. The caller closes the response body. Without a
 // connection to the CP it returns ErrNotConnected.
 type EgressTunnel interface {
-	RoundTrip(ctx context.Context, proxy string, access SandboxAccess, req *http.Request) (*http.Response, error)
+	RoundTrip(ctx context.Context, proxy string, access JobGrant, req *http.Request) (*http.Response, error)
 }
 
 // EgressHandler is the CP side: it answers one request of an
 // authenticated worker, within access. An error means no response was
 // produced; a refusal is a response (for example 403).
 type EgressHandler interface {
-	Egress(ctx context.Context, workerID, proxy string, access SandboxAccess, req *http.Request) (*http.Response, error)
+	Egress(ctx context.Context, workerID, proxy string, access JobGrant, req *http.Request) (*http.Response, error)
 }
 
 // EgressServer is the transport's CP side for egress: it passes requests

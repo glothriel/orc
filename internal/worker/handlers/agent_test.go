@@ -62,7 +62,7 @@ func TestAgentHandler(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
-		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Egress: map[string]map[string]any{"git": {}}}}, sbs.sb.granted)
+		require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}}}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 		require.Equal(t, []string{"i {i/n/1 [] map[git:map[]] true [org/api]}", "i {i/n/1 [] map[git:map[]] true [org/api]}"}, sbs.execs, "rules and the commit: no push for a read-only repository")
 		require.Equal(t, 2, sbs.done)
@@ -116,14 +116,14 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().ID().Return("s-1")
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
-		withEgress := job
-		withEgress.Params = json.RawMessage(`{"agent":"claude","prompt_parts":{"role":"ROLE","node":"NODE","contract":"CONTRACT"},"verdicts":["approve"],"session_id":"s-1","commit_message":"n#1","egress":{"anthropic":{"n":"node"},"oci-x":{"k":"v"}},"capabilities":{}}`)
-		agentEgress := map[string]map[string]map[string]any{"claude": {"anthropic": {"a": 1.0}}, "other": {"x": {}}}
-		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, agentEgress, handlers.SkillSet{}).Handle(ctx, withEgress, ws, m.sink)
+		withAccess := job
+		withAccess.Params = json.RawMessage(`{"agent":"claude","prompt_parts":{"role":"ROLE","node":"NODE","contract":"CONTRACT"},"verdicts":["approve"],"session_id":"s-1","commit_message":"n#1","access":{"anthropic":{"n":"node"},"oci-x":{"k":"v"}},"capabilities":{}}`)
+		agentAccess := map[string]map[string]map[string]any{"claude": {"anthropic": {"a": 1.0}}, "other": {"x": {}}}
+		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, agentAccess, handlers.SkillSet{}).Handle(ctx, withAccess, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
-		require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Egress: map[string]map[string]any{"git": {}, "anthropic": {"n": "node"}, "oci-x": {"k": "v"}}}}, sbs.sb.granted)
+		require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}, "anthropic": {"n": "node"}, "oci-x": {"k": "v"}}}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
@@ -249,7 +249,7 @@ type fakeSandboxes struct {
 type fakeSandbox struct {
 	core.Sandbox
 	destroyed int
-	granted   []core.SandboxAccess
+	granted   []core.JobGrant
 	revoked   []string
 }
 
@@ -262,7 +262,7 @@ func fakeMCP() core.MCPServer {
 	return core.MCPServer{Name: "orc", URL: "http://10.0.0.1:7", Headers: map[string]string{"Authorization": "Bearer tok"}}
 }
 
-func (f *fakeSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
+func (f *fakeSandbox) Grant(access core.JobGrant) (core.SandboxGrant, error) {
 	f.granted = append(f.granted, access)
 	return fakeGrant(), nil
 }
@@ -289,7 +289,7 @@ func (f *fakeSandboxes) Sandbox(_ context.Context, workflowRunID string) (core.G
 }
 
 // Exec runs the worker's commands on the host and records their access.
-func (f *fakeSandboxes) Exec(_ context.Context, workflowRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (f *fakeSandboxes) Exec(_ context.Context, workflowRunID string, access core.JobGrant) (core.Exec, func(), error) {
 	if f.failErr != nil {
 		return nil, nil, f.failErr
 	}
@@ -315,11 +315,11 @@ func (localExec) Run(ctx context.Context, spec core.ExecSpec) (core.ExecResult, 
 	return res, err
 }
 
-func (f *fakeSandboxes) ExecWithoutPluginSetup(ctx context.Context, workflowRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (f *fakeSandboxes) ExecWithoutPluginSetup(ctx context.Context, workflowRunID string, access core.JobGrant) (core.Exec, func(), error) {
 	return f.Exec(ctx, workflowRunID, access)
 }
 
-func (f *fakeSandboxes) Grant(ctx context.Context, workflowRunID string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+func (f *fakeSandboxes) Grant(ctx context.Context, workflowRunID string, access core.JobGrant) (core.GatewaySandbox, core.SandboxGrant, error) {
 	sb, err := f.Sandbox(ctx, workflowRunID)
 	if err != nil {
 		return nil, core.SandboxGrant{}, err
@@ -468,7 +468,7 @@ func (s *eventSink) Emit(_ context.Context, kind string, data any) error {
 	return nil
 }
 
-func TestShellGrantsParamsEgressOnlyAndEmitsGrant(t *testing.T) {
+func TestShellGrantsParamsAccessOnlyAndEmitsGrant(t *testing.T) {
 	sbs := newFakeSandboxes()
 	sink := &eventSink{}
 	ws := core.WorkspaceDir{Path: t.TempDir(), Repos: []core.RepoDir{{Repo: "org/api", Branch: "b", Path: t.TempDir()}, {Repo: "org/lib", Path: t.TempDir(), ReadOnly: true}}}
@@ -477,8 +477,8 @@ func TestShellGrantsParamsEgressOnlyAndEmitsGrant(t *testing.T) {
 		_, err := handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(context.Background(), f, ws, sink)
 		require.NoError(t, err)
 	}
-	// the agent's egress is not a shell job's: it has none but the params'
-	run("i/a/1", `{"cmd":"true","egress":{"oci-x":{"k":"v"}}}`)
+	// the agent's access is not a shell job's: it has none but the params'
+	run("i/a/1", `{"cmd":"true","access":{"oci-x":{"k":"v"}}}`)
 	run("i/b/1", `{"cmd":"true"}`)
 	require.Equal(t, []string{
 		"i {i/a/1 [] map[git:map[] oci-x:map[k:v]] true [org/api org/lib]}",
@@ -491,8 +491,8 @@ func TestShellGrantsParamsEgressOnlyAndEmitsGrant(t *testing.T) {
 		}
 	}
 	require.Equal(t, []any{
-		map[string]any{"egress": map[string]map[string]any{"oci-x": {"k": "v"}}, "capabilities": []string{}},
-		map[string]any{"egress": map[string]map[string]any{}, "capabilities": []string{}},
+		map[string]any{"access": map[string]map[string]any{"oci-x": {"k": "v"}}, "capabilities": []string{}},
+		map[string]any{"access": map[string]map[string]any{}, "capabilities": []string{}},
 	}, grants)
 }
 
@@ -510,12 +510,12 @@ func TestAgentGrantEventAndNoInheritance(t *testing.T) {
 	m.session.EXPECT().ID().Return("s")
 	m.session.EXPECT().Snapshot(gomock.Any()).Return("", nil)
 	m.session.EXPECT().Close().Return(nil)
-	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Params: json.RawMessage(`{"agent":"claude","prompt_parts":{"node":"N"},"egress":{"oci-x":{}}}`)}
+	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Params: json.RawMessage(`{"agent":"claude","prompt_parts":{"node":"N"},"access":{"oci-x":{}}}`)}
 	_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "R", handlers.Base{GitProxy: "git"}, map[string]map[string]map[string]any{"claude": {"anthropic": {}}}, handlers.SkillSet{}).Handle(ctx, job, ws, sink)
 	require.NoError(t, err)
-	require.Equal(t, []core.SandboxAccess{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Egress: map[string]map[string]any{"git": {}, "anthropic": {}, "oci-x": {}}}}, sbs.sb.granted)
+	require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}, "anthropic": {}, "oci-x": {}}}}, sbs.sb.granted)
 	require.Contains(t, sink.events, recordedEvent{"grant", map[string]any{
-		"egress": map[string]map[string]any{"anthropic": {}, "oci-x": {}}, "capabilities": []string{}}})
+		"access": map[string]map[string]any{"anthropic": {}, "oci-x": {}}, "capabilities": []string{}}})
 	// the next job in the sandbox does not inherit it
 	_, err = handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(ctx, core.Job{ID: "i/s/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}, ws, sink)
 	require.NoError(t, err)
@@ -523,11 +523,11 @@ func TestAgentGrantEventAndNoInheritance(t *testing.T) {
 }
 
 // TestAgentDefault: a job that names no agent gets the worker's default agent,
-// with its egress; a chat too.
+// with its access; a chat too.
 func TestAgentDefault(t *testing.T) {
 	ws := core.WorkspaceDir{Path: t.TempDir()}
 	base := handlers.Base{GitProxy: "git", DefaultAgent: "codex"}
-	egress := map[string]map[string]map[string]any{"claude": {"anthropic": {}}, "codex": {"openai": {}}}
+	access := map[string]map[string]map[string]any{"claude": {"anthropic": {}}, "codex": {"openai": {}}}
 	open := func(_ context.Context, spec core.AgentSpec) (core.AgentSession, error) {
 		require.Equal(t, "codex", spec.Agent)
 		return nil, errors.New("stop")
@@ -537,16 +537,16 @@ func TestAgentDefault(t *testing.T) {
 	m.results.EXPECT().Forget(gomock.Any())
 	m.agent.EXPECT().Open(gomock.Any(), gomock.Any()).DoAndReturn(open).Times(2)
 	sbs := newFakeSandboxes()
-	_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "R", base, egress, handlers.SkillSet{}).
+	_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "R", base, access, handlers.SkillSet{}).
 		Handle(context.Background(), core.Job{ID: "j", Params: json.RawMessage(`{"prompt_parts":{"node":"N"}}`)}, ws, &eventSink{})
 	require.NoError(t, err)
-	_, err = handlers.NewChat(m.agent, sbs, &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, base, egress).
+	_, err = handlers.NewChat(m.agent, sbs, &chatTools{}, &chatSnaps{ws: ws}, &feedback{}, base, access).
 		Handle(context.Background(), chatJob(handlers.ChatParams{ChatID: "c", Text: "hi"}), core.WorkspaceDir{}, &eventSink{})
 	require.NoError(t, err)
 	require.Len(t, sbs.sb.granted, 2)
 	for _, a := range sbs.sb.granted {
-		require.Contains(t, a.Egress, "openai")
-		require.NotContains(t, a.Egress, "anthropic")
+		require.Contains(t, a.Access, "openai")
+		require.NotContains(t, a.Access, "anthropic")
 	}
 }
 

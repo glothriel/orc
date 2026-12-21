@@ -219,9 +219,9 @@ func buildSettings(t *testing.T, url string) plugin.Contribution {
 func TestProxyPrepareSettings(t *testing.T) {
 	c := buildSettings(t, "http://up.example")
 	px := c.Proxies["gate"]
-	prep := func(egress map[string]map[string]any) (*http.Request, error) {
+	prep := func(access map[string]map[string]any) (*http.Request, error) {
 		req, _ := http.NewRequest(http.MethodGet, "http://sandbox/x", nil)
-		return req, px.Prepare(context.Background(), "w", core.SandboxAccess{Egress: egress}, req)
+		return req, px.Prepare(context.Background(), "w", core.JobGrant{Access: access}, req)
 	}
 	req, err := prep(map[string]map[string]any{"gate": nil})
 	require.NoError(t, err)

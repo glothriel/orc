@@ -136,15 +136,15 @@ plugins:
 
 The plugin contributes the nodes, events, capability, proxies and script function listed above. The nodes [`github.workflow_dispatch`](../nodes/github.workflow_dispatch.md) and [`github.workflow_run_logs`](../nodes/github.workflow_run_logs.md) need the `actions` permission of the token or App (`write` to dispatch, `read` to read logs). The event [`github.workflow_run_completed`](../events/github.workflow_run_completed.md) is read with `actions: read` and only for a GitHub workflow run a `wait` names. Every key of the section is in the [`orc.yaml` reference of the plugin](../config/orc.plugins.github.md).
 
-### Sandbox egress
+### Sandbox access
 
-Every job gets the proxy `github` for the workspace's own repositories: git fetch, and orc's push after an agent turn, with no `sandbox.egress` entry. The sandbox side rewrites `https://github.com/` and ssh remotes to the gateway and sets `CARGO_NET_GIT_FETCH_WITH_CLI`. The CP side accepts only the git smart HTTP paths (`info/refs`, `git-upload-pack`, `git-receive-pack`), refuses a repository outside `repos` unless it is the workspace's own, and pushes only `refs/heads/<branch>` of a granted pair. The credential is the plugin's token as `x-access-token`; the job's token never reaches GitHub. The upstream is `github.com`.
+Every job gets the proxy `github` for the workspace's own repositories: git fetch, and orc's push after an agent turn, with no `sandbox.access` entry. The sandbox side rewrites `https://github.com/` and ssh remotes to the gateway and sets `CARGO_NET_GIT_FETCH_WITH_CLI`. The CP side accepts only the git smart HTTP paths (`info/refs`, `git-upload-pack`, `git-receive-pack`), refuses a repository outside `repos` unless it is the workspace's own, and pushes only `refs/heads/<branch>` of a granted pair. The credential is the plugin's token as `x-access-token`; the job's token never reaches GitHub. The upstream is `github.com`.
 
-More than the workspace's repositories is granted by `sandbox.egress`, with repositories inside `repos`:
+More than the workspace's repositories is granted by `sandbox.access`, with repositories inside `repos`:
 
 ```yaml
 sandbox:
-  egress:
+  access:
     github:
       read: [acme/shared]                       # fetch
       push: [{ repo: acme/api, branch: docs-bot }]   # push of this branch

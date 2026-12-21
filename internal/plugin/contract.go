@@ -103,7 +103,7 @@ func TestPluginWith(t *testing.T, p Plugin, cfg Decoder, built ...Contribution) 
 	}
 }
 
-// sandboxProblems lists what is wrong with the sandbox proxies and egress
+// sandboxProblems lists what is wrong with the sandbox proxies and access
 // settings of p.
 func sandboxProblems(p Plugin, cfg Decoder) []error {
 	name := p.Name()
@@ -130,9 +130,9 @@ func sandboxProblems(p Plugin, cfg Decoder) []error {
 			probs = append(probs, fmt.Errorf("plugin %q: the git proxy %q is not among its sandbox proxies", name, g))
 		}
 	}
-	if ep, ok := p.(EgressPlugin); ok {
-		if err := ep.CheckEgress(cfg, name+"-no-such-proxy", nil); err == nil {
-			probs = append(probs, fmt.Errorf("plugin %q: CheckEgress accepts settings for a proxy it does not provide", name))
+	if ep, ok := p.(AccessPlugin); ok {
+		if err := ep.CheckAccess(cfg, name+"-no-such-proxy", nil); err == nil {
+			probs = append(probs, fmt.Errorf("plugin %q: CheckAccess accepts settings for a proxy it does not provide", name))
 		}
 	}
 	return probs

@@ -56,16 +56,16 @@ func (l *Loader) WithEventTypes(types []string) *Loader {
 // Checks are the checks that need the configuration of the control plane.
 // A nil function checks nothing.
 type Checks struct {
-	// Egress returns why the settings of the proxy named in sandbox.egress
+	// Access returns why the settings of the proxy named in sandbox.access
 	// are wrong, nil when they are fine. Settings holding a template are not
 	// passed: they are checked when the job is rendered.
-	Egress func(proxy string, settings map[string]any) error
+	Access func(proxy string, settings map[string]any) error
 	// Capability returns why the capability name granted by an agent node
 	// is wrong, nil when it is fine.
 	Capability func(name string) error
 }
 
-// WithChecks returns the loader running checks on sandbox.egress and on the
+// WithChecks returns the loader running checks on sandbox.access and on the
 // capabilities of agent nodes.
 func (l *Loader) WithChecks(c Checks) *Loader {
 	l.checks = c

@@ -46,7 +46,7 @@ func TestInputSchema(t *testing.T) {
 func mcpClient(t *testing.T, c *result.Collector, job string) *mcp.ClientSession {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c.ServeSandbox(w, r, core.SandboxAccess{Job: job})
+		c.ServeSandbox(w, r, core.JobGrant{Job: job})
 	}))
 	t.Cleanup(srv.Close)
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
@@ -133,7 +133,7 @@ func TestJobsApart(t *testing.T) {
 	require.False(t, ok)
 	for _, job := range []string{"", "other"} {
 		rec := httptest.NewRecorder()
-		c.ServeSandbox(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}")), core.SandboxAccess{Job: job})
+		c.ServeSandbox(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}")), core.JobGrant{Job: job})
 		require.Equal(t, http.StatusNotFound, rec.Code)
 	}
 	require.Error(t, result.NewCollector(nil).Expect(ctx, "j", core.ResultContract{ResultSchema: json.RawMessage(`{"properties":{"n":{"type":12}}}`)}))

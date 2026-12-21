@@ -152,11 +152,11 @@ GitHub workflow run.
   `light` always exist and a node of type `shell` or `agent` picks one with
   `concurrency_pool`. Not the skill pool and not `sandbox.max_running`.
 - **grant**: what one job may reach in its sandbox (`SandboxGrant`,
-  `core.SandboxAccess`): a token for the job's commands, the proxies of its
+  `core.JobGrant`): a token for the job's commands, the proxies of its
   egress with their settings and the tool server. Revoked when the job ends. Not
   a credential of a user.
 - **egress**: what a job's sandbox may reach, granted by proxy name with
-  settings in `sandbox.egress` on an agent (worker.yaml), a workflow or a node;
+  settings in `sandbox.access` on an agent (worker.yaml), a workflow or a node;
   the grant is the union, the most specific settings of a name win. Not the
   egress tunnel (the transport) and not a proxy.
 - **proxy**: a named outside service (a model provider, GitHub, Jira, an OCI
@@ -164,7 +164,7 @@ GitHub workflow run.
   with a control plane side and a sandbox side. Plugins provide them (`anthropic`,
   `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`); a deployment can write one
   in the control plane's `proxies` (a `url` and a `prepare` script, reading
-  `access.egress`) and in the worker's `sandbox.proxies` (an `env` script). Not the
+  `grant.access`) and in the worker's `sandbox.proxies` (an `env` script). Not the
   gateway itself and not the tool server.
 - **gateway**: the worker's endpoint inside a sandbox (`127.0.0.1:<port>`): one per
   proxy, which tunnels requests to the control plane, and one for the tool

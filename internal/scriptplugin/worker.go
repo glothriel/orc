@@ -492,7 +492,7 @@ func (w *workerCapability) tunnelFetch(ctx context.Context, rt *goja.Runtime, ca
 	for k, v := range r.headers {
 		req.Header.Set(k, v)
 	}
-	access := core.SandboxAccess{Egress: map[string]map[string]any{r.proxy: {}}}
+	access := core.JobGrant{Access: map[string]map[string]any{r.proxy: {}}}
 	resp, err := w.set.tunnel.RoundTrip(ctx, r.proxy, access, req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", r.proxy, err)

@@ -382,43 +382,43 @@ func (mr *MockJobHandlerMockRecorder) Handle(ctx, job, ws, sink any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Handle", reflect.TypeOf((*MockJobHandler)(nil).Handle), ctx, job, ws, sink)
 }
 
-// MockJobEgressSource is a mock of JobEgressSource interface.
-type MockJobEgressSource struct {
+// MockJobAccessSource is a mock of JobAccessSource interface.
+type MockJobAccessSource struct {
 	ctrl     *gomock.Controller
-	recorder *MockJobEgressSourceMockRecorder
+	recorder *MockJobAccessSourceMockRecorder
 	isgomock struct{}
 }
 
-// MockJobEgressSourceMockRecorder is the mock recorder for MockJobEgressSource.
-type MockJobEgressSourceMockRecorder struct {
-	mock *MockJobEgressSource
+// MockJobAccessSourceMockRecorder is the mock recorder for MockJobAccessSource.
+type MockJobAccessSourceMockRecorder struct {
+	mock *MockJobAccessSource
 }
 
-// NewMockJobEgressSource creates a new mock instance.
-func NewMockJobEgressSource(ctrl *gomock.Controller) *MockJobEgressSource {
-	mock := &MockJobEgressSource{ctrl: ctrl}
-	mock.recorder = &MockJobEgressSourceMockRecorder{mock}
+// NewMockJobAccessSource creates a new mock instance.
+func NewMockJobAccessSource(ctrl *gomock.Controller) *MockJobAccessSource {
+	mock := &MockJobAccessSource{ctrl: ctrl}
+	mock.recorder = &MockJobAccessSourceMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockJobEgressSource) EXPECT() *MockJobEgressSourceMockRecorder {
+func (m *MockJobAccessSource) EXPECT() *MockJobAccessSourceMockRecorder {
 	return m.recorder
 }
 
-// Egress mocks base method.
-func (m *MockJobEgressSource) Egress(job core.Job) (map[string]map[string]any, error) {
+// Access mocks base method.
+func (m *MockJobAccessSource) Access(job core.Job) (map[string]map[string]any, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Egress", job)
+	ret := m.ctrl.Call(m, "Access", job)
 	ret0, _ := ret[0].(map[string]map[string]any)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Egress indicates an expected call of Egress.
-func (mr *MockJobEgressSourceMockRecorder) Egress(job any) *gomock.Call {
+// Access indicates an expected call of Access.
+func (mr *MockJobAccessSourceMockRecorder) Access(job any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Egress", reflect.TypeOf((*MockJobEgressSource)(nil).Egress), job)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Access", reflect.TypeOf((*MockJobAccessSource)(nil).Access), job)
 }
 
 // MockWorkspaces is a mock of Workspaces interface.
@@ -446,9 +446,9 @@ func (m *MockWorkspaces) EXPECT() *MockWorkspacesMockRecorder {
 }
 
 // Acquire mocks base method.
-func (m *MockWorkspaces) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef, egress map[string]map[string]any) (core.WorkspaceDir, func(), error) {
+func (m *MockWorkspaces) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, ref core.WorkspaceRef, access map[string]map[string]any) (core.WorkspaceDir, func(), error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Acquire", ctx, sandboxRunID, workflowRunID, ref, egress)
+	ret := m.ctrl.Call(m, "Acquire", ctx, sandboxRunID, workflowRunID, ref, access)
 	ret0, _ := ret[0].(core.WorkspaceDir)
 	ret1, _ := ret[1].(func())
 	ret2, _ := ret[2].(error)
@@ -456,9 +456,9 @@ func (m *MockWorkspaces) Acquire(ctx context.Context, sandboxRunID, workflowRunI
 }
 
 // Acquire indicates an expected call of Acquire.
-func (mr *MockWorkspacesMockRecorder) Acquire(ctx, sandboxRunID, workflowRunID, ref, egress any) *gomock.Call {
+func (mr *MockWorkspacesMockRecorder) Acquire(ctx, sandboxRunID, workflowRunID, ref, access any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Acquire", reflect.TypeOf((*MockWorkspaces)(nil).Acquire), ctx, sandboxRunID, workflowRunID, ref, egress)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Acquire", reflect.TypeOf((*MockWorkspaces)(nil).Acquire), ctx, sandboxRunID, workflowRunID, ref, access)
 }
 
 // Release mocks base method.

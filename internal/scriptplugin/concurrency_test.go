@@ -92,7 +92,7 @@ type blockingTunnel struct {
 	once    sync.Once
 }
 
-func (b *blockingTunnel) RoundTrip(ctx context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (b *blockingTunnel) RoundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	if strings.HasPrefix(req.URL.Path, "/hang") {
 		b.once.Do(func() { close(b.started) })
 		select {

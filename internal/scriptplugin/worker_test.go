@@ -76,10 +76,10 @@ func (f *fakeClient) PluginBundles(_ context.Context, have map[string]string) ([
 
 type fakeTunnel struct {
 	reqs []*http.Request
-	acc  []core.SandboxAccess
+	acc  []core.JobGrant
 }
 
-func (f *fakeTunnel) RoundTrip(_ context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (f *fakeTunnel) RoundTrip(_ context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	f.reqs = append(f.reqs, req)
 	f.acc = append(f.acc, access)
 	if proxy != "loki" {
@@ -119,7 +119,7 @@ func TestWorkerSetSyncAndCapability(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "b\nc|200|yes", out, "the default of max_lines is 2")
 	require.Equal(t, "/q?svc=api&m=7", tun.reqs[0].URL.RequestURI())
-	require.Equal(t, map[string]map[string]any{"loki": {}}, tun.acc[0].Egress)
+	require.Equal(t, map[string]map[string]any{"loki": {}}, tun.acc[0].Access)
 
 	_, err = tools[1].Call(ctx, nil)
 	require.ErrorContains(t, err, `the proxy "github" is not declared`)

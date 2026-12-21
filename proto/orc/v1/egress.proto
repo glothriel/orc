@@ -45,9 +45,9 @@ message RequestHead {
   repeated PushRef push = 8;
   reserved 9;
   reserved "gateways";
-  // The settings of the called proxy from the job's sandbox.egress, as a
+  // The settings of the called proxy from the job's sandbox.access, as a
   // JSON object (empty: none).
-  bytes egress = 10;
+  bytes settings = 10;
   // The repositories (owner/name) of the job's workspace.
   repeated string repos = 11;
 }

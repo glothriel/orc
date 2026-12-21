@@ -31,7 +31,7 @@ type egressClient struct {
 }
 
 // RoundTrip passes the request to the hub's egress handler as the worker.
-func (c egressClient) RoundTrip(ctx context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (c egressClient) RoundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	c.hub.mu.Lock()
 	handler := c.hub.egress
 	c.hub.mu.Unlock()
