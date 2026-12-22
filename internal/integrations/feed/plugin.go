@@ -124,14 +124,15 @@ func (feedPlugin) Check(cfg plugin.Decoder, refs *secret.Checker) error {
 	return nil
 }
 
-// Build creates the client of the configured feeds. It contributes nothing
-// else yet.
+// Build creates the client of the configured feeds and the source and differ
+// that poll them.
 func (feedPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
 	c, err := decode(cfg)
 	if err != nil {
 		return plugin.Contribution{}, err
 	}
-	if _, err := c.pollInterval(); err != nil {
+	poll, err := c.pollInterval()
+	if err != nil {
 		return plugin.Contribution{}, err
 	}
 	for n, f := range c.Feeds {
@@ -142,6 +143,12 @@ func (feedPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Cont
 			return plugin.Contribution{}, fmt.Errorf("config: plugins.feed.feeds.%s.url: %s", n, strings.TrimSpace(err.Error()))
 		}
 	}
-	_ = newClient(c.Feeds, deps.Secrets)
-	return plugin.Contribution{EventTypes: eventTypes(), NodeTypes: nodeTypes(), Definitions: definitions()}, nil
+	out := plugin.Contribution{EventTypes: eventTypes(), NodeTypes: nodeTypes(), Definitions: definitions()}
+	cl := newClient(c.Feeds, deps.Secrets)
+	if len(c.Feeds) > 0 {
+		out.Source = NewSource(cl, deps.Clock)
+		out.Differ = NewDiffer()
+		out.PollInterval = poll
+	}
+	return out, nil
 }

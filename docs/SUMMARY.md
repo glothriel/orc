@@ -65,6 +65,7 @@
   - [`cron.fired`](reference/events/cron.fired.md)
   - [`discord.thread_message_added`](reference/events/discord.thread_message_added.md)
   - [`discord.thread_started`](reference/events/discord.thread_started.md)
+  - [`feed.item`](reference/events/feed.item.md)
   - [`github.issue_closed`](reference/events/github.issue_closed.md)
   - [`github.issue_comment_added`](reference/events/github.issue_comment_added.md)
   - [`github.issue_label_added`](reference/events/github.issue_label_added.md)

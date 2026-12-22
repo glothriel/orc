@@ -19,6 +19,12 @@ Every event type, by the plugin or the core that defines it.
 | [`discord.thread_message_added`](discord.thread_message_added.md) | A message in a thread. |
 | [`discord.thread_started`](discord.thread_started.md) | The first message mentioning the bot starts a thread. |
 
+## feed
+
+| Type | Summary |
+| --- | --- |
+| [`feed.item`](feed.item.md) | A configured feed has an item it did not have at the previous poll. |
+
 ## github
 
 | Type | Summary |
