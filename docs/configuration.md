@@ -44,12 +44,12 @@ proxies:
 
 The keys `url` and `prepare` are in the [`orc.yaml` reference](reference/config/orc.md). `url` is where the request goes: its path prefix first, then `req.path`.
 
-What `prepare` sees:
+What `prepare` sees, in `orc.yaml` as globals and in a [script plugin](plugins.md#the-argument-object-of-prepare) in the argument object:
 
 | Name | Meaning |
 |---|---|
 | `req` | The request: `method`, `path`, `query` (a map; a request that repeats a query parameter is refused), `headers` (a map whose keys are case-insensitive: read, set and delete a header in any spelling). `path` and `headers` can be set; the body is not visible and passes untouched. |
-| `grant` | What the job's grant allows: `job`; `push`, a list of `{repo, branch}` the job may push to (agents and chats have an empty list, read only; only branch entries are listed, a tag the job may push is not, and the `github` proxy checks it itself); `repos`, the workspace's repositories (`owner/name`); and `access`, the `sandbox.access` settings of this proxy only. The CP does not enforce the grant of other gateways; the worker's gateway does. |
+| `grant` | What the job's grant allows: `job`; `push`, a list of `{repo, branch}` the job may push to (agents and chats have an empty list, read only; only branch entries are listed, a tag the job may push is not, and the `github` proxy checks it itself); `repos`, the workspace's repositories (`owner/name`); and `access`, the `sandbox.access` settings of this proxy only, keyed by its full name (a script plugin's proxy: the full name, or the plugin's name alone for the key equal to it). The CP does not enforce the grant of other gateways; the worker's gateway does. |
 | `secret(ref)` | The value of a [ref](#secret-refs): `secret("env:ANTHROPIC_API_KEY")`, `secret("op:vault/item/field")`. A bare name, an unknown store or a failing store is an error. A script has no other access to the environment. |
 | `refuse(msg)` | Ends the request with 403 and the message. |
 | `git.pushRefs(req)` | The refs a git push (`git-receive-pack`) updates, read from the start of the body while it stays a stream. A compressed or malformed body, or more than 1000 ref updates, is refused. |
