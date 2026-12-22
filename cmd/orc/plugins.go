@@ -14,6 +14,7 @@ import (
 	"orc/internal/integrations/bwcli"
 	"orc/internal/integrations/bwserve"
 	"orc/internal/integrations/discord"
+	"orc/internal/integrations/feed"
 	"orc/internal/integrations/github"
 	"orc/internal/integrations/jira"
 	"orc/internal/integrations/oci"
@@ -44,6 +45,7 @@ func bundledPlugins() []plugin.Plugin {
 		bwserve.Plugin(),
 		bwcli.Plugin(),
 		oci.Plugin(),
+		feed.Plugin(),
 		anthropic.Plugin(),
 		openai.Plugin(),
 	}

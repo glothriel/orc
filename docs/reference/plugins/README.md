@@ -10,6 +10,7 @@ Every bundled plugin that defines something, by name.
 | [`bwcli`](bwcli.md) |
 | [`bwserve`](bwserve.md) |
 | [`discord`](discord.md) |
+| [`feed`](feed.md) |
 | [`github`](github.md) |
 | [`jira`](jira.md) |
 | [`oci`](oci.md) |

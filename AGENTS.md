@@ -177,7 +177,7 @@ GitHub workflow run.
   sandbox.
 - **tool server**: the sandbox's own `orc` MCP server, served by the worker through
   a gateway (for example `submit_result`, and the granted tools). Not a proxy.
-- **plugin**: a package that adds one integration (GitHub, Jira, Slack, Discord, Webhook, Anthropic, OpenAI, 1Password, Bitwarden, OCI registries) to orc
+- **plugin**: a package that adds one integration (GitHub, Jira, Slack, Discord, Webhook, Anthropic, OpenAI, 1Password, Bitwarden, OCI registries, RSS and Atom feeds) to orc
   through `plugin.Plugin`: it contributes sources, differs, node types, subject
   linkers, event describers, script functions, proxies, secret stores, a git host, tools and UI metadata, all
   carrying its name. Not a node type, not an agent and not a worker.
@@ -231,6 +231,13 @@ GitHub workflow run.
   `oci-<name>` per entry of `plugins.oci.registries`,
   and the event `oci.tagged` for the **OCI tags** of the repositories in `watch`). "1Password" and "Bitwarden" are display titles; the names are the
   store prefixes.
+- **`feed`**: the plugin for RSS 2.0 and Atom 1.0 feeds: the **feeds** of
+  `plugins.feed.feeds` in orc.yaml, each read by its name.
+- **feed**: one RSS or Atom feed, named in `plugins.feed.feeds` (its `url` and
+  `headers` live only there). Not a GitHub workflow, not a plugin and not an
+  event.
+- **feed item**: one entry of a feed (RSS `item`, Atom `entry`), with an id, a
+  time, a title, a link and an author. Not an issue and not an event.
 - **subject**: the thing a workflow run is about (an issue, a pull request, a
   Jira ticket). Not the repository.
 - **issue**: a GitHub issue or Jira ticket, the usual subject. Not a task.
