@@ -28,6 +28,7 @@ func definitions() core.Definitions {
 			Summary: "The RSS and Atom feeds of the plugin, by name.",
 			Struct:  PluginConfig{},
 		}},
-		Prose: prose("feed"),
+		Events: eventDefs(),
+		Prose:  prose("feed"),
 	}
 }

@@ -6,6 +6,10 @@
 
 - [`orc.plugins.feed`](../config/orc.plugins.feed.md): The RSS and Atom feeds of the plugin, by name.
 
+## Event types
+
+- [`feed.item`](../events/feed.item.md): A configured feed has an item it did not have at the previous poll.
+
 The plugin reads RSS 2.0 and Atom 1.0 feeds that the operator configures by name. The format is detected, not configured.
 
 ```yaml
