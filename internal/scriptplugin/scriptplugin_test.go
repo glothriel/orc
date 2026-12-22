@@ -69,23 +69,24 @@ func TestLoadErrors(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"bad name":        {map[string]string{"Bad-Name.js": ""}, "Bad-Name"},
-		"dotted name":     {map[string]string{"a.b.js": ""}, `"a.b"`},
-		"unknown export":  {map[string]string{"x.js": "export const evnetTypes = {};"}, `unknown export "evnetTypes"`},
-		"old tool export": {map[string]string{"x.worker.js": "export const capabilities = {};"}, `unknown export "capabilities"`},
-		"syntax":          {map[string]string{"x.js": "export const = ;"}, "x.js"},
-		"bad schema":      {map[string]string{"x.js": "export const configSchema = {type: 'nope'};"}, "configSchema"},
-		"schema not obj":  {map[string]string{"x.js": "export const configSchema = 3;"}, "configSchema"},
-		"bad event data":  {map[string]string{"x.js": "export const eventTypes = {a: {data: {type: 'nope'}}};"}, "eventTypes.a.data"},
-		"bad event name":  {map[string]string{"x.js": "export const eventTypes = {'a.b': {}};"}, `"a.b"`},
-		"outside proxy":   {map[string]string{"x.js": "export const proxies = {'a.b': {}};"}, `"a.b"`},
-		"bad node params": {map[string]string{"x.js": "export const nodes = {q: {params: {type: 'nope'}, run() {}}};"}, "nodes.q.params"},
-		"node no run":     {map[string]string{"x.js": "export const nodes = {q: {params: {type: 'object'}}};"}, "nodes.q.run"},
-		"worker ref":      {map[string]string{"x.worker.js": "export const configSchema = {type:'object', properties:{k:{type:'string', format:'ref'}}};"}, "holds no secrets"},
-		"worker cap ref":  {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'object', properties:{k:{type:'string', format:'ref'}}}, tools() {}}};"}, "holds no secrets"},
-		"worker cap bad":  {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'nope'}, tools() {}}};"}, "tools.c.params"},
-		"worker proxy":    {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'object'}, proxies: ['other'], tools() {}}};"}, `"x-"`},
-		"worker setup":    {map[string]string{"x.worker.js": "export const pluginSetup = 1;"}, "x.worker.js: pluginSetup must be a function"},
+		"bad name":          {map[string]string{"Bad-Name.js": ""}, "Bad-Name"},
+		"dotted name":       {map[string]string{"a.b.js": ""}, `"a.b"`},
+		"unknown export":    {map[string]string{"x.js": "export const evnetTypes = {};"}, `unknown export "evnetTypes"`},
+		"old tool export":   {map[string]string{"x.worker.js": "export const capabilities = {};"}, `unknown export "capabilities"`},
+		"syntax":            {map[string]string{"x.js": "export const = ;"}, "x.js"},
+		"bad schema":        {map[string]string{"x.js": "export const configSchema = {type: 'nope'};"}, "configSchema"},
+		"schema not obj":    {map[string]string{"x.js": "export const configSchema = 3;"}, "configSchema"},
+		"bad event data":    {map[string]string{"x.js": "export const eventTypes = {a: {data: {type: 'nope'}}};"}, "eventTypes.a.data"},
+		"bad event name":    {map[string]string{"x.js": "export const eventTypes = {'a.b': {}};"}, `"a.b"`},
+		"outside proxy":     {map[string]string{"x.js": "export const proxies = {'a.b': {}};"}, `"a.b"`},
+		"bad node params":   {map[string]string{"x.js": "export const nodes = {q: {params: {type: 'nope'}, run() {}}};"}, "nodes.q.params"},
+		"node no run":       {map[string]string{"x.js": "export const nodes = {q: {params: {type: 'object'}}};"}, "nodes.q.run"},
+		"worker ref":        {map[string]string{"x.worker.js": "export const configSchema = {type:'object', properties:{k:{type:'string', format:'ref'}}};"}, "holds no secrets"},
+		"worker cap ref":    {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'object', properties:{k:{type:'string', format:'ref'}}}, tools() {}}};"}, "holds no secrets"},
+		"worker cap bad":    {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'nope'}, tools() {}}};"}, "tools.c.params"},
+		"worker proxy":      {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'object'}, proxies: ['other'], tools() {}}};"}, `"x/"`},
+		"worker proxy dash": {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'object'}, proxies: ['x-y'], tools() {}}};"}, `"x/"`},
+		"worker setup":      {map[string]string{"x.worker.js": "export const pluginSetup = 1;"}, "x.worker.js: pluginSetup must be a function"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Load(writeDir(t, tc.files))
@@ -97,7 +98,7 @@ func TestLoadErrors(t *testing.T) {
 func TestOffline(t *testing.T) {
 	c := loadFixture(t).Offline(nil)
 	require.Equal(t, []string{"loki.alert"}, c.EventTypes)
-	require.Equal(t, []string{"loki", "loki-push"}, c.ProxyNames)
+	require.Equal(t, []string{"loki", "loki/push"}, c.ProxyNames)
 	require.Len(t, c.UI, 1)
 	require.Equal(t, "loki", c.UI[0].System)
 	require.Equal(t, "loki.alert", c.Definitions.Events[0].Type)
@@ -170,7 +171,9 @@ func TestPrefixMapping(t *testing.T) {
 	require.Equal(t, "p.logs", got(Tool("p", "logs")))
 	require.Equal(t, "p:svc", got(Subject("p", "svc")))
 	require.Equal(t, "p", got(Proxy("p", "p")))
-	require.Equal(t, "p-x", got(Proxy("p", "x")))
+	require.Equal(t, "p/x", got(Proxy("p", "x")))
+	_, err := Proxy("p", "a/b")
+	require.Error(t, err)
 	for _, bad := range []string{"", "a.b", "a:b", "../x", "A", "a b", "-a"} {
 		_, err := EventType("p", bad)
 		require.Error(t, err, bad)
@@ -179,6 +182,6 @@ func TestPrefixMapping(t *testing.T) {
 		_, err = Proxy("p", bad)
 		require.Error(t, err, bad)
 	}
-	_, err := Subject("p", "")
+	_, err = Subject("p", "")
 	require.Error(t, err)
 }

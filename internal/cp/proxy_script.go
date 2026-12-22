@@ -85,53 +85,23 @@ func (c *call) fail(err error) {
 // Prepare runs the script and points req at Base.
 func (u *ScriptProxy) Prepare(ctx context.Context, _ string, grant core.JobGrant, req *http.Request) error {
 	c := &call{u: u, ctx: ctx, req: req}
-	var reqObj *goja.Object
-	var hdrs *headerObject
-	origHeaders := map[string]string{}
-	for k, v := range req.Header {
-		origHeaders[strings.ToLower(k)] = strings.Join(v, ", ")
-	}
+	var state *ScriptReq
 	timeout := u.ScriptTimeout
 	if timeout == 0 {
 		timeout = scriptTimeout
 	}
 	_, err := u.Script.Run(ctx, timeout, func(rt *goja.Runtime) error {
-		reqObj = rt.NewObject()
-		query := map[string]string{}
-		for k, v := range req.URL.Query() {
-			if len(v) > 1 {
-				err := fmt.Errorf("%w: query parameter %q is repeated", ErrRefused, k)
-				c.fail(err)
-				return err
-			}
-			query[k] = v[0]
+		reqObj, st, err := NewScriptReq(rt, req)
+		if err != nil {
+			c.fail(err)
+			return err
 		}
-		hdrs = newHeaderObject(rt, origHeaders)
-		push := make([]any, 0, len(grant.Push))
-		for _, p := range grant.Push {
-			if p.Branch == "" {
-				continue // tag entries are not listed
-			}
-			push = append(push, map[string]any{"repo": p.Repo, "branch": p.Branch})
-		}
-		access := make(map[string]any, len(grant.Access))
-		for name, settings := range grant.Access {
-			access[name] = settings
-		}
-		repos := make([]any, 0, len(grant.Repos))
-		for _, r := range grant.Repos {
-			repos = append(repos, r)
-		}
-		for k, v := range map[string]any{"method": req.Method, "path": req.URL.Path, "query": query, "headers": rt.NewDynamicObject(hdrs)} {
-			if err := reqObj.Set(k, v); err != nil {
-				return fmt.Errorf("req.%s: %w", k, err)
-			}
-		}
+		state = st
 		set := func(k string, v any) error { return rt.Set(k, v) }
 		if err := set("req", reqObj); err != nil {
 			return err
 		}
-		if err := set("grant", map[string]any{"job": grant.Job, "push": push, "access": access, "repos": repos}); err != nil {
+		if err := set("grant", ScriptGrant(grant)); err != nil {
 			return err
 		}
 		if err := set("secret", c.native(rt, "secret", false, func(ctx context.Context, args []any) (any, error) {
@@ -194,7 +164,7 @@ func (u *ScriptProxy) Prepare(ctx context.Context, _ string, grant core.JobGrant
 	if err != nil {
 		return fmt.Errorf("proxy %s: %w: %w", u.Name, ErrScript, err)
 	}
-	return u.apply(reqObj, hdrs, origHeaders, req)
+	return u.apply(state, req)
 }
 
 func mapKeys[K comparable, V any](m map[K]V) func(yield func(K) bool) {
@@ -209,36 +179,10 @@ func mapKeys[K comparable, V any](m map[K]V) func(yield func(K) bool) {
 
 // apply reads the changed path and headers back from the script's req and
 // points req at Base.
-func (u *ScriptProxy) apply(obj *goja.Object, hdrs *headerObject, orig map[string]string, req *http.Request) error {
-	fail := func(format string, a ...any) error {
-		return fmt.Errorf("proxy %s: %w: %s", u.Name, ErrScript, fmt.Sprintf(format, a...))
+func (u *ScriptProxy) apply(state *ScriptReq, req *http.Request) error {
+	if err := state.Apply(req); err != nil {
+		return fmt.Errorf("proxy %s: %w: %w", u.Name, ErrScript, err)
 	}
-	p, ok := obj.Get("path").Export().(string)
-	if !ok || !strings.HasPrefix(p, "/") {
-		return fail("req.path must be a string starting with /")
-	}
-	next := map[string]string{}
-	for k, v := range hdrs.m {
-		if v == nil {
-			continue
-		}
-		str, ok := v.Export().(string)
-		if !ok {
-			return fail("req.headers[%q] must be a string", k)
-		}
-		next[k] = str
-	}
-	for k := range orig {
-		if _, ok := next[k]; !ok {
-			req.Header.Del(k)
-		}
-	}
-	for k, v := range next {
-		if o, ok := orig[k]; !ok || o != v {
-			req.Header.Set(k, v)
-		}
-	}
-	req.URL.Path = p
 	Target(u.Base, req)
 	return nil
 }
@@ -349,42 +293,3 @@ func PushRefs(ctx context.Context, req *http.Request) ([]string, error) {
 		return nil, fmt.Errorf("git.pushRefs: %w", ctx.Err())
 	}
 }
-
-// headerObject is req.headers in the script: an object whose keys are
-// case-insensitive (stored lowercase), so a script reads, sets and deletes a
-// header whatever its spelling and nothing depends on the order of keys.
-type headerObject struct {
-	m map[string]goja.Value
-}
-
-func newHeaderObject(rt *goja.Runtime, orig map[string]string) *headerObject {
-	h := &headerObject{m: map[string]goja.Value{}}
-	for k, v := range orig {
-		h.m[k] = rt.ToValue(v)
-	}
-	return h
-}
-
-func (h *headerObject) Get(key string) goja.Value {
-	if v, ok := h.m[strings.ToLower(key)]; ok {
-		return v
-	}
-	return nil
-}
-
-func (h *headerObject) Set(key string, val goja.Value) bool {
-	h.m[strings.ToLower(key)] = val
-	return true
-}
-
-func (h *headerObject) Has(key string) bool {
-	_, ok := h.m[strings.ToLower(key)]
-	return ok
-}
-
-func (h *headerObject) Delete(key string) bool {
-	delete(h.m, strings.ToLower(key))
-	return true
-}
-
-func (h *headerObject) Keys() []string { return slices.Sorted(mapKeys(h.m)) }

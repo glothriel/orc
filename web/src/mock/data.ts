@@ -23,7 +23,7 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const nodes: DefNode[] = [
   { id: 'plan', type: 'agent', ports: ['next', 'failed'], attrs: { tools: { 'github.workflow-run-logs': {} } }, sandbox: { access: { anthropic: {}, github: { read: ['glothriel/orc'] } } } },
   { id: 'tasks', type: 'map', ports: ['next', 'failed'] },
-  { id: 'develop', type: 'agent', ports: ['next', 'failed'], attrs: { tools: { 'github.workflow-run-logs': {}, 'jira.comment': {} } }, sandbox: { access: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-{{ .number }}' }] }, 'oci-ghcr': {} } } },
+  { id: 'develop', type: 'agent', ports: ['next', 'failed'], attrs: { tools: { 'github.workflow-run-logs': {}, 'jira.comment': {} } }, sandbox: { access: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-{{ .number }}' }] }, 'oci/ghcr': {} } } },
   { id: 'check', type: 'shell', ports: ['pass', 'fail', 'exhausted'], budget: 'rework', budget_max: 3 },
   { id: 'wait_review', type: 'wait', ports: ['next'] },
   { id: 'finish', type: 'end', ports: [] },
@@ -552,7 +552,7 @@ export function jobEvents(jobId: string): JobEvent[] {
     ]
   return [
     ev(0, 'grant', {
-      access: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-101' }] }, 'oci-ghcr': {} },
+      access: { anthropic: {}, github: { read: ['glothriel/other'], push: [{ repo: 'glothriel/orc', branch: 'orc/issue-101' }] }, 'oci/ghcr': {} },
       tools: ['github.workflow-run-logs', 'jira.comment'],
     }),
     ev(1, 'user_message', { text: `prompt of ${jobId}` }),

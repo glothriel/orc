@@ -47,7 +47,7 @@ type GitHostPlugin interface {
 // SandboxProxy is the sandbox side of a proxy: the gateway the worker serves
 // in a sandbox and the environment the sandbox gets for it.
 type SandboxProxy struct {
-	// Name equals the plugin's name or starts with "<name>-".
+	// Name equals the plugin's name or starts with "<name>/".
 	Name string
 	// Env returns the environment variables for the gateway's url and the
 	// job's token.
@@ -178,7 +178,7 @@ type Contribution struct {
 	// only Registry.Build sets them, from an ExtensionBuilder.
 	Extensions []Extension
 	// Proxies are the CP proxies the plugin provides, keyed by proxy name,
-	// which equals the plugin name or starts with "<name>-".
+	// which equals the plugin name or starts with "<name>/".
 	Proxies map[string]cp.Proxy
 	// ProxyNames is set by Offline: the names of Proxies, which Offline
 	// cannot build without clients.

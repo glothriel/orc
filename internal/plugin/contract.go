@@ -192,7 +192,7 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 		return probs
 	}
 	dot := func(n string) bool { return strings.HasPrefix(n, name+".") }
-	dash := func(n string) bool { return n == name || strings.HasPrefix(n, name+"-") }
+	slashed := func(n string) bool { return slash(name, n) }
 	var nodeTypes, events, proxies, funcs, caps, stores []string
 	for _, d := range defs.Nodes {
 		nodeTypes = append(nodeTypes, d.Type)
@@ -218,7 +218,7 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 	}
 	probs = append(probs, compareNames(name, "node type", nodeTypes, offNodes, dot, "start with "+name+".")...)
 	probs = append(probs, compareNames(name, "event type", events, nonNil(off.EventTypes), dot, "start with "+name+".")...)
-	probs = append(probs, compareNames(name, "proxy", proxies, nonNil(off.ProxyNames), dash, "equal "+name+" or start with "+name+"-")...)
+	probs = append(probs, compareNames(name, "proxy", proxies, nonNil(off.ProxyNames), slashed, "equal "+name+" or start with "+name+"/")...)
 	probs = append(probs, compareNames(name, "script function", funcs, nil, dot, "start with "+name+".")...)
 	probs = append(probs, compareNames(name, "tool", caps, nil, dot, "start with "+name+".")...)
 	storeNames := []string{}

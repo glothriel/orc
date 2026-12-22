@@ -79,8 +79,8 @@ func TestCheckRejectsForeignContributions(t *testing.T) {
 		"ui icon":                    {UI: []core.UIEntry{{System: "acme", Label: "O", Icon: []string{"<svg>"}}}},
 		"source only":                {Source: fakeSource{}},
 		"proxy":                      {Proxies: map[string]cp.Proxy{"other": nil}},
-		"proxy prefix without dash":  {Proxies: map[string]cp.Proxy{"acmex": nil}},
-		"proxy name offline":         {ProxyNames: []string{"other-x"}},
+		"proxy prefix without slash": {Proxies: map[string]cp.Proxy{"acmex": nil}},
+		"proxy name offline":         {ProxyNames: []string{"other/x"}},
 		"event type":                 {EventTypes: []string{"other.changed"}},
 		"event type without prefix":  {EventTypes: []string{"changed"}},
 	}
@@ -92,8 +92,8 @@ func TestCheckRejectsForeignContributions(t *testing.T) {
 	ok := Contribution{
 		NodeTypes:       map[string]core.NodeType{"acme.do": nodeStub{}},
 		ScriptFunctions: map[string]cp.ScriptFunc{"acme.token": func(context.Context, []any) (any, error) { return nil, nil }},
-		Proxies:         map[string]cp.Proxy{"acme": nil, "acme-docs": nil},
-		ProxyNames:      []string{"acme", "acme-docs"},
+		Proxies:         map[string]cp.Proxy{"acme": nil, "acme/docs": nil},
+		ProxyNames:      []string{"acme", "acme/docs"},
 		UI:              []core.UIEntry{goodUI()},
 	}
 	if _, err := Check("acme", ok); err != nil {
@@ -248,12 +248,12 @@ func (s sandboxFake) GitFiles(PluginDeps, Decoder) (nodes.RepoFiles, error) {
 }
 
 func TestCheckProxyName(t *testing.T) {
-	for _, n := range []string{"acme", "acme-x"} {
+	for _, n := range []string{"acme", "acme/x"} {
 		if err := checkProxyName("acme", n); err != nil {
 			t.Errorf("%q: %v", n, err)
 		}
 	}
-	for _, n := range []string{"acmex", "other", ""} {
+	for _, n := range []string{"acmex", "acme-x", "other", ""} {
 		if err := checkProxyName("acme", n); err == nil {
 			t.Errorf("%q accepted", n)
 		}
@@ -265,7 +265,7 @@ func TestSandboxProxyNamesAndGitProxy(t *testing.T) {
 	TestPlugin(t, good)
 	for name, p := range map[string]sandboxFake{
 		"foreign name": {fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "other"}}},
-		"no git proxy": {fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme-x"}}, git: "acme"},
+		"no git proxy": {fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme/x"}}, git: "acme"},
 	} {
 		if len(sandboxProblems(p, nil)) == 0 {
 			t.Errorf("%s: no problem reported", name)
@@ -274,7 +274,7 @@ func TestSandboxProxyNamesAndGitProxy(t *testing.T) {
 }
 
 func TestCheckProxyClashes(t *testing.T) {
-	if err := CheckProxyClashes(map[string][]string{"a": {"a"}, "b": {"b", "b-x"}}, []string{"corp"}); err != nil {
+	if err := CheckProxyClashes(map[string][]string{"a": {"a"}, "b": {"b", "b/x"}}, []string{"corp"}); err != nil {
 		t.Error(err)
 	}
 	if err := CheckProxyClashes(map[string][]string{"a": {"a", "a"}}, nil); err == nil {

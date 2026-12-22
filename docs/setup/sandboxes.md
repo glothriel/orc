@@ -16,7 +16,7 @@ created at its first agent or chat job and destroyed when the workflow run ends.
 A sandbox does not hold credentials. Its git and model API traffic goes
 sandbox → worker gateway (a per-job token) → gRPC egress tunnel → CP (real
 credentials) → GitHub / Anthropic / OpenAI. The plugins provide the proxies
-(`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`), each with a CP side and a
+(`anthropic`, `openai`, `github`, `github/actions`, `jira`, `oci/<registry>`), each with a CP side and a
 sandbox side, so a deployment writes no script for them; a job is granted the ones it needs
 with `sandbox.access` ([workflows](../workflows.md#sandbox-access)):
 

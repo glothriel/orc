@@ -72,7 +72,7 @@ flowchart TB
 | `cp` | API, SSE, job dispatch to workers, broadcast to the UI, workspace release |
 | `worker` (`handlers`, `workspace`) | job execution on the worker machine |
 | `agent/acp`, `agent/result` | ACP client for the agent, `submit_result` MCP server |
-| plugin tools | `github.workflow-run-logs`, `jira.read` and `jira.write` live in their plugin package and reach the plugin's proxy (`github-actions`, `jira`) through the tunnel |
+| plugin tools | `github.workflow-run-logs`, `jira.read` and `jira.write` live in their plugin package and reach the plugin's proxy (`github/actions`, `jira`) through the tunnel |
 | `scriptplugin` | script plugins: loads `<name>.js` and `<name>.worker.js` of `plugins_dir` (goja) into `plugin.Plugin`s at control plane start, and serves and loads the worker bundles |
 | `transport/grpc`, `transport/inproc` | CP-worker protocol (`proto/orc/v1`), egress tunnel |
 | `sandbox/host`, `sandbox/firecracker` | sandbox drivers: a host process, a microVM |
@@ -637,14 +637,14 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   chats' grants are read only. The CP's branch delete rule is not derived
   from a proxy: it is `plugins.github.delete_branches`.
 - **Plugin proxies.** A plugin may contribute proxies (`Contribution.Proxies`,
-  `cp.Proxy`); the CP serves them next to the `proxies` entries (a hand-written name equal to a plugin's is a config error). `anthropic` and `openai` add the key and rewrite the target, `github` enforces the git smart HTTP rules and the grant (`github.read`, `github.push`), `github-actions` allows the read-only job log paths, `oci-<registry>` is read-only with a token from the registry's 401 challenge (its gateway port is `30000 + fnv32a(name) % 10000`). The jira plugin's
+  `cp.Proxy`); the CP serves them next to the `proxies` entries (a hand-written name equal to a plugin's is a config error). `anthropic` and `openai` add the key and rewrite the target, `github` enforces the git smart HTTP rules and the grant (`github.read`, `github.push`), `github/actions` allows the read-only job log paths, `oci/<registry>` is read-only with a token from the registry's 401 challenge (its gateway port is `30000 + fnv32a(name) % 10000`). The jira plugin's
   proxy `jira` allows only the requests of the `jira.read` and `jira.write`
   tools and adds the Basic credentials; the tools enforce the scope
   in the worker. Listing `jira` in `sandbox.proxies` exposes the allowed requests
   to the sandbox without those rules.
 - **Unknown proxies.** A worker sends the names of its proxies (`WorkerInfo.Proxies`:
   `sandbox.proxies` and the proxies its plugin tools read, such as
-  the proxy `github-actions` of `plugins.github` and the proxy `jira` of `plugins.jira`) when it connects; the CP rejects one that names
+  the proxy `github/actions` of `plugins.github` and the proxy `jira` of `plugins.jira`) when it connects; the CP rejects one that names
   a proxy it has not. `orc dev` and `orc validate --config ... --worker ...` check the same.
 - **Tunnel.** One gRPC stream per HTTP exchange, bodies in chunks both
   ways (git packs, streamed model answers). The egress client has its

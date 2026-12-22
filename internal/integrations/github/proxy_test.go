@@ -146,8 +146,8 @@ func TestGitProxy(t *testing.T) {
 }
 
 func TestActionsProxy(t *testing.T) {
-	px := buildProxies(t)["github-actions"]
-	acc := core.JobGrant{Access: map[string]map[string]any{"github-actions": {"repo": "Org/Api"}}}
+	px := buildProxies(t)["github/actions"]
+	acc := core.JobGrant{Access: map[string]map[string]any{"github/actions": {"repo": "Org/Api"}}}
 	for _, target := range []string{"/repos/org/api/actions/runs/12/jobs?per_page=100&page=1", "/repos/org/api/actions/jobs/7/logs"} {
 		req, err := prep(px, "GET", target, "", acc)
 		require.NoError(t, err, target)
@@ -164,7 +164,7 @@ func TestActionsProxy(t *testing.T) {
 		"rerun":       {"GET", "/repos/org/api/actions/runs/1/rerun", acc},
 		"no settings": {"GET", "/repos/org/api/actions/jobs/7/logs", core.JobGrant{}},
 		"outside repos": {"GET", "/repos/evil/x/actions/jobs/7/logs",
-			core.JobGrant{Access: map[string]map[string]any{"github-actions": {"repo": "evil/x"}}}},
+			core.JobGrant{Access: map[string]map[string]any{"github/actions": {"repo": "evil/x"}}}},
 	} {
 		_, err := prep(px, tc.method, tc.target, "", tc.access)
 		require.ErrorIs(t, err, cp.ErrRefused, name)
@@ -187,9 +187,9 @@ func TestCheckAccess(t *testing.T) {
 	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"push":[{"repo":"org/a"}]}`)))
 	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"read":"org/a"}`)))
 	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"bogus":1}`)))
-	require.NoError(t, ep.CheckAccess(cfg, "github-actions", list(`{"repo":"org/a"}`)))
-	require.Error(t, ep.CheckAccess(cfg, "github-actions", list(`{"repo":"other/a"}`)))
-	require.Error(t, ep.CheckAccess(cfg, "github-actions", list(`{}`)))
+	require.NoError(t, ep.CheckAccess(cfg, "github/actions", list(`{"repo":"org/a"}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github/actions", list(`{"repo":"other/a"}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github/actions", list(`{}`)))
 	require.Error(t, ep.CheckAccess(cfg, "jira", nil))
 }
 

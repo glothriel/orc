@@ -87,7 +87,7 @@ sandbox:
       push: [{ repo: acme/api, branch: docs-bot }]   # push of this branch
 ```
 
-`github-actions` takes `repo` (inside `repos`) and allows only the read-only requests for the job logs of that repository; the tool `github.workflow-run-logs` uses it, and `plugins.github: {}` in worker.yaml turns the tool on. `orc validate` rejects a literal repository outside `repos`; a templated one is checked when the job is dispatched.
+`github/actions` takes `repo` (inside `repos`) and allows only the read-only requests for the job logs of that repository; the tool `github.workflow-run-logs` uses it, and `plugins.github: {}` in worker.yaml turns the tool on. `orc validate` rejects a literal repository outside `repos`; a templated one is checked when the job is dispatched.
 
 Export the variables before starting orc, for example `export GITHUB_TOKEN=...` (an unset variable fails the use that needs it with `environment variable X is not set`; the CP still starts).
 

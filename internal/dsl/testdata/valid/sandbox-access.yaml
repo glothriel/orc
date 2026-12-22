@@ -13,6 +13,6 @@ nodes:
   s:
     type: shell
     cmd: make
-    sandbox: { access: { oci-hub: {} } }
+    sandbox: { access: { hub: {} } }
     on: { pass: done, fail: done, failed: done }
   done: { type: end }

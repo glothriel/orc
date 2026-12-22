@@ -57,6 +57,11 @@ type readOnly struct{ v any }
 // that does not marshal to JSON makes the call return an error.
 func ReadOnly(v any) any { return readOnly{v: v} }
 
+// ArgFunc is a call argument that is built on the runtime of the call, after
+// bind: CallPath, CallNested and CallExpr pass what it returns. An error
+// makes the call return it, wrapped.
+type ArgFunc func(rt *goja.Runtime) (any, error)
+
 const thawSrc = `(function () {
 	const parse = JSON.parse, freeze = Object.freeze;
 	const deep = (v) => {
@@ -275,6 +280,13 @@ func (m *Module) callFn(rt *goja.Runtime, name string, path []string, args []any
 	}
 	gargs := make([]goja.Value, len(args))
 	for i, a := range args {
+		if af, ok := a.(ArgFunc); ok {
+			v, err := af(rt)
+			if err != nil {
+				return nil, fmt.Errorf("%s: argument %d: %w", m.label, i, err)
+			}
+			a = v
+		}
 		ro, ok := a.(readOnly)
 		if !ok {
 			gargs[i] = rt.ToValue(a)
