@@ -198,7 +198,8 @@ export const nodes = { go: { params: {type: "object"}, ports: ["ok"],
 
 const settingsSrc = `
 export const configSchema = {type: "object", additionalProperties: false, required: ["url"], properties: {url: {type: "string"}}};
-export const proxies = { gate: { url: (cfg) => cfg.url, prepare(cfg, { req, settings, refuse }) {
+export const proxies = { gate: { url: (cfg) => cfg.url, prepare(cfg, { req, grant, refuse }) {
+  const settings = grant.access.gate || {};
   if (settings.use === false) refuse("not for this job");
   req.headers["x-settings"] = JSON.stringify(settings);
 } } };

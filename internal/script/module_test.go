@@ -246,3 +246,29 @@ func TestReadOnlyCallsIndependent(t *testing.T) {
 		}
 	}
 }
+
+func TestArgFuncResolvedAfterBind(t *testing.T) {
+	m, err := LoadModule("m.js", `export function f(a, b) { return bound + ":" + a.x + ":" + b; } export const o = { g(a) { return a.x; } };`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bind := func(rt *goja.Runtime) error { return rt.Set("bound", "yes") }
+	arg := ArgFunc(func(rt *goja.Runtime) (any, error) {
+		v, _ := rt.RunString("bound")
+		return map[string]any{"x": v.String()}, nil
+	})
+	ctx := context.Background()
+	if v, err := m.Call(ctx, time.Second, "f", bind, arg, "plain"); err != nil || v != "yes:yes:plain" {
+		t.Fatalf("Call: %v, %v", v, err)
+	}
+	if v, err := m.CallPath(ctx, time.Second, "o", []string{"g"}, bind, arg); err != nil || v != "yes" {
+		t.Fatalf("CallPath: %v, %v", v, err)
+	}
+	if v, err := m.CallExpr(ctx, time.Second, "o.g", bind, arg); err != nil || v != "yes" {
+		t.Fatalf("CallExpr: %v, %v", v, err)
+	}
+	bad := ArgFunc(func(*goja.Runtime) (any, error) { return nil, errors.New("boom") })
+	if _, err := m.Call(ctx, time.Second, "f", bind, bad, 1); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("error: %v", err)
+	}
+}

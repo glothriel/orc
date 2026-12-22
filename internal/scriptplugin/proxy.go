@@ -2,6 +2,7 @@ package scriptplugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 
 	"orc/internal/core"
 	"orc/internal/cp"
+	"orc/internal/script"
 )
 
 // scriptProxy is a cp.Proxy over a proxies.<key> export: url(cfg) picks the
@@ -46,10 +48,9 @@ func (h *host) newProxy(full string) (*scriptProxy, error) {
 	return &scriptProxy{h: h, name: full, key: key, base: base, prepare: def["prepare"] != nil}, nil
 }
 
-// Prepare runs prepare(cfg, {req, secret, refuse, settings}) on {method, path, query,
-// headers} (header names lower-cased), then points the request at the
-// upstream. settings are the access settings the grant holds for this proxy
-// ({} for none). refuse(message) is a refusal (403); any other failure of the
+// Prepare runs prepare(cfg, {req, grant, secret, refuse}), with the req and grant of
+// cp.NewScriptReq and cp.ScriptGrant, then points the request at the
+// upstream. refuse(message) is a refusal (403); any other failure of the
 // script is cp.ErrScript.
 func (px *scriptProxy) Prepare(ctx context.Context, _ string, access core.JobGrant, req *http.Request) error {
 	return px.prepareWith(ctx, req, access, px.h.invoke)
@@ -78,53 +79,28 @@ func (px *scriptProxy) prepareWith(ctx context.Context, req *http.Request, acces
 }
 
 func (px *scriptProxy) runPrepare(ctx context.Context, req *http.Request, access core.JobGrant, invoke invokeFunc) error {
-	orig := lowerHeaders(req.Header)
-	hdrs := map[string]any{}
-	for k, v := range orig {
-		hdrs[k] = v
-	}
-	reqObj := map[string]any{"method": req.Method, "path": req.URL.Path, "query": req.URL.RawQuery, "headers": hdrs}
-	settings := map[string]any{}
-	for k, v := range access.Access[px.name] {
-		settings[k] = v
-	}
+	var state *cp.ScriptReq
 	_, e, err := invoke(ctx, "proxies", []string{px.key, "prepare"}, func(e *env) []any {
-		return []any{map[string]any{"req": reqObj, "secret": e.secretFn(), "refuse": e.refuseFn(), "settings": settings}}
+		return []any{script.ArgFunc(func(rt *goja.Runtime) (any, error) {
+			reqObj, st, err := cp.NewScriptReq(rt, req)
+			if err != nil {
+				return nil, err
+			}
+			state = st
+			return map[string]any{"req": reqObj, "grant": cp.ScriptGrant(access), "secret": e.secretFn(), "refuse": e.refuseFn()}, nil
+		})}
 	})
 	if e.refuse != nil {
 		return fmt.Errorf("proxy %s: %w", px.name, e.refuse)
 	}
+	if errors.Is(err, cp.ErrRefused) {
+		return fmt.Errorf("proxy %s: %w", px.name, err)
+	}
 	if err != nil {
 		return fmt.Errorf("proxy %s: %w: %w", px.name, cp.ErrScript, err)
 	}
-	fail := func(format string, a ...any) error {
-		return fmt.Errorf("proxy %s: %w: %w", px.name, cp.ErrScript, fmt.Errorf(format, a...))
+	if err := state.Apply(req); err != nil {
+		return fmt.Errorf("proxy %s: %w: %w", px.name, cp.ErrScript, err)
 	}
-	p, ok := reqObj["path"].(string)
-	if !ok || !strings.HasPrefix(p, "/") {
-		return fail("req.path must be a string starting with /")
-	}
-	next := map[string]string{}
-	for k, v := range hdrs {
-		if v == nil {
-			continue
-		}
-		s, ok := v.(string)
-		if !ok {
-			return fail("req.headers[%q] must be a string", k)
-		}
-		next[strings.ToLower(k)] = s
-	}
-	for k := range orig {
-		if _, ok := next[k]; !ok {
-			req.Header.Del(k)
-		}
-	}
-	for k, v := range next {
-		if o, ok := orig[k]; !ok || o != v {
-			req.Header.Set(k, v)
-		}
-	}
-	req.URL.Path = p
 	return nil
 }
