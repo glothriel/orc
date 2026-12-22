@@ -12,6 +12,7 @@ Every node type of a workflow, by name.
 | [`discord.react`](discord.react.md) | discord | Swaps the emoji reactions of the bot on a Discord message in one node run. |
 | [`discord.reply`](discord.reply.md) | discord | Posts a message into a Discord thread, at most once per node run. |
 | [`end`](end.md) | core | Ends the workflow run with a status. |
+| [`feed.items`](feed.items.md) | feed | Reads the items of a configured feed, live. |
 | [`git.push`](git.push.md) | core | Commits what is left in the workspace's repository (when it is dirty or a merge is pending) and pushes its branch. |
 | [`git.rebase`](git.rebase.md) | core | Squashes the branch's own work (commits and uncommitted changes) into one commit with `message` and rebases it onto `origin/<onto>`. |
 | [`git.sync-base`](git.sync-base.md) | core | Merges `origin/<base>` into the workspace branch, where `<base>` is the `base` of the repository's manifest (or its default branch). The base stays in the branch's history. |

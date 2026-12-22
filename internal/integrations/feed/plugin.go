@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"orc/internal/core"
+	"orc/internal/nodes"
 	"orc/internal/plugin"
 	"orc/internal/secret"
 )
@@ -84,7 +86,7 @@ func checkURL(s string) error {
 
 // Offline contributes the definitions only.
 func (feedPlugin) Offline(plugin.Decoder) plugin.Contribution {
-	return plugin.Contribution{EventTypes: eventTypes(), NodeTypes: nodeTypes(), Definitions: definitions()}
+	return plugin.Contribution{EventTypes: eventTypes(), NodeTypes: nodeTypes(nil), Definitions: definitions()}
 }
 
 // Check decodes the config strictly and checks names, URLs, durations and refs.
@@ -124,8 +126,8 @@ func (feedPlugin) Check(cfg plugin.Decoder, refs *secret.Checker) error {
 	return nil
 }
 
-// Build creates the client of the configured feeds and the source and differ
-// that poll them.
+// Build creates the client of the configured feeds, the reader of the node
+// and the source and differ that poll them.
 func (feedPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contribution, error) {
 	c, err := decode(cfg)
 	if err != nil {
@@ -143,12 +145,17 @@ func (feedPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Cont
 			return plugin.Contribution{}, fmt.Errorf("config: plugins.feed.feeds.%s.url: %s", n, strings.TrimSpace(err.Error()))
 		}
 	}
-	out := plugin.Contribution{EventTypes: eventTypes(), NodeTypes: nodeTypes(), Definitions: definitions()}
 	cl := newClient(c.Feeds, deps.Secrets)
+	out := plugin.Contribution{EventTypes: eventTypes(), NodeTypes: nodeTypes(newReader(cl)), Definitions: definitions()}
 	if len(c.Feeds) > 0 {
 		out.Source = NewSource(cl, deps.Clock)
 		out.Differ = NewDiffer()
 		out.PollInterval = poll
 	}
 	return out, nil
+}
+
+// nodeTypes are the node types over the reader; it is nil offline.
+func nodeTypes(r nodes.FeedReader) map[string]core.NodeType {
+	return map[string]core.NodeType{"feed.items": nodes.NewFeedItems(nodeDefList()[0], r)}
 }

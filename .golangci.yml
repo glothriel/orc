@@ -245,11 +245,12 @@ linters:
             - orc/internal/expr
             - orc/internal/script
             - orc/internal/nodes
-            # the github, jira, slack and discord plugins give the definitions of their nodes
+            # the github, jira, slack, discord and feed plugins give the definitions of their nodes
             - orc/internal/integrations/github
             - orc/internal/integrations/jira
             - orc/internal/integrations/slack
             - orc/internal/integrations/discord
+            - orc/internal/integrations/feed
             - orc/internal/store/memory
             - github.com/stretchr/testify
             - go.uber.org/mock
@@ -269,11 +270,12 @@ linters:
             - orc/internal/cp
             - orc/internal/worker
             - orc/internal/events
-            # the github, jira, slack and discord plugins give the definitions of their nodes
+            # the github, jira, slack, discord and feed plugins give the definitions of their nodes
             - orc/internal/integrations/github
             - orc/internal/integrations/jira
             - orc/internal/integrations/slack
             - orc/internal/integrations/discord
+            - orc/internal/integrations/feed
             - orc/internal/integrations/github/fake
             - orc/internal/integrations/jira/fake
             - orc/internal/expr

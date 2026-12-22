@@ -121,6 +121,14 @@ type JiraReader interface {
 	Search(ctx context.Context, jql, order string, fields []string, limit int) (core.JiraSearchPage, error)
 }
 
+// FeedReader reads the items of a configured feed (feed.items).
+type FeedReader interface {
+	// Items fetches the feed live and returns the items matching the query,
+	// newest first, at most q.Limit; an unknown feed or a failed fetch is an
+	// error.
+	Items(ctx context.Context, q core.FeedQuery) (core.FeedPage, error)
+}
+
 // RepoFiles reads repositories and their files (manifests).
 type RepoFiles interface {
 	// Repo returns the repository's default branch and description; an
