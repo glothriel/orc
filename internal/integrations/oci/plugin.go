@@ -19,7 +19,7 @@ import (
 const Name = "oci"
 
 // namePattern is what a registry name may be: it becomes part of the proxy
-// name, oci-<name>.
+// name, oci/<name>.
 var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // Registry is one entry of plugins.oci.registries on the control plane.
@@ -48,7 +48,7 @@ var repoName = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-
 // Registries is a map of name to Registry; in worker.yaml it is a list of
 // registry names.
 type PluginConfig struct {
-	Registries any `yaml:"registries" doc:"orc.yaml: mapping of registry name to its url, username, password and watch; each gives the read-only proxy oci-<name>. worker.yaml: list of the registry names. A name is lowercase letters, digits and -."`
+	Registries any `yaml:"registries" doc:"orc.yaml: mapping of registry name to its url, username, password and watch; each gives the read-only proxy oci/<name>. worker.yaml: list of the registry names. A name is lowercase letters, digits and -."`
 	// PollInterval is a Go duration (default DefaultPollInterval).
 	PollInterval string `yaml:"poll_interval" doc:"how often the watched repositories are polled, a Go duration. Default 60s."`
 }
@@ -61,7 +61,7 @@ func Plugin() plugin.Plugin { return ociPlugin{} }
 func (ociPlugin) Name() string { return Name }
 
 // ProxyName is the name of the proxy of a registry.
-func ProxyName(registry string) string { return Name + "-" + registry }
+func ProxyName(registry string) string { return Name + "/" + registry }
 
 // GatewayPort is the stable port of the gateway of a registry in a sandbox.
 func GatewayPort(registry string) int {
@@ -295,7 +295,7 @@ func (ociPlugin) SandboxProxies(cfg plugin.Decoder) ([]plugin.SandboxProxy, erro
 	return out, nil
 }
 
-// CheckAccess accepts an oci-<name> proxy with no settings.
+// CheckAccess accepts an oci/<name> proxy with no settings.
 func (ociPlugin) CheckAccess(cfg plugin.Decoder, proxy string, settings map[string]any) error {
 	c, err := decode(cfg)
 	if err != nil {

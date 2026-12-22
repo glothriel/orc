@@ -29,7 +29,7 @@ config change, for example).
   the loader in `internal/scriptplugin` prefixes them, so no script input
   produces a name outside its plugin.
 - Everything a plugin contributes carries its name: node types `<name>.*`,
-  script functions `<name>.*`, subjects `<name>:*`, UI system `<name>`. Each
+  proxies `<name>` or `<name>/*`, script functions `<name>.*`, subjects `<name>:*`, UI system `<name>`. Each
   plugin runs `plugin.TestPlugin`.
 
 ## Existing patterns
@@ -166,8 +166,8 @@ GitHub workflow run.
 - **proxy**: a named outside service (a model provider, GitHub, Jira, an OCI
   registry) that a sandbox may reach through the control plane's egress tunnel,
   with a control plane side and a sandbox side. Plugins provide them (`anthropic`,
-  `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`); a deployment can write one
-  in the control plane's `proxies` (a `url` and a `prepare` script, reading
+  `openai`, `github`, `github/actions`, `jira`, `oci/<registry>`); a plugin's proxy is named `<plugin>` or `<plugin>/<key>`;
+  a deployment can write one in the control plane's `proxies` (a name without `/`; a `url` and a `prepare` script, reading
   `grant.access`) and in the worker's `sandbox.proxies` (an `env` script). Not the
   gateway itself and not the tool server. A tool reaches a proxy only by the
   proxies it declares.
@@ -228,7 +228,7 @@ GitHub workflow run.
   only in a build with `-tags op`), Bitwarden
   through `bw serve` (`bwserve:` refs), Bitwarden through `bw` run with a
   password file (`bwcli:` refs) and OCI registries (the read-only proxy
-  `oci-<name>` per entry of `plugins.oci.registries`,
+  `oci/<name>` per entry of `plugins.oci.registries`,
   and the event `oci.tagged` for the **OCI tags** of the repositories in `watch`). "1Password" and "Bitwarden" are display titles; the names are the
   store prefixes.
 - **subject**: the thing a workflow run is about (an issue, a pull request, a

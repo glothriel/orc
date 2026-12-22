@@ -17,7 +17,7 @@ func (githubPlugin) GitProxy() string { return gitProxy }
 // SandboxProxies is the sandbox side of the github proxy: git remotes of
 // github.com go through the gateway with the job's token.
 func (githubPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error) {
-	return []plugin.SandboxProxy{{Name: gitProxy, Env: gitEnv}}, nil // github-actions has no sandbox side
+	return []plugin.SandboxProxy{{Name: gitProxy, Env: gitEnv}}, nil // github/actions has no sandbox side
 }
 
 func gitEnv(gateway, token string) (map[string]string, error) {
@@ -40,7 +40,7 @@ func gitEnv(gateway, token string) (map[string]string, error) {
 }
 
 // CheckAccess checks the settings of a proxy of the plugin: github takes
-// read and push, github-actions takes repo (a literal repository must be
+// read and push, github/actions takes repo (a literal repository must be
 // inside plugins.github.repos; a template is checked when the job starts).
 func (githubPlugin) CheckAccess(cfg plugin.Decoder, proxy string, settings map[string]any) error {
 	switch proxy {

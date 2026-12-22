@@ -16,7 +16,7 @@ import (
 
 // ActionsProxy is the proxy through which github.workflow-run-logs reads the
 // GitHub Actions API.
-const ActionsProxy = "github-actions"
+const ActionsProxy = "github/actions"
 
 const (
 	gitUpstream = "https://github.com"
@@ -200,7 +200,7 @@ func (p *gitProxyImpl) checkPush(ctx context.Context, req *http.Request, repo st
 	return nil
 }
 
-// actionsProxyImpl is the CP side of github-actions: the read-only paths of
+// actionsProxyImpl is the CP side of github/actions: the read-only paths of
 // jobs and job logs of the repository named by the access's settings.
 type actionsProxyImpl struct {
 	repos []string
