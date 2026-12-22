@@ -104,7 +104,7 @@ func TestPluginWithRegistries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(built.Proxies) != 2 || built.Proxies["oci-acr"] == nil || built.Proxies["oci-hub"] == nil {
+	if len(built.Proxies) != 2 || built.Proxies["oci/acr"] == nil || built.Proxies["oci/hub"] == nil {
 		t.Errorf("proxies = %v", built.Proxies)
 	}
 	plugin.TestPluginWith(t, Plugin(), cfg, built)
@@ -150,7 +150,7 @@ func TestSandboxProxies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sp) != 2 || sp[0].Name != "oci-acr" || !sp[0].NoToken || sp[0].Port != GatewayPort("acr") {
+	if len(sp) != 2 || sp[0].Name != "oci/acr" || !sp[0].NoToken || sp[0].Port != GatewayPort("acr") {
 		t.Errorf("proxies = %+v", sp)
 	}
 	if env, err := sp[0].Env("http://x", "t"); err != nil || len(env) != 0 {
@@ -178,23 +178,23 @@ func TestSandboxProxiesPortClash(t *testing.T) {
 func TestCheckAccess(t *testing.T) {
 	cfg := yamlDec{cpCfg}
 	p := ociPlugin{}
-	if err := p.CheckAccess(cfg, "oci-acr", nil); err != nil {
+	if err := p.CheckAccess(cfg, "oci/acr", nil); err != nil {
 		t.Error(err)
 	}
-	if err := p.CheckAccess(cfg, "oci-acr", map[string]any{}); err != nil {
+	if err := p.CheckAccess(cfg, "oci/acr", map[string]any{}); err != nil {
 		t.Error(err)
 	}
-	if err := p.CheckAccess(cfg, "oci-acr", map[string]any{"x": 1}); err == nil {
+	if err := p.CheckAccess(cfg, "oci/acr", map[string]any{"x": 1}); err == nil {
 		t.Error("settings accepted")
 	}
-	if err := p.CheckAccess(cfg, "oci-nope", nil); err == nil {
+	if err := p.CheckAccess(cfg, "oci/nope", nil); err == nil {
 		t.Error("unknown registry accepted")
 	}
 }
 
 func TestOfflineProxyNames(t *testing.T) {
 	got := Plugin().Offline(yamlDec{cpCfg}).ProxyNames
-	if len(got) != 2 || got[0] != "oci-acr" || got[1] != "oci-hub" {
+	if len(got) != 2 || got[0] != "oci/acr" || got[1] != "oci/hub" {
 		t.Errorf("names = %v", got)
 	}
 	if n := Plugin().Offline(nil).ProxyNames; len(n) != 0 {

@@ -9,7 +9,7 @@ var _ plugin.WorkerPlugin = githubPlugin{}
 
 // Tools are the worker tools of the plugin: github.workflow-run-logs,
 // offered with plugins.github in worker.yaml. It reads through the proxy
-// github-actions of the plugin on the control plane.
+// github/actions of the plugin on the control plane.
 func (githubPlugin) Tools(tunnel core.EgressTunnel, dec plugin.Decoder) (plugin.WorkerContribution, error) {
 	var c struct{}
 	if err := dec.Decode(&c); err != nil {

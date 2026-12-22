@@ -117,13 +117,13 @@ func TestAgentHandler(t *testing.T) {
 		m.session.EXPECT().Snapshot(gomock.Any()).Return("snap-1", nil)
 		m.session.EXPECT().Close().Return(nil)
 		withAccess := job
-		withAccess.Params = json.RawMessage(`{"agent":"claude","prompt_parts":{"role":"ROLE","node":"NODE","contract":"CONTRACT"},"verdicts":["approve"],"session_id":"s-1","commit_message":"n#1","access":{"anthropic":{"n":"node"},"oci-x":{"k":"v"}},"tools":{}}`)
+		withAccess.Params = json.RawMessage(`{"agent":"claude","prompt_parts":{"role":"ROLE","node":"NODE","contract":"CONTRACT"},"verdicts":["approve"],"session_id":"s-1","commit_message":"n#1","access":{"anthropic":{"n":"node"},"oci/x":{"k":"v"}},"tools":{}}`)
 		agentAccess := map[string]map[string]map[string]any{"claude": {"anthropic": {"a": 1.0}}, "other": {"x": {}}}
 		res, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "REMIND", handlers.Base{GitProxy: "git"}, agentAccess, handlers.SkillSet{}).Handle(ctx, withAccess, ws, m.sink)
 		require.NoError(t, err)
 		require.Equal(t, []string{"i"}, sbs.ids, "the workflow run's sandbox")
 		require.Zero(t, sbs.sb.destroyed, "the sandbox stays the workflow run's")
-		require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}, "anthropic": {"n": "node"}, "oci-x": {"k": "v"}}}}, sbs.sb.granted)
+		require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}, "anthropic": {"n": "node"}, "oci/x": {"k": "v"}}}}, sbs.sb.granted)
 		require.Equal(t, []string{"tok"}, sbs.sb.revoked)
 		require.Equal(t, core.JobResult{Status: core.JobOK, Port: "approve", Output: map[string]any{
 			"verdict": "approve", "summary": "ok", "n": 1.0, "session_id": "s-1", "chat_session_id": "snap-1", "prompt": "ROLE\n\nRULES\n\nNODE\n\nCONTRACT"}}, res)
@@ -479,10 +479,10 @@ func TestShellGrantsParamsAccessOnlyAndEmitsGrant(t *testing.T) {
 		require.NoError(t, err)
 	}
 	// the agent's access is not a shell job's: it has none but the params'
-	run("i/a/1", `{"cmd":"true","access":{"oci-x":{"k":"v"}}}`)
+	run("i/a/1", `{"cmd":"true","access":{"oci/x":{"k":"v"}}}`)
 	run("i/b/1", `{"cmd":"true"}`)
 	require.Equal(t, []string{
-		"i {i/a/1  [] map[git:map[] oci-x:map[k:v]] true [org/api org/lib]}",
+		"i {i/a/1  [] map[git:map[] oci/x:map[k:v]] true [org/api org/lib]}",
 		"i {i/b/1  [] map[git:map[]] true [org/api org/lib]}",
 	}, sbs.execs, "no inheritance between jobs")
 	var grants []any
@@ -492,7 +492,7 @@ func TestShellGrantsParamsAccessOnlyAndEmitsGrant(t *testing.T) {
 		}
 	}
 	require.Equal(t, []any{
-		map[string]any{"access": map[string]map[string]any{"oci-x": {"k": "v"}}, "tools": []string{}},
+		map[string]any{"access": map[string]map[string]any{"oci/x": {"k": "v"}}, "tools": []string{}},
 		map[string]any{"access": map[string]map[string]any{}, "tools": []string{}},
 	}, grants)
 }
@@ -511,12 +511,12 @@ func TestAgentGrantEventAndNoInheritance(t *testing.T) {
 	m.session.EXPECT().ID().Return("s")
 	m.session.EXPECT().Snapshot(gomock.Any()).Return("", nil)
 	m.session.EXPECT().Close().Return(nil)
-	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Params: json.RawMessage(`{"agent":"claude","prompt_parts":{"node":"N"},"access":{"oci-x":{}}}`)}
+	job := core.Job{ID: "i/n/1", WorkflowRunID: "i", Params: json.RawMessage(`{"agent":"claude","prompt_parts":{"node":"N"},"access":{"oci/x":{}}}`)}
 	_, err := handlers.NewAgent(m.agent, sbs, m.results, nil, "R", handlers.Base{GitProxy: "git"}, map[string]map[string]map[string]any{"claude": {"anthropic": {}}}, handlers.SkillSet{}).Handle(ctx, job, ws, sink)
 	require.NoError(t, err)
-	require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}, "anthropic": {}, "oci-x": {}}}}, sbs.sb.granted)
+	require.Equal(t, []core.JobGrant{{Job: "i/n/1", Tools: true, Repos: []string{"org/api"}, Access: map[string]map[string]any{"git": {}, "anthropic": {}, "oci/x": {}}}}, sbs.sb.granted)
 	require.Contains(t, sink.events, recordedEvent{"grant", map[string]any{
-		"access": map[string]map[string]any{"anthropic": {}, "oci-x": {}}, "tools": []string{}}})
+		"access": map[string]map[string]any{"anthropic": {}, "oci/x": {}}, "tools": []string{}}})
 	// the next job in the sandbox does not inherit it
 	_, err = handlers.NewShell(sbs, handlers.Base{GitProxy: "git"}).Handle(ctx, core.Job{ID: "i/s/1", WorkflowRunID: "i", Params: json.RawMessage(`{"cmd":"true"}`)}, ws, sink)
 	require.NoError(t, err)

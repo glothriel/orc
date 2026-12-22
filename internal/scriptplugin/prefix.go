@@ -10,7 +10,7 @@ import (
 )
 
 // pluginName is a script plugin's name: lower-case letters and digits, so a
-// "<name>-" proxy prefix never reaches into another plugin's names.
+// "<name>/" proxy prefix never reaches into another plugin's names.
 var pluginName = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 
 // bareName is a name a script gives to one of its own things.
@@ -56,7 +56,7 @@ func Subject(name, bare string) (string, error) {
 }
 
 // Proxy returns the proxy name of the key of the script's proxies: the
-// plugin's own name for the key equal to it, "<name>-<key>" for any other.
+// plugin's own name for the key equal to it, "<name>/<key>" for any other.
 func Proxy(name, key string) (string, error) {
 	if key == name {
 		return name, nil
@@ -64,5 +64,5 @@ func Proxy(name, key string) (string, error) {
 	if err := checkBare("proxy", key); err != nil {
 		return "", err
 	}
-	return name + "-" + key, nil
+	return name + "/" + key, nil
 }

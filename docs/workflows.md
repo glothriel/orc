@@ -351,12 +351,12 @@ nodes:
     sandbox:
       access:
         github: { push: [{ repo: acme/api, branch: docs-bot }] }   # this node only
-        oci-acr: {}
+        oci/acr: {}
 ```
 
 - A job's grant is the union of the agent's, the workflow's and the node's `sandbox.access`. For one name the most specific settings win: node, workflow, agent. A `shell` node has no agent part.
 - Without `sandbox.access` a job gets only the git host's proxy (`github`) for the workspace's own repositories and the tool server. Grants are per job and end with it, and a job gets the environment of its granted proxies only.
-- Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github-actions`, `jira`, `oci-<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.access` entry.
+- Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github/actions`, `jira`, `oci/<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.access` entry.
 - `orc validate` and start-up reject an unknown name, settings the plugin rejects, a plugin that is not configured, and (with `--worker`) a hand-written proxy missing from `sandbox.proxies`. Templated values are checked when the job is dispatched; the dispatcher also fails a job whose worker lacks a hand-written proxy.
 - The node panel of an `agent` node shows a collapsed `Setup` block (see [`agent`](reference/nodes/agent.md#setup-in-the-node-panel)). The workflow run page also shows each job's sandbox access and tools in its transcript. The host driver accepts `sandbox.access` but does not enforce it.
 

@@ -29,7 +29,9 @@ func TestCompileProxies(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
-	_, err := compileProxies(map[string]proxyConfig{"": ok})
+	_, err := compileProxies(map[string]proxyConfig{"a/b": ok})
+	require.ErrorContains(t, err, "proxies.a/b")
+	_, err = compileProxies(map[string]proxyConfig{"": ok})
 	require.ErrorContains(t, err, "not a proxy name")
 	got, err := compileProxies(map[string]proxyConfig{"a": ok})
 	require.NoError(t, err)
@@ -94,7 +96,7 @@ func TestWorkerPluginProxies(t *testing.T) {
 	caps, proxies, err := workerPlugins(map[string]any{"github": map[string]any{}}, nil)
 	require.NoError(t, err)
 	require.Contains(t, caps, "github.workflow-run-logs")
-	require.Equal(t, []string{"github-actions"}, proxies)
+	require.Equal(t, []string{"github/actions"}, proxies)
 
 	_, _, err = workerPlugins(map[string]any{"github": map[string]any{"ci_logs_proxy": "gh"}}, nil)
 	require.Error(t, err)
@@ -117,7 +119,7 @@ func TestWorkerPluginProxies(t *testing.T) {
 
 	cpCfg := cpConfig{Proxies: map[string]proxyConfig{"git": {}}}
 	workerCfg := workerConfig{ID: "e1", Plugins: map[string]any{"github": map[string]any{}}}
-	require.ErrorContains(t, checkWorkerProxies(cpCfg, workerCfg), `proxy "github-actions" is not configured`)
+	require.ErrorContains(t, checkWorkerProxies(cpCfg, workerCfg), `proxy "github/actions" is not configured`)
 	cpCfg.Plugins = map[string]any{"github": map[string]any{}}
 	require.NoError(t, checkWorkerProxies(cpCfg, workerCfg), "plugin proxies need no hand-written entry")
 }

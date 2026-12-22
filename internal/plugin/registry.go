@@ -180,10 +180,10 @@ func namedListen(name string, listen func(context.Context, func(core.EntityRef))
 }
 
 // checkProxyName reports a proxy name that is neither the plugin's name nor
-// starts with "<name>-".
+// starts with "<name>/".
 func checkProxyName(plugin, proxy string) error {
-	if proxy != plugin && !strings.HasPrefix(proxy, plugin+"-") {
-		return fmt.Errorf("plugin %q: proxy %q must equal %q or start with %q", plugin, proxy, plugin, plugin+"-")
+	if !slash(plugin, proxy) {
+		return fmt.Errorf("plugin %q: proxy %q must equal %q or start with %q", plugin, proxy, plugin, plugin+"/")
 	}
 	return nil
 }
@@ -427,4 +427,10 @@ func (h *namedHook) ServeHook(w http.ResponseWriter, r *http.Request, rest strin
 		}
 	}
 	return res
+}
+
+// slash reports whether a proxy name equals the plugin's name or starts with
+// "<name>/".
+func slash(plugin, proxy string) bool {
+	return proxy == plugin || strings.HasPrefix(proxy, plugin+"/")
 }

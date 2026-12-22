@@ -330,8 +330,8 @@ func (p *scriptPlugin) loadWorker(src string) error {
 		proxies, _ := c["proxies"].([]any)
 		for _, px := range proxies {
 			s, _ := px.(string)
-			if s != p.name && !strings.HasPrefix(s, p.name+"-") {
-				return fmt.Errorf("%s: tools.%s.proxies: %v must equal %q or start with %q", path, bare, px, p.name, p.name+"-")
+			if s != p.name && !strings.HasPrefix(s, p.name+"/") {
+				return fmt.Errorf("%s: tools.%s.proxies: %v must equal %q or start with %q", path, bare, px, p.name, p.name+"/")
 			}
 			cp.proxies = append(cp.proxies, s)
 		}

@@ -38,6 +38,9 @@ func compileProxies(proxies map[string]proxyConfig) (map[string]compiledProxy, e
 		if name == "" || strings.TrimSpace(name) != name {
 			return nil, fmt.Errorf("config: proxies: %q is not a proxy name", name)
 		}
+		if strings.Contains(name, "/") {
+			return nil, fmt.Errorf("config: proxies.%s: a proxy name cannot contain \"/\" (it separates a plugin's name from its proxy)", name)
+		}
 		base, err := url.Parse(p.URL)
 		if err != nil || base.Scheme == "" || base.Host == "" {
 			return nil, fmt.Errorf("config: %s.url: %q is not an absolute URL", section, p.URL)
