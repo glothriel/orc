@@ -34,6 +34,7 @@
   - [`discord.react`](reference/nodes/discord.react.md)
   - [`discord.reply`](reference/nodes/discord.reply.md)
   - [`end`](reference/nodes/end.md)
+  - [`feed.items`](reference/nodes/feed.items.md)
   - [`git.push`](reference/nodes/git.push.md)
   - [`git.rebase`](reference/nodes/git.rebase.md)
   - [`git.sync-base`](reference/nodes/git.sync-base.md)

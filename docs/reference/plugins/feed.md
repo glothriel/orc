@@ -6,6 +6,10 @@
 
 - [`orc.plugins.feed`](../config/orc.plugins.feed.md): The RSS and Atom feeds of the plugin, by name.
 
+## Node types
+
+- [`feed.items`](../nodes/feed.items.md): Reads the items of a configured feed, live.
+
 ## Event types
 
 - [`feed.item`](../events/feed.item.md): A configured feed has an item it did not have at the previous poll.

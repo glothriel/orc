@@ -15,6 +15,7 @@ import (
 	"orc/internal/core"
 	"orc/internal/core/mocks"
 	"orc/internal/integrations/discord"
+	"orc/internal/integrations/feed"
 	"orc/internal/integrations/github"
 	"orc/internal/integrations/jira"
 	"orc/internal/integrations/slack"
@@ -910,3 +911,6 @@ func TestMapRecordsItemBeforeStartingChild(t *testing.T) {
 		})
 	}
 }
+
+// fddef returns the definition the feed plugin gives a node type.
+func fddef(typ string) core.NodeDef { return pluginDef(feed.Plugin().Offline(nil).Definitions, typ) }
