@@ -14,22 +14,22 @@ import (
 // maxToolLimit is the most issues or comments one tool call returns.
 const maxToolLimit = 50
 
-type readCapability struct {
+type readTool struct {
 	client *Client
 }
 
-var _ core.Capability = readCapability{}
+var _ core.Tool = readTool{}
 
-// Name is the name in `capabilities`.
-func (readCapability) Name() string { return ReadCapability }
+// Name is the name in `tools`.
+func (readTool) Name() string { return ReadTool }
 
 type readParams struct {
 	JQL string `json:"jql"`
 }
 
-// Tools returns the read tools, scoped to the jql of the grant.
-func (c readCapability) Tools(params json.RawMessage) ([]core.CapabilityTool, error) {
-	if err := checkParams(ReadCapability, readParamKeys(), params); err != nil {
+// MCPTools returns the read tools, scoped to the jql of the grant.
+func (c readTool) MCPTools(params json.RawMessage) ([]core.MCPTool, error) {
+	if err := checkParams(ReadTool, readParamKeys(), params); err != nil {
 		return nil, err
 	}
 	var p readParams
@@ -44,7 +44,7 @@ func (c readCapability) Tools(params json.RawMessage) ([]core.CapabilityTool, er
 		return nil, fmt.Errorf("jira.read: parameter jql: %w", err)
 	}
 	t := &readTools{client: c.client, scope: p.JQL}
-	return []core.CapabilityTool{
+	return []core.MCPTool{
 		{
 			Name: "jira_search",
 			Description: "Searches Jira issues with JQL, within the scope granted to you. Returns key, summary, status, labels and updated " +
@@ -154,3 +154,6 @@ func (t *readTools) getComments(ctx context.Context, args json.RawMessage) (stri
 	}
 	return CapJSON(map[string]any{"total": total, "start": max(in.Start, 0), "comments": comments}, MaxAnswerBytes)
 }
+
+// Proxies is the proxy the read tools call.
+func (readTool) Proxies() []string { return []string{ProxyName} }

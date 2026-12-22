@@ -25,7 +25,7 @@ const m = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/(info\/refs|git-u
 if (!m) refuse(req.path + " is not a git smart HTTP path");
 const repo = m[1] + "/" + m[2];
 if (!repos.some(r => same(r, repo))) refuse("repository " + repo + " is not allowed");
-const canPush = access.push.some(p => same(p.repo, repo));
+const canPush = grant.push.some(p => same(p.repo, repo));
 if (m[3] === "info/refs") {
   const svc = req.query.service;
   if (req.method !== "GET" || (svc !== "git-upload-pack" && svc !== "git-receive-pack")) refuse(req.method + " " + req.path);
@@ -39,7 +39,7 @@ if (m[3] === "info/refs") {
       const b = ref.slice("refs/heads/".length);
       if (!pushBranches.some(p => p === b || (p.endsWith("/") && b.startsWith(p) && b.length > p.length)))
         refuse("push to " + repo + ": branch " + b + " is not among the push branches");
-      if (!access.push.some(p => same(p.repo, repo) && p.branch === b))
+      if (!grant.push.some(p => same(p.repo, repo) && p.branch === b))
         refuse("push to " + repo + ": branch " + b + " is not this access's");
     }
   }
@@ -59,7 +59,7 @@ func TestScriptGitPush(t *testing.T) {
 	t.Setenv("TEST_GH_TOKEN", "gh-token")
 	base, got := upstream(t)
 	e := cp.NewEgress(map[string]cp.Proxy{"git": scriptProxyAt(t, "git", gitScript, nil, base)}, nil, nil)
-	pusher := core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}, {Repo: "acme/app", Branch: "main"}}}
+	pusher := core.JobGrant{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}, {Repo: "acme/app", Branch: "main"}}}
 	update := func(ref string) string { return zero + " " + oid + " " + ref }
 	push := pkt(update("refs/heads/bot/1")+"\x00report-status\n") + "0000" + "PACKDATA"
 
@@ -229,15 +229,15 @@ func TestScriptRepeatedQuery(t *testing.T) {
 
 func TestScriptSeesEgressAndRepos(t *testing.T) {
 	base, _ := upstream(t)
-	body := `if (access.egress.git === undefined) refuse("no git egress: " + Object.keys(access.egress).join(","));
-if (access.egress.git.read[0] !== "a/b") refuse("settings: " + JSON.stringify(access.egress.git));
-if (access.repos.join(",") !== "o/r,o/s") refuse("repos: " + access.repos.join(","));`
+	body := `if (grant.access.git === undefined) refuse("no git egress: " + Object.keys(grant.access).join(","));
+if (grant.access.git.read[0] !== "a/b") refuse("settings: " + JSON.stringify(grant.access.git));
+if (grant.repos.join(",") !== "o/r,o/s") refuse("repos: " + grant.repos.join(","));`
 	e := cp.NewEgress(map[string]cp.Proxy{"p": scriptProxyAt(t, "p", body, nil, base)}, nil, nil)
 
-	granted := core.SandboxAccess{Egress: map[string]map[string]any{"git": {"read": []any{"a/b"}}}, Repos: []string{"o/r", "o/s"}}
+	granted := core.JobGrant{Access: map[string]map[string]any{"git": {"read": []any{"a/b"}}}, Repos: []string{"o/r", "o/s"}}
 	code, msg := callAs(t, e, granted, "p", http.MethodGet, "/x", "", nil)
 	require.Equal(t, http.StatusOK, code, msg)
-	code, msg = callAs(t, e, core.SandboxAccess{Repos: []string{"o/r", "o/s"}}, "p", http.MethodGet, "/x", "", nil)
+	code, msg = callAs(t, e, core.JobGrant{Repos: []string{"o/r", "o/s"}}, "p", http.MethodGet, "/x", "", nil)
 	require.Equal(t, http.StatusForbidden, code)
 	require.Contains(t, msg, "no git egress")
 	code, _ = call(t, e, "p", http.MethodGet, "/x", "", nil)

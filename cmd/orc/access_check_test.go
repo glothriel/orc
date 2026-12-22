@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidateEgress(t *testing.T) {
+func TestValidateAccess(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)
@@ -31,28 +31,28 @@ func TestValidateEgress(t *testing.T) {
 		return code, errOut.String()
 	}
 
-	workflow("    sandbox: { egress: { github: { read: [o/r] }, hand: {} } }\n", "    capabilities: { github.workflow-run-logs: {} }\n")
+	workflow("    sandbox: { access: { github: { read: [o/r] }, hand: {} } }\n", "    tools: { github.workflow-run-logs: {} }\n")
 	code, out := validate("--config", cfg, "--worker", workerOK)
 	require.Equal(t, 0, code, out)
 
-	workflow("    sandbox:\n      egress:\n        nope: {}\n", "")
+	workflow("    sandbox:\n      access:\n        nope: {}\n", "")
 	code, out = validate("--config", cfg)
 	require.Equal(t, 1, code)
-	require.Contains(t, out, "w.yaml:9: sandbox.egress.nope: unknown proxy")
+	require.Contains(t, out, "w.yaml:9: sandbox.access.nope: unknown proxy")
 
-	workflow("    sandbox: { egress: { github: { read: [x/y] } } }\n", "")
+	workflow("    sandbox: { access: { github: { read: [x/y] } } }\n", "")
 	code, out = validate("--config", cfg)
 	require.Equal(t, 1, code)
-	require.Contains(t, out, "sandbox.egress.github:")
+	require.Contains(t, out, "sandbox.access.github:")
 
-	workflow("    sandbox: { egress: { hand: {} } }\n", "")
+	workflow("    sandbox: { access: { hand: {} } }\n", "")
 	code, _ = validate("--config", cfg)
 	require.Equal(t, 0, code)
 	code, out = validate("--config", cfg, "--worker", workerNone)
 	require.Equal(t, 1, code)
 	require.Contains(t, out, "not in sandbox.proxies of worker e")
 
-	workflow("", "    capabilities: { jira.read: {} }\n")
+	workflow("", "    tools: { jira.read: {} }\n")
 	code, out = validate("--config", cfg)
 	require.Equal(t, 1, code)
 	require.Contains(t, out, `plugin "jira" is not configured`)

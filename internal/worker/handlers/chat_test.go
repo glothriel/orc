@@ -211,7 +211,7 @@ func TestChatWakesSleepingSandbox(t *testing.T) {
 	require.Equal(t, []string{core.SandboxStateWaking}, states)
 }
 
-func (w wakingSandboxes) Grant(ctx context.Context, id string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+func (w wakingSandboxes) Grant(ctx context.Context, id string, access core.JobGrant) (core.GatewaySandbox, core.SandboxGrant, error) {
 	sb, err := w.Sandbox(ctx, id)
 	if err != nil {
 		return nil, core.SandboxGrant{}, err

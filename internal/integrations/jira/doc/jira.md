@@ -1,4 +1,4 @@
-The `plugins.jira` section of `orc.yaml` (control plane) gives orc the nodes `jira.comment`, `jira.labels`, `jira.fields`, `jira.issue` and `jira.search`, an event source of Jira issues, the proxy `jira` and the capabilities `jira.read` and `jira.write`. It runs on the CP only. It is written for Jira Cloud (basic authentication with an e-mail and an API token, either kind; see [tokens and scopes](#tokens-and-scopes)).
+The `plugins.jira` section of `orc.yaml` (control plane) gives orc the nodes `jira.comment`, `jira.labels`, `jira.fields`, `jira.issue` and `jira.search`, an event source of Jira issues, the proxy `jira` and the tools `jira.read` and `jira.write`. It runs on the CP only. It is written for Jira Cloud (basic authentication with an e-mail and an API token, either kind; see [tokens and scopes](#tokens-and-scopes)).
 
 ## 1. Account and API token
 
@@ -47,8 +47,8 @@ Scopes of a token with scopes:
 | Scope | Needed for |
 | --- | --- |
 | `read:jira-user` | The credential check (`GET /myself`) before every search. Required because the check depends on it. |
-| `read:jira-work` | The poller, `jira.search`, `jira.issue` (issues, comments, edit metadata), the capability `jira.read`. |
-| `write:jira-work` | `jira.comment`, `jira.labels`, `jira.fields`, the capability `jira.write` (comments, labels, fields). |
+| `read:jira-work` | The poller, `jira.search`, `jira.issue` (issues, comments, edit metadata), the tool `jira.read`. |
+| `write:jira-work` | `jira.comment`, `jira.labels`, `jira.fields`, the tool `jira.write` (comments, labels, fields). |
 
 ## 3. Webhook (optional)
 
@@ -68,11 +68,11 @@ Searches (the poller, `jira.search`, and the `jira` proxy's `search/jql`) first 
 
 See [events](../events/README.md#jira) for the event types and [troubleshooting](../../configuration.md#troubleshooting).
 
-## 4. Agents, capabilities and the proxy
+## 4. Agents, tools and the proxy
 
-The jira plugin gives agents two [capabilities](../capabilities/README.md): [`jira.read`](../capabilities/jira.read.md) (search and read issues within a granted JQL scope) and [`jira.write`](../capabilities/jira.write.md) (comment, labels and fields of granted issues, with no `orc:*` labels). The nodes [`jira.issue`](../nodes/jira.issue.md), [`jira.search`](../nodes/jira.search.md), [`jira.labels`](../nodes/jira.labels.md) and [`jira.fields`](../nodes/jira.fields.md) do the same in a deterministic workflow.
+The jira plugin gives agents two [tools](../tools/README.md): [`jira.read`](../tools/jira.read.md) (search and read issues within a granted JQL scope) and [`jira.write`](../tools/jira.write.md) (comment, labels and fields of granted issues, with no `orc:*` labels). The nodes [`jira.issue`](../nodes/jira.issue.md), [`jira.search`](../nodes/jira.search.md), [`jira.labels`](../nodes/jira.labels.md) and [`jira.fields`](../nodes/jira.fields.md) do the same in a deterministic workflow.
 
-The plugin also provides the [proxy](../../configuration.md#proxies) `jira`: the CP adds the credentials of `plugins.jira` and allows only the requests the tools use (search, an issue's read and edit, its comments and its edit metadata). Nothing is written in `proxies`. A worker opts in to the capabilities with an empty section:
+The plugin also provides the [proxy](../../configuration.md#proxies) `jira`: the CP adds the credentials of `plugins.jira` and allows only the requests the tools use (search, an issue's read and edit, its comments and its edit metadata). Nothing is written in `proxies`. A worker opts in to the tools with an empty section:
 
 ```yaml
 # worker.yaml
@@ -82,4 +82,4 @@ plugins:
 
 A worker with this section is rejected when it connects to a control plane without `plugins.jira`.
 
-**Listing `jira` in `sandbox.proxies` exposes the allowed requests to the sandbox's commands and agent.** The tools' rules (the JQL scope, the granted issues, the `orc:*` labels, the field allow-list) live in the worker's tools, not in the proxy: a process that reaches the proxy can read any issue the account can see, comment on any issue and send `PUT` on every issue, which edits any field. Do not list it unless that is wanted; the capabilities do not need it.
+**Listing `jira` in `sandbox.proxies` exposes the allowed requests to the sandbox's commands and agent.** The tools' rules (the JQL scope, the granted issues, the `orc:*` labels, the field allow-list) live in the worker's tools, not in the proxy: a process that reaches the proxy can read any issue the account can see, comment on any issue and send `PUT` on every issue, which edits any field. Do not list it unless that is wanted; the tools do not need it.

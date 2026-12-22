@@ -103,7 +103,7 @@ func TestPluginWith(t *testing.T, p Plugin, cfg Decoder, built ...Contribution) 
 	}
 }
 
-// sandboxProblems lists what is wrong with the sandbox proxies and egress
+// sandboxProblems lists what is wrong with the sandbox proxies and access
 // settings of p.
 func sandboxProblems(p Plugin, cfg Decoder) []error {
 	name := p.Name()
@@ -130,9 +130,9 @@ func sandboxProblems(p Plugin, cfg Decoder) []error {
 			probs = append(probs, fmt.Errorf("plugin %q: the git proxy %q is not among its sandbox proxies", name, g))
 		}
 	}
-	if ep, ok := p.(EgressPlugin); ok {
-		if err := ep.CheckEgress(cfg, name+"-no-such-proxy", nil); err == nil {
-			probs = append(probs, fmt.Errorf("plugin %q: CheckEgress accepts settings for a proxy it does not provide", name))
+	if ep, ok := p.(AccessPlugin); ok {
+		if err := ep.CheckAccess(cfg, name+"-no-such-proxy", nil); err == nil {
+			probs = append(probs, fmt.Errorf("plugin %q: CheckAccess accepts settings for a proxy it does not provide", name))
 		}
 	}
 	return probs
@@ -206,7 +206,7 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 	for _, d := range defs.Functions {
 		funcs = append(funcs, d.Name)
 	}
-	for _, d := range defs.Capabilities {
+	for _, d := range defs.Tools {
 		caps = append(caps, d.Name)
 	}
 	for _, d := range defs.Stores {
@@ -220,7 +220,7 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 	probs = append(probs, compareNames(name, "event type", events, nonNil(off.EventTypes), dot, "start with "+name+".")...)
 	probs = append(probs, compareNames(name, "proxy", proxies, nonNil(off.ProxyNames), dash, "equal "+name+" or start with "+name+"-")...)
 	probs = append(probs, compareNames(name, "script function", funcs, nil, dot, "start with "+name+".")...)
-	probs = append(probs, compareNames(name, "capability", caps, nil, dot, "start with "+name+".")...)
+	probs = append(probs, compareNames(name, "tool", caps, nil, dot, "start with "+name+".")...)
 	storeNames := []string{}
 	if off.HasSecretStore {
 		storeNames = append(storeNames, name)
@@ -231,17 +231,17 @@ func definitionProblems(p Plugin, cfg Decoder, off Contribution, built []Contrib
 		if workerCfg == nil {
 			workerCfg = emptyConfig{}
 		}
-		if ec, err := ep.Capabilities(nil, workerCfg); err == nil {
-			actual := make([]string, 0, len(ec.Capabilities))
-			for _, c := range ec.Capabilities {
+		if ec, err := ep.Tools(nil, workerCfg); err == nil {
+			actual := make([]string, 0, len(ec.Tools))
+			for _, c := range ec.Tools {
 				actual = append(actual, c.Name())
 			}
 			if !slices.Equal(sortedCopy(caps), sortedCopy(actual)) {
-				probs = append(probs, fmt.Errorf("plugin %q: defined capabilities %v differ from Capabilities %v", name, sortedCopy(caps), sortedCopy(actual)))
+				probs = append(probs, fmt.Errorf("plugin %q: defined tools %v differ from Tools %v", name, sortedCopy(caps), sortedCopy(actual)))
 			}
 		}
 	} else if len(caps) > 0 {
-		probs = append(probs, fmt.Errorf("plugin %q: defines capabilities but is no WorkerPlugin", name))
+		probs = append(probs, fmt.Errorf("plugin %q: defines tools but is no WorkerPlugin", name))
 	}
 	for _, c := range built {
 		fn := make([]string, 0, len(c.ScriptFunctions))

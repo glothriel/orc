@@ -39,10 +39,10 @@ func upstream(t *testing.T) (*url.URL, chan *http.Request) {
 
 func call(t *testing.T, e *cp.Egress, service, method, target, body string, hdr map[string]string) (int, string) {
 	t.Helper()
-	return callAs(t, e, core.SandboxAccess{}, service, method, target, body, hdr)
+	return callAs(t, e, core.JobGrant{}, service, method, target, body, hdr)
 }
 
-func callAs(t *testing.T, e *cp.Egress, access core.SandboxAccess, service, method, target, body string, hdr map[string]string) (int, string) {
+func callAs(t *testing.T, e *cp.Egress, access core.JobGrant, service, method, target, body string, hdr map[string]string) (int, string) {
 	t.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	for k, v := range hdr {
@@ -94,7 +94,7 @@ type retryProxy struct {
 	limited    bool
 }
 
-func (p retryProxy) Prepare(_ context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (p retryProxy) Prepare(_ context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	cp.Target(p.base, req)
 	return nil
 }
@@ -106,7 +106,7 @@ func (p retryProxy) RateLimited(r *http.Response) bool {
 // plainProxy is a Proxy without RetryProxy.
 type plainProxy struct{ base *url.URL }
 
-func (p plainProxy) Prepare(_ context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (p plainProxy) Prepare(_ context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	cp.Target(p.base, req)
 	return nil
 }
@@ -144,7 +144,7 @@ func egressOf(p cp.Proxy) *cp.Egress { return cp.NewEgress(map[string]cp.Proxy{"
 func doEgress(t *testing.T, e *cp.Egress, method, body string) *http.Response {
 	t.Helper()
 	req := httptest.NewRequest(method, "/x", strings.NewReader(body))
-	resp, err := e.Egress(context.Background(), "e1", "p", core.SandboxAccess{}, req)
+	resp, err := e.Egress(context.Background(), "e1", "p", core.JobGrant{}, req)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	return resp
@@ -237,7 +237,7 @@ func TestEgressLargeBodyRepeated(t *testing.T) {
 
 	body := strings.Repeat("a", 2<<20)
 	req := httptest.NewRequest("POST", "/x", strings.NewReader(body))
-	resp, err := egressOf(plainProxy{u}).Egress(context.Background(), "e1", "p", core.SandboxAccess{}, req)
+	resp, err := egressOf(plainProxy{u}).Egress(context.Background(), "e1", "p", core.JobGrant{}, req)
 	require.NoError(t, err)
 	files, _ := os.ReadDir(tmp)
 	require.Len(t, files, 1, "the body is spilled while the response is open")
@@ -254,7 +254,7 @@ func TestEgressStopsOnCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	req := httptest.NewRequest("GET", "/x", nil)
-	resp, err := egressOf(plainProxy{u}).Egress(ctx, "e1", "p", core.SandboxAccess{}, req)
+	resp, err := egressOf(plainProxy{u}).Egress(ctx, "e1", "p", core.JobGrant{}, req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, 502, resp.StatusCode)

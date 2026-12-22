@@ -354,7 +354,7 @@ func (mr *MockGatewaySandboxMockRecorder) Exec(ctx, spec any) *gomock.Call {
 }
 
 // Grant mocks base method.
-func (m *MockGatewaySandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
+func (m *MockGatewaySandbox) Grant(access core.JobGrant) (core.SandboxGrant, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Grant", access)
 	ret0, _ := ret[0].(core.SandboxGrant)
@@ -436,7 +436,7 @@ func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID, imag
 }
 
 // Exec mocks base method.
-func (m *MockWorkflowRunSandboxes) Exec(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (m *MockWorkflowRunSandboxes) Exec(ctx context.Context, sandboxRunID string, access core.JobGrant) (core.Exec, func(), error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Exec", ctx, sandboxRunID, access)
 	ret0, _ := ret[0].(core.Exec)
@@ -452,7 +452,7 @@ func (mr *MockWorkflowRunSandboxesMockRecorder) Exec(ctx, sandboxRunID, access a
 }
 
 // ExecWithoutPluginSetup mocks base method.
-func (m *MockWorkflowRunSandboxes) ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (m *MockWorkflowRunSandboxes) ExecWithoutPluginSetup(ctx context.Context, sandboxRunID string, access core.JobGrant) (core.Exec, func(), error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ExecWithoutPluginSetup", ctx, sandboxRunID, access)
 	ret0, _ := ret[0].(core.Exec)
@@ -468,7 +468,7 @@ func (mr *MockWorkflowRunSandboxesMockRecorder) ExecWithoutPluginSetup(ctx, sand
 }
 
 // Grant mocks base method.
-func (m *MockWorkflowRunSandboxes) Grant(ctx context.Context, sandboxRunID string, access core.SandboxAccess) (core.GatewaySandbox, core.SandboxGrant, error) {
+func (m *MockWorkflowRunSandboxes) Grant(ctx context.Context, sandboxRunID string, access core.JobGrant) (core.GatewaySandbox, core.SandboxGrant, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Grant", ctx, sandboxRunID, access)
 	ret0, _ := ret[0].(core.GatewaySandbox)
@@ -537,7 +537,7 @@ func (m *MockLocalGateway) EXPECT() *MockLocalGatewayMockRecorder {
 }
 
 // ServeSandbox mocks base method.
-func (m *MockLocalGateway) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.SandboxAccess) {
+func (m *MockLocalGateway) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.JobGrant) {
 	m.ctrl.T.Helper()
 	m.ctrl.Call(m, "ServeSandbox", w, r, access)
 }

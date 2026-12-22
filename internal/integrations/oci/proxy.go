@@ -87,7 +87,7 @@ func (p *registryProxy) discover(ctx context.Context) (challenge, error) {
 
 // Prepare refuses methods but GET and HEAD, otherwise points the request at
 // the registry with a bearer token for its repository.
-func (p *registryProxy) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (p *registryProxy) Prepare(ctx context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	if req.Method != http.MethodGet && req.Method != http.MethodHead {
 		return fmt.Errorf("%w: %s: %s is not allowed", cp.ErrRefused, ProxyName(p.name), req.Method)
 	}

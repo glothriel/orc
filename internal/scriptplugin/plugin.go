@@ -24,7 +24,7 @@ type nodeType struct {
 	summary string
 }
 
-type capability struct {
+type tool struct {
 	full    string
 	params  *schema
 	proxies []string
@@ -60,7 +60,7 @@ type scriptPlugin struct {
 	workerSource   string
 	workerModule   *script.Module
 	workerConfig   *schema
-	capabilities   []capability
+	tools          []tool
 	sandboxProxies []string
 	// sandboxKeys is parallel to sandboxProxies: the export key of each.
 	sandboxKeys []sandboxKey

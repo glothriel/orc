@@ -19,7 +19,7 @@ export const configSchema = {
   type: "object", additionalProperties: false,
   properties: { max_lines: { type: "integer", default: 2 } },
 };
-export const capabilities = {
+export const tools = {
   logs: {
     params: { type: "object", additionalProperties: false, required: ["service"],
       properties: { service: { type: "string" } } },
@@ -76,10 +76,15 @@ func (f *fakeClient) PluginBundles(_ context.Context, have map[string]string) ([
 
 type fakeTunnel struct {
 	reqs []*http.Request
-	acc  []core.SandboxAccess
+	acc  []core.JobGrant
 }
 
-func (f *fakeTunnel) RoundTrip(_ context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (f *fakeTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	tc, _ := core.ToolCallFrom(ctx)
+	return f.RoundTrip(ctx, proxy, core.JobGrant{Job: tc.Job, Tool: tc.Tool}, req)
+}
+
+func (f *fakeTunnel) RoundTrip(_ context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	f.reqs = append(f.reqs, req)
 	f.acc = append(f.acc, access)
 	if proxy != "loki" {
@@ -92,7 +97,7 @@ func newSet(tunnel core.EgressTunnel, cfg map[string]any) *WorkerSet {
 	return NewWorkerSet(tunnel, cfg, func(n string) bool { return n == "github" }, nil)
 }
 
-func TestWorkerSetSyncAndCapability(t *testing.T) {
+func TestWorkerSetSyncAndTool(t *testing.T) {
 	ctx := context.Background()
 	tun := &fakeTunnel{}
 	set := newSet(tun, map[string]any{"loki": map[string]any{}, "github": map[string]any{}})
@@ -101,35 +106,37 @@ func TestWorkerSetSyncAndCapability(t *testing.T) {
 	require.Equal(t, []map[string]string{{"loki": ""}}, client.calls, "a bundled plugin is not asked for")
 	require.Equal(t, []string{"loki"}, set.Proxies())
 
-	c, err := set.Capability("loki.logs")
+	c, err := set.Tool("loki.logs")
 	require.NoError(t, err)
 	require.Equal(t, "loki.logs", c.Name())
-	_, err = c.Tools(json.RawMessage(`{}`))
+	_, err = c.MCPTools(json.RawMessage(`{}`))
 	require.ErrorContains(t, err, "service")
-	_, err = c.Tools(json.RawMessage(`{"service":"a","extra":1}`))
+	_, err = c.MCPTools(json.RawMessage(`{"service":"a","extra":1}`))
 	require.Error(t, err)
 
-	tools, err := c.Tools(json.RawMessage(`{"service":"api"}`))
+	tools, err := c.MCPTools(json.RawMessage(`{"service":"api"}`))
 	require.NoError(t, err)
 	require.Len(t, tools, 2)
 	require.Equal(t, "query_logs", tools[0].Name)
 	require.Contains(t, string(tools[0].InputSchema), "minutes")
 	require.JSONEq(t, `{"type":"object"}`, string(tools[1].InputSchema))
-	out, err := tools[0].Call(ctx, json.RawMessage(`{"minutes":7}`))
+	require.Equal(t, map[string][]string{"loki.logs": {"loki"}}, set.ToolProxies())
+	out, err := tools[0].Call(core.WithToolCall(ctx, core.ToolCall{Job: "j1", Tool: "loki.logs"}), json.RawMessage(`{"minutes":7}`))
 	require.NoError(t, err)
 	require.Equal(t, "b\nc|200|yes", out, "the default of max_lines is 2")
 	require.Equal(t, "/q?svc=api&m=7", tun.reqs[0].URL.RequestURI())
-	require.Equal(t, map[string]map[string]any{"loki": {}}, tun.acc[0].Egress)
+	require.Equal(t, "j1", tun.acc[0].Job, "tunnel.fetch sends the tool call, not an empty grant")
+	require.Equal(t, "loki.logs", tun.acc[0].Tool)
 
 	_, err = tools[1].Call(ctx, nil)
 	require.ErrorContains(t, err, `the proxy "github" is not declared`)
 	require.Len(t, tun.reqs, 1)
 
-	c, err = set.Capability("github.x")
+	c, err = set.Tool("github.x")
 	require.NoError(t, err)
 	require.Nil(t, c, "a bundled name is not the set's")
-	_, err = set.Capability("loki.ghost")
-	require.ErrorContains(t, err, "no such capability")
+	_, err = set.Tool("loki.ghost")
+	require.ErrorContains(t, err, "no such tool")
 
 	px := set.SandboxProxies()
 	require.Len(t, px, 1)
@@ -146,15 +153,15 @@ func TestWorkerSetSyncHashesAndSwap(t *testing.T) {
 	require.NoError(t, set.Sync(ctx, client))
 	require.NoError(t, set.Sync(ctx, client))
 	require.Equal(t, sum(lokiWorker), client.calls[1]["loki"], "the second sync sends the hash held")
-	_, err := set.Capability("loki.logs")
+	_, err := set.Tool("loki.logs")
 	require.NoError(t, err, "an equal hash keeps the plugin")
 
 	// a changed file replaces the plugin
 	client.files["loki"] = strings.Replace(lokiWorker, `logs: {`, `logs2: {`, 1)
 	require.NoError(t, set.Sync(ctx, client))
-	_, err = set.Capability("loki.logs")
-	require.ErrorContains(t, err, "no such capability")
-	c, err := set.Capability("loki.logs2")
+	_, err = set.Tool("loki.logs")
+	require.ErrorContains(t, err, "no such tool")
+	c, err := set.Tool("loki.logs2")
 	require.NoError(t, err)
 	require.NotNil(t, c)
 }
@@ -164,17 +171,17 @@ func TestWorkerSetDropsAPlugin(t *testing.T) {
 	cfg := map[string]any{"loki": map[string]any{}, "nofile": nil, "broken": nil, "badcfg": map[string]any{"nope": 1}, "ref": nil, "Bad": nil}
 	client := &fakeClient{files: map[string]string{
 		"loki":   lokiWorker,
-		"broken": `export const capabilities = {`,
+		"broken": `export const tools = {`,
 		"badcfg": `export const configSchema = {type: "object", additionalProperties: false, properties: {}};`,
 		"ref":    `export const configSchema = {type: "object", properties: {k: {type: "string", format: "ref"}}};`,
 		"Bad":    lokiWorker,
 	}}
 	set := newSet(nil, cfg)
 	require.NoError(t, set.Sync(ctx, client))
-	_, err := set.Capability("loki.logs")
+	_, err := set.Tool("loki.logs")
 	require.NoError(t, err, "the others keep working")
 	for name, want := range map[string]string{"nofile": "no worker file", "broken": "broken.worker.js", "badcfg": "plugins.badcfg", "ref": "holds no secrets", "Bad": "lower-case"} {
-		_, err := set.Capability(name + ".logs")
+		_, err := set.Tool(name + ".logs")
 		require.ErrorContains(t, err, "is not loaded on this worker", name)
 		require.ErrorContains(t, err, want, name)
 	}
@@ -188,7 +195,7 @@ func TestWorkerSetFailedSyncKeepsTheSet(t *testing.T) {
 	require.NoError(t, set.Sync(ctx, client))
 	client.err = errors.New("down")
 	require.ErrorContains(t, set.Sync(ctx, client), "down")
-	c, err := set.Capability("loki.logs")
+	c, err := set.Tool("loki.logs")
 	require.NoError(t, err)
 	require.NotNil(t, c)
 }

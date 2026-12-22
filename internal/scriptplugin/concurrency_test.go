@@ -92,7 +92,7 @@ type blockingTunnel struct {
 	once    sync.Once
 }
 
-func (b *blockingTunnel) RoundTrip(ctx context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (b *blockingTunnel) RoundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	if strings.HasPrefix(req.URL.Path, "/hang") {
 		b.once.Do(func() { close(b.started) })
 		select {
@@ -103,6 +103,10 @@ func (b *blockingTunnel) RoundTrip(ctx context.Context, proxy string, access cor
 	return (&fakeTunnel{}).RoundTrip(ctx, proxy, access, req)
 }
 
+func (b *blockingTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	return b.RoundTrip(ctx, proxy, core.JobGrant{}, req)
+}
+
 // A tool call whose tunnel.fetch hangs does not hold up the tool call of
 // another workflow run.
 func TestSlowToolCallDoesNotBlockOthers(t *testing.T) {
@@ -111,9 +115,9 @@ func TestSlowToolCallDoesNotBlockOthers(t *testing.T) {
 	worker := strings.Replace(lokiWorker, `"/q?svc="`, `(minutes === 99 ? "/hang" : "/q") + "?svc="`, 1)
 	set := newSet(tun, map[string]any{"loki": map[string]any{}})
 	require.NoError(t, set.Sync(context.Background(), &fakeClient{files: map[string]string{"loki": worker}}))
-	c, err := set.Capability("loki.logs")
+	c, err := set.Tool("loki.logs")
 	require.NoError(t, err)
-	tools, err := c.Tools(json.RawMessage(`{"service":"api"}`))
+	tools, err := c.MCPTools(json.RawMessage(`{"service":"api"}`))
 	require.NoError(t, err)
 
 	done := make(chan error, 1)

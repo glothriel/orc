@@ -113,7 +113,7 @@ func checkProxyClashes(cfg cpConfig) error {
 }
 
 // workerCPProxies are the proxy names the worker needs the CP to have: the
-// hand-written ones, the ones its capabilities read and the sandbox proxies
+// hand-written ones, the ones its tools read and the sandbox proxies
 // of plugins configured in worker.yaml (the config-free ones are not listed).
 func workerCPProxies(workerCfg workerConfig) ([]string, error) {
 	_, names, err := workerPlugins(workerCfg.Plugins, nil)
@@ -173,10 +173,10 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
-// egressChecker returns the dispatcher's check of one rendered egress entry:
+// accessChecker returns the dispatcher's check of one rendered access entry:
 // the settings go to the plugin that provides the proxy; a hand-written proxy
 // has none.
-func egressChecker(cfg cpConfig) func(proxy string, settings map[string]any) error {
+func accessChecker(cfg cpConfig) func(proxy string, settings map[string]any) error {
 	reg := newPluginRegistry(cfg.script)
 	provided := pluginProxyNames(cfg.script, cfg.Plugins)
 	return func(proxy string, settings map[string]any) error {
@@ -185,10 +185,10 @@ func egressChecker(cfg cpConfig) func(proxy string, settings map[string]any) err
 			return nil
 		}
 		p, _ := reg.Get(name)
-		ep, ok := p.(plugin.EgressPlugin)
+		ep, ok := p.(plugin.AccessPlugin)
 		if !ok {
 			return nil
 		}
-		return ep.CheckEgress(nodeDecoder(name, cfg.Plugins[name]), proxy, settings)
+		return ep.CheckAccess(nodeDecoder(name, cfg.Plugins[name]), proxy, settings)
 	}
 }

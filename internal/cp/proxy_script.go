@@ -35,7 +35,7 @@ const (
 // ScriptParams are the parameter names a prepare script is compiled with
 // (script.Compile). The functions of plugins are globals named after the
 // plugin (github.token()).
-var ScriptParams = []string{"req", "access", "secret", "refuse", "git"} //nolint:gochecknoglobals // constant list
+var ScriptParams = []string{"req", "grant", "secret", "refuse", "git"} //nolint:gochecknoglobals // constant list
 
 // ScriptFunc is a Go function a prepare script calls, contributed by a
 // plugin. It gets the request's ctx with the helper deadline and the
@@ -83,7 +83,7 @@ func (c *call) fail(err error) {
 }
 
 // Prepare runs the script and points req at Base.
-func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.SandboxAccess, req *http.Request) error {
+func (u *ScriptProxy) Prepare(ctx context.Context, _ string, grant core.JobGrant, req *http.Request) error {
 	c := &call{u: u, ctx: ctx, req: req}
 	var reqObj *goja.Object
 	var hdrs *headerObject
@@ -107,19 +107,19 @@ func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.Sandbox
 			query[k] = v[0]
 		}
 		hdrs = newHeaderObject(rt, origHeaders)
-		push := make([]any, 0, len(access.Push))
-		for _, p := range access.Push {
+		push := make([]any, 0, len(grant.Push))
+		for _, p := range grant.Push {
 			if p.Branch == "" {
 				continue // tag entries are not listed
 			}
 			push = append(push, map[string]any{"repo": p.Repo, "branch": p.Branch})
 		}
-		egress := make(map[string]any, len(access.Egress))
-		for name, settings := range access.Egress {
-			egress[name] = settings
+		access := make(map[string]any, len(grant.Access))
+		for name, settings := range grant.Access {
+			access[name] = settings
 		}
-		repos := make([]any, 0, len(access.Repos))
-		for _, r := range access.Repos {
+		repos := make([]any, 0, len(grant.Repos))
+		for _, r := range grant.Repos {
 			repos = append(repos, r)
 		}
 		for k, v := range map[string]any{"method": req.Method, "path": req.URL.Path, "query": query, "headers": rt.NewDynamicObject(hdrs)} {
@@ -131,7 +131,7 @@ func (u *ScriptProxy) Prepare(ctx context.Context, _ string, access core.Sandbox
 		if err := set("req", reqObj); err != nil {
 			return err
 		}
-		if err := set("access", map[string]any{"job": access.Job, "push": push, "egress": egress, "repos": repos}); err != nil {
+		if err := set("grant", map[string]any{"job": grant.Job, "push": push, "access": access, "repos": repos}); err != nil {
 			return err
 		}
 		if err := set("secret", c.native(rt, "secret", false, func(ctx context.Context, args []any) (any, error) {

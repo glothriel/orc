@@ -93,7 +93,7 @@ var _ cp.Proxy = (*proxy)(nil)
 
 // Prepare replaces the job's token with the credential and points the
 // request at the API. A secret that does not resolve is a script failure.
-func (p *proxy) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (p *proxy) Prepare(ctx context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	key, ref := "api_key", p.cfg.APIKey
 	if p.cfg.OAuthToken != "" {
 		key, ref = "oauth_token", p.cfg.OAuthToken
@@ -126,8 +126,8 @@ func (anthropicPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, er
 	}}}, nil
 }
 
-// CheckEgress accepts only empty settings for the anthropic proxy.
-func (anthropicPlugin) CheckEgress(_ plugin.Decoder, name string, settings map[string]any) error {
+// CheckAccess accepts only empty settings for the anthropic proxy.
+func (anthropicPlugin) CheckAccess(_ plugin.Decoder, name string, settings map[string]any) error {
 	if name != Name {
 		return fmt.Errorf("anthropic: no proxy %q", name)
 	}

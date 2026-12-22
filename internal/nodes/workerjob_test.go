@@ -230,7 +230,7 @@ func TestAgentExecute(t *testing.T) {
 			return core.JobResult{Status: core.JobFailed, Error: "no submit_result"}, nil
 		})
 	s = spec("agent", map[string]any{"prompt": "Do {{input.issue}}", "result": map[string]any{"type": "object"}, "commit": "{{input.issue}}: work", "model": "m-{{input.issue}}",
-		"capabilities": map[string]any{"fake": map[string]any{"issue": "{{input.issue}}"}}})
+		"tools": map[string]any{"fake": map[string]any{"issue": "{{input.issue}}"}}})
 	out, err = nodes.NewAgent(fixedContract{}, "").Execute(ctx, execCtx(t, jobs), s)
 	require.NoError(t, err)
 	require.Equal(t, "failed", out.Port)
@@ -238,7 +238,7 @@ func TestAgentExecute(t *testing.T) {
 	require.Equal(t, "Do ABC-1", params["prompt_parts"].(map[string]any)["node"])
 	require.Equal(t, "ABC-1: work", params["commit_message"], "commit is the rendered commit message")
 	require.Equal(t, "m-ABC-1", params["model"], "model is rendered")
-	require.Equal(t, map[string]any{"fake": map[string]any{"issue": "ABC-1"}}, params["capabilities"], "capabilities are rendered")
+	require.Equal(t, map[string]any{"fake": map[string]any{"issue": "ABC-1"}}, params["tools"], "tools are rendered")
 
 	errorCases := []struct {
 		name     string
@@ -343,7 +343,7 @@ func TestJobImage(t *testing.T) {
 
 func TestJobEgress(t *testing.T) {
 	ctx := context.Background()
-	eg := func(m map[string]any) map[string]any { return map[string]any{"egress": m} }
+	eg := func(m map[string]any) map[string]any { return map[string]any{"access": m} }
 	tests := []struct {
 		name   string
 		wf     map[string]any
@@ -388,10 +388,10 @@ func TestJobEgress(t *testing.T) {
 			}
 			require.NoError(t, err)
 			if tt.absent {
-				require.NotContains(t, params, "egress")
+				require.NotContains(t, params, "access")
 				return
 			}
-			require.Equal(t, tt.want, params["egress"])
+			require.Equal(t, tt.want, params["access"])
 		})
 	}
 }

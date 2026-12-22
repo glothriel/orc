@@ -12,24 +12,24 @@ import (
 
 var _ plugin.WorkerPlugin = jiraPlugin{}
 
-// ReadCapability is the name of the capability with the read tools.
-const ReadCapability = "jira.read"
+// ReadTool is the name of the tool with the read tools.
+const ReadTool = "jira.read"
 
 // WorkerConfig is the plugins.jira section of worker.yaml: it has no keys, the
-// node only turns the capabilities on.
+// node only turns the tools on.
 type WorkerConfig struct{}
 
-// Capabilities are the worker capabilities of the plugin: jira.read and jira.write. Every
+// Tools are the worker tools of the plugin: jira.read and jira.write. Every
 // request goes through the tunnel to the proxy jira.
-func (jiraPlugin) Capabilities(tunnel core.EgressTunnel, dec plugin.Decoder) (plugin.WorkerContribution, error) {
+func (jiraPlugin) Tools(tunnel core.EgressTunnel, dec plugin.Decoder) (plugin.WorkerContribution, error) {
 	var c WorkerConfig
 	if err := dec.Decode(&c); err != nil {
 		return plugin.WorkerContribution{}, err
 	}
 	client := newTunnelClient(tunnel)
 	return plugin.WorkerContribution{
-		Capabilities: []core.Capability{readCapability{client: client}, writeCapability{client: client}},
-		Proxies:      []string{ProxyName},
+		Tools:   []core.Tool{readTool{client: client}, writeTool{client: client}},
+		Proxies: []string{ProxyName},
 	}, nil
 }
 
@@ -44,7 +44,7 @@ func newTunnelClient(tunnel core.EgressTunnel) *Client {
 	return NewClientFunc(tunnelBase, creds, &http.Client{Transport: tunnelTransport{tunnel: tunnel}})
 }
 
-// tunnelTransport is a RoundTripper over EgressTunnel.RoundTrip.
+// tunnelTransport is a RoundTripper over EgressTunnel.ToolRoundTrip.
 type tunnelTransport struct {
 	tunnel core.EgressTunnel
 }
@@ -54,10 +54,10 @@ func (t tunnelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("jira: no egress tunnel")
 	}
 	out := req.Clone(req.Context())
-	// The egress sets the credentials itself; none travel through it.
+	// The proxy sets the credentials itself; none travel through it.
 	out.Header.Del("Authorization")
 	out.URL = &url.URL{Path: req.URL.Path, RawPath: req.URL.RawPath, RawQuery: req.URL.RawQuery}
 	out.Host = ""
 	out.RequestURI = ""
-	return t.tunnel.RoundTrip(req.Context(), ProxyName, core.SandboxAccess{}, out)
+	return t.tunnel.ToolRoundTrip(req.Context(), ProxyName, out)
 }

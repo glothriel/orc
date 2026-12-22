@@ -295,8 +295,8 @@ func (ociPlugin) SandboxProxies(cfg plugin.Decoder) ([]plugin.SandboxProxy, erro
 	return out, nil
 }
 
-// CheckEgress accepts an oci-<name> proxy with no settings.
-func (ociPlugin) CheckEgress(cfg plugin.Decoder, proxy string, settings map[string]any) error {
+// CheckAccess accepts an oci-<name> proxy with no settings.
+func (ociPlugin) CheckAccess(cfg plugin.Decoder, proxy string, settings map[string]any) error {
 	c, err := decode(cfg)
 	if err != nil {
 		return err

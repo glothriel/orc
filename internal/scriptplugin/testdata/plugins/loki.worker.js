@@ -3,7 +3,7 @@ export const configSchema = {
   properties: { max_lines: { type: "integer", default: 300 } },
 };
 
-export const capabilities = {
+export const tools = {
   logs: {
     params: { type: "object", properties: { service: { type: "string" } } },
     proxies: ["loki"],

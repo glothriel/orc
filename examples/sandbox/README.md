@@ -25,8 +25,8 @@ A Claude subscription token (`claude setup-token`) instead of an API key:
 `plugins.anthropic: { oauth_token: "env:CLAUDE_CODE_OAUTH_TOKEN" }` in `orc.yaml`.
 
 The proxies `anthropic`, `openai` and `github` are provided by the plugins;
-`sandbox.egress` (here on the agent in `worker.yaml`) grants them per job,
-`orc sandbox run --egress <name>` limits the grant.
+`sandbox.access` (here on the agent in `worker.yaml`) grants them per job,
+`orc sandbox run --access <name>` limits the grant.
 
 The VM has NAT to the internet (for `docker pull`): public repositories
 and other hosts are reachable directly, private ones and the model APIs

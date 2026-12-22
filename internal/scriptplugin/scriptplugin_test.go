@@ -45,8 +45,8 @@ func TestLoadPairsFilesAndIgnoresOthers(t *testing.T) {
 	require.Equal(t, "loki", p.Name())
 	require.NotNil(t, p.module)
 	require.NotNil(t, p.workerModule)
-	require.Len(t, p.capabilities, 1)
-	require.Equal(t, "loki.logs", p.capabilities[0].full)
+	require.Len(t, p.tools, 1)
+	require.Equal(t, "loki.logs", p.tools[0].full)
 }
 
 func TestLoadMissingDir(t *testing.T) {
@@ -72,6 +72,7 @@ func TestLoadErrors(t *testing.T) {
 		"bad name":        {map[string]string{"Bad-Name.js": ""}, "Bad-Name"},
 		"dotted name":     {map[string]string{"a.b.js": ""}, `"a.b"`},
 		"unknown export":  {map[string]string{"x.js": "export const evnetTypes = {};"}, `unknown export "evnetTypes"`},
+		"old tool export": {map[string]string{"x.worker.js": "export const capabilities = {};"}, `unknown export "capabilities"`},
 		"syntax":          {map[string]string{"x.js": "export const = ;"}, "x.js"},
 		"bad schema":      {map[string]string{"x.js": "export const configSchema = {type: 'nope'};"}, "configSchema"},
 		"schema not obj":  {map[string]string{"x.js": "export const configSchema = 3;"}, "configSchema"},
@@ -81,9 +82,9 @@ func TestLoadErrors(t *testing.T) {
 		"bad node params": {map[string]string{"x.js": "export const nodes = {q: {params: {type: 'nope'}, run() {}}};"}, "nodes.q.params"},
 		"node no run":     {map[string]string{"x.js": "export const nodes = {q: {params: {type: 'object'}}};"}, "nodes.q.run"},
 		"worker ref":      {map[string]string{"x.worker.js": "export const configSchema = {type:'object', properties:{k:{type:'string', format:'ref'}}};"}, "holds no secrets"},
-		"worker cap ref":  {map[string]string{"x.worker.js": "export const capabilities = {c: {params: {type:'object', properties:{k:{type:'string', format:'ref'}}}, tools() {}}};"}, "holds no secrets"},
-		"worker cap bad":  {map[string]string{"x.worker.js": "export const capabilities = {c: {params: {type:'nope'}, tools() {}}};"}, "capabilities.c.params"},
-		"worker proxy":    {map[string]string{"x.worker.js": "export const capabilities = {c: {params: {type:'object'}, proxies: ['other'], tools() {}}};"}, `"x-"`},
+		"worker cap ref":  {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'object', properties:{k:{type:'string', format:'ref'}}}, tools() {}}};"}, "holds no secrets"},
+		"worker cap bad":  {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'nope'}, tools() {}}};"}, "tools.c.params"},
+		"worker proxy":    {map[string]string{"x.worker.js": "export const tools = {c: {params: {type:'object'}, proxies: ['other'], tools() {}}};"}, `"x-"`},
 		"worker setup":    {map[string]string{"x.worker.js": "export const pluginSetup = 1;"}, "x.worker.js: pluginSetup must be a function"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -166,7 +167,7 @@ func TestPrefixMapping(t *testing.T) {
 	}
 	require.Equal(t, "p.alert", got(EventType("p", "alert")))
 	require.Equal(t, "p.query", got(NodeType("p", "query")))
-	require.Equal(t, "p.logs", got(Capability("p", "logs")))
+	require.Equal(t, "p.logs", got(Tool("p", "logs")))
 	require.Equal(t, "p:svc", got(Subject("p", "svc")))
 	require.Equal(t, "p", got(Proxy("p", "p")))
 	require.Equal(t, "p-x", got(Proxy("p", "x")))

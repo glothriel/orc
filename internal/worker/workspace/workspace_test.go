@@ -47,19 +47,19 @@ type sandboxes struct {
 	core.WorkflowRunSandboxes
 	exec core.Exec
 	// accesses, when set, records the access of every ExecWithoutPluginSetup.
-	accesses *[]core.SandboxAccess
+	accesses *[]core.JobGrant
 	// setups, when set, records the access of every Exec (plugin setups run).
-	setups *[]core.SandboxAccess
+	setups *[]core.JobGrant
 }
 
-func (s sandboxes) ExecWithoutPluginSetup(_ context.Context, _ string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (s sandboxes) ExecWithoutPluginSetup(_ context.Context, _ string, access core.JobGrant) (core.Exec, func(), error) {
 	if s.accesses != nil {
 		*s.accesses = append(*s.accesses, access)
 	}
 	return s.exec, func() {}, nil
 }
 
-func (s sandboxes) Exec(_ context.Context, _ string, access core.SandboxAccess) (core.Exec, func(), error) {
+func (s sandboxes) Exec(_ context.Context, _ string, access core.JobGrant) (core.Exec, func(), error) {
 	if s.setups != nil {
 		*s.setups = append(*s.setups, access)
 	}
@@ -290,7 +290,7 @@ func TestSharedOwnerConcurrent(t *testing.T) {
 // goneSandboxes has no sandbox: Exec fails like WithoutCreate does.
 type goneSandboxes struct{ core.WorkflowRunSandboxes }
 
-func (goneSandboxes) ExecWithoutPluginSetup(ctx context.Context, _ string, _ core.SandboxAccess) (core.Exec, func(), error) {
+func (goneSandboxes) ExecWithoutPluginSetup(ctx context.Context, _ string, _ core.JobGrant) (core.Exec, func(), error) {
 	if !core.CreateForbidden(ctx) {
 		return nil, nil, errors.New("created a sandbox")
 	}
@@ -349,36 +349,36 @@ func TestCancelledAcquireKeepsSibling(t *testing.T) {
 
 // The workspace's commands get the git proxy for its own repositories, as
 // its jobs do: the CP refuses a fetch of any other repository without a
-// sandbox.egress read.
+// sandbox.access read.
 func TestAcquireGrantsTheGitProxyForItsRepositories(t *testing.T) {
 	root := t.TempDir()
 	remote(t, root)
-	var accesses []core.SandboxAccess
+	var accesses []core.JobGrant
 	g := workspace.New(sandboxes{exec: hostExec{dir: root}, accesses: &accesses}, "file://"+root+"/remotes/{repo}", "mirror", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
 	_, release, err := g.Acquire(context.Background(), "i1", "i1", core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo"}}}, nil)
 	require.NoError(t, err)
 	defer release()
 	require.NotEmpty(t, accesses)
 	for _, a := range accesses {
-		require.Equal(t, core.SandboxAccess{Egress: map[string]map[string]any{"mirror": {}}, Repos: []string{"org/repo"}}, a)
+		require.Equal(t, core.JobGrant{Access: map[string]map[string]any{"mirror": {}}, Repos: []string{"org/repo"}}, a)
 	}
 }
 
 // The manifest's setup of a new worktree runs once, with its own grant (git
-// proxy, the job's egress with nil settings as {}); preparation and an
+// proxy, the job's access with nil settings as {}); preparation and an
 // existing worktree take no plugin setups.
-func TestManifestSetupTakesItsOwnGrantWithTheJobsEgress(t *testing.T) {
+func TestManifestSetupTakesItsOwnGrantWithTheJobsAccess(t *testing.T) {
 	root := t.TempDir()
 	remote(t, root)
-	var accesses, setups []core.SandboxAccess
+	var accesses, setups []core.JobGrant
 	g := workspace.New(sandboxes{exec: hostExec{dir: root}, accesses: &accesses, setups: &setups}, "file://"+root+"/remotes/{repo}", "mirror", workspace.Identity{Name: "orc", Email: "orc@localhost"}, parse)
 	ref := core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/repo", Branch: "feat", Manifest: "setup: touch ran"}}}
-	egress := map[string]map[string]any{"anthropic": nil, "jira": {"x": 1}}
-	_, release, err := g.Acquire(context.Background(), "i1", "i1", ref, egress)
+	access := map[string]map[string]any{"anthropic": nil, "jira": {"x": 1}}
+	_, release, err := g.Acquire(context.Background(), "i1", "i1", ref, access)
 	require.NoError(t, err)
 	release()
-	require.Equal(t, []core.SandboxAccess{{Egress: map[string]map[string]any{"anthropic": {}, "jira": {"x": 1}, "mirror": {}}, Repos: []string{"org/repo"}}}, setups)
-	_, release, err = g.Acquire(context.Background(), "i1", "i1", ref, egress)
+	require.Equal(t, []core.JobGrant{{Access: map[string]map[string]any{"anthropic": {}, "jira": {"x": 1}, "mirror": {}}, Repos: []string{"org/repo"}}}, setups)
+	_, release, err = g.Acquire(context.Background(), "i1", "i1", ref, access)
 	require.NoError(t, err)
 	release()
 	require.Len(t, setups, 1)

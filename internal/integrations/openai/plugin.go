@@ -88,7 +88,7 @@ var _ cp.Proxy = (*proxy)(nil)
 
 // Prepare replaces the job's token with the credential and points the
 // request at the API. A secret that does not resolve is a script failure.
-func (p *proxy) Prepare(ctx context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (p *proxy) Prepare(ctx context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	if p.secrets == nil {
 		return fmt.Errorf("proxy %s: %w: no secret resolver", Name, cp.ErrScript)
 	}
@@ -113,8 +113,8 @@ func (openaiPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error
 	}}}, nil
 }
 
-// CheckEgress accepts only empty settings for the openai proxy.
-func (openaiPlugin) CheckEgress(_ plugin.Decoder, name string, settings map[string]any) error {
+// CheckAccess accepts only empty settings for the openai proxy.
+func (openaiPlugin) CheckAccess(_ plugin.Decoder, name string, settings map[string]any) error {
 	if name != Name {
 		return fmt.Errorf("openai: no proxy %q", name)
 	}

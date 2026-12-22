@@ -30,7 +30,7 @@ import (
 	"orc/internal/worker"
 )
 
-// noWorkers is an WorkerHandler for a CP that only serves egress.
+// noWorkers is an WorkerHandler for a CP that only serves access.
 type noWorkers struct{}
 
 func (noWorkers) Connected(context.Context, core.WorkerInfo) error          { return nil }
@@ -83,8 +83,8 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	tunnel := grpctransport.NewEgressClient(addr, "worker-token")
 	defer func() { _ = tunnel.Close() }()
 
-	pusher := withGateways(core.SandboxAccess{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}, "git")
-	runAs := func(access core.SandboxAccess, script string) (int, string) {
+	pusher := withGateways(core.JobGrant{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}, "git")
+	runAs := func(access core.JobGrant, script string) (int, string) {
 		var out bytes.Buffer
 		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []worker.Proxy{gitProxy(t)}, access, core.SandboxExec{
 			Args:   []string{"bash", "-c", script},
@@ -125,14 +125,14 @@ env | grep -ci github_token || true`)
 	// pushes only within the grant and the CP's push branches
 	for _, c := range []struct {
 		name   string
-		access core.SandboxAccess
+		access core.JobGrant
 		ref    string
 		want   string
 	}{
-		{"read-only grant", withGateways(core.SandboxAccess{Job: "i/n/1"}, "git"), "orc/test", "read only"},
+		{"read-only grant", withGateways(core.JobGrant{Job: "i/n/1"}, "git"), "orc/test", "read only"},
 		// git shows no body of a refused POST: the CP's reason is in its log
 		{"other branch", pusher, "orc/other", ""},
-		{"granted, but not a CP push branch", withGateways(core.SandboxAccess{Push: []core.PushRef{{Repo: "acme/app", Branch: "main"}}}, "git"), "main", ""},
+		{"granted, but not a CP push branch", withGateways(core.JobGrant{Push: []core.PushRef{{Repo: "acme/app", Branch: "main"}}}, "git"), "main", ""},
 	} {
 		code, out := runAs(c.access, commit+"git push -q origin HEAD:refs/heads/"+c.ref)
 		require.NotEqual(t, 0, code, c.name)
@@ -241,7 +241,7 @@ if (!m) refuse(req.path + " is not a git smart HTTP path");
 const repo = m[1] + "/" + m[2];
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 if (!repos.some(r => same(r, repo))) refuse("repository " + repo + " is not allowed");
-const mayPush = access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
+const mayPush = grant.push.some(p => p.repo.toLowerCase() === repo.toLowerCase());
 if (m[3] === "info/refs") {
   const svc = req.query.service;
   if (req.method !== "GET" || (svc !== "git-upload-pack" && svc !== "git-receive-pack")) refuse(req.method + " " + req.path);
@@ -254,7 +254,7 @@ if (m[3] === "info/refs") {
       if (!ref.startsWith("refs/heads/")) refuse("push to " + repo + ": " + ref + " is not a branch");
       const b = ref.slice("refs/heads/".length);
       if (!pushBranches.some(p => b.startsWith(p) && b.length > p.length)) refuse("push to " + repo + ": branch " + b + " is not a push branch");
-      if (!access.push.some(p => p.repo.toLowerCase() === repo.toLowerCase() && p.branch === b)) refuse("push to " + repo + ": branch " + b + " is not this access's");
+      if (!grant.push.some(p => p.repo.toLowerCase() === repo.toLowerCase() && p.branch === b)) refuse("push to " + repo + ": branch " + b + " is not this access's");
     }
   }
 }
@@ -264,16 +264,16 @@ req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token(
 
 // withGateways grants the access the named gateways: proxies (without
 // settings) and the tool server.
-func withGateways(a core.SandboxAccess, gateways ...string) core.SandboxAccess {
+func withGateways(a core.JobGrant, gateways ...string) core.JobGrant {
 	for _, g := range gateways {
 		if g == core.ToolServer {
 			a.Tools = true
 			continue
 		}
-		if a.Egress == nil {
-			a.Egress = map[string]map[string]any{}
+		if a.Access == nil {
+			a.Access = map[string]map[string]any{}
 		}
-		a.Egress[g] = map[string]any{}
+		a.Access[g] = map[string]any{}
 	}
 	return a
 }

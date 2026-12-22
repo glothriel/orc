@@ -56,7 +56,7 @@ func handwritten() []navSection {
 			{"workflows.md", 0},
 			{"testing.md", 0},
 			{"skills.md", 0},
-			{"capabilities/README.md", 0},
+			{"tools/README.md", 0},
 			{"manifest.md", 0},
 		}},
 		{title: "Reference", kind: navReference, items: []navItem{

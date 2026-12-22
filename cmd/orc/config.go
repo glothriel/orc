@@ -74,8 +74,8 @@ type agentConfig struct {
 	Args    []string          `yaml:"args" doc:"Arguments of the command. Default none."`
 	Env     map[string]string `yaml:"env" doc:"Extra environment of the command. Default none."`
 	Sandbox struct {
-		// Egress is the proxies the agent's jobs may reach, with settings.
-		Egress map[string]map[string]any `yaml:"egress" doc:"Mapping of proxy name to settings (for example anthropic: {}) the agent's jobs may reach; an agent without it gets no model proxy. The git host proxy and the tool server are always granted. Default none."`
+		// Access is the proxies the agent's jobs may reach, with settings.
+		Access map[string]map[string]any `yaml:"access" doc:"Mapping of proxy name to settings (for example anthropic: {}) the agent's jobs may reach; an agent without it gets no model proxy. The git host proxy and the tool server are always granted. Default none."`
 	} `yaml:"sandbox" doc:"What the agent's sandbox may reach."`
 }
 
@@ -117,7 +117,7 @@ type workerConfig struct {
 	defaultAgent string
 	Sandbox      sandboxConfig `yaml:"sandbox" doc:"Where sandboxed work runs and which proxies it reaches."`
 	// Plugins are the worker configs of the bundled plugins, by plugin name.
-	Plugins map[string]any `yaml:"plugins" doc:"Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs capability and plugins.jira: {} offers jira.read and jira.write. Default none."`
+	Plugins map[string]any `yaml:"plugins" doc:"Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs tool and plugins.jira: {} offers jira.read and jira.write. Default none."`
 }
 
 func loadYAML(path string, v any) error {

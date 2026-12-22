@@ -8,7 +8,7 @@ concurrency_pools: { heavy: 4, light: 10 }
 git_url: "https://github.com/{repo}.git"
 repos: [acme/api, acme/web]
 agents:
-  claude: { command: claude-agent-acp, args: [], env: {}, sandbox: { egress: { anthropic: {} } } }
+  claude: { command: claude-agent-acp, args: [], env: {}, sandbox: { access: { anthropic: {} } } }
 sandbox:
   driver: host
   firecracker: { rootfs: ghcr.io/acme/orc-sandboxd:latest, vcpus: 2, memory_mib: 2048 }

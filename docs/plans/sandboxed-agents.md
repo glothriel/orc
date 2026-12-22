@@ -49,7 +49,7 @@ Done (A1):
 - `orc` tool server: the collector's MCP server over streamable HTTP
   (stateless), tools of the grant's job; the agent gets it as
   `McpServerHttp` with `Authorization: Bearer <token>`; the agent
-  requires `mcpCapabilities.http`.
+  requires `mcpTools.http`.
 - Removed: `orc mcp-result`, the line protocol, per-job keys and
   listeners, `mcp_command`. fakeagent uses MCP over HTTP.
 - Verified with the real `claude-agent-acp` on `host`: submit_result
@@ -57,7 +57,7 @@ Done (A1):
 
 Done (A2):
 
-- `SandboxAccess.Push` (repository, branch) is the grant's scope; the
+- `JobGrant.Push` (repository, branch) is the grant's scope; the
   gateway sends the access with every request through the tunnel
   (`RequestHead.job`, `push`); the CP enforces it.
 - `GitUpstream`: receive-pack (and its `info/refs`) only with a push

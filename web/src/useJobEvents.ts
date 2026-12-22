@@ -80,15 +80,15 @@ export function useJobEvents(jobId: string | null, running = true): JobStream {
   return state.jobId === jobId ? { events: state.events, live: state.live } : { events: [], live: false }
 }
 
-export type Grant = { egress: Record<string, unknown>; capabilities: string[] }
+export type Grant = { access: Record<string, unknown>; tools: string[] }
 
-// grantOf extracts the last grant event: the effective egress and capabilities of the job.
+// grantOf extracts the last grant event: the effective access and tools of the job.
 export function grantOf(events: JobEvent[]): Grant | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i].kind !== 'grant') continue
-    const d = (events[i].data && typeof events[i].data === 'object' ? events[i].data : {}) as { egress?: unknown; capabilities?: unknown }
-    const eg = d.egress && typeof d.egress === 'object' && !Array.isArray(d.egress) ? (d.egress as Record<string, unknown>) : {}
-    return { egress: eg, capabilities: Array.isArray(d.capabilities) ? d.capabilities.filter((c): c is string => typeof c === 'string') : [] }
+    const d = (events[i].data && typeof events[i].data === 'object' ? events[i].data : {}) as { access?: unknown; tools?: unknown }
+    const eg = d.access && typeof d.access === 'object' && !Array.isArray(d.access) ? (d.access as Record<string, unknown>) : {}
+    return { access: eg, tools: Array.isArray(d.tools) ? d.tools.filter((c): c is string => typeof c === 'string') : [] }
   }
   return undefined
 }

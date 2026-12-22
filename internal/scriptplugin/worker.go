@@ -216,12 +216,24 @@ func (s *WorkerSet) liveEntries() []*workerEntry {
 	return out
 }
 
+// ToolProxies are the proxies the tools of the loaded plugins declare, by
+// full tool name.
+func (s *WorkerSet) ToolProxies() map[string][]string {
+	out := map[string][]string{}
+	for _, e := range s.liveEntries() {
+		for _, c := range e.p.tools {
+			out[c.full] = slices.Clone(c.proxies)
+		}
+	}
+	return out
+}
+
 // Proxies are the names of the CP's proxies the loaded plugins use: the
-// ones their capabilities read and their sandbox proxies, sorted.
+// ones their tools read and their sandbox proxies, sorted.
 func (s *WorkerSet) Proxies() []string {
 	seen := map[string]bool{}
 	for _, e := range s.liveEntries() {
-		for _, c := range e.p.capabilities {
+		for _, c := range e.p.tools {
 			for _, px := range c.proxies {
 				seen[px] = true
 			}
@@ -233,10 +245,10 @@ func (s *WorkerSet) Proxies() []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// Capability returns the capability of that full name. It is (nil, nil) for
+// Tool returns the tool of that full name. It is (nil, nil) for
 // a name no script plugin of this worker owns, and an error for a plugin that
-// was dropped or has no such capability.
-func (s *WorkerSet) Capability(name string) (core.Capability, error) {
+// was dropped or has no such tool.
+func (s *WorkerSet) Tool(name string) (core.Tool, error) {
 	plug, _, ok := strings.Cut(name, ".")
 	if !ok {
 		return nil, nil
@@ -246,14 +258,14 @@ func (s *WorkerSet) Capability(name string) (core.Capability, error) {
 		return nil, nil
 	}
 	if !e.live() {
-		return nil, fmt.Errorf("capability %q: the plugin %q is not loaded on this worker: %w", name, plug, e.err)
+		return nil, fmt.Errorf("tool %q: the plugin %q is not loaded on this worker: %w", name, plug, e.err)
 	}
-	for _, c := range e.p.capabilities {
+	for _, c := range e.p.tools {
 		if c.full == name {
-			return &workerCapability{set: s, p: e.p, c: c, bare: strings.TrimPrefix(name, plug+"."), cfg: e.cfg}, nil
+			return &workerTool{set: s, p: e.p, c: c, bare: strings.TrimPrefix(name, plug+"."), cfg: e.cfg}, nil
 		}
 	}
-	return nil, fmt.Errorf("capability %q: the plugin %q has no such capability", name, plug)
+	return nil, fmt.Errorf("tool %q: the plugin %q has no such tool", name, plug)
 }
 
 // SandboxProxies are the sandbox proxies of the loaded plugins.
@@ -362,21 +374,21 @@ func pluginSetupFunc(p *scriptPlugin) func(map[string]map[string]any) ([]string,
 	}
 }
 
-// workerCapability is a capability of a script plugin on a worker.
-type workerCapability struct {
+// workerTool is a tool of a script plugin on a worker.
+type workerTool struct {
 	set  *WorkerSet
 	p    *scriptPlugin
-	c    capability
+	c    tool
 	bare string
 	cfg  map[string]any
 }
 
-var _ core.Capability = (*workerCapability)(nil)
+var _ core.Tool = (*workerTool)(nil)
 
-func (w *workerCapability) Name() string { return w.c.full }
+func (w *workerTool) Name() string { return w.c.full }
 
 const toolsExpr = `(function (c, p, cfg) {
-  var ts = capabilities[c].tools(p, cfg);
+  var ts = tools[c].tools(p, cfg);
   if (!Array.isArray(ts)) { throw new Error("tools must return a list"); }
   return ts.map(function (t) {
     if (typeof t.call !== "function") { throw new Error("tool " + t.name + " has no call function"); }
@@ -385,14 +397,14 @@ const toolsExpr = `(function (c, p, cfg) {
 })`
 
 const callExpr = `(function (c, p, cfg, tool, args, fetch) {
-  var t = capabilities[c].tools(p, cfg).find(function (x) { return x.name === tool; });
+  var t = tools[c].tools(p, cfg).find(function (x) { return x.name === tool; });
   if (!t) { throw new Error("no tool " + tool); }
   return t.call(args, { tunnel: { fetch: fetch } });
 })`
 
-// Tools validates the grant's parameters against the capability's schema
+// MCPTools validates the grant's parameters against the tool's schema
 // and returns the tools its tools function lists.
-func (w *workerCapability) Tools(params json.RawMessage) ([]core.CapabilityTool, error) {
+func (w *workerTool) MCPTools(params json.RawMessage) ([]core.MCPTool, error) {
 	var raw any
 	if len(params) > 0 {
 		if err := json.Unmarshal(params, &raw); err != nil {
@@ -408,7 +420,7 @@ func (w *workerCapability) Tools(params json.RawMessage) ([]core.CapabilityTool,
 		return nil, err
 	}
 	list, _ := v.([]any)
-	var tools []core.CapabilityTool
+	var tools []core.MCPTool
 	seen := map[string]bool{}
 	for _, item := range list {
 		t, _ := item.(map[string]any)
@@ -424,7 +436,7 @@ func (w *workerCapability) Tools(params json.RawMessage) ([]core.CapabilityTool,
 				return nil, fmt.Errorf("%s: tool %s: inputSchema: %w", w.c.full, name, err)
 			}
 		}
-		tools = append(tools, core.CapabilityTool{Name: name, Description: desc, InputSchema: schema,
+		tools = append(tools, core.MCPTool{Name: name, Description: desc, InputSchema: schema,
 			Call: func(ctx context.Context, args json.RawMessage) (string, error) { return w.call(ctx, p, name, args) }})
 	}
 	return tools, nil
@@ -432,7 +444,7 @@ func (w *workerCapability) Tools(params json.RawMessage) ([]core.CapabilityTool,
 
 // call runs the tool's call function; the text it returns is what the agent
 // reads.
-func (w *workerCapability) call(ctx context.Context, params map[string]any, tool string, args json.RawMessage) (string, error) {
+func (w *workerTool) call(ctx context.Context, params map[string]any, tool string, args json.RawMessage) (string, error) {
 	var in any = map[string]any{}
 	if len(args) > 0 {
 		if err := json.Unmarshal(args, &in); err != nil {
@@ -463,15 +475,15 @@ func (w *workerCapability) call(ctx context.Context, params map[string]any, tool
 	return string(b), nil
 }
 
-// tunnelFetch is tunnel.fetch: one request to a proxy the capability
+// tunnelFetch is tunnel.fetch: one request to a proxy the tool
 // declares, through the egress tunnel.
-func (w *workerCapability) tunnelFetch(ctx context.Context, rt *goja.Runtime, call goja.FunctionCall) (goja.Value, error) {
+func (w *workerTool) tunnelFetch(ctx context.Context, rt *goja.Runtime, call goja.FunctionCall) (goja.Value, error) {
 	r, err := parseFetchArgs(call)
 	if err != nil {
 		return nil, err
 	}
 	if !slices.Contains(w.c.proxies, r.proxy) {
-		return nil, fmt.Errorf("fetch: the proxy %q is not declared by the capability %s (declared: %s)", r.proxy, w.c.full, strings.Join(w.c.proxies, ", "))
+		return nil, fmt.Errorf("fetch: the proxy %q is not declared by the tool %s (declared: %s)", r.proxy, w.c.full, strings.Join(w.c.proxies, ", "))
 	}
 	if w.set.tunnel == nil {
 		return nil, errors.New("fetch: the worker has no egress tunnel")
@@ -492,8 +504,7 @@ func (w *workerCapability) tunnelFetch(ctx context.Context, rt *goja.Runtime, ca
 	for k, v := range r.headers {
 		req.Header.Set(k, v)
 	}
-	access := core.SandboxAccess{Egress: map[string]map[string]any{r.proxy: {}}}
-	resp, err := w.set.tunnel.RoundTrip(ctx, r.proxy, access, req)
+	resp, err := w.set.tunnel.ToolRoundTrip(ctx, r.proxy, req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", r.proxy, err)
 	}
@@ -527,3 +538,6 @@ func CheckWorkerConfig(plugins []plugin.Plugin, cfg map[string]any) error {
 	}
 	return nil
 }
+
+// Proxies are the proxies the tool declares.
+func (w *workerTool) Proxies() []string { return slices.Clone(w.c.proxies) }

@@ -135,7 +135,7 @@ func workerProxies(cfg workerConfig, logger *slog.Logger) ([]worker.Proxy, strin
 		return nil, "", fmt.Errorf("sandbox.proxies: %w", err)
 	}
 	if cfg.Sandbox.Driver != "firecracker" {
-		logger.Info("sandbox.egress is not enforced by the host driver: the plugins' proxies get no gateway")
+		logger.Info("sandbox.access is not enforced by the host driver: the plugins' proxies get no gateway")
 		return hand, pl.gitProxy, nil
 	}
 	ports := map[int]string{}
@@ -332,7 +332,7 @@ func sandboxCommand() *cli.Command {
 			ArgsUsage: "-- <command> [args...]",
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "config", Value: "worker.yaml"},
-				&cli.StringSliceFlag{Name: "egress", Usage: "proxy to grant the command (repeatable); default: all the worker's proxies"},
+				&cli.StringSliceFlag{Name: "access", Usage: "proxy to grant the command (repeatable); default: all the worker's proxies"},
 				&cli.StringSliceFlag{Name: "repo", Usage: "repository (owner/name) the command works in, as the workspace's repositories of a job (repeatable); the git host proxy serves these"},
 				&cli.BoolFlag{Name: "debug", Usage: "debug logging"},
 			},
@@ -389,7 +389,7 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	granted, err := grantedProxies(proxies, c.StringSlice("egress"))
+	granted, err := grantedProxies(proxies, c.StringSlice("access"))
 	if err != nil {
 		return err
 	}
@@ -405,7 +405,7 @@ func sandboxRunAction(c *cli.Context) error {
 
 // runInSandbox runs a command in a new sandbox of driver (with the
 // proxies, granted to the command with access) and destroys the sandbox.
-func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []worker.Proxy, access core.SandboxAccess, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []worker.Proxy, access core.JobGrant, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return 0, fmt.Errorf("sandbox id: %w", err)
@@ -441,7 +441,7 @@ func grantedProxies(proxies []worker.Proxy, names []string) ([]string, error) {
 	}
 	for _, n := range names {
 		if !slices.Contains(all, n) {
-			return nil, fmt.Errorf("sandbox run: --egress %s is not a proxy of the worker", n)
+			return nil, fmt.Errorf("sandbox run: --access %s is not a proxy of the worker", n)
 		}
 	}
 	return names, nil
@@ -449,17 +449,17 @@ func grantedProxies(proxies []worker.Proxy, names []string) ([]string, error) {
 
 // grantAccess is the access to the named gateways, the tool server included,
 // with repos as the workspace's repositories.
-func grantAccess(granted, repos []string) core.SandboxAccess {
-	access := core.SandboxAccess{Repos: repos}
+func grantAccess(granted, repos []string) core.JobGrant {
+	access := core.JobGrant{Repos: repos}
 	for _, g := range granted {
 		if g == core.ToolServer {
 			access.Tools = true
 			continue
 		}
-		if access.Egress == nil {
-			access.Egress = map[string]map[string]any{}
+		if access.Access == nil {
+			access.Access = map[string]map[string]any{}
 		}
-		access.Egress[g] = map[string]any{}
+		access.Access[g] = map[string]any{}
 	}
 	return access
 }

@@ -20,7 +20,7 @@ nodes:
   work:
     type: agent
     prompt: "Do the work, then report on the issue."
-    capabilities:
+    tools:
       jira.write:
         issues: ["{{input.issue}}"]
         comment: true

@@ -26,19 +26,19 @@ Every key, with its type, default and meaning, is in the generated [`orc.yaml` r
 
 `proxies` maps a name to an outside service a worker's sandbox may reach through the CP; a worker's `sandbox.proxies` lists the names it uses. Each proxy has an absolute `url` and a `prepare` script: the body of a JavaScript function that runs on every request, sets the credentials and may refuse it.
 
-A plugin can provide a proxy under its own name: `anthropic` and `openai` (the model providers), `github` and `github-actions`, `jira` and `oci-<registry>`. A hand-written proxy cannot take a plugin's name: that is a config error on the CP and on the worker. A job reaches a proxy only through [`sandbox.egress`](workflows.md#sandbox-egress); a name that is neither a plugin's proxy nor in `proxies` fails `orc validate` and start. The jira plugin provides `jira`, which adds the Jira credentials and allows only the requests the `jira.read` and `jira.write` capabilities use. Listing it in a worker's `sandbox.proxies` exposes those requests, `PUT` on every issue included, to the sandbox without the tools' rules; see [Jira](reference/plugins/jira.md#4-agents-capabilities-and-the-proxy).
+A plugin can provide a proxy under its own name: `anthropic` and `openai` (the model providers), `github` and `github-actions`, `jira` and `oci-<registry>`. A hand-written proxy cannot take a plugin's name: that is a config error on the CP and on the worker. A job reaches a proxy only through [`sandbox.access`](workflows.md#sandbox-access); a name that is neither a plugin's proxy nor in `proxies` fails `orc validate` and start. The jira plugin provides `jira`, which adds the Jira credentials and allows only the requests the `jira.read` and `jira.write` tools use. Listing it in a worker's `sandbox.proxies` exposes those requests, `PUT` on every issue included, to the sandbox without the tools' rules; see [Jira](reference/plugins/jira.md#4-agents-tools-and-the-proxy).
 
 ```yaml
 proxies:
   mistral:
     url: https://api.mistral.ai
     prepare: |
-      // access.egress holds this proxy's sandbox.egress settings
+      // grant.access holds this proxy's sandbox.access settings
       req.headers["Authorization"] = "Bearer " + secret("env:MISTRAL_API_KEY");
   repo-mirror:
     url: https://github.com
     prepare: |
-      if (!access.repos.includes("acme/api")) refuse("not for this workspace");
+      if (!grant.repos.includes("acme/api")) refuse("not for this workspace");
       req.headers["Authorization"] = "Basic " + btoa("x-access-token:" + github.token());
 ```
 
@@ -49,7 +49,7 @@ What `prepare` sees:
 | Name | Meaning |
 |---|---|
 | `req` | The request: `method`, `path`, `query` (a map; a request that repeats a query parameter is refused), `headers` (a map whose keys are case-insensitive: read, set and delete a header in any spelling). `path` and `headers` can be set; the body is not visible and passes untouched. |
-| `access` | What the job's grant allows: `job`; `push`, a list of `{repo, branch}` the job may push to (agents and chats have an empty list, read only; only branch entries are listed, a tag the job may push is not, and the `github` proxy checks it itself); `repos`, the workspace's repositories (`owner/name`); and `egress`, the `sandbox.egress` settings of this proxy only (a hand-written proxy reads its settings from `access.egress`). The CP does not enforce the grant of other gateways; the worker's gateway does. |
+| `grant` | What the job's grant allows: `job`; `push`, a list of `{repo, branch}` the job may push to (agents and chats have an empty list, read only; only branch entries are listed, a tag the job may push is not, and the `github` proxy checks it itself); `repos`, the workspace's repositories (`owner/name`); and `access`, the `sandbox.access` settings of this proxy only. The CP does not enforce the grant of other gateways; the worker's gateway does. |
 | `secret(ref)` | The value of a [ref](#secret-refs): `secret("env:ANTHROPIC_API_KEY")`, `secret("op:vault/item/field")`. A bare name, an unknown store or a failing store is an error. A script has no other access to the environment. |
 | `refuse(msg)` | Ends the request with 403 and the message. |
 | `git.pushRefs(req)` | The refs a git push (`git-receive-pack`) updates, read from the start of the body while it stays a stream. A compressed or malformed body, or more than 1000 ref updates, is refused. |
@@ -84,7 +84,7 @@ The full setup, with `hosts.toml` in the sandbox, is in [OCI registries](referen
 
 ## worker.yaml
 
-Every key, with its type, default and meaning, is in the generated [`worker.yaml` reference](reference/config/worker.md). The `sandbox` keys are explained in [sandboxes](setup/sandboxes.md); `sandbox.plugin_setup_timeout` bounds the [plugin setup](plugins.md#plugin-setup) commands of one plugin at each grant (default `2m`); `plugins.<name>` on the worker turns on the worker side of a plugin: `plugins.github: {}` offers the [`github.workflow-run-logs`](reference/capabilities/github.workflow-run-logs.md) capability, which reads through the proxy `github-actions` of the github plugin on the CP, and `plugins.jira: {}` offers [`jira.read`](reference/capabilities/jira.read.md) and [`jira.write`](reference/capabilities/jira.write.md), which read through the proxy `jira` that the Jira plugin provides on the CP. A name under `plugins:` that is not bundled is a [script plugin](plugins.md#script-plugins): the worker gets its file from the control plane, and `orc validate --worker` checks its keys when the plugin has a worker file in `plugins_dir`.
+Every key, with its type, default and meaning, is in the generated [`worker.yaml` reference](reference/config/worker.md). The `sandbox` keys are explained in [sandboxes](setup/sandboxes.md); `sandbox.plugin_setup_timeout` bounds the [plugin setup](plugins.md#plugin-setup) commands of one plugin at each grant (default `2m`); `plugins.<name>` on the worker turns on the worker side of a plugin: `plugins.github: {}` offers the [`github.workflow-run-logs`](reference/tools/github.workflow-run-logs.md) tool, which reads through the proxy `github-actions` of the github plugin on the CP, and `plugins.jira: {}` offers [`jira.read`](reference/tools/jira.read.md) and [`jira.write`](reference/tools/jira.write.md), which read through the proxy `jira` that the Jira plugin provides on the CP. A name under `plugins:` that is not bundled is a [script plugin](plugins.md#script-plugins): the worker gets its file from the control plane, and `orc validate --worker` checks its keys when the plugin has a worker file in `plugins_dir`.
 
 ## Ref keys
 
@@ -125,7 +125,7 @@ Only the CP holds GitHub, Jira, Slack, Discord and provider credentials; a worke
 
 **`/dev/kvm` missing or permission denied** (firecracker driver): the host has no KVM (a VM without nested virtualization, a container) or the worker's user is not in the `kvm` group; `ls -l /dev/kvm`. Use `driver: host` where KVM is unavailable. If the worker fails pulling the rootfs or boot artifact, run `orc sandbox pull --config worker.yaml` and check the registry credentials in the docker config; a dev build needs `images/firecracker/build.sh` first.
 
-**A sandbox cannot reach a proxy**: the job's `sandbox.egress` does not name it (the 403 names the missing entry), the proxy is a hand-written one that is not in the worker's `sandbox.proxies`, or its `env` does not set the variables the client reads (an unknown proxy is an error when the worker connects). A model API answering 401 means the CP's key is wrong.
+**A sandbox cannot reach a proxy**: the job's `sandbox.access` does not name it (the 403 names the missing entry), the proxy is a hand-written one that is not in the worker's `sandbox.proxies`, or its `env` does not set the variables the client reads (an unknown proxy is an error when the worker connects). A model API answering 401 means the CP's key is wrong.
 
 **`plugins.github.app_id needs plugins.github.repos`**: the installation is looked up through the first repository (or organization) of the list.
 

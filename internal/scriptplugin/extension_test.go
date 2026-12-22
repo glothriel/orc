@@ -26,7 +26,7 @@ import (
 // request at base.
 type goClient struct{ base *url.URL }
 
-func (c goClient) Prepare(_ context.Context, _ string, _ core.SandboxAccess, req *http.Request) error {
+func (c goClient) Prepare(_ context.Context, _ string, _ core.JobGrant, req *http.Request) error {
 	req.Header.Set("Authorization", "token t0k")
 	cp.Target(c.base, req)
 	return nil

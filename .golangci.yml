@@ -189,7 +189,7 @@ linters:
               desc: an implementation never imports another implementation
         worker-plugin-files:
           # integrations/*/worker.go is the worker side of a plugin: it builds
-          # the worker capabilities (worker/capabilities).
+          # the worker tools.
           list-mode: lax
           files:
             - "**/internal/integrations/*/worker.go"

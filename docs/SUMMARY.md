@@ -21,7 +21,7 @@
 - [Writing workflows](workflows.md)
 - [Testing workflows](testing.md)
 - [Skills](skills.md)
-- [Capabilities](capabilities/README.md)
+- [Tools](tools/README.md)
 - [Repository manifests](manifest.md)
 
 # Reference
@@ -87,10 +87,10 @@
   - [`slack.thread_message_added`](reference/events/slack.thread_message_added.md)
   - [`slack.thread_started`](reference/events/slack.thread_started.md)
   - [`webhook.received`](reference/events/webhook.received.md)
-- [Worker capabilities](reference/capabilities/README.md)
-  - [`github.workflow-run-logs`](reference/capabilities/github.workflow-run-logs.md)
-  - [`jira.read`](reference/capabilities/jira.read.md)
-  - [`jira.write`](reference/capabilities/jira.write.md)
+- [Worker tools](reference/tools/README.md)
+  - [`github.workflow-run-logs`](reference/tools/github.workflow-run-logs.md)
+  - [`jira.read`](reference/tools/jira.read.md)
+  - [`jira.write`](reference/tools/jira.write.md)
 - [Configuration reference](reference/config/README.md)
   - [`orc.yaml`](reference/config/orc.md)
   - [`orc.yaml` section `plugins.anthropic`](reference/config/orc.plugins.anthropic.md)
@@ -136,3 +136,4 @@
 - [Migrating to v0.20.0: `repos.catalog` and `plugins.jira.projects` are removed, and the process that does the work is the worker](migrations/v0.20.0.md)
 - [Migrating to v0.21.0: one event stream per page](migrations/v0.21.0.md)
 - [Migrating to v0.24.0: the default agent is set on the worker](migrations/v0.24.0.md)
+- [Migrating to v0.26.0: `tools` and `sandbox.access`](migrations/v0.26.0.md)

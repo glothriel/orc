@@ -39,9 +39,9 @@ func NodeType(name, bare string) (string, error) {
 	return name + "." + bare, nil
 }
 
-// Capability returns "<name>.<bare>".
-func Capability(name, bare string) (string, error) {
-	if err := checkBare("capability", bare); err != nil {
+// Tool returns "<name>.<bare>".
+func Tool(name, bare string) (string, error) {
+	if err := checkBare("tool", bare); err != nil {
 		return "", err
 	}
 	return name + "." + bare, nil

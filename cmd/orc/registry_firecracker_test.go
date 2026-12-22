@@ -249,7 +249,7 @@ req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
 	driver := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: t.TempDir()})
 	runIn := func(tunnel *grpctransport.EgressClient, body string) (int, string) {
 		var out bytes.Buffer
-		code, err := runInSandbox(ctx, driver, tunnel, proxies, withGateways(core.SandboxAccess{Job: "i/n/1"}, "registry"), core.SandboxExec{Args: []string{"bash", "-c", body}, Stdout: &out, Stderr: &out}, slog.New(slog.DiscardHandler))
+		code, err := runInSandbox(ctx, driver, tunnel, proxies, withGateways(core.JobGrant{Job: "i/n/1"}, "registry"), core.SandboxExec{Args: []string{"bash", "-c", body}, Stdout: &out, Stderr: &out}, slog.New(slog.DiscardHandler))
 		require.NoError(t, err, out.String())
 		return code, out.String()
 	}
@@ -264,7 +264,7 @@ sudo mkdir -p "$d"
 sudo tee "$d/hosts.toml" >/dev/null <<TOML
 server = "https://%[1]s"
 [host."http://127.0.0.1:%[2]d"]
-  capabilities = ["pull", "resolve", "referrers"]
+  tools = ["pull", "resolve", "referrers"]
 TOML
 test "$REG_URL" = "http://127.0.0.1:%[2]d"
 `, regHost, port)

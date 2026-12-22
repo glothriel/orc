@@ -175,18 +175,20 @@ func definitions() core.Definitions {
 	return core.Definitions{
 		Nodes:  nodeDefList(),
 		Events: eventDefs(),
-		Capabilities: []core.CapabilityDef{
+		Tools: []core.ToolDef{
 			{
-				Name:    ReadCapability,
+				Name:    ReadTool,
 				Summary: "Gives the agent the tools `jira_search`, `jira_get_issue` and `jira_get_comments`: it reads Jira issues, only within the scope the workflow author grants. Orc enforces the scope; the prompt does not.",
 				Params:  readParamKeys(),
-				Prose:   prose("jira.read.capability"),
+				Proxies: []string{ProxyName},
+				Prose:   prose("jira.read.tool"),
 			},
 			{
-				Name:    WriteCapability,
+				Name:    WriteTool,
 				Summary: "Gives the agent tools that write to the Jira issues the workflow author names, and to no others. Each tool is offered only when its parameter asks for it.",
 				Params:  writeParamKeys(),
-				Prose:   prose("jira.write.capability"),
+				Proxies: []string{ProxyName},
+				Prose:   prose("jira.write.tool"),
 			},
 		},
 		Configs: []core.ConfigDef{{

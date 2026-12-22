@@ -58,7 +58,7 @@ func agentDef() core.NodeDef {
 			{Name: "agent", Kind: core.KindString, Default: "the default agent of the worker", Meaning: "which agent the worker starts, a name under `agents` in worker.yaml"},
 			{Name: "commit", Kind: core.KindString, Templated: true, Default: "<node>#<number>", Meaning: "message of the commit of the turn's changes"},
 			{Name: "model", Kind: core.KindString, Templated: true, Meaning: "the model the agent runs with; the agent's default when absent"},
-			{Name: "capabilities", Kind: core.KindMap, Templated: true, Meaning: "capabilities granted to the agent, name to mapping of parameters; each adds tools to the tool server"},
+			{Name: "tools", Kind: core.KindMap, Templated: true, Meaning: "tools granted to the agent, name to mapping of parameters; each adds tools to the tool server"},
 			{Name: "concurrency_pool", Kind: core.KindString, Default: "heavy", Meaning: "the concurrency pool of the worker whose limit the turn counts against; a name matching `^[a-z][a-z0-9_]{0,30}$` that the worker lists under `concurrency_pools`"},
 			{Name: "skills", Kind: core.KindStringList, Meaning: "names of skills from the skill pool the agent gets, added to the workflow's `skills`"},
 		},
@@ -110,10 +110,10 @@ func (Agent) Validate(spec core.NodeSpec, vc core.ValidationContext) []core.Prob
 			}
 		}
 	}
-	if caps, ok := spec.Attrs["capabilities"].(map[string]any); ok {
+	if caps, ok := spec.Attrs["tools"].(map[string]any); ok {
 		for _, name := range sortedKeys(caps) {
 			if _, ok := caps[name].(map[string]any); !ok {
-				probs = append(probs, problem(spec, "capabilities", "capability %q must be a mapping of parameters", name))
+				probs = append(probs, problem(spec, "tools", "tool %q must be a mapping of parameters", name))
 			}
 		}
 	}
@@ -240,8 +240,8 @@ func (a Agent) Execute(ctx context.Context, x core.ExecContext, spec core.NodeSp
 	}
 	// commit (templated) is the message of the commit of the turn's changes
 	params := map[string]any{}
-	if caps, ok := spec.Attrs["capabilities"]; ok {
-		params["capabilities"] = caps
+	if caps, ok := spec.Attrs["tools"]; ok {
+		params["tools"] = caps
 	}
 	if c, ok := spec.Attrs["commit"]; ok {
 		params["commit_message"] = c

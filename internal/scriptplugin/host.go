@@ -338,7 +338,7 @@ func (h *host) fetch(ctx context.Context, rt *goja.Runtime, proxy, path string, 
 	}
 	// fetch runs inside a call of the module, on its runtime: prepare runs
 	// nested in it.
-	access := core.SandboxAccess{}
+	access := core.JobGrant{}
 	prep := func() error { return px.Prepare(ctx, "", access, req) }
 	if sp, ok := px.(*scriptProxy); ok && sp.h.p.module.Owns(rt) {
 		prep = func() error { return sp.prepareNested(ctx, rt, access, req) }

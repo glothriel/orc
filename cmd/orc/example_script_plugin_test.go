@@ -57,12 +57,16 @@ type lokiTunnel struct {
 	reqs []string
 }
 
-func (l *lokiTunnel) RoundTrip(_ context.Context, proxy string, _ core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (l *lokiTunnel) RoundTrip(_ context.Context, proxy string, _ core.JobGrant, req *http.Request) (*http.Response, error) {
 	l.mu.Lock()
 	l.reqs = append(l.reqs, proxy+" "+req.URL.RequestURI())
 	l.mu.Unlock()
 	body := `{"data":{"result":[{"values":[["1","l1"],["2","l2"],["3","l3"]]}]}}`
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func (l *lokiTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	return l.RoundTrip(ctx, proxy, core.JobGrant{}, req)
 }
 
 // workerClient serves the worker file of the example as the control plane.
@@ -164,9 +168,9 @@ func TestScriptPluginLokiExample(t *testing.T) {
 		set := scriptplugin.NewWorkerSet(tun, map[string]any{"loki": map[string]any{"max_lines": 2}}, isBundled, nil)
 		require.NoError(t, set.Sync(ctx, workerClient{handler: scriptplugin.Bundles(scripts, nil)}))
 		require.Equal(t, []string{"loki"}, set.Proxies())
-		capab, err := set.Capability("loki.logs")
+		capab, err := set.Tool("loki.logs")
 		require.NoError(t, err)
-		tools, err := capab.Tools(json.RawMessage(`{"service":"api"}`))
+		tools, err := capab.MCPTools(json.RawMessage(`{"service":"api"}`))
 		require.NoError(t, err)
 		require.Len(t, tools, 1)
 		require.Equal(t, "query_logs", tools[0].Name)

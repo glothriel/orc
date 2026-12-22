@@ -46,7 +46,7 @@ func TestInputSchema(t *testing.T) {
 func mcpClient(t *testing.T, c *result.Collector, job string) *mcp.ClientSession {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c.ServeSandbox(w, r, core.SandboxAccess{Job: job})
+		c.ServeSandbox(w, r, core.JobGrant{Job: job})
 	}))
 	t.Cleanup(srv.Close)
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
@@ -133,7 +133,7 @@ func TestJobsApart(t *testing.T) {
 	require.False(t, ok)
 	for _, job := range []string{"", "other"} {
 		rec := httptest.NewRecorder()
-		c.ServeSandbox(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}")), core.SandboxAccess{Job: job})
+		c.ServeSandbox(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}")), core.JobGrant{Job: job})
 		require.Equal(t, http.StatusNotFound, rec.Code)
 	}
 	require.Error(t, result.NewCollector(nil).Expect(ctx, "j", core.ResultContract{ResultSchema: json.RawMessage(`{"properties":{"n":{"type":12}}}`)}))
@@ -179,8 +179,8 @@ func TestSendToWorkflowThroughMCP(t *testing.T) {
 	require.Error(t, err)
 }
 
-func fakeTool(name string) core.CapabilityTool {
-	return core.CapabilityTool{Name: name, Description: "d", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string"}}}`),
+func fakeTool(name string) core.MCPTool {
+	return core.MCPTool{Name: name, Description: "d", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string"}}}`),
 		Call: func(_ context.Context, args json.RawMessage) (string, error) {
 			if strings.Contains(string(args), "boom") {
 				return "", errors.New("it broke")
@@ -189,10 +189,10 @@ func fakeTool(name string) core.CapabilityTool {
 		}}
 }
 
-func TestCapabilityTools(t *testing.T) {
+func TestMCPTools(t *testing.T) {
 	ctx := context.Background()
 	c := result.NewCollector(nil)
-	require.NoError(t, c.Expect(ctx, "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("fake")}}))
+	require.NoError(t, c.Expect(ctx, "a", core.ResultContract{Tools: []core.MCPTool{fakeTool("fake")}}))
 	require.NoError(t, c.Expect(ctx, "b", core.ResultContract{}))
 
 	cs := mcpClient(t, c, "a")
@@ -215,10 +215,10 @@ func TestCapabilityTools(t *testing.T) {
 	require.Len(t, other.Tools, 1, "another job's grant does not see the tool")
 }
 
-func TestCapabilityToolClash(t *testing.T) {
+func TestMCPToolClash(t *testing.T) {
 	c := result.NewCollector(nil)
-	err := c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("submit_result")}})
+	err := c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.MCPTool{fakeTool("submit_result")}})
 	require.ErrorIs(t, err, core.ErrInvalidTools)
-	err = c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.CapabilityTool{fakeTool("x"), fakeTool("x")}})
+	err = c.Expect(context.Background(), "a", core.ResultContract{Tools: []core.MCPTool{fakeTool("x"), fakeTool("x")}})
 	require.ErrorIs(t, err, core.ErrInvalidTools)
 }

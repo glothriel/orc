@@ -23,10 +23,10 @@ type Agent struct {
 	agent     core.Agents
 	sandboxes core.WorkflowRunSandboxes
 	results   core.ResultCollector
-	caps      CapabilityLookup
+	tools     ToolLookup
 	reminder  string
 	base      Base
-	egress    map[string]map[string]map[string]any
+	access    map[string]map[string]map[string]any
 	skills    SkillSet
 }
 
@@ -40,22 +40,22 @@ type SkillSet struct {
 	Layout func(agent string) (core.SkillLayout, bool)
 }
 
-// CapabilityLookup returns the capability of a name: nil and no error for a
+// ToolLookup returns the tool of a name: nil and no error for a
 // name it does not know, an error for one it knows but cannot offer.
-type CapabilityLookup func(name string) (core.Capability, error)
+type ToolLookup func(name string) (core.Tool, error)
 
-// StaticCapabilities looks names up in m.
-func StaticCapabilities(m map[string]core.Capability) CapabilityLookup {
-	return func(name string) (core.Capability, error) { return m[name], nil }
+// StaticTools looks names up in m.
+func StaticTools(m map[string]core.Tool) ToolLookup {
+	return func(name string) (core.Tool, error) { return m[name], nil }
 }
 
 // NewAgent returns the agent handler: the agent runs in its workflow run's
-// sandbox; capabilities are the registry a node's capabilities are looked up
+// sandbox; tools are the registry a node's tools are looked up
 // in; reminder is sent when the first turn ends without a valid result;
-// base is what every job is granted; egress maps an agent to the proxies it
-// may reach, with settings (agents.<name>.sandbox.egress).
-func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, capabilities CapabilityLookup, reminder string, base Base, egress map[string]map[string]map[string]any, skills SkillSet) *Agent {
-	return &Agent{agent: agent, sandboxes: sandboxes, results: results, caps: capabilities, reminder: reminder, base: base, egress: egress, skills: skills}
+// base is what every job is granted; access maps an agent to the proxies it
+// may reach, with settings (agents.<name>.sandbox.access).
+func NewAgent(agent core.Agents, sandboxes core.WorkflowRunSandboxes, results core.ResultCollector, tools ToolLookup, reminder string, base Base, access map[string]map[string]map[string]any, skills SkillSet) *Agent {
+	return &Agent{agent: agent, sandboxes: sandboxes, results: results, tools: tools, reminder: reminder, base: base, access: access, skills: skills}
 }
 
 type agentParams struct {
@@ -76,40 +76,49 @@ type agentParams struct {
 	Model string `json:"model"`
 	// OnLimit routes an agent limit to the port limit
 	OnLimit bool `json:"on_limit"`
-	// Capabilities maps a granted capability's name to its parameters
-	Capabilities map[string]json.RawMessage `json:"capabilities"`
-	// Egress is the node's and workflow's proxies with settings, over the agent's
-	Egress map[string]map[string]any `json:"egress"`
+	// Tools maps a granted tool's name to its parameters
+	Tools map[string]json.RawMessage `json:"tools"`
+	// Access is the node's and workflow's proxies with settings, over the agent's
+	Access map[string]map[string]any `json:"access"`
 }
 
-// capabilityTools builds the tools of the granted capabilities, in the
+// mcpTools builds the tools of the granted tools, in the
 // order of their names.
-func (a *Agent) capabilityTools(granted map[string]json.RawMessage) ([]core.CapabilityTool, error) {
-	var tools []core.CapabilityTool
+func (a *Agent) mcpTools(jobID string, granted map[string]json.RawMessage) ([]core.MCPTool, error) {
+	var tools []core.MCPTool
 	for _, name := range slices.Sorted(maps.Keys(granted)) {
-		c, err := a.caps(name)
+		c, err := a.tools(name)
 		if err != nil {
 			return nil, err
 		}
 		if c == nil {
-			return nil, fmt.Errorf("unknown capability %q", name)
+			return nil, fmt.Errorf("unknown tool %q", name)
 		}
-		t, err := c.Tools(granted[name])
+		t, err := c.MCPTools(granted[name])
 		if err != nil {
-			return nil, fmt.Errorf("capability %q: %w", name, err)
+			return nil, fmt.Errorf("tool %q: %w", name, err)
+		}
+		// the tool call tells the CP which job, tool and parameters the
+		// request of the tool comes from
+		tc := core.ToolCall{Job: jobID, Tool: name, Params: granted[name]}
+		for i := range t {
+			call := t[i].Call
+			t[i].Call = func(ctx context.Context, args json.RawMessage) (string, error) {
+				return call(core.WithToolCall(ctx, tc), args)
+			}
 		}
 		tools = append(tools, t...)
 	}
 	return tools, nil
 }
 
-// Egress is the proxies the job's grant holds.
-func (a *Agent) Egress(job core.Job) (map[string]map[string]any, error) {
+// Access is the proxies the job's grant holds.
+func (a *Agent) Access(job core.Job) (map[string]map[string]any, error) {
 	p, err := params[agentParams](job)
 	if err != nil {
 		return nil, err
 	}
-	return mergeEgress(a.egress[a.base.agentName(p.Agent)], p.Egress), nil
+	return mergeAccess(a.access[a.base.agentName(p.Agent)], p.Access), nil
 }
 
 // Handle runs the agent in the workspace.
@@ -136,17 +145,17 @@ func (a *Agent) Handle(ctx context.Context, job core.Job, ws core.WorkspaceDir, 
 		return core.JobResult{Status: core.JobFailed, Port: "failed", Error: err.Error(), Output: map[string]any{"prompt": prompt}}, nil
 	}
 
-	egress, err := a.Egress(job)
+	access, err := a.Access(job)
 	if err != nil {
 		return core.JobResult{}, err
 	}
-	sb, grant, err := a.sandboxes.Grant(ctx, job.SandboxOwner(), a.base.access(job.ID, ws, egress))
+	sb, grant, err := a.sandboxes.Grant(ctx, job.SandboxOwner(), a.base.access(job.ID, ws, access))
 	if err != nil {
 		return failed(err)
 	}
 	defer sb.Revoke(grant.Token)
-	emitGrant(ctx, sink, egress, sortedNames(p.Capabilities))
-	tools, err := a.capabilityTools(p.Capabilities)
+	emitGrant(ctx, sink, access, sortedNames(p.Tools))
+	tools, err := a.mcpTools(job.ID, p.Tools)
 	if err != nil {
 		return failed(err)
 	}

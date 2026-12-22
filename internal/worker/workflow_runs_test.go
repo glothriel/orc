@@ -24,12 +24,12 @@ type countingSandboxes struct {
 type countedSandbox struct {
 	core.GatewaySandbox
 	destroyed int
-	granted   []core.SandboxAccess
+	granted   []core.JobGrant
 	revoked   []string
 	ran       []core.SandboxExec
 }
 
-func (c *countedSandbox) Grant(access core.SandboxAccess) (core.SandboxGrant, error) {
+func (c *countedSandbox) Grant(access core.JobGrant) (core.SandboxGrant, error) {
 	c.granted = append(c.granted, access)
 	return core.SandboxGrant{Token: "tok", Env: map[string]string{"GRANT": "1", "X": "grant"}}, nil
 }
@@ -112,11 +112,11 @@ func TestWorkflowRunExec(t *testing.T) {
 	ctx := context.Background()
 	drv := &countingSandboxes{}
 	is := worker.NewWorkflowRunSandboxes(drv, worker.PoolConfig{})
-	access := core.SandboxAccess{Job: "demo/1/push/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}}}
+	access := core.JobGrant{Job: "demo/1/push/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "bot/1"}}}
 	ex, done, err := is.Exec(ctx, "demo/1", access)
 	require.NoError(t, err)
 	sb := drv.sbs[0]
-	require.Equal(t, []core.SandboxAccess{access}, sb.granted)
+	require.Equal(t, []core.JobGrant{access}, sb.granted)
 
 	res, err := ex.Run(ctx, core.ExecSpec{Command: "git", Args: []string{"status"}, Dir: "/w/app", Env: []string{"X=mine"}})
 	require.NoError(t, err)
@@ -496,7 +496,7 @@ func TestWithoutCreate(t *testing.T) {
 	is := worker.NewWorkflowRunSandboxes(drv, worker.PoolConfig{Clock: sysmem.NewClock(time.Now())})
 	_, err := is.Sandbox(core.WithoutCreate(ctx), "demo/1")
 	require.ErrorIs(t, err, core.ErrSandboxGone)
-	_, _, err = is.Exec(core.WithoutCreate(ctx), "demo/1", core.SandboxAccess{})
+	_, _, err = is.Exec(core.WithoutCreate(ctx), "demo/1", core.JobGrant{})
 	require.ErrorIs(t, err, core.ErrSandboxGone)
 	require.Empty(t, drv.created)
 
@@ -524,7 +524,7 @@ func TestCancelledJobKeepsSharedSandbox(t *testing.T) {
 
 	jobCtx, cancel := context.WithCancel(ctx)
 	jobCtx, end := is.BeginJob(jobCtx, "owner", "")
-	exec, done, err := is.Exec(jobCtx, "owner", core.SandboxAccess{})
+	exec, done, err := is.Exec(jobCtx, "owner", core.JobGrant{})
 	require.NoError(t, err)
 	errc := make(chan error, 1)
 	go func() {
@@ -534,7 +534,7 @@ func TestCancelledJobKeepsSharedSandbox(t *testing.T) {
 	// a sibling's job on the same sandbox, while the first runs
 	sibCtx, sibEnd := is.BeginJob(ctx, "owner", "")
 	defer sibEnd()
-	sib, sibDone, err := is.Exec(sibCtx, "owner", core.SandboxAccess{})
+	sib, sibDone, err := is.Exec(sibCtx, "owner", core.JobGrant{})
 	require.NoError(t, err)
 	defer sibDone()
 

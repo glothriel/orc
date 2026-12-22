@@ -13,16 +13,16 @@ import (
 	"orc/internal/plugin"
 )
 
-func writeTools(t *testing.T, e *env, params string) map[string]core.CapabilityTool {
+func writeTools(t *testing.T, e *env, params string) map[string]core.MCPTool {
 	t.Helper()
 	ep := jira.Plugin().(plugin.WorkerPlugin)
-	c, err := ep.Capabilities(&fakeTunnel{base: e.fj.Server().URL}, yamlDecoder("{}"))
+	c, err := ep.Tools(&fakeTunnel{base: e.fj.Server().URL}, yamlDecoder("{}"))
 	require.NoError(t, err)
-	require.Len(t, c.Capabilities, 2)
-	require.Equal(t, "jira.write", c.Capabilities[1].Name())
-	tools, err := c.Capabilities[1].Tools(json.RawMessage(params))
+	require.Len(t, c.Tools, 2)
+	require.Equal(t, "jira.write", c.Tools[1].Name())
+	tools, err := c.Tools[1].MCPTools(json.RawMessage(params))
 	require.NoError(t, err)
-	out := map[string]core.CapabilityTool{}
+	out := map[string]core.MCPTool{}
 	for _, tl := range tools {
 		out[tl.Name] = tl
 	}
@@ -39,17 +39,17 @@ func toolEnv(t *testing.T) *env {
 	return e
 }
 
-func TestWriteCapabilityParams(t *testing.T) {
+func TestWriteToolParams(t *testing.T) {
 	ep := jira.Plugin().(plugin.WorkerPlugin)
-	c, err := ep.Capabilities(nil, yamlDecoder("{}"))
+	c, err := ep.Tools(nil, yamlDecoder("{}"))
 	require.NoError(t, err)
-	w := c.Capabilities[1]
+	w := c.Tools[1]
 	for _, p := range []string{``, `{}`, `{"comment":true}`, `{"issues":["bad"]}`, `{"issues":["ABC-1"],"x":1}`} {
-		_, err := w.Tools(json.RawMessage(p))
+		_, err := w.MCPTools(json.RawMessage(p))
 		require.Error(t, err, p)
 	}
 	names := func(p string) []string {
-		tools, err := w.Tools(json.RawMessage(p))
+		tools, err := w.MCPTools(json.RawMessage(p))
 		require.NoError(t, err)
 		var n []string
 		for _, tl := range tools {

@@ -30,7 +30,7 @@ Runs on the control plane.
 | `labels` | list | the labels of the issue after the change |
 | `error` | string | why the node failed, when it did |
 
-Unlike the tools of the capability `jira.write`, it has no `orc:*` restriction: a workflow may manage labels such as `orc:working`. A label in `add` is not removed by `remove`; `*` is only allowed as the last character of a `remove` entry.
+Unlike the tools of the tool `jira.write`, it has no `orc:*` restriction: a workflow may manage labels such as `orc:working`. A label in `add` is not removed by `remove`; `*` is only allowed as the last character of a `remove` entry.
 
 ## Pitfalls
 

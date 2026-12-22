@@ -43,7 +43,7 @@ func outputTail(s string) string {
 // access with exec (which carries the grant's environment). Commands run
 // through "bash -lc"; the first failure stops the plugin setup and the later
 // plugins. Output goes to the report of ctx, not the commands or the env.
-func runPluginSetups(ctx context.Context, exec core.Exec, setups []PluginSetup, timeout time.Duration, access core.SandboxAccess) error {
+func runPluginSetups(ctx context.Context, exec core.Exec, setups []PluginSetup, timeout time.Duration, access core.JobGrant) error {
 	if timeout <= 0 {
 		timeout = DefaultPluginSetupTimeout
 	}
@@ -52,7 +52,7 @@ func runPluginSetups(ctx context.Context, exec core.Exec, setups []PluginSetup, 
 	for _, ps := range sorted {
 		granted := map[string]map[string]any{}
 		for _, name := range ps.Proxies {
-			if settings, ok := access.Egress[name]; ok {
+			if settings, ok := access.Access[name]; ok {
 				if settings == nil {
 					settings = map[string]any{}
 				}

@@ -35,16 +35,16 @@
 - [`github.pr_review_submitted`](../events/github.pr_review_submitted.md): A non-pending review is submitted on a pull request.
 - [`github.workflow_run_completed`](../events/github.workflow_run_completed.md): An attempt of a GitHub workflow run completed, with any conclusion.
 
-## Capabilities
+## Tools
 
-- [`github.workflow-run-logs`](../capabilities/github.workflow-run-logs.md): Gives the agent the tool `workflow_run_logs`: the logs of the jobs of the GitHub workflow runs granted to it.
+- [`github.workflow-run-logs`](../tools/github.workflow-run-logs.md): Gives the agent the tool `workflow_run_logs`: the logs of the jobs of the GitHub workflow runs granted to it.
 
 ## Proxies
 
 | Proxy | Meaning |
 | --- | --- |
 | `github` | Git fetch and push of the repositories of a job through the control plane, with the plugin's token; every job gets it for the workspace's own repositories. |
-| `github-actions` | Read-only requests for the job logs of one repository (`repo`, inside `repos`); the capability `github.workflow-run-logs` uses it. |
+| `github-actions` | Read-only requests for the job logs of one repository (`repo`, inside `repos`); the tool `github.workflow-run-logs` uses it. |
 
 ## Script functions
 
@@ -134,23 +134,23 @@ plugins:
       permission: write               # default
 ```
 
-The plugin contributes the nodes, events, capability, proxies and script function listed above. The nodes [`github.workflow_dispatch`](../nodes/github.workflow_dispatch.md) and [`github.workflow_run_logs`](../nodes/github.workflow_run_logs.md) need the `actions` permission of the token or App (`write` to dispatch, `read` to read logs). The event [`github.workflow_run_completed`](../events/github.workflow_run_completed.md) is read with `actions: read` and only for a GitHub workflow run a `wait` names. Every key of the section is in the [`orc.yaml` reference of the plugin](../config/orc.plugins.github.md).
+The plugin contributes the nodes, events, tool, proxies and script function listed above. The nodes [`github.workflow_dispatch`](../nodes/github.workflow_dispatch.md) and [`github.workflow_run_logs`](../nodes/github.workflow_run_logs.md) need the `actions` permission of the token or App (`write` to dispatch, `read` to read logs). The event [`github.workflow_run_completed`](../events/github.workflow_run_completed.md) is read with `actions: read` and only for a GitHub workflow run a `wait` names. Every key of the section is in the [`orc.yaml` reference of the plugin](../config/orc.plugins.github.md).
 
-### Sandbox egress
+### Sandbox access
 
-Every job gets the proxy `github` for the workspace's own repositories: git fetch, and orc's push after an agent turn, with no `sandbox.egress` entry. The sandbox side rewrites `https://github.com/` and ssh remotes to the gateway and sets `CARGO_NET_GIT_FETCH_WITH_CLI`. The CP side accepts only the git smart HTTP paths (`info/refs`, `git-upload-pack`, `git-receive-pack`), refuses a repository outside `repos` unless it is the workspace's own, and pushes only `refs/heads/<branch>` of a granted pair. The credential is the plugin's token as `x-access-token`; the job's token never reaches GitHub. The upstream is `github.com`.
+Every job gets the proxy `github` for the workspace's own repositories: git fetch, and orc's push after an agent turn, with no `sandbox.access` entry. The sandbox side rewrites `https://github.com/` and ssh remotes to the gateway and sets `CARGO_NET_GIT_FETCH_WITH_CLI`. The CP side accepts only the git smart HTTP paths (`info/refs`, `git-upload-pack`, `git-receive-pack`), refuses a repository outside `repos` unless it is the workspace's own, and pushes only `refs/heads/<branch>` of a granted pair. The credential is the plugin's token as `x-access-token`; the job's token never reaches GitHub. The upstream is `github.com`.
 
-More than the workspace's repositories is granted by `sandbox.egress`, with repositories inside `repos`:
+More than the workspace's repositories is granted by `sandbox.access`, with repositories inside `repos`:
 
 ```yaml
 sandbox:
-  egress:
+  access:
     github:
       read: [acme/shared]                       # fetch
       push: [{ repo: acme/api, branch: docs-bot }]   # push of this branch
 ```
 
-`github-actions` takes `repo` (inside `repos`) and allows only the read-only requests for the job logs of that repository; the capability `github.workflow-run-logs` uses it, and `plugins.github: {}` in worker.yaml turns the capability on. `orc validate` rejects a literal repository outside `repos`; a templated one is checked when the job is dispatched.
+`github-actions` takes `repo` (inside `repos`) and allows only the read-only requests for the job logs of that repository; the tool `github.workflow-run-logs` uses it, and `plugins.github: {}` in worker.yaml turns the tool on. `orc validate` rejects a literal repository outside `repos`; a templated one is checked when the job is dispatched.
 
 Export the variables before starting orc, for example `export GITHUB_TOKEN=...` (an unset variable fails the use that needs it with `environment variable X is not set`; the CP still starts).
 

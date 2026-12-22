@@ -43,7 +43,7 @@ func (m *MockEgressTunnel) EXPECT() *MockEgressTunnelMockRecorder {
 }
 
 // RoundTrip mocks base method.
-func (m *MockEgressTunnel) RoundTrip(ctx context.Context, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (m *MockEgressTunnel) RoundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "RoundTrip", ctx, proxy, access, req)
 	ret0, _ := ret[0].(*http.Response)
@@ -55,6 +55,21 @@ func (m *MockEgressTunnel) RoundTrip(ctx context.Context, proxy string, access c
 func (mr *MockEgressTunnelMockRecorder) RoundTrip(ctx, proxy, access, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RoundTrip", reflect.TypeOf((*MockEgressTunnel)(nil).RoundTrip), ctx, proxy, access, req)
+}
+
+// ToolRoundTrip mocks base method.
+func (m *MockEgressTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ToolRoundTrip", ctx, proxy, req)
+	ret0, _ := ret[0].(*http.Response)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ToolRoundTrip indicates an expected call of ToolRoundTrip.
+func (mr *MockEgressTunnelMockRecorder) ToolRoundTrip(ctx, proxy, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ToolRoundTrip", reflect.TypeOf((*MockEgressTunnel)(nil).ToolRoundTrip), ctx, proxy, req)
 }
 
 // MockEgressHandler is a mock of EgressHandler interface.
@@ -82,7 +97,7 @@ func (m *MockEgressHandler) EXPECT() *MockEgressHandlerMockRecorder {
 }
 
 // Egress mocks base method.
-func (m *MockEgressHandler) Egress(ctx context.Context, workerID, proxy string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (m *MockEgressHandler) Egress(ctx context.Context, workerID, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Egress", ctx, workerID, proxy, access, req)
 	ret0, _ := ret[0].(*http.Response)

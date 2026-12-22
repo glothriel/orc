@@ -71,6 +71,12 @@ message Register {
   repeated string images = 8;
   // names of the concurrency pools the worker has
   repeated string concurrency_pools = 9;
+  // the proxies each tool of the worker may call, by tool name
+  map<string, ToolProxies> tools = 10;
+}
+
+message ToolProxies {
+  repeated string proxies = 1;
 }
 
 // DestroySandboxes lists kept sandboxes whose workflow run is not running.

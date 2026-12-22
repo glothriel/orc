@@ -15,10 +15,10 @@ import (
 type fakeTunnel struct {
 	handler  func(path string) (int, string, http.Header)
 	requests []string
-	accesses []core.SandboxAccess
+	accesses []core.JobGrant
 }
 
-func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.SandboxAccess, req *http.Request) (*http.Response, error) {
+func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.JobGrant, req *http.Request) (*http.Response, error) {
 	f.accesses = append(f.accesses, access)
 	f.requests = append(f.requests, service+" "+req.URL.RequestURI())
 	code, body, h := f.handler(req.URL.Path)
@@ -28,9 +28,17 @@ func (f *fakeTunnel) RoundTrip(_ context.Context, service string, access core.Sa
 	return &http.Response{StatusCode: code, Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
-func tool(t *testing.T, c WorkflowRunLogs, params string) core.CapabilityTool {
+// ToolRoundTrip records the grant the CP would build from the tool call in ctx.
+func (f *fakeTunnel) ToolRoundTrip(ctx context.Context, proxy string, req *http.Request) (*http.Response, error) {
+	tc, _ := core.ToolCallFrom(ctx)
+	var params map[string]any
+	_ = json.Unmarshal(tc.Params, &params)
+	return f.RoundTrip(ctx, proxy, core.JobGrant{Job: tc.Job, Tool: tc.Tool, Access: map[string]map[string]any{proxy: params}}, req)
+}
+
+func tool(t *testing.T, c WorkflowRunLogs, params string) core.MCPTool {
 	t.Helper()
-	tools, err := c.Tools(json.RawMessage(params))
+	tools, err := c.MCPTools(json.RawMessage(params))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +66,7 @@ func jobsHandler(p string) (int, string, http.Header) {
 func call(t *testing.T, args string) (string, *fakeTunnel, error) {
 	t.Helper()
 	ft := &fakeTunnel{handler: jobsHandler}
-	out, err := tool(t, WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(context.Background(), json.RawMessage(args))
+	out, err := tool(t, WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}, runParams).Call(core.WithToolCall(context.Background(), core.ToolCall{Job: "j1", Tool: RunLogsTool, Params: json.RawMessage(runParams)}), json.RawMessage(args))
 	return out, ft, err
 }
 
@@ -76,7 +84,7 @@ func TestRunLogsAllJobs(t *testing.T) {
 		}
 	}
 	for _, a := range ft.accesses {
-		if a.Egress["gh-logs"]["repo"] != "o/r" || len(a.Egress) != 1 {
+		if a.Access["gh-logs"]["repo"] != "o/r" || len(a.Access) != 1 {
 			t.Fatalf("access %+v names the proxy and the repo", a)
 		}
 	}
@@ -116,7 +124,7 @@ func TestRunLogsRunScoping(t *testing.T) {
 	if err != nil || out != "" {
 		t.Fatalf("out %q err %v", out, err)
 	}
-	if _, err := (WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}).Tools(json.RawMessage(`{"repo":"o/r","runs":["https://github.com/x/y/actions/runs/7"]}`)); err == nil {
+	if _, err := (WorkflowRunLogs{Tunnel: ft, Proxy: "gh-logs"}).MCPTools(json.RawMessage(`{"repo":"o/r","runs":["https://github.com/x/y/actions/runs/7"]}`)); err == nil {
 		t.Fatal("foreign run URL granted")
 	}
 }

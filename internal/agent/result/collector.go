@@ -89,8 +89,8 @@ type expectation struct {
 	last   *core.AgentResult
 	// send is set for a chat job: its tool is send_to_workflow
 	send SendFunc
-	// tools are the extra tools of the job's capabilities
-	tools []core.CapabilityTool
+	// tools are the extra tools of the job's tools
+	tools []core.MCPTool
 }
 
 // Collector is the tool server (core.ToolServer): an
@@ -196,7 +196,7 @@ func (c *Collector) Forget(jobID string) {
 type jobKey struct{}
 
 // ServeSandbox serves the MCP server of the grant's job.
-func (c *Collector) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.SandboxAccess) {
+func (c *Collector) ServeSandbox(w http.ResponseWriter, r *http.Request, access core.JobGrant) {
 	if _, ok := c.job(access.Job); !ok {
 		http.Error(w, fmt.Sprintf("orc: no tools for job %q", access.Job), http.StatusNotFound)
 		return

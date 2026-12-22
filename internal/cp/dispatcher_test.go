@@ -116,9 +116,9 @@ func TestJobCarriesSkills(t *testing.T) {
 	require.Empty(t, job.Skills)
 }
 
-func (f *fixture) egressDisp(check func(string, map[string]any) error) {
+func (f *fixture) accessDisp(check func(string, map[string]any) error) {
 	f.disp = cp.NewDispatcher(cp.DispatcherDeps{Registry: f.registry, Jobs: f.jobs, Affinity: f.aff, Server: f.hub, Clock: f.clock,
-		HandWritten: []string{"corp"}, CheckEgress: check})
+		HandWritten: []string{"corp"}, CheckAccess: check})
 }
 
 func (f *fixture) proxyWorker(t *testing.T, id string, proxies ...string) *inproc.Client {
@@ -128,8 +128,8 @@ func (f *fixture) proxyWorker(t *testing.T, id string, proxies ...string) *inpro
 	return c
 }
 
-func egressReq(id string, extra map[string]any, egress map[string]any) core.JobRequest {
-	p := map[string]any{"egress": egress}
+func accessReq(id string, extra map[string]any, access map[string]any) core.JobRequest {
+	p := map[string]any{"access": access}
 	for k, v := range extra {
 		p[k] = v
 	}
@@ -140,45 +140,45 @@ func egressReq(id string, extra map[string]any, egress map[string]any) core.JobR
 
 func TestEgressHandWrittenMissingOnRequestedWorker(t *testing.T) {
 	f := newFixture(t)
-	f.egressDisp(nil)
+	f.accessDisp(nil)
 	f.proxyWorker(t, "a", "other")
-	f.start(t, "1", egressReq("j1", map[string]any{"worker": "a"}, map[string]any{"corp": map[string]any{}}))
+	f.start(t, "1", accessReq("j1", map[string]any{"worker": "a"}, map[string]any{"corp": map[string]any{}}))
 	require.ErrorContains(t, <-f.errs, `worker a has no proxy "corp"`)
 }
 
 func TestEgressChoosesWorkerWithProxy(t *testing.T) {
 	f := newFixture(t)
-	f.egressDisp(nil)
+	f.accessDisp(nil)
 	f.proxyWorker(t, "a", "other")
 	b := f.proxyWorker(t, "b", "corp")
-	f.start(t, "1", egressReq("j1", nil, map[string]any{"corp": map[string]any{}}))
+	f.start(t, "1", accessReq("j1", nil, map[string]any{"corp": map[string]any{}}))
 	require.Equal(t, "b", recvJob(t, b).Worker)
 }
 
 func TestEgressNoWorkerHasProxy(t *testing.T) {
 	f := newFixture(t)
-	f.egressDisp(nil)
+	f.accessDisp(nil)
 	f.proxyWorker(t, "a", "other")
-	f.start(t, "1", egressReq("j1", nil, map[string]any{"corp": map[string]any{}}))
+	f.start(t, "1", accessReq("j1", nil, map[string]any{"corp": map[string]any{}}))
 	require.ErrorContains(t, <-f.errs, "corp")
 }
 
-func TestEgressPluginNamesAndNoInfoNotChecked(t *testing.T) {
+func TestAccessPluginNamesAndNoInfoNotChecked(t *testing.T) {
 	f := newFixture(t)
-	f.egressDisp(nil)
+	f.accessDisp(nil)
 	a := f.proxyWorker(t, "a") // no proxy info
-	f.start(t, "1", egressReq("j1", nil, map[string]any{"corp": map[string]any{}, "github": map[string]any{}}))
+	f.start(t, "1", accessReq("j1", nil, map[string]any{"corp": map[string]any{}, "github": map[string]any{}}))
 	require.Equal(t, "a", recvJob(t, a).Worker)
-	f.start(t, "2", egressReq("j2", map[string]any{"worker": "a"}, map[string]any{"github": map[string]any{}}))
+	f.start(t, "2", accessReq("j2", map[string]any{"worker": "a"}, map[string]any{"github": map[string]any{}}))
 	require.Equal(t, "a", recvJob(t, a).Worker)
 }
 
 func TestEgressSettingsRejected(t *testing.T) {
 	f := newFixture(t)
-	f.egressDisp(func(proxy string, s map[string]any) error {
+	f.accessDisp(func(proxy string, s map[string]any) error {
 		return fmt.Errorf("repository %v is not in plugins.github.repos", s["repo"])
 	})
 	f.proxyWorker(t, "a")
-	f.start(t, "1", egressReq("j1", nil, map[string]any{"github": map[string]any{"repo": "x/y"}}))
-	require.ErrorContains(t, <-f.errs, "sandbox.egress.github: repository x/y is not in plugins.github.repos")
+	f.start(t, "1", accessReq("j1", nil, map[string]any{"github": map[string]any{"repo": "x/y"}}))
+	require.ErrorContains(t, <-f.errs, "sandbox.access.github: repository x/y is not in plugins.github.repos")
 }
