@@ -544,6 +544,45 @@ func (mr *MockJiraReaderMockRecorder) Search(ctx, jql, order, fields, limit any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Search", reflect.TypeOf((*MockJiraReader)(nil).Search), ctx, jql, order, fields, limit)
 }
 
+// MockFeedReader is a mock of FeedReader interface.
+type MockFeedReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockFeedReaderMockRecorder
+	isgomock struct{}
+}
+
+// MockFeedReaderMockRecorder is the mock recorder for MockFeedReader.
+type MockFeedReaderMockRecorder struct {
+	mock *MockFeedReader
+}
+
+// NewMockFeedReader creates a new mock instance.
+func NewMockFeedReader(ctrl *gomock.Controller) *MockFeedReader {
+	mock := &MockFeedReader{ctrl: ctrl}
+	mock.recorder = &MockFeedReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockFeedReader) EXPECT() *MockFeedReaderMockRecorder {
+	return m.recorder
+}
+
+// Items mocks base method.
+func (m *MockFeedReader) Items(ctx context.Context, q core.FeedQuery) (core.FeedPage, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Items", ctx, q)
+	ret0, _ := ret[0].(core.FeedPage)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Items indicates an expected call of Items.
+func (mr *MockFeedReaderMockRecorder) Items(ctx, q any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Items", reflect.TypeOf((*MockFeedReader)(nil).Items), ctx, q)
+}
+
 // MockRepoFiles is a mock of RepoFiles interface.
 type MockRepoFiles struct {
 	ctrl     *gomock.Controller

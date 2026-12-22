@@ -10,6 +10,7 @@ Every config section, by file.
 | [`orc.plugins.bwcli`](orc.plugins.bwcli.md) | orc.yaml | bwcli | The Bitwarden `bw` secret store of the control plane. |
 | [`orc.plugins.bwserve`](orc.plugins.bwserve.md) | orc.yaml | bwserve | The Bitwarden `bw serve` secret store of the control plane. |
 | [`orc.plugins.discord`](orc.plugins.discord.md) | orc.yaml | discord | The Discord client, event source and nodes of the control plane. |
+| [`orc.plugins.feed`](orc.plugins.feed.md) | orc.yaml | feed | The RSS and Atom feeds of the plugin, by name. |
 | [`orc.plugins.github`](orc.plugins.github.md) | orc.yaml | github | The GitHub client, event source and git proxy of the control plane. |
 | [`orc.plugins.jira`](orc.plugins.jira.md) | orc.yaml | jira | The Jira client, event source and proxy of the control plane. |
 | [`orc.plugins.oci`](orc.plugins.oci.md) | orc.yaml | oci | The registries of the plugin, with the repositories to watch: a mapping with credentials on the control plane, a list of names on the worker. |
