@@ -1,6 +1,7 @@
 package scriptplugin
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -350,7 +351,12 @@ func (p *scriptPlugin) loadWorker(src string) error {
 		if !ok || (sp["env"] != nil && !isFunc(sp["env"])) {
 			return fmt.Errorf("%s: sandboxProxies.%s must be an object with an env function", path, key)
 		}
+		hosts, err := hostsOf(sp["hosts"])
+		if err != nil {
+			return fmt.Errorf("%s: sandboxProxies.%s.hosts %w", path, key, err)
+		}
 		p.sandboxProxies = append(p.sandboxProxies, full)
+		p.sandboxHosts = append(p.sandboxHosts, hosts)
 		p.sandboxKeys = append(p.sandboxKeys, sandboxKey{key: key, hasEnv: sp["env"] != nil})
 	}
 	if m.Has("pluginSetup") {
@@ -360,6 +366,30 @@ func (p *scriptPlugin) loadWorker(src string) error {
 		p.hasPluginSetup = true
 	}
 	return nil
+}
+
+// hostsOf reads the hosts of a sandbox proxy: absent is none, else an array
+// of valid host names. The loader never changes a host.
+func hostsOf(v any) ([]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	list, ok := v.([]any)
+	if !ok {
+		return nil, errors.New("must be an array of strings")
+	}
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		h, ok := e.(string)
+		if !ok {
+			return nil, errors.New("must be an array of strings")
+		}
+		if err := plugin.CheckHost(h); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, nil
 }
 
 func sortedKeys(m map[string]any) []string {

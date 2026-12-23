@@ -27,7 +27,3 @@ export const tools = {
     }],
   },
 };
-
-export const sandboxProxies = {
-  loki: { env: (url, token) => ({ LOKI_ADDR: url, LOKI_BEARER_TOKEN: token }) },
-};

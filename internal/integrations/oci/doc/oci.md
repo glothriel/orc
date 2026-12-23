@@ -1,4 +1,4 @@
-A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../../configuration.md#proxies) of the control plane (CP) fetches a bearer token with the `oci.token` function and adds it to each request; the sandbox reaches the proxy on a fixed port, and its container runtime is told to use that address as a mirror with a static `hosts.toml`.
+A sandbox can pull and build from a private registry with no registry credential inside it. A [proxy](../../configuration.md#proxies) of the control plane (CP) fetches a bearer token with the `oci.token` function and adds it to each request; the sandbox reaches the registry by its own URL through `HTTPS_PROXY`, so `docker pull`, `helm` and `oras` need no mirror configuration.
 
 ## 1. Enable the plugin
 
@@ -25,7 +25,7 @@ plugins:
 
 The proxy answers `GET` and `HEAD` only; the token realm and service come from the registry's `401` challenge. A job reaches it with `sandbox.access: { oci/acr: {} }`; settings are rejected. A pull of a registry the job was not granted gets `403` naming `sandbox.access.oci/acr`.
 
-On the worker, `plugins.oci.registries` lists the names (`registries: [acr]`). The gateway has no variables, no token check, and the port `30000 + fnv32a(name) % 10000` (firecracker driver only), which the `hosts.toml` below uses. The worker logs each registry's address (`127.0.0.1:<port>`) at start; that is the mirror address for the `hosts.toml` of the step below, so with the plugin's proxies you can skip step 2 and the `sandbox.proxies` entry of step 3. Two registries whose ports are equal fail at start, naming both; adding a registry can clash with an existing one, and renaming one resolves it.
+On the worker, `plugins.oci.registries` maps each registry name to its `url` (`registries: {acr: {url: "https://acme.azurecr.io"}}`). The url is `https` on port 443, else the worker fails at start naming the registry. The registry's host belongs to the proxy `oci/<name>`: a process in a sandbox granted it reaches that host through `HTTPS_PROXY` with no variable, no port and no `hosts.toml`, and dockerd, which has its own token, may pull from it as long as a job is granted the proxy. The [plugin setup](#plugin-setup) makes dockerd trust the sandbox CA for the host. Two proxies claiming one host fail at start, naming both.
 
 ## Watching repositories
 
@@ -95,59 +95,28 @@ proxies:
 
 Refuse what the sandbox must not read, as for any proxy: `if (req.method !== "GET" && req.method !== "HEAD") refuse(req.method);`.
 
-## 3. A fixed port on the worker
+## 3. The hosts on the worker
 
-The `hosts.toml` below names the proxy's address, so the port must not change between sandboxes. Fix it with `port` (firecracker driver only; 1024 to 65535, unique):
+A hand-written proxy has no `url` on the worker, so it claims its registry's host in `sandbox.proxies` (exact host, 443 only, one owner per host):
 
 ```yaml
 sandbox:
   driver: firecracker
   proxies:
     - name: acr
-      port: 5001
-      token: none
+      hosts: [acme.azurecr.io]
       env: |
         return {};
 ```
 
-`token: none` lets the proxy's gateway accept the container runtime's requests, which carry no token (it cannot send one from a static `hosts.toml`). Without it the gateway answers `401` to a request without a granted token. It needs `driver: firecracker`. The request is attributed to the sandbox's only current grant (with several grants, to an access with no job and no push rights); `Authorization` and `X-Api-Key` are still stripped before forwarding.
+Nothing else is needed in the sandbox: no port, no token setting and no `hosts.toml`. A process granted the proxy reaches the host with the registry's own URL; the CP proxy adds the credential.
 
-Without `port` the gateway port is automatic and differs per proxy and per worker setup.
+## Pitfalls
 
-## 4. `hosts.toml` in the sandbox
+dockerd pulls through the entrance with its own daemon token, and only from a host that a running job is granted; the [plugin setup](#plugin-setup) of the plugin's `oci/<registry>` proxies installs the sandbox CA for the host. For a hand-written proxy, put the CA there yourself, for example in a `pluginSetup` of a [script plugin](../../plugins.md#plugin-setup). When a pull fails:
 
-The sandbox's base image cannot ship this file (the host and port belong to your deployment). Put it in your own image, `FROM` the [`sandbox` image](../../setup/sandboxes.md), at `/etc/docker/certs.d/<registry host>/hosts.toml`:
-
-```toml
-# /etc/docker/certs.d/acme.azurecr.io/hosts.toml
-server = "https://acme.azurecr.io"
-
-[host."http://127.0.0.1:5001"]
-  tools = ["pull", "resolve", "referrers"]
-```
-
-`127.0.0.1:5001` is the proxy of step 3 inside the sandbox; the gateway is plain HTTP, and the proxy talks TLS to the registry. The file has no header and no credential. `referrers` is needed because dockerd's referrers lookup otherwise goes to `server`, not to the mirror.
-
-**Docker Hub** (proxy `dockerhub` of step 2, `port: 5002`, `token: none` in `sandbox.proxies`):
-
-```toml
-# /etc/docker/certs.d/docker.io/hosts.toml
-server = "https://registry-1.docker.io"
-
-[host."http://127.0.0.1:5002"]
-  tools = ["pull", "resolve", "referrers"]
-```
-
-## The fallback pitfall
-
-When the mirror in `hosts.toml` fails, containerd falls back to `server`, the registry itself, which the sandbox cannot authenticate to. The error you then see is the registry's `401 Unauthorized` (or a network error if the sandbox has no route), not the mirror's. When a pull fails with `401` for a repository the proxy should serve:
-
-- Look at the CP: a `502` naming the proxy means the `prepare` script threw (an unset `secret`, a failing store, a realm that refused the credentials).
-- A `refuse` of the script is a `403` on the mirror, which also ends in the fallback.
-- Check three things:
-  - the proxy is in the worker's `sandbox.proxies`, its `port` matches the `hosts.toml`, and it has `token: none`;
-  - the directory under `certs.d` is the exact registry host as it appears in the image name;
-  - the mirror entry in `hosts.toml` is the proxy's address, not the registry's, and its `tools` include `referrers`.
-- A pull that downloads the layers and then fails on `.../referrers/...` against the registry itself means the mirror entry lacks `referrers`.
-
-No registry credential is ever in the sandbox, so the fallback can never authenticate: for a private registry any `401` means the mirror path failed. A sandbox can have a route out, so for public images (Docker Hub) the fallback can succeed anonymously, bypassing the proxy, and a broken mirror can go unnoticed.
+- `403` naming the proxy: the job was not granted it (`sandbox.access`), or the `prepare` script refused.
+- `502` naming the proxy: look at the CP; the `prepare` script threw (an unset `secret`, a failing store, a realm that refused the credentials).
+- A certificate error from dockerd: the CA is not in `/etc/docker/certs.d/<host>/ca.crt`.
+- A `401` from the registry or a tunnelled connection: the host is not claimed by a proxy or not granted to the job, so it went undecrypted and without a credential. Check `hosts` or `url` against the host in the image name exactly.
+- A tool in a container needs the [container recipe](../../setup/sandboxes.md#containers).

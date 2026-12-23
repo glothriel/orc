@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -52,33 +53,66 @@ type sandboxConfig struct {
 	MinFreeDisk string `yaml:"min_free_disk" doc:"Free disk space (a size such as 5GiB) that creating a VM, waking one and writing a hibernate snapshot must leave (firecracker driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. Default the smaller of a tenth of the partition and 5GiB."`
 	// Proxies are the gateways in every sandbox, each to the CP proxy of the
 	// same name.
-	Proxies     []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, env, port and token. The same name twice, or a variable set by two entries, is an error. Default none."`
-	Firecracker firecrackerConfig    `yaml:"firecracker" doc:"Setup of the firecracker driver."`
+	Proxies []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, hosts and env; needs sandbox.driver firecracker, because the host driver decrypts nothing. The same name twice, a host claimed by two proxies, or a variable set by two entries is an error. Default none."`
+	// BlockedCIDRs are the address ranges a sandbox must not reach; nil is
+	// the default (defaultBlockedCIDRs), an empty list only the always
+	// refused loopback and unspecified addresses.
+	BlockedCIDRs []string          `yaml:"blocked_cidrs" doc:"CIDRs the sandbox must not reach through the worker's dials, and, for IPv4 entries, through the NAT of the firecracker driver. Loopback and unspecified addresses (127.0.0.1, 0.0.0.0, ::, ::ffff:127.0.0.1) are always refused, also with []. An invalid entry is a start-up error. Default loopback, private ranges (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) and link-local (169.254/16, fe80::/10), IPv4 and IPv6."`
+	Firecracker  firecrackerConfig `yaml:"firecracker" doc:"Setup of the firecracker driver."`
+}
+
+// defaultBlockedCIDRs is sandbox.blocked_cidrs when the key is absent.
+func defaultBlockedCIDRs() []string {
+	return []string{
+		"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16",
+		"::1/128", "fc00::/7", "fe80::/10",
+	}
+}
+
+// blockedCIDRs are the CIDRs of sandbox.blocked_cidrs as written (the default
+// for an absent key); an invalid entry is an error naming it.
+func (c sandboxConfig) blockedCIDRs() ([]string, []netip.Prefix, error) {
+	list := c.BlockedCIDRs
+	if list == nil {
+		list = defaultBlockedCIDRs()
+	}
+	prefixes := make([]netip.Prefix, 0, len(list))
+	for i, s := range list {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, nil, fmt.Errorf("sandbox.blocked_cidrs[%d]: %q is not a CIDR: %w", i, s, err)
+		}
+		prefixes = append(prefixes, p.Masked())
+	}
+	return list, prefixes, nil
 }
 
 // sandboxProxyConfig is one entry of sandbox.proxies.
 type sandboxProxyConfig struct {
 	// Name is the CP proxy the gateway forwards to.
 	Name string `yaml:"name" doc:"The proxy the gateway forwards to: its name on the control plane. Required."`
-	// Env is the body of a function of url and token that returns the
-	// variables the sandbox gets, as an object of strings.
-	Env string `yaml:"env" doc:"The body of a JavaScript function that runs at every grant with url (the address of the gateway in the sandbox) and token, and returns a map of environment variables for the commands of the sandbox. A script error or timeout is an error naming the proxy. It is the only source of the variables of a sandbox."`
-	// Port is the fixed port of the gateway inside the sandbox
-	// (1024-65535, unique; firecracker driver only); 0: automatic.
-	Port int `yaml:"port" doc:"Fixed port the gateway listens on inside the sandbox, between 1024 and 65535 and unique among the entries, so a file written into the sandbox (a hosts.toml) can name it; firecracker driver only. Default automatic ports that skip the fixed ones."`
-	// Token is empty (the gateway requires a granted token) or none (it
-	// accepts requests without one; firecracker driver only).
-	Token string `yaml:"token" doc:"none lets the gateway of the proxy accept requests without a token (firecracker driver only; other values are errors): such a request is attributed to the only current grant of the sandbox, to an access without job and push rights when there are several, and gets 401 when there is none; the Authorization and X-Api-Key headers are still stripped. Default empty: the gateway requires a granted token."`
+	// Hosts are the exact hosts the proxy claims.
+	Hosts []string `yaml:"hosts" doc:"The exact hosts the proxy claims: plain lower case DNS names, no port (443 only), scheme, path or wildcard. A tool of the sandbox reaches them through HTTPS_PROXY, and the worker sends their requests to the proxy. A host belongs to one proxy of the worker, whether it is a plugin's or an entry's. An entry with hosts needs a proxy of its name on the control plane. Default none."`
+	// Env is the body of a function that returns the variables the sandbox
+	// gets, as an object of strings.
+	Env string `yaml:"env" doc:"The body of a JavaScript function with no parameters that runs at every grant and returns a map of environment variables for the commands of the sandbox (dummy credentials, for example). A script error or timeout is an error naming the proxy. It is the only source of the variables of a sandbox."`
 }
 
 // compileProxies checks the names and compiles the env scripts.
 func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
 	out := make([]worker.Proxy, 0, len(c.Proxies))
 	seen := map[string]bool{}
-	ports := map[int]string{}
 	for i, p := range c.Proxies {
 		if p.Name == "" {
 			return nil, fmt.Errorf("sandbox.proxies[%d]: name is required", i)
+		}
+		if c.Driver != "firecracker" {
+			return nil, fmt.Errorf("sandbox.proxies: proxy %s needs sandbox.driver firecracker: the host driver has no entrance and decrypts nothing, so its tools would reach the real host with a dummy key", p.Name)
+		}
+		for _, h := range p.Hosts {
+			if err := plugin.CheckHost(h); err != nil {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: %w", p.Name, err)
+			}
 		}
 		if seen[p.Name] {
 			return nil, fmt.Errorf("sandbox.proxies: proxy %s is listed twice", p.Name)
@@ -87,32 +121,14 @@ func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
 		if p.Name == core.ToolServer {
 			return nil, fmt.Errorf("sandbox.proxies: %s is the tool server, not a proxy", p.Name)
 		}
-		if p.Port != 0 {
-			if c.Driver != "firecracker" {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port needs sandbox.driver firecracker", p.Name)
-			}
-			if p.Port < 1024 || p.Port > 65535 {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is not in 1024-65535", p.Name, p.Port)
-			}
-			if other, dup := ports[p.Port]; dup {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is also the port of %s", p.Name, p.Port, other)
-			}
-			ports[p.Port] = p.Name
+		if p.Name == core.Entrance {
+			return nil, fmt.Errorf("sandbox.proxies: %s is the entrance, not a proxy", p.Name)
 		}
-		switch p.Token {
-		case "":
-		case "none":
-			if c.Driver != "firecracker" {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: token none needs sandbox.driver firecracker", p.Name)
-			}
-		default:
-			return nil, fmt.Errorf("sandbox.proxies: proxy %s: token %q is not none", p.Name, p.Token)
-		}
-		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", worker.EnvParams, p.Env)
+		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", nil, p.Env)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox.proxies: %w", err)
 		}
-		out = append(out, worker.Proxy{Name: p.Name, Env: worker.ScriptEnv(sc), Port: p.Port, NoToken: p.Token == "none"})
+		out = append(out, worker.Proxy{Name: p.Name, Env: worker.ScriptEnv(sc), Hosts: slices.Clone(p.Hosts)})
 	}
 	return out, nil
 }
@@ -134,30 +150,36 @@ func workerProxies(cfg workerConfig, logger *slog.Logger) ([]worker.Proxy, strin
 	if err := plugin.CheckProxyClashes(pl.byPlugin, proxyNames(hand)); err != nil {
 		return nil, "", fmt.Errorf("sandbox.proxies: %w", err)
 	}
+	if err := checkProxyHosts(pl.proxies, hand); err != nil {
+		return nil, "", fmt.Errorf("sandbox.proxies: %w", err)
+	}
 	if cfg.Sandbox.Driver != "firecracker" {
 		logger.Info("sandbox.access is not enforced by the host driver: the plugins' proxies get no gateway")
 		return hand, pl.gitProxy, nil
 	}
-	ports := map[int]string{}
-	for _, p := range hand {
-		if p.Port != 0 {
-			ports[p.Port] = p.Name
-		}
-	}
 	out := make([]worker.Proxy, 0, len(pl.proxies)+len(hand))
 	for _, px := range pl.proxies {
-		if px.Port != 0 {
-			if px.Port < 1024 || px.Port > 65535 {
-				return nil, "", fmt.Errorf("proxy %s: port %d is not in 1024-65535", px.Name, px.Port)
-			}
-			if other, dup := ports[px.Port]; dup {
-				return nil, "", fmt.Errorf("proxy %s: port %d is also the port of %s", px.Name, px.Port, other)
-			}
-			ports[px.Port] = px.Name
-		}
-		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken})
+		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Hosts: px.Hosts, Daemon: px.Daemon})
 	}
 	return append(out, hand...), pl.gitProxy, nil
+}
+
+// checkProxyHosts checks the merged list of the worker's sandbox proxies, the
+// plugins' and the hand-written ones, for a host with two owners. The script
+// plugins' proxies are checked against the same list when they load or sync
+// (scriptplugin.WorkerSet.CheckAgainst).
+func checkProxyHosts(plugins []plugin.SandboxProxy, hand []worker.Proxy) error {
+	return plugin.CheckHostClashes(fixedProxies(plugins, hand))
+}
+
+// fixedProxies are the proxies of the plugins and the hand-written ones, which
+// a script plugin's hosts are checked against.
+func fixedProxies(plugins []plugin.SandboxProxy, hand []worker.Proxy) []plugin.SandboxProxy {
+	out := slices.Clone(plugins)
+	for _, p := range hand {
+		out = append(out, plugin.SandboxProxy{Name: p.Name, Hosts: p.Hosts})
+	}
+	return out
 }
 
 // proxyNames are the names of the proxies, in order.
@@ -296,7 +318,11 @@ func sandboxDriver(ctx context.Context, cfg workerConfig, logger *slog.Logger) (
 		if err != nil {
 			return nil, err
 		}
-		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode}), nil
+		blocked, _, err := cfg.Sandbox.blockedCIDRs()
+		if err != nil {
+			return nil, fmt.Errorf("config: %w", err)
+		}
+		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode, BlockedCIDRs: blocked}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}
@@ -393,7 +419,7 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	code, err := runInSandbox(ctx, driver, tunnel, proxies, grantAccess(granted, c.StringSlice("repo")), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	code, err := runInSandbox(ctx, gatewayDriver(driver, tunnel, proxies, cfg.Sandbox, newLogger(c)), grantAccess(granted, c.StringSlice("repo")), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
 	if err != nil {
 		return err
 	}
@@ -403,15 +429,27 @@ func sandboxRunAction(c *cli.Context) error {
 	return nil
 }
 
-// runInSandbox runs a command in a new sandbox of driver (with the
-// proxies, granted to the command with access) and destroys the sandbox.
-func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []worker.Proxy, access core.JobGrant, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+// gatewayDriver is the worker's gateways over driver: the firecracker driver's
+// sandboxes get the entrance, which refuses the blocked addresses of cfg.
+func gatewayDriver(driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []worker.Proxy, cfg sandboxConfig, logger *slog.Logger) worker.GatewayDriver {
+	gw := worker.GatewayDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}
+	if cfg.Driver == "firecracker" {
+		_, blocked, _ := cfg.blockedCIDRs() // checked at start-up
+		gw.Entrance, gw.Dialer = true, worker.Dialer{Blocked: blocked}
+	}
+	return gw
+}
+
+// runInSandbox runs a command in a new sandbox of gw (granted to the command
+// with access) and destroys the sandbox.
+func runInSandbox(ctx context.Context, gw worker.GatewayDriver, access core.JobGrant, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+	proxies := gw.Proxies
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return 0, fmt.Errorf("sandbox id: %w", err)
 	}
 	id := "run-" + hex.EncodeToString(b)
-	sb, err := worker.GatewayDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
+	sb, err := gw.Create(ctx, core.SandboxSpec{ID: id})
 	if err != nil {
 		return 0, err
 	}

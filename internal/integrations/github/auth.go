@@ -217,6 +217,13 @@ func (a *App) ScopedToken(ctx context.Context, scope TokenScope) (string, error)
 	return tok.Token, nil
 }
 
+// Account is the owner of the installation: the organization or user of
+// the repository the App was made for.
+func (a *App) Account() string {
+	owner, _, _ := strings.Cut(a.repo, "/")
+	return owner
+}
+
 // BotLogin returns the login of the app's bot account (<slug>[bot]).
 func (a *App) BotLogin(ctx context.Context) (string, error) {
 	var app struct {

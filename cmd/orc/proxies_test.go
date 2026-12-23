@@ -52,6 +52,18 @@ func TestCheckWorkerProxies(t *testing.T) {
 	require.ErrorContains(t, checkWorkerProxies(cpConfig{}, workerCfg), "(proxies: none)")
 }
 
+func TestCheckWorkerProxiesHosts(t *testing.T) {
+	cpCfg := cpConfig{Proxies: map[string]proxyConfig{"git": {}}}
+	workerCfg := workerConfig{ID: "e1"}
+	workerCfg.Sandbox.Proxies = []sandboxProxyConfig{{Name: "mine", Hosts: []string{"mine.example.com"}}}
+	require.ErrorContains(t, checkWorkerProxies(cpCfg, workerCfg), `proxy "mine" is not configured on the control plane`)
+	cpCfg.Proxies["mine"] = proxyConfig{}
+	require.NoError(t, checkWorkerProxies(cpCfg, workerCfg))
+	// a proxies: entry without a worker entry stays valid (tool-only)
+	workerCfg.Sandbox.Proxies = nil
+	require.NoError(t, checkWorkerProxies(cpCfg, workerCfg))
+}
+
 func TestProxiesConfigFiles(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) string {
@@ -62,8 +74,8 @@ func TestProxiesConfigFiles(t *testing.T) {
 	good := write("good.yaml", "workflows_dir: d\nproxies:\n  git: { url: 'https://github.com', prepare: 'req.path = req.path;' }\n")
 	bad := write("bad.yaml", "workflows_dir: d\nproxies:\n  git: { url: 'https://github.com', prepare: 'req.path = (' }\n")
 	old := write("old.yaml", "workflows_dir: d\negress:\n  git: { url: 'https://github.com' }\n")
-	workerOK := write("worker-ok.yaml", "id: e\nsandbox: { proxies: [{ name: git }] }\n")
-	workerBad := write("worker-bad.yaml", "id: e\nsandbox: { proxies: [{ name: git }, { name: gitlab }] }\n")
+	workerOK := write("worker-ok.yaml", "id: e\nsandbox: { driver: firecracker, proxies: [{ name: git }] }\n")
+	workerBad := write("worker-bad.yaml", "id: e\nsandbox: { driver: firecracker, proxies: [{ name: git }, { name: gitlab }] }\n")
 	wf := t.TempDir()
 	validate := func(args ...string) (int, string) {
 		var out, errOut bytes.Buffer

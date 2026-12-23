@@ -75,16 +75,21 @@ The plugin contributes the nodes, events, tool, proxies and script function list
 
 ### Sandbox access
 
-Every job gets the proxy `github` for the workspace's own repositories: git fetch, and orc's push after an agent turn, with no `sandbox.access` entry. The sandbox side rewrites `https://github.com/` and ssh remotes to the gateway and sets `CARGO_NET_GIT_FETCH_WITH_CLI`. The CP side accepts only the git smart HTTP paths (`info/refs`, `git-upload-pack`, `git-receive-pack`), refuses a repository outside `repos` unless it is the workspace's own, and pushes only `refs/heads/<branch>` of a granted pair. The credential is the plugin's token as `x-access-token`; the job's token never reaches GitHub. The upstream is `github.com`.
+Every job gets the proxy `github` for the workspace's own repositories: git fetch, and orc's push after an agent turn, with no `sandbox.access` entry. The proxy claims the hosts `github.com`, `api.github.com` and `raw.githubusercontent.com`, which the sandbox reaches through `HTTPS_PROXY` by their original URLs, so `git`, `curl`, `helm` and CLIs with embedded git libraries need no setup. The sandbox side rewrites ssh remotes (`git@github.com:`, `ssh://git@github.com/`) to `https://github.com/` and sets `CARGO_NET_GIT_FETCH_WITH_CLI`.
 
-More than the workspace's repositories is granted by `sandbox.access`, with repositories inside `repos`:
+On `github.com` the CP side accepts the git smart HTTP paths (`info/refs`, `git-upload-pack`, `git-receive-pack`) with the plugin's token as `x-access-token`; the job's token never reaches GitHub. Any repository of the installation may be fetched without `read`, and `repos` does not limit a fetch; a push needs a granted pair and a repository inside `repos` (or the workspace's own), and pushes only `refs/heads/<branch>` or a granted tag. Any other GET or HEAD on `github.com` (a release download, a source archive, a public clone path) goes to GitHub without a credential; any other method is refused with 403. `api.github.com` and `raw.githubusercontent.com` get a bearer token.
+
+With a GitHub App the token is narrowed and cached per repositories and permissions until shortly before it expires. By default (no `read`) a job reads every repository of the App's installation with `contents: read`, for git fetch and for the API and raw hosts. With `read` it covers only those repositories (bare names of the installation's account); `owner/*` is a whole-account fetch only, never a push, and a fetch of a repository outside them is refused; an owner the installation does not cover is refused naming it. `permissions` is passed to GitHub as given and is the only way to a write permission on a fetch, API or raw token. A personal access token cannot be narrowed, and on the API and raw hosts it allows only GET and HEAD.
+
+More than the workspace's repositories is granted by `sandbox.access`; a push repository must be inside `repos`:
 
 ```yaml
 sandbox:
   access:
     github:
-      read: [acme/shared]                       # fetch
+      read: [acme/shared]      # owner/name or owner/*; fetch, API and raw reads
       push: [{ repo: acme/api, branch: docs-bot }]   # push of this branch
+      permissions: { contents: read, issues: write }  # of the token, as given
 ```
 
 `github/actions` takes `repo` (inside `repos`) and allows only the read-only requests for the job logs of that repository; the tool `github.workflow-run-logs` uses it, and `plugins.github: {}` in worker.yaml turns the tool on. `orc validate` rejects a literal repository outside `repos`; a templated one is checked when the job is dispatched.

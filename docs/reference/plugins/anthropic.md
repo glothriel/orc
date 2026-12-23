@@ -10,7 +10,7 @@
 
 | Proxy | Meaning |
 | --- | --- |
-| `anthropic` | The Anthropic API with the credential of `plugins.anthropic`; the sandbox gets `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (the job's token). Takes no settings. |
+| `anthropic` | The Anthropic API with the credential of `plugins.anthropic`; the sandbox reaches `api.anthropic.com` through `HTTPS_PROXY` and gets a dummy `ANTHROPIC_API_KEY`. Takes no settings. |
 
 Agents run on workers, usually in a sandbox. The worker does not hold provider API keys, and neither does the sandbox. The CP does, and forwards the sandbox's requests to the provider with the key added. The plugin `anthropic` does this for the Anthropic API; `sandbox.access` says which proxies a job may call. See [sandboxes](../../setup/sandboxes.md).
 
@@ -34,7 +34,7 @@ agents:
   claude: { command: claude-agent-acp, sandbox: { access: { anthropic: {} } } }
 ```
 
-`sandbox.access` maps a proxy name to its settings. The proxy's sandbox side is built in: a job gets `ANTHROPIC_BASE_URL` (the gateway's address) and `ANTHROPIC_API_KEY` (the job's token, not the key). The worker needs no `sandbox.proxies` entry. A job reaches only the proxies of its grant, the union of the agent's, the workflow's and the node's `sandbox.access` (see [workflows](../../workflows.md#sandbox-access)); the other gateways answer 403 naming the missing `sandbox.access` entry. With the `host` driver the entry is accepted but not enforced.
+`sandbox.access` maps a proxy name to its settings. The proxy's sandbox side is built in: the proxy claims `api.anthropic.com`, which the sandbox reaches through `HTTPS_PROXY`, and a job gets a dummy `ANTHROPIC_API_KEY` (not the key). The worker needs no `sandbox.proxies` entry. A job reaches only the proxies of its grant, the union of the agent's, the workflow's and the node's `sandbox.access` (see [workflows](../../workflows.md#sandbox-access)); the other gateways answer 403 naming the missing `sandbox.access` entry. With the `host` driver the entry is accepted but not enforced.
 
 A provider of your own (another model API) is a hand-written proxy: an entry of `proxies` on the CP and of `sandbox.proxies` on the worker, see [configuration](../../configuration.md#proxies). The [openai plugin](openai.md) does the same for the OpenAI API.
 

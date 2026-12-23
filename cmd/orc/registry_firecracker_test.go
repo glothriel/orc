@@ -21,7 +21,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
@@ -36,10 +36,8 @@ import (
 	"orc/internal/integrations/oci"
 	"orc/internal/plugin"
 	"orc/internal/sandbox/firecracker"
-	"orc/internal/script"
 	"orc/internal/secret"
 	"orc/internal/sys"
-	grpctransport "orc/internal/transport/grpc"
 	"orc/internal/worker"
 )
 
@@ -47,9 +45,10 @@ const (
 	regUser    = "reg-user"
 	regPass    = "reg-pass-s3cret"
 	regService = "test-registry"
-	// regHost is the registry's name inside the sandbox: only hosts.toml
-	// knows where it is.
-	regHost = "registry.test:5000"
+	// regHost is the registry's name inside the sandbox: a host nothing
+	// resolves, which only the worker's oci/fakereg claims and the entrance
+	// answers for.
+	regHost = "registry.fake.test"
 )
 
 // tokenIssuer is a registry token endpoint: Basic credentials in, a signed
@@ -167,10 +166,10 @@ func freePort(t *testing.T) int {
 
 // pushImage builds a tiny image on the host and pushes it to the registry
 // as regHost-less localhost name, logging in with the credentials.
-func pushImage(t *testing.T, port int) {
+func pushImage(t *testing.T, port int, tag string) {
 	t.Helper()
 	cfg, ctxDir := t.TempDir(), t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(ctxDir, "hello.txt"), []byte("hello from the private registry\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(ctxDir, "hello.txt"), []byte("hello from the private registry "+tag+"\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\nCOPY hello.txt /hello.txt\n"), 0o644))
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	run := func(stdin string, args ...string) {
@@ -180,14 +179,36 @@ func pushImage(t *testing.T, port int) {
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, string(out))
 	}
-	run("", "build", "-q", "-t", addr+"/app:1", ctxDir)
+	run("", "build", "-q", "-t", addr+"/app:"+tag, ctxDir)
 	run(regPass, "login", "-u", regUser, "--password-stdin", addr)
-	run("", "push", "-q", addr+"/app:1")
+	run("", "push", "-q", addr+"/app:"+tag)
 }
 
+// registryTunnel is the CP's egress in process: it carries the worker's
+// requests to the CP's proxies. It has no tool calls.
+type registryTunnel struct{ egress *cp.Egress }
+
+func (r registryTunnel) RoundTrip(ctx context.Context, proxy string, access core.JobGrant, req *http.Request) (*http.Response, error) {
+	return r.egress.Egress(ctx, "laptop", proxy, access, req)
+}
+
+func (registryTunnel) ToolRoundTrip(context.Context, string, *http.Request) (*http.Response, error) {
+	return nil, core.ErrNoToolCall
+}
+
+// yamlText is a plugin's config, decoded from YAML text.
+type yamlText string
+
+func (d yamlText) Decode(v any) error { return yaml.Unmarshal([]byte(d), v) }
+
 // TestFirecrackerPrivateRegistry: a sandbox pulls an image from, and builds
-// FROM, a token-auth registry through a proxy whose prepare script gets the
-// bearer token with oci.token; the sandbox holds no registry credential.
+// FROM, a token-auth registry that the plugin oci grants as oci/fakereg. The
+// daemon pulls with its own daemon token through the entrance, which names
+// the registry's host; the control plane gets the bearer token, and the
+// sandbox holds no registry credential. The same pull fails without the
+// grant, and works again after the sandbox slept and woke (dockerd then runs
+// with the daemon token it stored).
+//
 // Needs /dev/kvm, docker and the artifacts of a dev build, signalled by
 // ORC_FC_ROOTFS and ORC_FC_BOOT.
 func TestFirecrackerPrivateRegistry(t *testing.T) {
@@ -201,7 +222,7 @@ func TestFirecrackerPrivateRegistry(t *testing.T) {
 	if err := exec.Command("docker", "info").Run(); err != nil {
 		t.Skip("docker is not available")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	t.Setenv("ORC_TEST_REG_USER", regUser)
 	t.Setenv("ORC_TEST_REG_PASS", regPass)
@@ -209,87 +230,96 @@ func TestFirecrackerPrivateRegistry(t *testing.T) {
 	ti := newTokenIssuer(t)
 	realm := ti.serve(t) + "/token"
 	regPort := startRegistry(t, ti, realm)
-	pushImage(t, regPort)
-	base, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", regPort))
-	require.NoError(t, err)
+	pushImage(t, regPort, "1")
+	pushImage(t, regPort, "2")
 
+	// the control plane's side: the registry is behind the proxy, which
+	// holds the credentials
 	resolver := secret.NewResolver(sys.NewClock())
-	contrib, err := oci.Plugin().Build(plugin.PluginDeps{Clock: sys.NewClock(), Secrets: resolver}, emptyDecoder{})
+	contrib, err := oci.Plugin().Build(plugin.PluginDeps{Clock: sys.NewClock(), Secrets: resolver},
+		yamlText(fmt.Sprintf("registries:\n  fakereg:\n    url: http://127.0.0.1:%d\n    username: env:ORC_TEST_REG_USER\n    password: env:ORC_TEST_REG_PASS\n", regPort)))
 	require.NoError(t, err)
-	prepare := func(body string) *script.Script {
-		sc, err := script.Compile("registry", cp.ScriptParams, body)
-		require.NoError(t, err)
-		return sc
-	}
-	authed := prepare(fmt.Sprintf(`const token = oci.token({realm: %q, service: %q, path: req.path,
-  username: secret("env:ORC_TEST_REG_USER"), password: secret("env:ORC_TEST_REG_PASS")});
-req.headers["Authorization"] = "Bearer " + token;`, realm, regService))
-	plain := prepare(`const p = req.path;`)
+	tunnel := registryTunnel{cp.NewEgress(contrib.Proxies, nil, nil)}
 
-	// the same fixed port, the same registry; two CPs, with and without the
-	// credential
-	startCP := func(sc *script.Script) *grpctransport.EgressClient {
-		srv := grpctransport.NewServer("127.0.0.1:0", []string{"e1"}, func(context.Context, string) (string, error) { return "worker-token", nil }, sys.NewClock(), nil)
-		srv.HandleEgress(cp.NewEgress(map[string]cp.Proxy{
-			"registry": &cp.ScriptProxy{Name: "registry", Base: base, Script: sc, Funcs: contrib.ScriptFunctions, Secrets: resolver},
-		}, nil, nil))
-		addr, err := srv.Listen(ctx)
-		require.NoError(t, err)
-		go func() { _ = srv.Serve(ctx, noWorkers{}) }()
-		c := grpctransport.NewEgressClient(addr, "worker-token")
-		t.Cleanup(func() { _ = c.Close() })
-		return c
-	}
-	withCred, withoutCred := startCP(authed), startCP(plain)
-
-	port := freePort(t)
-	envSc, err := script.Compile("registry", worker.EnvParams, "return { REG_URL: url }")
+	// the worker's side: the plugin claims the registry's host
+	workerCfg := yamlText("registries:\n  fakereg:\n    url: https://" + regHost + "\n")
+	sps, err := oci.Plugin().(plugin.SandboxPlugin).SandboxProxies(workerCfg)
 	require.NoError(t, err)
-	proxies := []worker.Proxy{{Name: "registry", Env: worker.ScriptEnv(envSc), Port: port, NoToken: true}}
+	var proxies []worker.Proxy
+	for _, p := range sps {
+		proxies = append(proxies, worker.Proxy{Name: p.Name, Hosts: p.Hosts, Daemon: p.Daemon})
+	}
+	require.Equal(t, "oci/fakereg", proxies[0].Name)
+
 	driver := firecracker.New(firecracker.Config{RootfsDir: rootfs, BootDir: boot, Runner: "orc-sandbox-runner", Root: t.TempDir()})
-	runIn := func(tunnel *grpctransport.EgressClient, body string) (int, string) {
+	gw := worker.GatewayDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Entrance: true, Logger: slog.New(slog.DiscardHandler)}
+	sb, err := gw.Create(ctx, core.SandboxSpec{ID: "registry-test"})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sb.Destroy(context.WithoutCancel(ctx)) })
+
+	// run grants the proxies and runs the plugin's plugin setup, as the
+	// worker does at every grant, then the script.
+	run := func(grantProxies []string, body string) (int, string) {
+		t.Helper()
+		grant, err := sb.Grant(grantAccess(grantProxies, nil))
+		require.NoError(t, err)
+		defer sb.Revoke(grant.Token)
 		var out bytes.Buffer
-		code, err := runInSandbox(ctx, driver, tunnel, proxies, withGateways(core.JobGrant{Job: "i/n/1"}, "registry"), core.SandboxExec{Args: []string{"bash", "-c", body}, Stdout: &out, Stderr: &out}, slog.New(slog.DiscardHandler))
-		require.NoError(t, err, out.String())
+		exec := func(script string) int {
+			code, err := sb.Exec(ctx, core.SandboxExec{Args: []string{"bash", "-c", script}, Env: grant.Env, Stdout: &out, Stderr: &out})
+			require.NoError(t, err, out.String())
+			return code
+		}
+		granted := map[string]map[string]any{}
+		for _, g := range grantProxies {
+			granted[g] = map[string]any{}
+		}
+		setup, err := oci.Plugin().(plugin.PluginSetupPlugin).PluginSetup(workerCfg, granted)
+		require.NoError(t, err)
+		for _, c := range setup.Commands {
+			require.Zero(t, exec("set -e\n"+c), out.String())
+		}
+		code := exec(body)
+		t.Logf("exit %d:\n%s", code, out.String())
 		return code, out.String()
 	}
+	noCredential := fmt.Sprintf(`
+if env | grep -F -e %[1]q -e %[2]q; then echo credential-in-env; exit 1; fi
+if [ -d ~/.docker ] && grep -rF -e %[1]q -e %[2]q ~/.docker; then echo credential-in-docker-config; exit 1; fi
+if sudo grep -rF -e %[2]q /etc/docker 2>/dev/null; then echo credential-in-etc; exit 1; fi
+`, regUser, regPass)
+	granted := []string{"oci/fakereg"}
 
-	// a static hosts.toml, as documented in docs/reference/plugins/oci.md: no
-	// header and no token, the proxy has `token: none`. server is the
-	// registry's own address, unreachable from the sandbox, so only the mirror
-	// entry can succeed; the mirror is plain http, so no skip_verify.
-	setup := fmt.Sprintf(`set -e
-d=/etc/docker/certs.d/%[1]s
-sudo mkdir -p "$d"
-sudo tee "$d/hosts.toml" >/dev/null <<TOML
-server = "https://%[1]s"
-[host."http://127.0.0.1:%[2]d"]
-  tools = ["pull", "resolve", "referrers"]
-TOML
-test "$REG_URL" = "http://127.0.0.1:%[2]d"
-`, regHost, port)
+	// without the grant the same pull fails: the host is no proxy's for the
+	// job, so the daemon gets a raw tunnel to a name nothing resolves
+	code, out := run(nil, "docker pull -q "+regHost+"/app:1")
+	require.NotEqual(t, 0, code, out)
 
-	code, out := runIn(withCred, setup+fmt.Sprintf(`
+	// granted: pull and build FROM the private image, no credential held
+	code, out = run(granted, fmt.Sprintf(`set -e
 docker pull -q %[1]s/app:1
-mkdir b && cd b
+mkdir -p b && cd b
 printf 'FROM %[1]s/app:1\n' > Dockerfile
 docker build -q -t built:1 .
 docker image inspect built:1 >/dev/null
 echo pulled-and-built
-# no registry credential anywhere in the sandbox
-if env | grep -F -e %[2]q -e %[3]q; then echo credential-in-env; exit 1; fi
-if [ -d ~/.docker ] && grep -rF -e %[2]q -e %[3]q ~/.docker; then echo credential-in-docker-config; exit 1; fi
-if sudo grep -rF -e %[3]q /etc/docker 2>/dev/null; then echo credential-in-etc; exit 1; fi
-`, regHost, regUser, regPass))
+`, regHost)+noCredential)
 	require.Equal(t, 0, code, out)
 	require.Contains(t, out, "pulled-and-built")
 
-	// without the credential in the proxy the same pull fails on auth
-	code, out = runIn(withoutCred, setup+fmt.Sprintf("docker pull -q %s/app:1", regHost))
+	// after a stop and wake the daemon starts again with its stored token
+	sl, ok := sb.(core.Sleeper)
+	require.True(t, ok, "the firecracker sandbox sleeps")
+	require.NoError(t, sl.Sleep(ctx))
+	require.NoError(t, sl.Wake(ctx))
+	code, out = run(granted, fmt.Sprintf(`set -e
+docker pull -q %[1]s/app:2
+echo pulled-after-wake
+`, regHost)+noCredential)
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "pulled-after-wake")
+
+	// and still no grant, no pull
+	code, out = run(nil, "docker rmi -f "+regHost+"/app:2 >/dev/null; docker pull -q "+regHost+"/app:2")
 	require.NotEqual(t, 0, code, out)
-	require.Regexp(t, `(?i)unauthorized|401|authentication|token`, out)
 }
-
-type emptyDecoder struct{}
-
-func (emptyDecoder) Decode(any) error { return nil }

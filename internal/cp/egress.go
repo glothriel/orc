@@ -83,6 +83,9 @@ func (e *Egress) Egress(ctx context.Context, workerID, proxy string, access core
 		req.Header.Del(h)
 	}
 	req.RequestURI = ""
+	if req.URL.Host != "" {
+		req.Host = req.URL.Host
+	}
 	if err := CheckPath(req.URL); err != nil {
 		e.logger.Warn("egress refused", "worker", workerID, "job", access.Job, "proxy", proxy, "method", req.Method, "path", req.URL.Path, "error", err)
 		return textResponse(http.StatusForbidden, fmt.Sprintf("orc egress: %v\n", err)), nil

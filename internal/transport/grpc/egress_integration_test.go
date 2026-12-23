@@ -45,6 +45,7 @@ func (e echoEgress) Egress(_ context.Context, workerID, proxy string, access cor
 	rec.Header().Set("X-Proxy", proxy)
 	rec.Header().Set("X-Method", req.Method)
 	rec.Header().Set("X-Path", req.URL.Path)
+	rec.Header().Set("X-Host", req.URL.Host+"|"+req.Host)
 	rec.Header().Set("X-Query", req.URL.RawQuery)
 	rec.Header().Set("X-Access", fmt.Sprint(access))
 	rec.Header()["X-Multi"] = req.Header["X-Multi"]
@@ -96,6 +97,7 @@ func TestEgressRoundTrip(t *testing.T) {
 	require.Equal(t, http.MethodPost, resp.Header.Get("X-Method"))
 	require.Equal(t, "/org/repo.git/git-upload-pack", resp.Header.Get("X-Path"))
 	require.Equal(t, "x=1&y=2", resp.Header.Get("X-Query"))
+	require.Equal(t, "ignored.invalid|ignored.invalid", resp.Header.Get("X-Host"), "the host reaches the CP")
 	require.Equal(t, []string{"a", "b"}, resp.Header["X-Multi"])
 	// the CP sees the job, the pushes, the repos and the called proxy's settings only
 	seen := core.JobGrant{Job: access.Job, Push: access.Push, Access: map[string]map[string]any{"git": access.Access["git"]}, Repos: access.Repos}

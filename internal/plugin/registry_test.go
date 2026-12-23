@@ -260,6 +260,39 @@ func TestCheckProxyName(t *testing.T) {
 	}
 }
 
+func TestCheckProxyNameReserved(t *testing.T) {
+	for _, n := range []string{"entrance", "orc"} {
+		if err := checkProxyName(n, n); err == nil {
+			t.Errorf("%q accepted", n)
+		}
+	}
+}
+
+func TestCheckHost(t *testing.T) {
+	for _, h := range []string{"github.com", "api.github.com", "registry-1.docker.io", "a"} {
+		if err := CheckHost(h); err != nil {
+			t.Errorf("%q: %v", h, err)
+		}
+	}
+	for _, h := range []string{"", "github.com:443", "https://github.com", "github.com/x", "*.github.com", "a..b", "-a.com", "GitHub.com", "a.com."} {
+		if err := CheckHost(h); err == nil {
+			t.Errorf("%q accepted", h)
+		}
+	}
+}
+
+func TestSandboxProxyHostsChecked(t *testing.T) {
+	ok := sandboxFake{fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme", Hosts: []string{"a.example.com"}, Daemon: true}}, git: "acme"}
+	if probs := sandboxProblems(ok, nil); len(probs) != 0 {
+		t.Fatal(probs)
+	}
+	bad := sandboxFake{fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme", Hosts: []string{"a.example.com:443"}}}, git: "acme"}
+	probs := sandboxProblems(bad, nil)
+	if len(probs) != 1 || !strings.Contains(probs[0].Error(), `"acme"`) {
+		t.Fatalf("problems: %v", probs)
+	}
+}
+
 func TestSandboxProxyNamesAndGitProxy(t *testing.T) {
 	good := sandboxFake{fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme"}}, git: "acme"}
 	TestPlugin(t, good)
@@ -455,5 +488,18 @@ func TestCheckScriptClients(t *testing.T) {
 	}
 	if _, err := Check("acme", Contribution{ScriptClients: map[string]cp.Proxy{"acme": nil, "acme-x": nil}, HookSecret: "env:X"}); err != nil {
 		t.Errorf("valid: %v", err)
+	}
+}
+
+func TestCheckHostClashes(t *testing.T) {
+	if err := CheckHostClashes([]SandboxProxy{{Name: "a", Hosts: []string{"a.example"}}, {Name: "b", Hosts: []string{"b.example", "c.example"}}}); err != nil {
+		t.Fatal(err)
+	}
+	err := CheckHostClashes([]SandboxProxy{{Name: "a", Hosts: []string{"a.example"}}, {Name: "corp", Hosts: []string{"x.example", "a.example"}}})
+	if err == nil || !strings.Contains(err.Error(), `"a" and by proxy "corp"`) || !strings.Contains(err.Error(), "a.example") {
+		t.Fatalf("both owners are named: %v", err)
+	}
+	if err := CheckHostClashes([]SandboxProxy{{Name: "a", Hosts: []string{"a.example", "a.example"}}}); err == nil {
+		t.Fatal("a host twice in one proxy is a clash")
 	}
 }

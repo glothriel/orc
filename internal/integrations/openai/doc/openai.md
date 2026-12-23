@@ -20,7 +20,7 @@ agents:
   my-agent: { command: <an agent that uses the OpenAI API>, sandbox: { access: { openai: {} } } }
 ```
 
-`sandbox.access` maps a proxy name to its settings. The proxy's sandbox side is built in: a job gets `OPENAI_BASE_URL` (the gateway's address plus `/v1`) and `OPENAI_API_KEY` (the job's token, not the key). The worker needs no `sandbox.proxies` entry. A job reaches only the proxies of its grant, the union of the agent's, the workflow's and the node's `sandbox.access` (see [workflows](../../workflows.md#sandbox-access)); the other gateways answer 403 naming the missing `sandbox.access` entry. With the `host` driver the entry is accepted but not enforced.
+`sandbox.access` maps a proxy name to its settings. The proxy's sandbox side is built in: the proxy claims `api.openai.com`, which the sandbox reaches through `HTTPS_PROXY`, and a job gets a dummy `OPENAI_API_KEY` (not the key). The worker needs no `sandbox.proxies` entry. A job reaches only the proxies of its grant, the union of the agent's, the workflow's and the node's `sandbox.access` (see [workflows](../../workflows.md#sandbox-access)); the other gateways answer 403 naming the missing `sandbox.access` entry. With the `host` driver the entry is accepted but not enforced.
 
 A provider of your own (another model API) is a hand-written proxy: an entry of `proxies` on the CP and of `sandbox.proxies` on the worker, see [configuration](../../configuration.md#proxies). The [anthropic plugin](anthropic.md) does the same for the Anthropic API.
 

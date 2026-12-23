@@ -4,10 +4,11 @@ package oci
 
 import (
 	"fmt"
-	"hash/fnv"
+	"net/url"
 	"path"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"orc/internal/cp"
@@ -24,7 +25,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // Registry is one entry of plugins.oci.registries on the control plane.
 type Registry struct {
-	URL      string `yaml:"url" doc:"the address of the registry, for example https://acme.azurecr.io. Required."`
+	URL      string `yaml:"url" doc:"the address of the registry, https on port 443, for example https://acme.azurecr.io. Required. On a worker its host is the one the registry's proxy claims."`
 	Username string `yaml:"username" doc:"ref of the user name. Required."`
 	Password string `yaml:"password" doc:"ref of the password or access token. Required."`
 	// Watch lists the repositories polled for new tags (control plane only).
@@ -45,10 +46,10 @@ const DefaultPollInterval = 60 * time.Second
 var repoName = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$`)
 
 // PluginConfig is the plugins.oci section. On the control plane (orc.yaml)
-// Registries is a map of name to Registry; in worker.yaml it is a list of
-// registry names.
+// Registries is a map of name to Registry; in worker.yaml it is a map of name
+// to its url.
 type PluginConfig struct {
-	Registries any `yaml:"registries" doc:"orc.yaml: mapping of registry name to its url, username, password and watch; each gives the read-only proxy oci/<name>. worker.yaml: list of the registry names. A name is lowercase letters, digits and -."`
+	Registries any `yaml:"registries" doc:"orc.yaml: mapping of registry name to its url, username, password and watch; each gives the read-only proxy oci/<name>. worker.yaml: mapping of registry name to its url (https, port 443); each registry claims its host. A name is lowercase letters, digits and -."`
 	// PollInterval is a Go duration (default DefaultPollInterval).
 	PollInterval string `yaml:"poll_interval" doc:"how often the watched repositories are polled, a Go duration. Default 60s."`
 }
@@ -63,15 +64,8 @@ func (ociPlugin) Name() string { return Name }
 // ProxyName is the name of the proxy of a registry.
 func ProxyName(registry string) string { return Name + "/" + registry }
 
-// GatewayPort is the stable port of the gateway of a registry in a sandbox.
-func GatewayPort(registry string) int {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(registry))
-	return 30000 + int(h.Sum32()%10000)
-}
-
-// registryNames returns the sorted registry names of a config, from either
-// the map of the control plane or the list of the worker.
+// registryNames returns the sorted registry names of a config, from the map of
+// the control plane or of the worker.
 func registryNames(c PluginConfig) ([]string, error) {
 	var names []string
 	switch v := c.Registries.(type) {
@@ -88,16 +82,8 @@ func registryNames(c PluginConfig) ([]string, error) {
 			}
 			names = append(names, s)
 		}
-	case []any:
-		for _, e := range v {
-			s, ok := e.(string)
-			if !ok {
-				return nil, fmt.Errorf("config: plugins.oci.registries: %v is not a registry name", e)
-			}
-			names = append(names, s)
-		}
 	default:
-		return nil, fmt.Errorf("config: plugins.oci.registries: must be a map or a list")
+		return nil, fmt.Errorf("config: plugins.oci.registries: must be a map")
 	}
 	sort.Strings(names)
 	for _, n := range names {
@@ -164,9 +150,6 @@ func (ociPlugin) Check(cfg plugin.Decoder, refs *secret.Checker) error {
 		if d, err := time.ParseDuration(c.PollInterval); err != nil || d <= 0 {
 			return fmt.Errorf("config: plugins.oci.poll_interval: %q is not a positive duration", c.PollInterval)
 		}
-	}
-	if _, isList := c.Registries.([]any); isList {
-		return nil
 	}
 	regs, err := registries(cfg)
 	if err != nil {
@@ -265,34 +248,84 @@ func (ociPlugin) Build(deps plugin.PluginDeps, cfg plugin.Decoder) (plugin.Contr
 	return out, nil
 }
 
-// SandboxProxies gives the gateway of each registry listed in worker.yaml: no
-// variables, no token check (a container runtime sends none) and a port
-// derived from the name. Two registries with the same port are an error.
-func (ociPlugin) SandboxProxies(cfg plugin.Decoder) ([]plugin.SandboxProxy, error) {
-	c, err := decode(cfg)
-	if err != nil {
-		return nil, err
+// workerRegistries decodes the registries of worker.yaml and returns each
+// one's host by name. Only the url counts there; the credentials and watch
+// belong to the control plane and are accepted so that both files can share
+// one node. A scheme other than https or a port other than 443
+// is an error naming the registry.
+func workerRegistries(cfg plugin.Decoder) (map[string]string, error) {
+	var raw struct {
+		Registries   map[string]Registry `yaml:"registries"`
+		PollInterval string              `yaml:"poll_interval"`
 	}
-	names, err := registryNames(c)
-	if err != nil {
-		return nil, err
-	}
-	byPort := map[int]string{}
-	var out []plugin.SandboxProxy
-	for _, n := range names {
-		p := GatewayPort(n)
-		if other, ok := byPort[p]; ok {
-			return nil, fmt.Errorf("config: plugins.oci.registries: %q and %q both get port %d; rename one", other, n, p)
+	if cfg != nil {
+		if err := cfg.Decode(&raw); err != nil {
+			return nil, err
 		}
-		byPort[p] = n
-		out = append(out, plugin.SandboxProxy{
-			Name:    ProxyName(n),
-			Env:     func(string, string) (map[string]string, error) { return map[string]string{}, nil },
-			Port:    p,
-			NoToken: true,
-		})
+	}
+	hosts := map[string]string{}
+	for _, n := range sortedNames(raw.Registries) {
+		if !namePattern.MatchString(n) {
+			return nil, fmt.Errorf("config: plugins.oci.registries: %q: a name is lowercase letters, digits and '-'", n)
+		}
+		h, err := registryHost(raw.Registries[n].URL)
+		if err != nil {
+			return nil, fmt.Errorf("config: plugins.oci.registries.%s.url: %w", n, err)
+		}
+		hosts[n] = h
+	}
+	return hosts, nil
+}
+
+// registryHost returns the host of an https registry url on port 443.
+func registryHost(s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("%q is not an absolute URL", s)
+	}
+	if u.Scheme != "https" {
+		return "", fmt.Errorf("%q: the scheme must be https", s)
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return "", fmt.Errorf("%q: the port must be 443", s)
+	}
+	h := strings.ToLower(u.Hostname())
+	if err := plugin.CheckHost(h); err != nil {
+		return "", err
+	}
+	return h, nil
+}
+
+// SandboxProxies gives the proxy of each registry listed in worker.yaml: it
+// claims the registry's host, and the daemon of the sandbox may use it.
+func (ociPlugin) SandboxProxies(cfg plugin.Decoder) ([]plugin.SandboxProxy, error) {
+	hosts, err := workerRegistries(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var out []plugin.SandboxProxy
+	for _, n := range sortedNames(hosts) {
+		out = append(out, plugin.SandboxProxy{Name: ProxyName(n), Hosts: []string{hosts[n]}, Daemon: true})
 	}
 	return out, nil
+}
+
+// PluginSetup puts the sandbox CA into certs.d of each granted registry's
+// host, so dockerd trusts the entrance for it.
+func (ociPlugin) PluginSetup(cfg plugin.Decoder, granted map[string]map[string]any) (plugin.PluginSetup, error) {
+	hosts, err := workerRegistries(cfg)
+	if err != nil {
+		return plugin.PluginSetup{}, err
+	}
+	var cmds []string
+	for _, n := range sortedNames(hosts) {
+		if _, ok := granted[ProxyName(n)]; !ok {
+			continue
+		}
+		dir := "/etc/docker/certs.d/" + hosts[n]
+		cmds = append(cmds, fmt.Sprintf(`sudo -n mkdir -p '%s' && sudo -n cp "$ORC_CA_CERT" '%s/ca.crt'`, dir, dir))
+	}
+	return plugin.PluginSetup{Commands: cmds}, nil
 }
 
 // CheckAccess accepts an oci/<name> proxy with no settings.

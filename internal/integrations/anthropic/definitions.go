@@ -30,7 +30,7 @@ func definitions() core.Definitions {
 		}},
 		Proxies: []core.ProxyDef{{
 			Name:    Name,
-			Summary: "The Anthropic API with the credential of `plugins.anthropic`; the sandbox gets `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (the job's token). Takes no settings.",
+			Summary: "The Anthropic API with the credential of `plugins.anthropic`; the sandbox reaches `api.anthropic.com` through `HTTPS_PROXY` and gets a dummy `ANTHROPIC_API_KEY`. Takes no settings.",
 		}},
 		Prose: prose("anthropic"),
 	}

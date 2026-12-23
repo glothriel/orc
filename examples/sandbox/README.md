@@ -1,9 +1,10 @@
 # Sandbox proxies example
 
-A command runs in a sandbox (a Firecracker microVM, or a plain process
-with `driver: host`) and reaches git and the model APIs only through
-the control plane: sandbox → worker gateway (sandbox token) → gRPC egress
-tunnel → CP (real credentials) → GitHub / Anthropic / OpenAI.
+A command runs in a sandbox (a Firecracker microVM) and reaches git and the
+model APIs only through the control plane: sandbox → `HTTPS_PROXY` (the
+entrance of the worker, which decrypts the granted hosts) → gRPC egress
+tunnel → CP (real credentials) → GitHub / Anthropic / OpenAI. The sandbox
+holds dummy keys only. The `host` driver has no entrance.
 
 ```sh
 make -C .. build              # or: go build -o bin/orc ./cmd/orc
@@ -17,8 +18,8 @@ bin/orc sandbox run --config examples/sandbox/worker.yaml --repo acme/orc -- bas
 ```
 
 `accept.sh` clones a private repository over `https://github.com/...`
-(git's `insteadOf` sends it to the gateway), runs `docker run
-hello-world` and calls both APIs. Without keys the APIs answer 401 for
+through `HTTPS_PROXY`, runs `docker run hello-world` and calls both
+APIs. Without keys the APIs answer 401 for
 the CP's placeholder key, which still shows the whole path works.
 
 A Claude subscription token (`claude setup-token`) instead of an API key:

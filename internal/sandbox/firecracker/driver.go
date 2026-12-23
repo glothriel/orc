@@ -59,6 +59,9 @@ type Config struct {
 	// Wake and a hibernate snapshot must leave; they are declined with
 	// core.ErrNoDiskSpace otherwise. 0: DefaultMinFreeDisk of the partition.
 	MinFreeDisk uint64
+	// BlockedCIDRs are the CIDRs (sandbox.blocked_cidrs) the runner drops on
+	// the NAT before any ACCEPT of the VM's tap; the runner skips IPv6 ones.
+	BlockedCIDRs []string
 	// FreeDisk returns the free and total bytes of the partition holding
 	// path (default statfs).
 	FreeDisk func(path string) (free, total uint64, err error)
@@ -116,10 +119,42 @@ var (
 	_ core.SandboxDriver = (*Driver)(nil)
 	_ core.Sleeper       = (*sandbox)(nil)
 	_ core.ImageSwitcher = (*sandbox)(nil)
+	_ core.DaemonTokener = (*sandbox)(nil)
 )
 
 // imageFile in a sandbox's directory records the name of its image.
 const imageFile = "image"
+
+// daemonTokenFile in a sandbox's directory holds its daemon token.
+const daemonTokenFile = "daemon-token"
+
+// readDaemonToken returns the token recorded in dir, "" when there is none.
+func readDaemonToken(dir string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(dir, daemonTokenFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("firecracker: %w", err)
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// DaemonToken returns the daemon token the sandbox was created with ("" if
+// none), so that Attach after a worker restart keeps it.
+func (s *sandbox) DaemonToken() string { return s.daemonToken }
+
+// setDaemonToken records the daemon token in the sandbox's directory.
+func (s *sandbox) setDaemonToken(token string) error {
+	if token == "" {
+		return nil
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, daemonTokenFile), []byte(token+"\n"), 0o600); err != nil {
+		return fmt.Errorf("firecracker: %w", err)
+	}
+	s.daemonToken = token
+	return nil
+}
 
 // DefaultImage is the image of a spec without one.
 const DefaultImage = "default"
@@ -302,6 +337,9 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	if err := s.setImage(image); err != nil {
 		return nil, err
 	}
+	if err := s.setDaemonToken(spec.DaemonToken); err != nil {
+		return nil, err
+	}
 	if err := s.writeConfig(); err != nil {
 		return nil, err
 	}
@@ -336,6 +374,17 @@ func (d *Driver) Attach(_ context.Context, spec core.SandboxSpec) (core.Sandbox,
 		return nil, err
 	}
 	s.image = image
+	if s.daemonToken, err = readDaemonToken(s.dir); err != nil {
+		_ = s.closeListeners()
+		return nil, err
+	}
+	if s.daemonToken == "" {
+		// a sandbox made before the daemon token: a cold boot gets it
+		if err := s.setDaemonToken(spec.DaemonToken); err != nil {
+			_ = s.closeListeners()
+			return nil, err
+		}
+	}
 	// the listeners of the earlier process are stale; the config is rewritten
 	// so that it matches the spec
 	if err := s.writeConfig(); err != nil {
@@ -423,6 +472,9 @@ func (s *sandbox) writeConfig() error {
 	vc.BootSource.Initrd = bootMount + "/initrd.cpio"
 	vc.BootSource.BootArgs = fmt.Sprintf("console=ttyS0 reboot=k panic=1 pci=off quiet %s=%s %s=%d %s=%s",
 		paramForward, strings.Join(ports, ","), paramNow, time.Now().Unix(), paramImage, s.Image())
+	if s.daemonToken != "" {
+		vc.BootSource.BootArgs += " " + paramDaemonToken + "=" + s.daemonToken
+	}
 	// The rootfs is vda (read-only, shared, not the root device: the initrd
 	// mounts it), the writable disk is vdb.
 	vc.Drives = append(vc.Drives,
@@ -480,6 +532,7 @@ func (s *sandbox) Wake(ctx context.Context) error {
 	// inherits the host's value (0 on a host that does not route)
 	run := exec.CommandContext(ctx, s.d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
 		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=1",
+		"-e", "ORC_BLOCKED_CIDRS="+strings.Join(s.d.cfg.BlockedCIDRs, ","),
 		"-v", s.dir+":"+vmDir, "-v", s.socks+":"+sockDir, "-v", rootfs+":"+rootfsMount+":ro", "-v", boot+":"+bootMount+":ro", s.d.cfg.Runner)
 	if out, err := run.CombinedOutput(); err != nil {
 		return fmt.Errorf("firecracker: docker run: %w: %s", err, out)
@@ -495,8 +548,13 @@ func (s *sandbox) Wake(ctx context.Context) error {
 		return fmt.Errorf("firecracker: delete snapshot: %w", err)
 	}
 	// the restored guest clock stands where the VM was paused
-	if _, err := s.Exec(ctx, core.SandboxExec{Args: []string{"date", "-u", "-s", "@" + strconv.FormatInt(time.Now().Unix(), 10)}}); err != nil {
+	var clockOut bytes.Buffer
+	code, err := s.Exec(ctx, core.SandboxExec{Args: []string{"sudo", "-n", "date", "-u", "-s", "@" + strconv.FormatInt(time.Now().Unix(), 10)}, Stdout: &clockOut, Stderr: &clockOut})
+	if err != nil {
 		return fmt.Errorf("firecracker: set clock: %w", err)
+	}
+	if code != 0 {
+		return fmt.Errorf("firecracker: set clock: exit code %d: %s", code, strings.TrimSpace(clockOut.String()))
 	}
 	return nil
 }
@@ -615,8 +673,10 @@ type sandbox struct {
 	ports     map[string]uint32
 	gateways  []string
 	image     string // guarded by mu
-	mu        sync.Mutex
-	listeners map[string]net.Listener
+	// daemonToken is set by Create and Attach, before the sandbox is shared.
+	daemonToken string
+	mu          sync.Mutex
+	listeners   map[string]net.Listener
 }
 
 // Listen returns the gateway's socket; inside it is 127.0.0.1:<port>.

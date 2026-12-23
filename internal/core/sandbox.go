@@ -61,6 +61,16 @@ type SandboxSpec struct {
 	// Ports fixes the sandbox port of some gateways (by name, 1024-65535);
 	// the others get automatic ports. The host driver ignores it.
 	Ports map[string]int
+	// DaemonToken is the token of the daemon of the sandbox (dockerd), made
+	// by the worker with the sandbox; a driver that stores it returns it on
+	// Attach (see DaemonTokener). Empty: none.
+	DaemonToken string
+}
+
+// DaemonTokener is a sandbox that keeps the daemon token it was created
+// with, so that Attach after a worker restart returns the same one.
+type DaemonTokener interface {
+	DaemonToken() string
 }
 
 // Sandbox is a created sandbox. Its methods may be called concurrently.
@@ -94,6 +104,13 @@ type SandboxExec struct {
 // (streamable HTTP) with the tools of the job a grant is for
 // (submit_result, send_to_workflow).
 const ToolServer = "orc"
+
+// Entrance is the name of the gateway that serves the HTTP CONNECT entrance
+// of a sandbox; no proxy may take it.
+const Entrance = "entrance"
+
+// EntrancePort is the fixed port of the entrance inside a sandbox.
+const EntrancePort = 3128
 
 // GatewaySandboxes creates sandboxes with the access gateways and the tool server:
 // the access gateways (tunnelled to the control plane) and the tool server
@@ -239,11 +256,19 @@ func (r PushRef) Valid() bool {
 // SandboxGrant is a token and how commands use it.
 type SandboxGrant struct {
 	Token string
-	// URLs is the base URL of each gateway as seen inside the sandbox.
-	URLs map[string]string
+	// ToolServerURL is the base URL of the tool server as seen inside the
+	// sandbox; empty when the grant does not include it.
+	ToolServerURL string
 	// Env holds the variables the env scripts of the proxies returned for this
-	// grant, merged.
+	// grant, merged, and, when the grant includes a proxy with hosts and the
+	// sandbox has the entrance, the variables of HTTPSProxy and CABundle.
 	Env map[string]string
+	// HTTPSProxy is the address of the entrance with the grant's token as
+	// proxy password (the value of HTTPS_PROXY); empty without the entrance.
+	HTTPSProxy string
+	// CABundle is the path in the sandbox of the CA bundle (public CAs plus
+	// the sandbox CA); empty without the entrance.
+	CABundle string
 }
 
 // LocalGateway is a gateway the worker itself serves in its sandboxes;

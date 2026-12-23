@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/plugin"
 )
 
 const lokiWorker = `
@@ -39,7 +40,7 @@ export const tools = {
     }],
   },
 };
-export const sandboxProxies = { loki: { env: (url, token) => ({ LOKI_ADDR: url, LOKI_TOKEN: token }) } };
+export const sandboxProxies = { loki: { hosts: ["loki.example.com"], env: () => ({ LOKI_TOKEN: "orc-sandbox" }) } };
 export const pluginSetup = (granted) => {
   if (granted.loki && granted.loki.mode === "null") { return null; }
   if (granted.loki && granted.loki.mode === "bad") { return "x"; }
@@ -97,6 +98,25 @@ func newSet(tunnel core.EgressTunnel, cfg map[string]any) *WorkerSet {
 	return NewWorkerSet(tunnel, cfg, func(n string) bool { return n == "github" }, nil)
 }
 
+func TestWorkerSetSandboxProxyHosts(t *testing.T) {
+	ctx := context.Background()
+	set := newSet(&fakeTunnel{}, map[string]any{"loki": map[string]any{}})
+	require.NoError(t, set.Sync(ctx, &fakeClient{files: map[string]string{"loki": lokiWorker}}))
+	px := set.SandboxProxies()
+	require.Len(t, px, 1)
+	require.Equal(t, "loki", px[0].Name)
+	require.Equal(t, []string{"loki.example.com"}, px[0].Hosts, "the loader prefixes names, never hosts")
+
+	for name, hosts := range map[string]string{"wildcard": `["*.example.com"]`, "type": `"loki.example.com"`, "element": `[1]`} {
+		t.Run(name, func(t *testing.T) {
+			bad := strings.Replace(lokiWorker, `["loki.example.com"]`, hosts, 1)
+			set := newSet(&fakeTunnel{}, map[string]any{"loki": map[string]any{}})
+			require.NoError(t, set.Sync(ctx, &fakeClient{files: map[string]string{"loki": bad}}))
+			require.Empty(t, set.SandboxProxies())
+		})
+	}
+}
+
 func TestWorkerSetSyncAndTool(t *testing.T) {
 	ctx := context.Background()
 	tun := &fakeTunnel{}
@@ -141,9 +161,9 @@ func TestWorkerSetSyncAndTool(t *testing.T) {
 	px := set.SandboxProxies()
 	require.Len(t, px, 1)
 	require.Equal(t, "loki", px[0].Name)
-	env, err := px[0].Env("http://127.0.0.1:1", "tok")
+	env, err := px[0].Env()
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{"LOKI_ADDR": "http://127.0.0.1:1", "LOKI_TOKEN": "tok"}, env)
+	require.Equal(t, map[string]string{"LOKI_TOKEN": "orc-sandbox"}, env)
 }
 
 func TestWorkerSetSyncHashesAndSwap(t *testing.T) {
@@ -247,4 +267,27 @@ func TestWorkerSetPluginSetups(t *testing.T) {
 		_, err = ps[0].Run(map[string]map[string]any{"loki": {"mode": mode}})
 		require.ErrorContains(t, err, "plugin loki: pluginSetup must return an array of strings or null")
 	}
+}
+
+func TestWorkerSetRejectsClashingHosts(t *testing.T) {
+	mk := func(name string, hosts ...string) *workerEntry {
+		return &workerEntry{hash: "h", p: &scriptPlugin{name: name, sandboxProxies: []string{name}, sandboxKeys: []sandboxKey{{key: name}}, sandboxHosts: [][]string{hosts}}}
+	}
+	set := newSet(&fakeTunnel{}, nil)
+	set.CheckAgainst([]plugin.SandboxProxy{{Name: "corp", Hosts: []string{"a.example"}}})
+
+	// a script plugin that claims an owned host is dropped, naming both
+	next := map[string]*workerEntry{"alpha": mk("alpha", "a.example"), "beta": mk("beta", "b.example"), "gamma": mk("gamma", "b.example")}
+	set.checkHosts(map[string]*workerEntry{}, next)
+	require.False(t, next["alpha"].live())
+	require.ErrorContains(t, next["alpha"].err, `host "a.example" is claimed by proxy "corp" and by proxy "alpha"`)
+	require.True(t, next["beta"].live())
+	require.False(t, next["gamma"].live())
+	require.ErrorContains(t, next["gamma"].err, `proxy "beta" and by proxy "gamma"`)
+
+	// a plugin loaded before keeps its previous bundle when the new one clashes
+	prev := map[string]*workerEntry{"alpha": mk("alpha", "c.example")}
+	next = map[string]*workerEntry{"alpha": mk("alpha", "a.example")}
+	set.checkHosts(prev, next)
+	require.Same(t, prev["alpha"], next["alpha"])
 }

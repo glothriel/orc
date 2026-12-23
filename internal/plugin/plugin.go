@@ -44,18 +44,21 @@ type GitHostPlugin interface {
 	GitFiles(deps PluginDeps, cfg Decoder) (nodes.RepoFiles, error)
 }
 
-// SandboxProxy is the sandbox side of a proxy: the gateway the worker serves
-// in a sandbox and the environment the sandbox gets for it.
+// SandboxProxy is the sandbox side of a proxy: the hosts the entrance decrypts
+// for it and the environment the sandbox gets.
 type SandboxProxy struct {
 	// Name equals the plugin's name or starts with "<name>/".
 	Name string
-	// Env returns the environment variables for the gateway's url and the
-	// job's token.
-	Env func(url, token string) (map[string]string, error)
-	// Port is the fixed gateway port (0: any).
-	Port int
-	// NoToken serves the gateway without a token check.
-	NoToken bool
+	// Env returns the environment variables a grant of the proxy gives the
+	// commands (dummy credentials, for example); nil: none.
+	Env func() (map[string]string, error)
+	// Hosts are the exact hosts the proxy claims: plain DNS names, no port
+	// (443 only), scheme, path or wildcard. A host belongs to one proxy.
+	Hosts []string
+	// Daemon lets a daemon of the sandbox (dockerd) use the proxy for the
+	// hosts a running job is granted. Such a proxy must work with empty
+	// settings, because the daemon has none.
+	Daemon bool
 }
 
 // SandboxPlugin is implemented by plugins that provide the sandbox side of
