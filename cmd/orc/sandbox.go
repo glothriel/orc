@@ -87,6 +87,9 @@ func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
 		if p.Name == core.ToolServer {
 			return nil, fmt.Errorf("sandbox.proxies: %s is the tool server, not a proxy", p.Name)
 		}
+		if p.Name == core.Entrance {
+			return nil, fmt.Errorf("sandbox.proxies: %s is the entrance, not a proxy", p.Name)
+		}
 		if p.Port != 0 {
 			if c.Driver != "firecracker" {
 				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port needs sandbox.driver firecracker", p.Name)

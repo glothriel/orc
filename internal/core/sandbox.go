@@ -61,6 +61,16 @@ type SandboxSpec struct {
 	// Ports fixes the sandbox port of some gateways (by name, 1024-65535);
 	// the others get automatic ports. The host driver ignores it.
 	Ports map[string]int
+	// DaemonToken is the token of the daemon of the sandbox (dockerd), made
+	// by the worker with the sandbox; a driver that stores it returns it on
+	// Attach (see DaemonTokener). Empty: none.
+	DaemonToken string
+}
+
+// DaemonTokener is a sandbox that keeps the daemon token it was created
+// with, so that Attach after a worker restart returns the same one.
+type DaemonTokener interface {
+	DaemonToken() string
 }
 
 // Sandbox is a created sandbox. Its methods may be called concurrently.
@@ -94,6 +104,13 @@ type SandboxExec struct {
 // (streamable HTTP) with the tools of the job a grant is for
 // (submit_result, send_to_workflow).
 const ToolServer = "orc"
+
+// Entrance is the name of the gateway that serves the HTTP CONNECT entrance
+// of a sandbox; no proxy may take it.
+const Entrance = "entrance"
+
+// EntrancePort is the fixed port of the entrance inside a sandbox.
+const EntrancePort = 3128
 
 // GatewaySandboxes creates sandboxes with the access gateways and the tool server:
 // the access gateways (tunnelled to the control plane) and the tool server

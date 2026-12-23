@@ -3,6 +3,7 @@ package cp_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -216,6 +217,19 @@ req.headers["ANTHROPIC-BETA"] = req.headers["anthropic-beta"] + ",oauth";
 	require.Equal(t, "2022-11-28", r.Header.Get("X-Github-Api-Version"))
 	require.Empty(t, r.Header.Values("Accept-Encoding"))
 	require.Equal(t, "a,oauth", r.Header.Get("Anthropic-Beta"))
+}
+
+func TestScriptSeesHost(t *testing.T) {
+	base, got := upstream(t)
+	body := `if (req.host !== "private.example.com") refuse("host: " + req.host); req.host = "evil";`
+	e := cp.NewEgress(map[string]cp.Proxy{"h": scriptProxyAt(t, "h", body, nil, base)}, nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "http://private.example.com/x", nil)
+	req.Host = "other"
+	resp, err := e.Egress(context.Background(), "e1", "h", core.JobGrant{}, req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, base.Host, (<-got).Host)
 }
 
 func TestScriptRepeatedQuery(t *testing.T) {

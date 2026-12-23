@@ -210,7 +210,10 @@ type RequestHead struct {
 	Repos []string `protobuf:"bytes,11,rep,name=repos,proto3" json:"repos,omitempty"`
 	// The tool of the tool call the request comes from (empty: a sandbox
 	// request); settings then holds the tool's parameters.
-	Tool          string `protobuf:"bytes,12,opt,name=tool,proto3" json:"tool,omitempty"`
+	Tool string `protobuf:"bytes,12,opt,name=tool,proto3" json:"tool,omitempty"`
+	// The host the request is for (the original host of an HTTPS_PROXY
+	// request); empty: none.
+	Host          string `protobuf:"bytes,13,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -318,6 +321,13 @@ func (x *RequestHead) GetRepos() []string {
 func (x *RequestHead) GetTool() string {
 	if x != nil {
 		return x.Tool
+	}
+	return ""
+}
+
+func (x *RequestHead) GetHost() string {
+	if x != nil {
+		return x.Host
 	}
 	return ""
 }
@@ -500,7 +510,7 @@ const file_orc_v1_egress_proto_rawDesc = "" +
 	"\x0fForwardResponse\x12*\n" +
 	"\x04head\x18\x01 \x01(\v2\x14.orc.v1.ResponseHeadH\x00R\x04head\x12\x14\n" +
 	"\x04body\x18\x02 \x01(\fH\x00R\x04bodyB\x05\n" +
-	"\x03msg\"\xca\x02\n" +
+	"\x03msg\"\xde\x02\n" +
 	"\vRequestHead\x12\x14\n" +
 	"\x05proxy\x18\x01 \x01(\tR\x05proxy\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x12\n" +
@@ -513,7 +523,8 @@ const file_orc_v1_egress_proto_rawDesc = "" +
 	"\bsettings\x18\n" +
 	" \x01(\fR\bsettings\x12\x14\n" +
 	"\x05repos\x18\v \x03(\tR\x05repos\x12\x12\n" +
-	"\x04tool\x18\f \x01(\tR\x04toolJ\x04\b\t\x10\n" +
+	"\x04tool\x18\f \x01(\tR\x04tool\x12\x12\n" +
+	"\x04host\x18\r \x01(\tR\x04hostJ\x04\b\t\x10\n" +
 	"R\bgateways\"G\n" +
 	"\aPushRef\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +

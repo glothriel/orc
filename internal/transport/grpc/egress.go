@@ -76,7 +76,7 @@ func (e egressService) Forward(stream grpc.BidiStreamingServer[pb.ForwardRequest
 	}
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, head.GetMethod(), (&url.URL{Path: head.GetPath(), RawQuery: head.GetRawQuery()}).String(), &frameReader{next: func() ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, head.GetMethod(), (&url.URL{Host: head.GetHost(), Path: head.GetPath(), RawQuery: head.GetRawQuery()}).String(), &frameReader{next: func() ([]byte, error) {
 		m, err := stream.Recv()
 		if err != nil {
 			return nil, err //nolint:wrapcheck // io.EOF must reach the reader as is
@@ -194,7 +194,7 @@ func (c *EgressClient) roundTrip(ctx context.Context, proxy string, access core.
 	} else if length == 0 {
 		length = -1
 	}
-	head := &pb.RequestHead{Proxy: proxy, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job, Tool: access.Tool, Repos: access.Repos}
+	head := &pb.RequestHead{Proxy: proxy, Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Headers: toPBHeaders(req.Header), ContentLength: length, Job: access.Job, Tool: access.Tool, Repos: access.Repos, Host: req.URL.Host}
 	if access.Tool != "" {
 		head.Settings = toolParams
 	} else if settings, ok := access.Access[proxy]; ok {

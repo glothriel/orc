@@ -260,6 +260,39 @@ func TestCheckProxyName(t *testing.T) {
 	}
 }
 
+func TestCheckProxyNameReserved(t *testing.T) {
+	for _, n := range []string{"entrance", "orc"} {
+		if err := checkProxyName(n, n); err == nil {
+			t.Errorf("%q accepted", n)
+		}
+	}
+}
+
+func TestCheckHost(t *testing.T) {
+	for _, h := range []string{"github.com", "api.github.com", "registry-1.docker.io", "a"} {
+		if err := CheckHost(h); err != nil {
+			t.Errorf("%q: %v", h, err)
+		}
+	}
+	for _, h := range []string{"", "github.com:443", "https://github.com", "github.com/x", "*.github.com", "a..b", "-a.com", "GitHub.com", "a.com."} {
+		if err := CheckHost(h); err == nil {
+			t.Errorf("%q accepted", h)
+		}
+	}
+}
+
+func TestSandboxProxyHostsChecked(t *testing.T) {
+	ok := sandboxFake{fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme", Hosts: []string{"a.example.com"}, Daemon: true}}, git: "acme"}
+	if probs := sandboxProblems(ok, nil); len(probs) != 0 {
+		t.Fatal(probs)
+	}
+	bad := sandboxFake{fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme", Hosts: []string{"a.example.com:443"}}}, git: "acme"}
+	probs := sandboxProblems(bad, nil)
+	if len(probs) != 1 || !strings.Contains(probs[0].Error(), `"acme"`) {
+		t.Fatalf("problems: %v", probs)
+	}
+}
+
 func TestSandboxProxyNamesAndGitProxy(t *testing.T) {
 	good := sandboxFake{fakePlugin: fakePlugin{name: "acme"}, proxies: []SandboxProxy{{Name: "acme"}}, git: "acme"}
 	TestPlugin(t, good)
