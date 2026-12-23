@@ -48,6 +48,33 @@ type ImageSwitcher interface {
 	SwitchImage(ctx context.Context, image string) error
 }
 
+// CacheMount is one cache of a sandbox: the cache name and the path the job
+// named for it ("" when only the name is known).
+type CacheMount struct {
+	Name string
+	Path string
+}
+
+// CacheSwitcher is a sandbox that has caches and can add some. Not every
+// sandbox is one (the host driver's is not).
+type CacheSwitcher interface {
+	// Caches returns the caches attached to the sandbox, sorted by name.
+	Caches() []CacheMount
+	// SwitchCaches stops the sandbox without a snapshot and attaches the
+	// caches it lacks; the sandbox sleeps until Wake, which boots it cold.
+	// Files stay. A name attached with another absolute path, or more than
+	// MaxCaches names in all, is an error.
+	SwitchCaches(ctx context.Context, caches []CacheMount) error
+}
+
+// CacheReleaser is a sandbox that returns its cache disks at release.
+type CacheReleaser interface {
+	// ReleaseCaches ends the sandbox's leases: with succeeded it cleans up
+	// and returns the disks, otherwise (or on any failing step) it discards
+	// them. The sandbox is stopped.
+	ReleaseCaches(ctx context.Context, succeeded bool) error
+}
+
 // SandboxSpec describes a sandbox to create.
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the worker; letters, digits, -).
@@ -65,6 +92,9 @@ type SandboxSpec struct {
 	// by the worker with the sandbox; a driver that stores it returns it on
 	// Attach (see DaemonTokener). Empty: none.
 	DaemonToken string
+	// Caches are the caches the sandbox starts with; drivers without caches
+	// ignore them.
+	Caches []CacheMount
 }
 
 // DaemonTokener is a sandbox that keeps the daemon token it was created

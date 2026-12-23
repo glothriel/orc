@@ -36,3 +36,9 @@ func TestRegisterConcurrencyPoolsRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"heavy", "light"}, got.Register.ConcurrencyPools)
 }
+
+func TestJobCachesRoundTrip(t *testing.T) {
+	in := map[string]string{"cargo": "~/.cargo/registry", "docker": "/var/lib/docker"}
+	require.Equal(t, in, fromPBJob(toPBJob(core.Job{ID: "j", Caches: in})).Caches)
+	require.Empty(t, fromPBJob(toPBJob(core.Job{ID: "j"})).Caches)
+}

@@ -1,0 +1,23 @@
+version: 1
+name: sandbox-caches
+sandbox:
+  caches:
+    Bad_Name: /a
+    empty: ""
+    git: x/.git/y
+    one: /same
+    two: /same
+    outer: /o
+    inner: /o/i
+nodes:
+  a:
+    type: agent
+    prompt: x
+    sandbox: { caches: [x] }
+    on: { done: done, failed: done }
+  b:
+    type: agent
+    prompt: x
+    sandbox: { caches: plain }
+    on: { done: done, failed: done }
+  done: { type: end }
