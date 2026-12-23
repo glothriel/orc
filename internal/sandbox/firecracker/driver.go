@@ -65,6 +65,10 @@ type Config struct {
 	// FreeDisk returns the free and total bytes of the partition holding
 	// path (default statfs).
 	FreeDisk func(path string) (free, total uint64, err error)
+	// CacheSizeGiB is the size of each cache disk and CacheMaxTotalGiB the
+	// size of all of them, leased ones included (sandbox.cache). 0: no pool.
+	CacheSizeGiB     int
+	CacheMaxTotalGiB int
 }
 
 // DefaultMinFreeDisk is min(total/10, 5 GiB).
@@ -113,7 +117,10 @@ const (
 )
 
 // Driver creates Firecracker sandboxes.
-type Driver struct{ cfg Config }
+type Driver struct {
+	cfg  Config
+	pool *cachePool // nil without sandbox.cache
+}
 
 var (
 	_ core.SandboxDriver = (*Driver)(nil)
@@ -256,7 +263,11 @@ func New(cfg Config) *Driver {
 			cfg.Sockets = filepath.Join(os.TempDir(), fmt.Sprintf("orc-sandboxes-%d", os.Getuid()))
 		}
 	}
-	return &Driver{cfg: cfg}
+	d := &Driver{cfg: cfg}
+	if cfg.CacheSizeGiB > 0 && cfg.CacheMaxTotalGiB > 0 {
+		d.pool = newCachePool(cfg.Root, cfg.CacheSizeGiB, cfg.CacheMaxTotalGiB, d.checkDisk)
+	}
+	return d
 }
 
 var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
@@ -855,7 +866,7 @@ func (d *Driver) Recover(ctx context.Context) ([]string, error) {
 			return nil, fmt.Errorf("firecracker: recover: %w", err)
 		}
 		for _, e := range entries {
-			if e.IsDir() && validID.MatchString(e.Name()) && !seen[e.Name()] {
+			if e.IsDir() && e.Name() != cachePoolDir && validID.MatchString(e.Name()) && !seen[e.Name()] {
 				seen[e.Name()] = true
 				ids = append(ids, e.Name())
 			}
@@ -880,6 +891,15 @@ func (d *Driver) Recover(ctx context.Context) ([]string, error) {
 			continue
 		}
 		if err := s.Destroy(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if d.pool != nil {
+		dirs := make([]string, len(kept))
+		for i, id := range kept {
+			dirs[i] = filepath.Join(d.cfg.Root, id)
+		}
+		if err := d.pool.Recover(dirs); err != nil {
 			errs = append(errs, err)
 		}
 	}
