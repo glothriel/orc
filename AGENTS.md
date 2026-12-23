@@ -38,6 +38,15 @@ Follow the existing patterns, naming and structure of the repository by
 default, unless the user asks otherwise. This does not weaken the Vocabulary
 and Plugins rules.
 
+## Tests that boot a VM
+
+CI does not run the tests that boot Firecracker VMs, so a green CI says
+nothing about them. After a change to the sandbox, the worker's gateways,
+`images/firecracker` or those tests, run `make test-vm`
+(`images/firecracker/test-vm.sh -run <test>` for one test) and report the
+result. A skipped test is not a passed one. Say that they cannot run here only
+with the output of that command.
+
 ## UI prototyping
 
 To build or check a UI view without a control plane, serve it from the mock

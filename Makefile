@@ -5,7 +5,7 @@ MDBOOK        ?= mdbook
 COVER_PROFILE ?= coverage.out
 VERSION       ?= dev
 
-.PHONY: generate build test test-op test-integration cover lint docs docs-gen dev demo stop clean
+.PHONY: generate build test test-op test-integration test-vm cover lint docs docs-gen dev demo stop clean
 
 ## generate: regenerate mocks and protobuf code; idempotent
 generate:
@@ -31,6 +31,11 @@ test-op:
 ## test-integration: tests with the integration build tag (SQLite, DBOS, gRPC, git)
 test-integration:
 	$(GO) test -race -tags integration ./...
+
+## test-vm: the tests that boot Firecracker VMs, not run by CI (needs /dev/kvm
+## and docker); images/firecracker/test-vm.sh -run <test> runs one
+test-vm:
+	images/firecracker/test-vm.sh
 
 ## cover: line coverage per package with thresholds (85% core logic, 70% elsewhere),
 ## unit and integration tests together

@@ -114,7 +114,7 @@ Also published at <https://glothriel.github.io/orc/>.
 
 ## Development
 
-`make build`, `make test`, `make test-integration`, `make lint`; every target is
+`make build`, `make test`, `make test-integration`, `make test-vm`, `make lint`; every target is
 described in the [`Makefile`](Makefile). Read [`ARCHITECTURE.md`](ARCHITECTURE.md)
 for how it works inside and [`AGENTS.md`](AGENTS.md) for the rules and the
 glossary every change follows.
