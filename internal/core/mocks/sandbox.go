@@ -192,6 +192,44 @@ func (mr *MockImageSwitcherMockRecorder) SwitchImage(ctx, image any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SwitchImage", reflect.TypeOf((*MockImageSwitcher)(nil).SwitchImage), ctx, image)
 }
 
+// MockDaemonTokener is a mock of DaemonTokener interface.
+type MockDaemonTokener struct {
+	ctrl     *gomock.Controller
+	recorder *MockDaemonTokenerMockRecorder
+	isgomock struct{}
+}
+
+// MockDaemonTokenerMockRecorder is the mock recorder for MockDaemonTokener.
+type MockDaemonTokenerMockRecorder struct {
+	mock *MockDaemonTokener
+}
+
+// NewMockDaemonTokener creates a new mock instance.
+func NewMockDaemonTokener(ctrl *gomock.Controller) *MockDaemonTokener {
+	mock := &MockDaemonTokener{ctrl: ctrl}
+	mock.recorder = &MockDaemonTokenerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockDaemonTokener) EXPECT() *MockDaemonTokenerMockRecorder {
+	return m.recorder
+}
+
+// DaemonToken mocks base method.
+func (m *MockDaemonTokener) DaemonToken() string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DaemonToken")
+	ret0, _ := ret[0].(string)
+	return ret0
+}
+
+// DaemonToken indicates an expected call of DaemonToken.
+func (mr *MockDaemonTokenerMockRecorder) DaemonToken() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DaemonToken", reflect.TypeOf((*MockDaemonTokener)(nil).DaemonToken))
+}
+
 // MockSandbox is a mock of Sandbox interface.
 type MockSandbox struct {
 	ctrl     *gomock.Controller

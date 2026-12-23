@@ -124,6 +124,11 @@ func sandboxProblems(p Plugin, cfg Decoder) []error {
 			probs = append(probs, fmt.Errorf("plugin %q: sandbox proxy %q listed twice", name, sp.Name))
 		}
 		seen[sp.Name] = true
+		for _, h := range sp.Hosts {
+			if err := CheckHost(h); err != nil {
+				probs = append(probs, fmt.Errorf("plugin %q: sandbox proxy %q: %w", name, sp.Name, err))
+			}
+		}
 	}
 	if gp, ok := p.(GitHostPlugin); ok {
 		if g := gp.GitProxy(); !seen[g] {

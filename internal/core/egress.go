@@ -14,8 +14,10 @@ import (
 
 // EgressTunnel is the worker side: it carries one HTTP exchange to the CP,
 // with the access of the sandboxed command it comes from (the worker
-// vouches for it). The request's URL holds only the path and query; the
-// CP decides the host. The caller closes the response body. Without a
+// vouches for it). The request's URL holds the path and query and, for a request
+// made through HTTPS_PROXY, the original host (URL.Host), which the CP
+// sets on the request before the proxy sees it; otherwise the CP decides
+// the host. The caller closes the response body. Without a
 // connection to the CP it returns ErrNotConnected.
 type EgressTunnel interface {
 	RoundTrip(ctx context.Context, proxy string, access JobGrant, req *http.Request) (*http.Response, error)

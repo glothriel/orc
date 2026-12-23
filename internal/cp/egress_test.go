@@ -281,3 +281,22 @@ func TestEgressRefusesDotDotPaths(t *testing.T) {
 	code, _ := call(t, e, "x", "GET", "/a/..b/c...d/%2e", "", nil)
 	require.Equal(t, http.StatusOK, code)
 }
+
+type hostProxy struct{ host, reqHost *string }
+
+func (p hostProxy) Prepare(_ context.Context, _ string, _ core.JobGrant, req *http.Request) error {
+	*p.host, *p.reqHost = req.URL.Host, req.Host
+	return fmt.Errorf("%w: seen", cp.ErrRefused)
+}
+
+func TestEgressSetsHostBeforePrepare(t *testing.T) {
+	var host, reqHost string
+	e := cp.NewEgress(map[string]cp.Proxy{"p": hostProxy{&host, &reqHost}}, nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "http://private.example.com/x", nil)
+	req.Host = "spoofed"
+	resp, err := e.Egress(context.Background(), "e1", "p", core.JobGrant{}, req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, "private.example.com", host)
+	require.Equal(t, "private.example.com", reqHost)
+}

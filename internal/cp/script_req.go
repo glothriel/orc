@@ -13,14 +13,15 @@ import (
 )
 
 // ScriptReq is the Go state behind the `req` a prepare script sees: `method`,
-// `path`, `query` (a map of strings) and `headers` (an object whose keys are
+// `host` (read only), `path`, `query` (a map of strings) and `headers` (an object whose keys are
 // case-insensitive). It is built by NewScriptReq for every prepare script, in
 // orc.yaml and in script plugins, and Apply reads the changed `path` and
 // headers back. The state is on the Go side, so Apply needs no runtime.
 type ScriptReq struct {
 	rt      *goja.Runtime
 	method  string
-	path    any // the exported value of req.path
+	host    string // the original host of the request, read only
+	path    any    // the exported value of req.path
 	query   map[string]string
 	headers map[string]any // lower-case name -> exported value; nil entries are skipped
 	orig    map[string]string
@@ -42,7 +43,7 @@ func NewScriptReq(rt *goja.Runtime, req *http.Request) (*goja.Object, *ScriptReq
 		orig[strings.ToLower(k)] = strings.Join(v, ", ")
 	}
 	s := &ScriptReq{
-		rt: rt, method: req.Method, path: req.URL.Path, query: query,
+		rt: rt, method: req.Method, host: req.URL.Host, path: req.URL.Path, query: query,
 		headers: make(map[string]any, len(orig)), orig: orig, extra: map[string]goja.Value{},
 	}
 	for k, v := range orig {
@@ -56,6 +57,8 @@ func (s *ScriptReq) Get(key string) goja.Value {
 	switch key {
 	case "method":
 		return s.rt.ToValue(s.method)
+	case "host":
+		return s.rt.ToValue(s.host)
 	case "path":
 		return s.rt.ToValue(s.path)
 	case "query":
@@ -69,6 +72,8 @@ func (s *ScriptReq) Get(key string) goja.Value {
 // Set implements goja.DynamicObject.
 func (s *ScriptReq) Set(key string, val goja.Value) bool {
 	switch key {
+	case "host":
+		// read only
 	case "path":
 		s.path = val.Export()
 	case "method":

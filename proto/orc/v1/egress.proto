@@ -53,6 +53,9 @@ message RequestHead {
   // The tool of the tool call the request comes from (empty: a sandbox
   // request); settings then holds the tool's parameters.
   string tool = 12;
+  // The host the request is for (the original host of an HTTPS_PROXY
+  // request); empty: none.
+  string host = 13;
 }
 
 message PushRef {

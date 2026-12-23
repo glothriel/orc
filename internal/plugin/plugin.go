@@ -56,6 +56,13 @@ type SandboxProxy struct {
 	Port int
 	// NoToken serves the gateway without a token check.
 	NoToken bool
+	// Hosts are the exact hosts the proxy claims: plain DNS names, no port
+	// (443 only), scheme, path or wildcard. A host belongs to one proxy.
+	Hosts []string
+	// Daemon lets a daemon of the sandbox (dockerd) use the proxy for the
+	// hosts a running job is granted. Such a proxy must work with empty
+	// settings, because the daemon has none.
+	Daemon bool
 }
 
 // SandboxPlugin is implemented by plugins that provide the sandbox side of

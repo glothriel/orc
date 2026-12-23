@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,7 +16,7 @@ import (
 
 // reserved reports the names core owns; a plugin may not take one.
 func reserved(name string) bool {
-	return name == "chat" || name == "git" || name == "repos" || name == secret.EnvStore
+	return name == "chat" || name == "git" || name == "repos" || name == core.ToolServer || name == core.Entrance || name == secret.EnvStore
 }
 
 // Registry holds the registered plugins by name.
@@ -182,8 +183,43 @@ func namedListen(name string, listen func(context.Context, func(core.EntityRef))
 // checkProxyName reports a proxy name that is neither the plugin's name nor
 // starts with "<name>/".
 func checkProxyName(plugin, proxy string) error {
+	if proxy == core.ToolServer || proxy == core.Entrance {
+		return fmt.Errorf("plugin %q: proxy name %q is reserved for a gateway", plugin, proxy)
+	}
 	if !slash(plugin, proxy) {
 		return fmt.Errorf("plugin %q: proxy %q must equal %q or start with %q", plugin, proxy, plugin, plugin+"/")
+	}
+	return nil
+}
+
+// CheckHost reports a host that is not a plain host name: it is empty or has
+// a scheme, a port, a path, a wildcard or any other character a DNS name has
+// not.
+func CheckHost(h string) error {
+	if h == "" {
+		return errors.New("host is empty")
+	}
+	if strings.Contains(h, "*") {
+		return fmt.Errorf("host %q has a wildcard", h)
+	}
+	if strings.Contains(h, "://") {
+		return fmt.Errorf("host %q has a scheme", h)
+	}
+	if strings.ContainsAny(h, "/?#") {
+		return fmt.Errorf("host %q has a path", h)
+	}
+	if strings.Contains(h, ":") {
+		return fmt.Errorf("host %q has a port", h)
+	}
+	for _, label := range strings.Split(h, ".") {
+		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return fmt.Errorf("host %q is not a host name", h)
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return fmt.Errorf("host %q must be lower case letters, digits, - and dots", h)
+			}
+		}
 	}
 	return nil
 }
