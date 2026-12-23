@@ -51,6 +51,9 @@ Defined by the core.
 | `sandbox.firecracker.vcpus` | integer | vCPUs of the microVM. Default 2. |
 | `sandbox.firecracker.memory_mib` | integer | Memory of the microVM in MiB. Default 2048. |
 | `sandbox.firecracker.disk_size_gib` | integer | Writable disk per sandbox in GiB. Default 20. |
+| `sandbox.cache` | object | The pool of cache disks that sandbox.caches of workflows draw from (firecracker driver; the host driver warns when it is set and ignores sandbox.caches). Both keys are needed; without them the firecracker driver has no pool and a job's sandbox.caches runs cold, with a warning once. Default none. |
+| `sandbox.cache.size_gib` | integer | Size of each cache disk in GiB, a sparse file that takes disk space only as it fills. A disk filled above 80 % at release is discarded. Required with max_total_gib. |
+| `sandbox.cache.max_total_gib` | integer | The most all the disks of the pool may add up to in GiB (their full size, leased ones included); idle disks that were used least recently are removed to fit a new one. At least size_gib. Required with size_gib. |
 | `plugins` | mapping | Config of the worker side of the bundled plugins, by plugin name; for example plugins.github: {} offers the github.workflow-run-logs tool and plugins.jira: {} offers jira.read and jira.write. Default none. |
 
 ## Example

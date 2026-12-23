@@ -48,6 +48,33 @@ type ImageSwitcher interface {
 	SwitchImage(ctx context.Context, image string) error
 }
 
+// CacheMount is one cache of a sandbox: the cache name and the path the job
+// named for it ("" when only the name is known).
+type CacheMount struct {
+	Name string
+	Path string
+}
+
+// CacheSwitcher is a sandbox that has caches and can add some. Not every
+// sandbox is one (the host driver's is not).
+type CacheSwitcher interface {
+	// Caches returns the caches attached to the sandbox, sorted by name.
+	Caches() []CacheMount
+	// SwitchCaches stops the sandbox without a snapshot and attaches the
+	// caches it lacks; the sandbox sleeps until Wake, which boots it cold.
+	// Files stay. A name attached with another absolute path, or more than
+	// MaxCaches names in all, is an error.
+	SwitchCaches(ctx context.Context, caches []CacheMount) error
+}
+
+// CacheReleaser is a sandbox that returns its cache disks at release.
+type CacheReleaser interface {
+	// ReleaseCaches ends the sandbox's leases: with succeeded it cleans up
+	// and returns the disks, otherwise (or on any failing step) it discards
+	// them. The sandbox is stopped.
+	ReleaseCaches(ctx context.Context, succeeded bool) error
+}
+
 // SandboxSpec describes a sandbox to create.
 type SandboxSpec struct {
 	// ID names the sandbox (unique on the worker; letters, digits, -).
@@ -65,6 +92,9 @@ type SandboxSpec struct {
 	// by the worker with the sandbox; a driver that stores it returns it on
 	// Attach (see DaemonTokener). Empty: none.
 	DaemonToken string
+	// Caches are the caches the sandbox starts with; drivers without caches
+	// ignore them.
+	Caches []CacheMount
 }
 
 // DaemonTokener is a sandbox that keeps the daemon token it was created
@@ -147,9 +177,13 @@ type WorkflowRunSandboxes interface { //nolint:interfacebloat // the whole worke
 	// alphabetical order of the plugins). When one fails Grant revokes the
 	// grant and returns the error. Revoke the grant when the job ends.
 	Grant(ctx context.Context, sandboxRunID string, access JobGrant) (GatewaySandbox, SandboxGrant, error)
-	// Release destroys the owner's sandbox (nothing when it has none);
-	// later calls for the owner fail with ErrReleased.
-	Release(ctx context.Context, sandboxRunID string) error
+	// Release ends the owner's sandbox (nothing when it has none); later
+	// calls for the owner fail with ErrReleased. The cache disks of a sandbox
+	// return to the pool only when succeeded (the workflow run ended in
+	// success) and the cleanup passes; else they are discarded. A sleeping
+	// sandbox with caches waits for a slot first, at most 5 minutes, and
+	// discards its disks on timeout or when ctx ends.
+	Release(ctx context.Context, sandboxRunID string, succeeded bool) error
 	// BeginJob marks the use of the owner's sandbox by a job: the
 	// returned context carries a lease that the first Sandbox or Exec call
 	// with it takes (waking the sandbox, waiting for a slot when the worker
@@ -159,7 +193,10 @@ type WorkflowRunSandboxes interface { //nolint:interfacebloat // the whole worke
 	// sandbox's waits until no lease is held, switches the sandbox and runs;
 	// "" keeps the current image, and so does a ctx marked SharedSandbox,
 	// which fails instead when the image differs.
-	BeginJob(ctx context.Context, sandboxRunID, image string) (jobCtx context.Context, end func())
+	// caches are the caches the job names (name -> path): the owner's job
+	// that names one the sandbox lacks waits like an image switch and adds
+	// it; a shared job fails instead.
+	BeginJob(ctx context.Context, sandboxRunID, image string, caches map[string]string) (jobCtx context.Context, end func())
 }
 
 type sharedImageKey struct{}

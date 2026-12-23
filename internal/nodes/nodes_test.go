@@ -133,6 +133,7 @@ func TestValidate(t *testing.T) {
 		{"async with on node", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "script", "code": "x"}, "with": map[string]any{}}), []string{`node "n": with is only accepted with run`}},
 		{"async run unknown", asyncType(), spec("async", map[string]any{"run": "nope"}), []string{`node "n": run: workflow "nope" does not exist`}},
 		{"async run with image", asyncType(), spec("async", map[string]any{"run": "imaged"}), []string{`node "n": run: workflow "imaged" sets sandbox.image, which a child in the sandbox of the parent cannot switch`}},
+		{"async inner caches", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "shell", "cmd": "make", "sandbox": map[string]any{"caches": map[string]any{"cargo": "~/.cargo"}}}}), nil},
 		{"async inner end", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "end"}}), []string{`node "n": node: type end is not accepted`}},
 		{"async inner async", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "async", "run": "task"}}), []string{`node "n": node: type async is not accepted`}},
 		{"async inner unknown type", asyncType(), spec("async", map[string]any{"node": map[string]any{"type": "nope"}}), []string{`node "n": node: unknown type "nope"`}},
@@ -763,6 +764,7 @@ func TestWaitMarksAsyncFinishedWhole(t *testing.T) {
 func asyncType() *nodes.Async {
 	reg := core.NewRegistry[core.NodeType]()
 	_ = reg.Register("script", nodes.NewScript())
+	_ = reg.Register("shell", nodes.NewShell())
 	_ = reg.Register("end", nodes.NewEnd())
 	return nodes.NewAsync(storemem.NewWorkflows(), reg)
 }

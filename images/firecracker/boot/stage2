@@ -25,6 +25,37 @@ ip addr add 172.16.0.2/30 dev eth0
 ip route add default via 172.16.0.1
 printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
 
+# A cache with an absolute path is bound at it before dockerd starts. Under the
+# build user's home the missing parents are made here and owned by it.
+set -f
+caches=
+for arg in $(cat /proc/cmdline); do
+  case $arg in orc.caches=*) caches="${arg#orc.caches=}" ;; esac
+done
+IFS=,
+for entry in $caches; do
+  name=${entry%%=*}
+  path=${entry#*=}
+  case $path in
+  /home/orc/*)
+    cur=/home/orc
+    IFS=/
+    for part in ${path#/home/orc/}; do
+      cur=$cur/$part
+      if [ ! -d "$cur" ]; then
+        mkdir "$cur" && chown 1000:1000 "$cur" || fail "cannot create $cur"
+      fi
+    done
+    IFS=,
+    ;;
+  /*) mkdir -p "$path" || fail "cannot create $path" ;;
+  *) continue ;;
+  esac
+  mount --bind "/cache/$name" "$path" || fail "cannot bind cache $name at $path"
+done
+unset IFS
+set +f
+
 if command -v dockerd >/dev/null 2>&1; then
   # The sandbox kernel has no nf_tables and no iptables raw table.
   mkdir -p /usr/local/sbin

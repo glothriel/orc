@@ -192,6 +192,96 @@ func (mr *MockImageSwitcherMockRecorder) SwitchImage(ctx, image any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SwitchImage", reflect.TypeOf((*MockImageSwitcher)(nil).SwitchImage), ctx, image)
 }
 
+// MockCacheSwitcher is a mock of CacheSwitcher interface.
+type MockCacheSwitcher struct {
+	ctrl     *gomock.Controller
+	recorder *MockCacheSwitcherMockRecorder
+	isgomock struct{}
+}
+
+// MockCacheSwitcherMockRecorder is the mock recorder for MockCacheSwitcher.
+type MockCacheSwitcherMockRecorder struct {
+	mock *MockCacheSwitcher
+}
+
+// NewMockCacheSwitcher creates a new mock instance.
+func NewMockCacheSwitcher(ctrl *gomock.Controller) *MockCacheSwitcher {
+	mock := &MockCacheSwitcher{ctrl: ctrl}
+	mock.recorder = &MockCacheSwitcherMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCacheSwitcher) EXPECT() *MockCacheSwitcherMockRecorder {
+	return m.recorder
+}
+
+// Caches mocks base method.
+func (m *MockCacheSwitcher) Caches() []core.CacheMount {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Caches")
+	ret0, _ := ret[0].([]core.CacheMount)
+	return ret0
+}
+
+// Caches indicates an expected call of Caches.
+func (mr *MockCacheSwitcherMockRecorder) Caches() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Caches", reflect.TypeOf((*MockCacheSwitcher)(nil).Caches))
+}
+
+// SwitchCaches mocks base method.
+func (m *MockCacheSwitcher) SwitchCaches(ctx context.Context, caches []core.CacheMount) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SwitchCaches", ctx, caches)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SwitchCaches indicates an expected call of SwitchCaches.
+func (mr *MockCacheSwitcherMockRecorder) SwitchCaches(ctx, caches any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SwitchCaches", reflect.TypeOf((*MockCacheSwitcher)(nil).SwitchCaches), ctx, caches)
+}
+
+// MockCacheReleaser is a mock of CacheReleaser interface.
+type MockCacheReleaser struct {
+	ctrl     *gomock.Controller
+	recorder *MockCacheReleaserMockRecorder
+	isgomock struct{}
+}
+
+// MockCacheReleaserMockRecorder is the mock recorder for MockCacheReleaser.
+type MockCacheReleaserMockRecorder struct {
+	mock *MockCacheReleaser
+}
+
+// NewMockCacheReleaser creates a new mock instance.
+func NewMockCacheReleaser(ctrl *gomock.Controller) *MockCacheReleaser {
+	mock := &MockCacheReleaser{ctrl: ctrl}
+	mock.recorder = &MockCacheReleaserMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCacheReleaser) EXPECT() *MockCacheReleaserMockRecorder {
+	return m.recorder
+}
+
+// ReleaseCaches mocks base method.
+func (m *MockCacheReleaser) ReleaseCaches(ctx context.Context, succeeded bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseCaches", ctx, succeeded)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseCaches indicates an expected call of ReleaseCaches.
+func (mr *MockCacheReleaserMockRecorder) ReleaseCaches(ctx, succeeded any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseCaches", reflect.TypeOf((*MockCacheReleaser)(nil).ReleaseCaches), ctx, succeeded)
+}
+
 // MockDaemonTokener is a mock of DaemonTokener interface.
 type MockDaemonTokener struct {
 	ctrl     *gomock.Controller
@@ -459,18 +549,18 @@ func (m *MockWorkflowRunSandboxes) EXPECT() *MockWorkflowRunSandboxesMockRecorde
 }
 
 // BeginJob mocks base method.
-func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string) (context.Context, func()) {
+func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string, caches map[string]string) (context.Context, func()) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BeginJob", ctx, sandboxRunID, image)
+	ret := m.ctrl.Call(m, "BeginJob", ctx, sandboxRunID, image, caches)
 	ret0, _ := ret[0].(context.Context)
 	ret1, _ := ret[1].(func())
 	return ret0, ret1
 }
 
 // BeginJob indicates an expected call of BeginJob.
-func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID, image any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID, image, caches any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, sandboxRunID, image)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, sandboxRunID, image, caches)
 }
 
 // Exec mocks base method.
@@ -522,17 +612,17 @@ func (mr *MockWorkflowRunSandboxesMockRecorder) Grant(ctx, sandboxRunID, access 
 }
 
 // Release mocks base method.
-func (m *MockWorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string) error {
+func (m *MockWorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string, succeeded bool) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Release", ctx, sandboxRunID)
+	ret := m.ctrl.Call(m, "Release", ctx, sandboxRunID, succeeded)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Release indicates an expected call of Release.
-func (mr *MockWorkflowRunSandboxesMockRecorder) Release(ctx, sandboxRunID any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) Release(ctx, sandboxRunID, succeeded any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Release), ctx, sandboxRunID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Release), ctx, sandboxRunID, succeeded)
 }
 
 // Sandbox mocks base method.

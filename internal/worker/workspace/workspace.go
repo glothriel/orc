@@ -71,6 +71,12 @@ type inst struct {
 	root string
 	// access is the job's access, which the manifest's setup runs with.
 	access map[string]map[string]any
+	// caches are the job's caches; Acquire mounts them (nil for others).
+	caches map[string]string
+	// multi: the workspace has several repositories, in a view.
+	multi bool
+	// homeDone: the `~` caches are mounted.
+	homeDone bool
 }
 
 // open returns the workflow run's workspace; call done at the end of the
@@ -125,6 +131,17 @@ func (g *Git) Acquire(ctx context.Context, sandboxRunID, workflowRunID string, r
 	}
 	defer done()
 	w.access = access
+	w.caches = core.CachesOf(ctx)
+	w.multi = len(ref.Repos) > 1
+	if len(w.caches) > 0 {
+		links := make([]string, len(ref.Repos))
+		for i, r := range ref.Repos {
+			links[i] = safe(r.Repo)
+		}
+		if err := checkCaches(w.caches, links, w.multi); err != nil {
+			return core.WorkspaceDir{}, nil, fmt.Errorf("workspace: %w", err)
+		}
+	}
 	dir := w.dir()
 	paths := make([]string, len(ref.Repos))
 	for i, r := range ref.Repos {
@@ -276,6 +293,9 @@ func (g *Git) clean(ctx context.Context, sandboxRunID, workflowRunID string) err
 		return err
 	}
 	defer done()
+	if err := unmountCaches(ctx, w.exec, w.dir()); err != nil {
+		return fmt.Errorf("workspace release: %w", err)
+	}
 	if res, err := w.exec.Run(ctx, core.ExecSpec{Command: "rm", Args: []string{"-rf", w.dir()}}); err != nil {
 		return fmt.Errorf("workspace release: %w", err)
 	} else if res.ExitCode != 0 {
@@ -318,6 +338,9 @@ func (w *inst) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.
 	if err != nil {
 		return core.RepoDir{}, err
 	}
+	if err := w.mountCaches(ctx, wt, ref); err != nil {
+		return core.RepoDir{}, err
+	}
 	m, err := w.manifest(ctx, wt, ref)
 	if err != nil {
 		return core.RepoDir{}, err
@@ -328,6 +351,21 @@ func (w *inst) onBranch(ctx context.Context, wt string, ref core.RepoRef) (core.
 		}
 	}
 	return core.RepoDir{Repo: ref.Repo, Branch: ref.Branch, Path: wt, Manifest: m, ReadOnly: ref.ReadOnly}, nil
+}
+
+// mountCaches mounts the job's `~` and relative caches for the worktree wt of
+// ref, on every call: a restart that lost the mounts is repaired by the next
+// job. The `~` caches are mounted once, with the first worktree.
+func (w *inst) mountCaches(ctx context.Context, wt string, ref core.RepoRef) error {
+	if len(w.caches) == 0 {
+		return nil
+	}
+	home := !w.homeDone
+	if err := mountCaches(ctx, w.exec, w.caches, wt, safe(ref.Repo), w.multi, home); err != nil {
+		return fmt.Errorf("workspace: %w", err)
+	}
+	w.homeDone = true
+	return nil
 }
 
 // runSetup runs the manifest's setup commands in the new worktree wt with
@@ -379,6 +417,9 @@ func (w *inst) snapshot(ctx context.Context, wt string, ref core.RepoRef) (core.
 	}); err != nil {
 		return core.RepoDir{}, err
 	}
+	if err := w.mountCaches(ctx, wt, ref); err != nil {
+		return core.RepoDir{}, err
+	}
 	m, err := w.manifest(ctx, wt, ref)
 	if err != nil {
 		return core.RepoDir{}, err
@@ -395,6 +436,9 @@ func (w *inst) atBase(ctx context.Context, wt string, ref core.RepoRef) (core.Re
 		}
 		return []string{"worktree", "add", "--detach", wt, "origin/" + base}, nil
 	}); err != nil {
+		return core.RepoDir{}, err
+	}
+	if err := w.mountCaches(ctx, wt, ref); err != nil {
 		return core.RepoDir{}, err
 	}
 	m, err := w.manifest(ctx, wt, ref)

@@ -395,6 +395,10 @@ func (v *validator) sandbox(p ypair, what string) map[string]any {
 			v.access(q)
 			continue
 		}
+		if q.key == "caches" {
+			v.caches(q)
+			continue
+		}
 		if q.key != "image" {
 			v.add(q.line, "unknown key %q in sandbox", q.key)
 			continue
@@ -428,6 +432,41 @@ func (v *validator) access(p ypair) {
 			continue
 		}
 		v.add(q.line, "sandbox.access.%s must be a mapping of settings", q.key)
+	}
+}
+
+// caches checks sandbox.caches: a template, or a mapping of cache names to
+// paths. Literal names and paths are checked here; entries with a template
+// are checked when the job is rendered.
+func (v *validator) caches(p ypair) {
+	if s, ok := p.val.scalar.(string); ok && !p.val.isMap && !p.val.isSeq {
+		if !strings.Contains(s, "{{") {
+			v.add(p.line, "sandbox.caches must be a mapping of cache names to paths or a template")
+		}
+		return
+	}
+	if !p.val.isMap {
+		v.add(p.line, "sandbox.caches must be a mapping of cache names to paths or a template")
+		return
+	}
+	literal := map[string]string{}
+	for _, q := range p.val.pairs {
+		path, ok := q.val.scalar.(string)
+		if !ok || q.val.isMap || q.val.isSeq {
+			v.add(q.line, "sandbox.caches.%s must be a path", q.key)
+			continue
+		}
+		if strings.Contains(q.key, "{{") || strings.Contains(path, "{{") {
+			continue
+		}
+		if err := core.ValidateCaches(map[string]string{q.key: path}); err != nil {
+			v.add(q.line, "sandbox.caches: %v", err)
+			continue
+		}
+		literal[q.key] = path
+	}
+	if err := core.ValidateCaches(literal); err != nil {
+		v.add(p.line, "sandbox.caches: %v", err)
 	}
 }
 

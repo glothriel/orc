@@ -271,6 +271,17 @@ GitHub workflow run.
 - **artifact**: a file a workflow run or a build produces and keeps (for
   example a boot artifact in the registry) or the content of an OCI registry
   (an image, a chart) that a tag names. Not a worktree file.
+- **cache**: a name in `sandbox.caches` with the path where its content appears
+  in a sandbox; the name is the whole key and the workflow picks it. Not a
+  cache disk, not an artifact and not `sandbox.firecracker.cache` (the directory
+  of pulled artifacts).
+- **cache disk**: the sparse ext4 file of the worker's pool that holds a cache's
+  content (`<root>/cache-pool`, `sandbox.cache`), attached to a sandbox as a
+  drive and mounted at `/cache/<name>`. Not a cache (the name), not an image and
+  not the sandbox's writable disk (`vdb`).
+- **lease**: the claim of a sandbox owner on a cache disk, from its creation until
+  the release returns the disk to the pool or discards it. Not a job's lease of the
+  sandbox (`BeginJob`) and not a lock.
 - **budget**: a counter on a node port that, when spent, routes to the
   `exhausted` port. Not a cost limit.
 - **escalation**: ending a workflow run as failed or waiting for a human, with

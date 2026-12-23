@@ -253,9 +253,23 @@ func demoScenario(t *testing.T, dir string, slowAPI bool) string {
 
 func (f *demoFixture) startCP() {
 	f.t.Helper()
-	s, err := newControlPlane(f.ctx, f.cpCfg, f.hub, f.logger)
-	require.NoError(f.t, err)
-	require.NoError(f.t, s.launch(f.ctx))
+	// configure picks the port by listening and closing, and the fakes'
+	// webhooks name it, so another process may take it in between (an
+	// outbound connection's source port, for one): wait for it a while.
+	var s *system
+	for attempt := 0; ; attempt++ {
+		var err error
+		s, err = newControlPlane(f.ctx, f.cpCfg, f.hub, f.logger)
+		require.NoError(f.t, err)
+		err = s.launch(f.ctx)
+		if err == nil {
+			break
+		}
+		s.close()
+		require.ErrorContains(f.t, err, "address already in use")
+		require.Less(f.t, attempt, 40, "the HTTP port stays in use")
+		time.Sleep(250 * time.Millisecond)
+	}
 	f.mu.Lock()
 	f.cp = s
 	f.mu.Unlock()

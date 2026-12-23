@@ -289,6 +289,9 @@ func loadWorkerConfig(path string) (workerConfig, error) {
 			return c, fmt.Errorf("config %s: concurrency_pools: invalid pool name %q", path, name)
 		}
 	}
+	if err := c.Sandbox.Cache.check(); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
 	if err := c.Sandbox.Firecracker.checkImages(); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}

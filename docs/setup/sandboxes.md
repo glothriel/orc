@@ -265,6 +265,49 @@ each plugin granted one of its proxies. `sandbox.plugin_setup_timeout` (a Go
 duration, default `2m`, not negative) bounds the commands of one plugin; a
 failure or a timeout fails the job.
 
+### Caches
+
+A cache disk is a sparse ext4 file that outlives a sandbox, so that a workflow's `sandbox.caches` ([syntax](../workflows.md#sandbox-caches)) start warm. The `firecracker` driver keeps a pool of them; the `host` driver ignores `sandbox.caches` and logs it once.
+
+```yaml
+# worker.yaml
+sandbox:
+  cache:
+    size_gib: 20         # each disk, sparse
+    max_total_gib: 200   # all disks of the pool, leased ones included
+```
+
+Both keys are needed. Without them there is no pool, and a job's caches run cold with a warning once.
+
+**Pool.** The disks live in `<root>/cache-pool`, outside every sandbox directory, as `<name>.<id>.ext4` (`.idle` when not leased). Taking one is atomic: an idle disk of the name, else a new empty one within `size_gib`, `max_total_gib` and `min_free_disk`. A new disk evicts the least recently used idle disks to fit and never a leased one. If none can be had the sandbox runs cold for that name, with a `sandbox` event saying so; a job never waits for a disk and a disk is never shared.
+
+**Limit.** A sandbox has at most 8 caches (Firecracker runs out of interrupts above about 15 extra drives), counted over every cache attached to it.
+
+**Lifecycle.** The sandbox owner leases one disk per name when the sandbox is created and holds it through sleep, wake, hibernate, reboot and a worker restart; a `sandbox: parent` child shares the lease and releasing a child returns nothing. Each disk is its own drive after `vdb`, in the sorted order of names, mounted in the guest at `/cache/<name>`. The root of a disk belongs to uid 1000 (the build user), except for `/var/lib/docker`, which stays root's; `lost+found` is removed. An absolute path is bind-mounted at boot before dockerd, and for one under `/home/orc` the boot creates the missing parents for uid 1000. `~` and relative paths are bind-mounted by the worker on every job, after the worktrees exist and before the manifest's `setup`, and unmounted before a worktree is removed, so cleanup never deletes cached data. A cache added to an existing sandbox is attached by a cold restart.
+
+**Release.** At the end of the workflow run the control plane's release job carries the run's final status. A disk goes back to the pool only if the run ended `success`:
+
+1. If the status is not `success` (failed, terminated, interrupted or absent), the VM stops and every disk is discarded.
+2. If a hibernation snapshot exists, every disk is discarded: the guest's memory is unknown.
+3. Otherwise a sleeping sandbox wakes cold, taking a slot like any wake and waiting at most 5 minutes (a timeout discards).
+4. The cleanup runs (for `/var/lib/docker`: containers, networks, volumes and dangling images are removed and verified, dockerd stops, and Docker's per-workload state on the disk is swept; layers, tagged images and the BuildKit cache stay).
+5. The guest stops dockerd, reports the filled share of each disk's filesystem, unmounts every cache and syncs.
+6. The VM stops. A disk filled above 80 % is discarded and logged with its name and share; the others return as idle.
+
+Any failing step discards every disk. Nothing shrinks a cache, so the 80 % rule keeps a reused disk from growing until a build fails with no space left. `Destroy` discards the disks too. If the release job is lost (the worker was offline), the control plane tells a reconnecting worker to destroy the sandboxes it kept for finished workflow runs (`DestroyKept`), which discards their disks, so the pool's budget stays bounded.
+
+After a worker restart the pool is recovered with the sandboxes: a disk with no lease, one both idle and leased, and one whose sandbox is gone are deleted.
+
+**Security.** A disk's content is whatever earlier workflow runs wrote, so a cache can be poisoned: anything that can name a cache can plant files that a later run uses (a build script, a binary in `target/`, a Docker layer). There is no trust label; the name is the whole key. Give untrusted work (pull requests of forks, for example) other names or none. Only a successful workflow run returns a disk, the Docker cleanup removes containers, networks and volumes, and the home directory is not on a disk (no `.docker` credential or build secret is stored there). The disks are not encrypted.
+
+**Disk costs.** A disk is sparse and takes space only as it fills, but a disk's full size counts against `max_total_gib`, and the disk guard counts it as growth when it is created. Plan `max_total_gib` as the most you will let caches take, `size_gib` per name times the names you expect to hold idle, plus the leased disks of running sandboxes. A returned disk is never smaller than what it held, and a disk filled above 80 % is dropped, so size a disk for 1.25 times its largest working set.
+
+**Measurements (Azure).** To be filled by a human after the merge; nothing waits for it.
+
+| Case | Cold | Warm | Disk used |
+| --- | --- | --- | --- |
+| | | | |
+
 ### Sleeping
 
 A sandbox is awake while a job of its workflow run uses it and for

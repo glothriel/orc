@@ -55,6 +55,10 @@ func TestHostDriverWarnsOnImageKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, buf.String(), "sandbox.min_free_disk is ignored by the host driver")
 	buf.Reset()
+	_, err = sandboxDriver(context.Background(), workerConfig{Sandbox: sandboxConfig{Cache: cacheConfig{SizeGiB: 10, MaxTotalGiB: 50}}}, l)
+	require.NoError(t, err)
+	require.Contains(t, buf.String(), "sandbox.cache is ignored by the host driver")
+	buf.Reset()
 	_, err = sandboxDriver(context.Background(), workerConfig{}, l)
 	require.NoError(t, err)
 	require.Empty(t, buf.String())
@@ -302,4 +306,27 @@ func TestCheckProxyHostsNamesBothOwners(t *testing.T) {
 	require.NoError(t, checkProxyHosts(plugins, []worker.Proxy{{Name: "corp", Hosts: []string{"git.corp.example"}}}))
 	err := checkProxyHosts(plugins, []worker.Proxy{{Name: "corp", Hosts: []string{"github.com"}}})
 	require.ErrorContains(t, err, `"github.com" is claimed by proxy "github" and by proxy "corp"`)
+}
+
+func TestCacheConfig(t *testing.T) {
+	load := func(sandbox string) (workerConfig, error) {
+		p := filepath.Join(t.TempDir(), "worker.yaml")
+		require.NoError(t, os.WriteFile(p, []byte("id: e\nsandbox: "+sandbox+"\n"), 0o600))
+		return loadWorkerConfig(p)
+	}
+	c, err := load("{ cache: { size_gib: 20, max_total_gib: 100 } }")
+	require.NoError(t, err)
+	require.Equal(t, cacheConfig{SizeGiB: 20, MaxTotalGiB: 100}, c.Sandbox.Cache)
+	c, err = load("{}")
+	require.NoError(t, err)
+	require.Equal(t, cacheConfig{}, c.Sandbox.Cache, "no pool by default")
+	for _, bad := range []string{
+		"{ cache: { size_gib: 20 } }",
+		"{ cache: { max_total_gib: 20 } }",
+		"{ cache: { size_gib: -1, max_total_gib: 20 } }",
+		"{ cache: { size_gib: 20, max_total_gib: 10 } }",
+	} {
+		_, err = load(bad)
+		require.ErrorContains(t, err, "sandbox.cache", bad)
+	}
 }

@@ -1175,8 +1175,12 @@ type Job struct {
 	Skills []*Skill `protobuf:"bytes,11,rep,name=skills,proto3" json:"skills,omitempty"`
 	// The concurrency pool the job takes a slot of; empty means heavy.
 	ConcurrencyPool string `protobuf:"bytes,12,opt,name=concurrency_pool,json=concurrencyPool,proto3" json:"concurrency_pool,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The caches of the job: cache name -> path.
+	Caches map[string]string `protobuf:"bytes,13,rep,name=caches,proto3" json:"caches,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The final status of the workflow run (release jobs); empty means unknown.
+	Outcome       string `protobuf:"bytes,14,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
@@ -1289,6 +1293,20 @@ func (x *Job) GetSkills() []*Skill {
 func (x *Job) GetConcurrencyPool() string {
 	if x != nil {
 		return x.ConcurrencyPool
+	}
+	return ""
+}
+
+func (x *Job) GetCaches() map[string]string {
+	if x != nil {
+		return x.Caches
+	}
+	return nil
+}
+
+func (x *Job) GetOutcome() string {
+	if x != nil {
+		return x.Outcome
 	}
 	return ""
 }
@@ -1478,7 +1496,7 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"\x04from\x18\x03 \x01(\tR\x04from\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
 	"\bmanifest\x18\x05 \x01(\tR\bmanifest\x12\x1a\n" +
-	"\bsnapshot\x18\x06 \x01(\bR\bsnapshot\"\x92\x03\n" +
+	"\bsnapshot\x18\x06 \x01(\bR\bsnapshot\"\x98\x04\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fworkflow_run_id\x18\x02 \x01(\tR\rworkflowRunId\x12\x12\n" +
@@ -1493,7 +1511,12 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	" \x03(\tR\n" +
 	"skillNames\x12%\n" +
 	"\x06skills\x18\v \x03(\v2\r.orc.v1.SkillR\x06skills\x12)\n" +
-	"\x10concurrency_pool\x18\f \x01(\tR\x0fconcurrencyPool\"\x85\x01\n" +
+	"\x10concurrency_pool\x18\f \x01(\tR\x0fconcurrencyPool\x12/\n" +
+	"\x06caches\x18\r \x03(\v2\x17.orc.v1.Job.CachesEntryR\x06caches\x12\x18\n" +
+	"\aoutcome\x18\x0e \x01(\tR\aoutcome\x1a9\n" +
+	"\vCachesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x85\x01\n" +
 	"\x05Skill\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x05files\x18\x02 \x03(\v2\x18.orc.v1.Skill.FilesEntryR\x05files\x1a8\n" +
@@ -1519,7 +1542,7 @@ func file_orc_v1_worker_proto_rawDescGZIP() []byte {
 	return file_orc_v1_worker_proto_rawDescData
 }
 
-var file_orc_v1_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_orc_v1_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_orc_v1_worker_proto_goTypes = []any{
 	(*PluginBundlesRequest)(nil),  // 0: orc.v1.PluginBundlesRequest
 	(*PluginBundlesResponse)(nil), // 1: orc.v1.PluginBundlesResponse
@@ -1542,7 +1565,8 @@ var file_orc_v1_worker_proto_goTypes = []any{
 	(*Cancel)(nil),                // 18: orc.v1.Cancel
 	nil,                           // 19: orc.v1.PluginBundlesRequest.HaveEntry
 	nil,                           // 20: orc.v1.Register.ToolsEntry
-	nil,                           // 21: orc.v1.Skill.FilesEntry
+	nil,                           // 21: orc.v1.Job.CachesEntry
+	nil,                           // 22: orc.v1.Skill.FilesEntry
 }
 var file_orc_v1_worker_proto_depIdxs = []int32{
 	19, // 0: orc.v1.PluginBundlesRequest.have:type_name -> orc.v1.PluginBundlesRequest.HaveEntry
@@ -1561,17 +1585,18 @@ var file_orc_v1_worker_proto_depIdxs = []int32{
 	15, // 13: orc.v1.Workspace.repos:type_name -> orc.v1.RepoRef
 	14, // 14: orc.v1.Job.workspace:type_name -> orc.v1.Workspace
 	17, // 15: orc.v1.Job.skills:type_name -> orc.v1.Skill
-	21, // 16: orc.v1.Skill.files:type_name -> orc.v1.Skill.FilesEntry
-	6,  // 17: orc.v1.Register.ToolsEntry.value:type_name -> orc.v1.ToolProxies
-	3,  // 18: orc.v1.WorkerService.Connect:input_type -> orc.v1.ConnectRequest
-	0,  // 19: orc.v1.WorkerService.PluginBundles:input_type -> orc.v1.PluginBundlesRequest
-	4,  // 20: orc.v1.WorkerService.Connect:output_type -> orc.v1.ConnectResponse
-	1,  // 21: orc.v1.WorkerService.PluginBundles:output_type -> orc.v1.PluginBundlesResponse
-	20, // [20:22] is the sub-list for method output_type
-	18, // [18:20] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	21, // 16: orc.v1.Job.caches:type_name -> orc.v1.Job.CachesEntry
+	22, // 17: orc.v1.Skill.files:type_name -> orc.v1.Skill.FilesEntry
+	6,  // 18: orc.v1.Register.ToolsEntry.value:type_name -> orc.v1.ToolProxies
+	3,  // 19: orc.v1.WorkerService.Connect:input_type -> orc.v1.ConnectRequest
+	0,  // 20: orc.v1.WorkerService.PluginBundles:input_type -> orc.v1.PluginBundlesRequest
+	4,  // 21: orc.v1.WorkerService.Connect:output_type -> orc.v1.ConnectResponse
+	1,  // 22: orc.v1.WorkerService.PluginBundles:output_type -> orc.v1.PluginBundlesResponse
+	21, // [21:23] is the sub-list for method output_type
+	19, // [19:21] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_orc_v1_worker_proto_init() }
@@ -1599,7 +1624,7 @@ func file_orc_v1_worker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orc_v1_worker_proto_rawDesc), len(file_orc_v1_worker_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

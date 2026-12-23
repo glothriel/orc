@@ -59,6 +59,27 @@ type sandboxConfig struct {
 	// refused loopback and unspecified addresses.
 	BlockedCIDRs []string          `yaml:"blocked_cidrs" doc:"CIDRs the sandbox must not reach through the worker's dials, and, for IPv4 entries, through the NAT of the firecracker driver. Loopback and unspecified addresses (127.0.0.1, 0.0.0.0, ::, ::ffff:127.0.0.1) are always refused, also with []. An invalid entry is a start-up error. Default loopback, private ranges (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) and link-local (169.254/16, fe80::/10), IPv4 and IPv6."`
 	Firecracker  firecrackerConfig `yaml:"firecracker" doc:"Setup of the firecracker driver."`
+	// Cache is the pool of cache disks behind sandbox.caches.
+	Cache cacheConfig `yaml:"cache" doc:"The pool of cache disks that sandbox.caches of workflows draw from (firecracker driver; the host driver warns when it is set and ignores sandbox.caches). Both keys are needed; without them the firecracker driver has no pool and a job's sandbox.caches runs cold, with a warning once. Default none."`
+}
+
+// cacheConfig is worker.yaml's sandbox.cache section.
+type cacheConfig struct {
+	SizeGiB     int `yaml:"size_gib" doc:"Size of each cache disk in GiB, a sparse file that takes disk space only as it fills. A disk filled above 80 % at release is discarded. Required with max_total_gib."`
+	MaxTotalGiB int `yaml:"max_total_gib" doc:"The most all the disks of the pool may add up to in GiB (their full size, leased ones included); idle disks that were used least recently are removed to fit a new one. At least size_gib. Required with size_gib."`
+}
+
+// check fails on a negative size, on only one key and on a total below one disk.
+func (c cacheConfig) check() error {
+	switch {
+	case c.SizeGiB < 0 || c.MaxTotalGiB < 0:
+		return fmt.Errorf("sandbox.cache: size_gib and max_total_gib must not be negative")
+	case (c.SizeGiB == 0) != (c.MaxTotalGiB == 0):
+		return fmt.Errorf("sandbox.cache: size_gib and max_total_gib are set together")
+	case c.MaxTotalGiB < c.SizeGiB:
+		return fmt.Errorf("sandbox.cache: max_total_gib (%d) is below size_gib (%d)", c.MaxTotalGiB, c.SizeGiB)
+	}
+	return nil
 }
 
 // defaultBlockedCIDRs is sandbox.blocked_cidrs when the key is absent.
@@ -307,6 +328,9 @@ func sandboxDriver(ctx context.Context, cfg workerConfig, logger *slog.Logger) (
 		if cfg.Sandbox.MinFreeDisk != "" {
 			logger.Warn("sandbox.min_free_disk is ignored by the host driver")
 		}
+		if cfg.Sandbox.Cache != (cacheConfig{}) {
+			logger.Warn("sandbox.cache is ignored by the host driver")
+		}
 		return host.Driver{Root: root}, nil
 	case "firecracker":
 		f := cfg.Sandbox.Firecracker.withDefaults(version)
@@ -322,7 +346,7 @@ func sandboxDriver(ctx context.Context, cfg workerConfig, logger *slog.Logger) (
 		if err != nil {
 			return nil, fmt.Errorf("config: %w", err)
 		}
-		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode, BlockedCIDRs: blocked}), nil
+		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode, BlockedCIDRs: blocked, CacheSizeGiB: cfg.Sandbox.Cache.SizeGiB, CacheMaxTotalGiB: cfg.Sandbox.Cache.MaxTotalGiB}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}

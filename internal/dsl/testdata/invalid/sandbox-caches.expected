@@ -1,0 +1,6 @@
+sandbox-caches.yaml:4: sandbox.caches: caches "inner" and "outer" overlap: "/o/i" and "/o"
+sandbox-caches.yaml:5: sandbox.caches: cache "Bad_Name" is not a cache name (lowercase letters, digits and -, at most 31 characters)
+sandbox-caches.yaml:6: sandbox.caches: cache "empty": path is empty
+sandbox-caches.yaml:7: sandbox.caches: cache "git": path "x/.git/y" has a .git component
+sandbox-caches.yaml:16: sandbox.caches must be a mapping of cache names to paths or a template
+sandbox-caches.yaml:21: sandbox.caches must be a mapping of cache names to paths or a template

@@ -165,7 +165,7 @@ func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Jo
 		return core.Job{}, err
 	}
 	job := core.Job{ID: req.ID, WorkflowRunID: req.WorkflowRunID, SandboxRunID: req.SandboxRunID, Kind: req.Kind, Worker: worker, Image: req.Image, ConcurrencyPool: req.ConcurrencyPool,
-		Workspace: req.Workspace, Params: req.Params, CreatedAt: s.d.Clock.Now()}
+		Workspace: req.Workspace, Params: req.Params, Caches: req.Caches, CreatedAt: s.d.Clock.Now()}
 	if req.Kind == "agent" && s.d.Skills != nil {
 		job.SkillNames, job.Skills = s.d.Skills.Select(req.Skills)
 	}

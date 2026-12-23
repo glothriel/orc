@@ -81,6 +81,9 @@ type JobRequest struct {
 	ConcurrencyPool string
 	// Skills are the sorted names of the skills the job's agent gets.
 	Skills []string
+	// Caches are the rendered, validated sandbox.caches of the job: cache
+	// name -> path (see ValidateCaches).
+	Caches map[string]string
 }
 
 // Job is a unit of work on a worker (CP record).
@@ -101,7 +104,12 @@ type Job struct {
 	SkillNames []string
 	// Skills are the files of those SkillNames that the control plane pool
 	// has; the worker resolves the rest.
-	Skills    []Skill
+	Skills []Skill
+	// Caches are the caches of the job: cache name -> path.
+	Caches map[string]string
+	// Outcome is the final status of the workflow run, set on the release
+	// job only; empty means unknown (the sandbox's caches are discarded).
+	Outcome   WorkflowRunStatus
 	Workspace WorkspaceRef
 	Params    json.RawMessage
 	Result    *JobResult

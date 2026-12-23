@@ -62,13 +62,13 @@ func (r *ReleasingWorkflowRuns) Finish(ctx context.Context, id string, end core.
 	if end.Status == core.WorkflowRunRunning {
 		return nil
 	}
-	if err := r.release(ctx, id); err != nil {
+	if err := r.release(ctx, id, end.Status); err != nil {
 		r.d.Logger.Warn("workspace release", "workflow_run", id, "error", err)
 	}
 	return nil
 }
 
-func (r *ReleasingWorkflowRuns) release(ctx context.Context, id string) error {
+func (r *ReleasingWorkflowRuns) release(ctx context.Context, id string, status core.WorkflowRunStatus) error {
 	var owner string
 	if r.d.Reader != nil {
 		run, err := r.d.Reader.Get(ctx, id)
@@ -83,7 +83,7 @@ func (r *ReleasingWorkflowRuns) release(ctx context.Context, id string) error {
 	}
 	var errs []error
 	for _, worker := range workers {
-		job := core.Job{ID: id + "/" + ReleaseKind, WorkflowRunID: id, SandboxRunID: owner, Kind: ReleaseKind, Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: r.d.Clock.Now()}
+		job := core.Job{ID: id + "/" + ReleaseKind, WorkflowRunID: id, SandboxRunID: owner, Outcome: status, Kind: ReleaseKind, Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: r.d.Clock.Now()}
 		err := r.d.Server.SendTo(ctx, worker, core.CPMessage{Job: &job})
 		switch {
 		case errors.Is(err, core.ErrNotConnected):

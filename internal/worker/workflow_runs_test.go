@@ -92,15 +92,15 @@ func TestWorkflowRunSandboxes(t *testing.T) {
 	require.Regexp(t, `^inst-[0-9a-f]{16}$`, drv.created[0])
 
 	// release destroys it once; the workflow run gets no new one
-	require.NoError(t, is.Release(ctx, "demo/1"))
-	require.NoError(t, is.Release(ctx, "demo/1"))
+	require.NoError(t, is.Release(ctx, "demo/1", false))
+	require.NoError(t, is.Release(ctx, "demo/1", false))
 	require.Equal(t, 1, drv.sbs[0].destroyed)
 	require.Zero(t, drv.sbs[1].destroyed)
 	_, err = is.Sandbox(ctx, "demo/1")
 	require.ErrorIs(t, err, core.ErrReleased)
 
 	// a release before any job
-	require.NoError(t, is.Release(ctx, "demo/3"))
+	require.NoError(t, is.Release(ctx, "demo/3", false))
 	_, err = is.Sandbox(ctx, "demo/3")
 	require.ErrorIs(t, err, core.ErrReleased)
 	require.Len(t, drv.created, 2)
@@ -137,7 +137,7 @@ func TestWorkflowRunExec(t *testing.T) {
 	done()
 	require.Equal(t, []string{"tok"}, sb.revoked)
 
-	require.NoError(t, is.Release(ctx, "demo/1"))
+	require.NoError(t, is.Release(ctx, "demo/1", false))
 	_, _, err = is.Exec(ctx, "demo/1", access)
 	require.ErrorIs(t, err, core.ErrReleased)
 }
@@ -233,7 +233,7 @@ func poolEnv(drv *sleepySandboxes, max int) (*worker.WorkflowRunSandboxes, *sysm
 // useAsync takes a lease and a sandbox of the workflow run in the background;
 // states reports the states the job went through.
 func useAsync(ctx context.Context, p *worker.WorkflowRunSandboxes, run string, states chan<- string) (done chan error, end func()) {
-	jctx, end := p.BeginJob(ctx, run, "")
+	jctx, end := p.BeginJob(ctx, run, "", nil)
 	jctx = core.WithSandboxState(jctx, func(s, _ string) { states <- run + ":" + s })
 	done = make(chan error, 1)
 	go func() {
@@ -269,7 +269,7 @@ func TestPoolSleepsAfterGraceAndWakes(t *testing.T) {
 	ctx := context.Background()
 	drv := &sleepySandboxes{}
 	p, clock := poolEnv(drv, 2)
-	jctx, end := p.BeginJob(ctx, "a", "")
+	jctx, end := p.BeginJob(ctx, "a", "", nil)
 	_, err := p.Sandbox(jctx, "a")
 	require.NoError(t, err)
 	sb := drv.made[core.WorkflowRunSandboxID("a")]
@@ -328,7 +328,7 @@ func TestPoolFullQueuesFIFOWithoutEarlyEviction(t *testing.T) {
 
 	// releasing b's workflow run frees the slot at once
 	endB()
-	require.NoError(t, p.Release(ctx, "b"))
+	require.NoError(t, p.Release(ctx, "b", false))
 	waitDone(t, doneC)
 	endC()
 }
@@ -342,7 +342,7 @@ func TestPoolCancelledJobLeavesQueue(t *testing.T) {
 	waitDone(t, doneA)
 
 	cctx, cancel := context.WithCancel(ctx)
-	jctx, endB := p.BeginJob(cctx, "b", "")
+	jctx, endB := p.BeginJob(cctx, "b", "", nil)
 	defer endB()
 	errB := make(chan error, 1)
 	go func() { _, err := p.Sandbox(jctx, "b"); errB <- err }()
@@ -369,7 +369,7 @@ func TestPoolReleaseOfWaitingRunEndsItsWait(t *testing.T) {
 	waitDone(t, doneA)
 	doneB, _ := useAsync(ctx, p, "b", states)
 	requirePending(t, doneB)
-	require.NoError(t, p.Release(ctx, "b"))
+	require.NoError(t, p.Release(ctx, "b", false))
 	require.ErrorIs(t, <-doneB, core.ErrReleased)
 }
 
@@ -393,9 +393,9 @@ func TestPoolAttachesKeptSandboxAndReleasesByID(t *testing.T) {
 	require.Empty(t, drv.created, "attached, not created")
 
 	// b was never opened by this process
-	require.NoError(t, p.Release(ctx, "b"))
+	require.NoError(t, p.Release(ctx, "b", false))
 	require.Equal(t, 1, orphan.destroyed)
-	require.NoError(t, p.Release(ctx, "never-existed"))
+	require.NoError(t, p.Release(ctx, "never-existed", false))
 }
 
 func TestPoolDestroyKept(t *testing.T) {
@@ -426,7 +426,7 @@ func TestPoolDeclinedWakeRetriesWithReason(t *testing.T) {
 	ctx := context.Background()
 	drv := &sleepySandboxes{}
 	p, clock := poolEnv(drv, 2)
-	jctx, end := p.BeginJob(ctx, "a", "")
+	jctx, end := p.BeginJob(ctx, "a", "", nil)
 	_, err := p.Sandbox(jctx, "a")
 	require.NoError(t, err)
 	sb := drv.made[core.WorkflowRunSandboxID("a")]
@@ -439,7 +439,7 @@ func TestPoolDeclinedWakeRetriesWithReason(t *testing.T) {
 	sb.mu.Unlock()
 
 	reasons := make(chan string, 4)
-	jctx, end = p.BeginJob(ctx, "a", "")
+	jctx, end = p.BeginJob(ctx, "a", "", nil)
 	defer end()
 	jctx = core.WithSandboxState(jctx, func(s, reason string) {
 		if reason != "" {
@@ -464,7 +464,7 @@ func TestPoolDeclinedWakeRetriesWithReason(t *testing.T) {
 func TestPoolDeclinedWakeIsCancelledWithItsJob(t *testing.T) {
 	drv := &sleepySandboxes{}
 	p, clock := poolEnv(drv, 2)
-	jctx, end := p.BeginJob(context.Background(), "a", "")
+	jctx, end := p.BeginJob(context.Background(), "a", "", nil)
 	_, err := p.Sandbox(jctx, "a")
 	require.NoError(t, err)
 	sb := drv.made[core.WorkflowRunSandboxID("a")]
@@ -508,7 +508,7 @@ func TestWithoutCreate(t *testing.T) {
 	require.Len(t, drv.created, 1)
 
 	// a released one is reported as such
-	require.NoError(t, is.Release(ctx, "demo/1"))
+	require.NoError(t, is.Release(ctx, "demo/1", false))
 	_, err = is.Sandbox(core.WithoutCreate(ctx), "demo/1")
 	require.ErrorIs(t, err, core.ErrReleased)
 	require.Len(t, drv.created, 1)
@@ -523,7 +523,7 @@ func TestCancelledJobKeepsSharedSandbox(t *testing.T) {
 	is := worker.NewWorkflowRunSandboxes(drv, worker.PoolConfig{Clock: sysmem.NewClock(time.Now())})
 
 	jobCtx, cancel := context.WithCancel(ctx)
-	jobCtx, end := is.BeginJob(jobCtx, "owner", "")
+	jobCtx, end := is.BeginJob(jobCtx, "owner", "", nil)
 	exec, done, err := is.Exec(jobCtx, "owner", core.JobGrant{})
 	require.NoError(t, err)
 	errc := make(chan error, 1)
@@ -532,7 +532,7 @@ func TestCancelledJobKeepsSharedSandbox(t *testing.T) {
 		errc <- err
 	}()
 	// a sibling's job on the same sandbox, while the first runs
-	sibCtx, sibEnd := is.BeginJob(ctx, "owner", "")
+	sibCtx, sibEnd := is.BeginJob(ctx, "owner", "", nil)
 	defer sibEnd()
 	sib, sibDone, err := is.Exec(sibCtx, "owner", core.JobGrant{})
 	require.NoError(t, err)

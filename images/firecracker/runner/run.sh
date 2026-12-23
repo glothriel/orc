@@ -25,6 +25,16 @@ if [[ "$(blkid -p -o value -s TYPE /vm/disk.ext4 || true)" != ext4 ]]; then
   mkfs.ext4 -F -q -E lazy_itable_init=1,nodiscard /vm/disk.ext4
 fi
 
+# the cache disks (/disks/<name>.ext4, one volume each) likewise; the root of a
+# new one holds only the build's files, so the lost+found of mkfs is removed
+for disk in /disks/*.ext4; do
+  [[ -e "$disk" ]] || continue
+  if [[ "$(blkid -p -o value -s TYPE "$disk" || true)" != ext4 ]]; then
+    mkfs.ext4 -F -q -m 0 -E lazy_itable_init=1,nodiscard "$disk"
+    debugfs -w -R "rmdir lost+found" "$disk"
+  fi
+done
+
 rm -f /sock/v.sock /vm/api.sock
 if [[ -f /vm/snapshot/state && -f /vm/snapshot/mem ]]; then
   # a hibernated sandbox: load its memory snapshot, which resumes the VM
