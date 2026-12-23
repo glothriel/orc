@@ -13,12 +13,15 @@ created at its first agent or chat job and destroyed when the workflow run ends.
 
 ## Proxies through the CP
 
-A sandbox does not hold credentials. Its git and model API traffic goes
-sandbox → worker gateway (a per-job token) → gRPC egress tunnel → CP (real
-credentials) → GitHub / Anthropic / OpenAI. The plugins provide the proxies
-(`anthropic`, `openai`, `github`, `github/actions`, `jira`, `oci/<registry>`), each with a CP side and a
-sandbox side, so a deployment writes no script for them; a job is granted the ones it needs
-with `sandbox.access` ([workflows](../workflows.md#sandbox-access)):
+A sandbox does not hold credentials. A tool in it reaches a private service by its original URL: the sandbox gets `HTTPS_PROXY`, which names the worker's **entrance**, and trusts a **sandbox CA** the worker made for it. For the hosts a granted proxy claims, the entrance decrypts the connection and sends each request through the gRPC egress tunnel to the CP, where the proxy checks it and adds the real credential. Every other host is tunnelled as raw TCP, not decrypted.
+
+```
+tool ── HTTPS_PROXY (CONNECT host:443, job token) ──▶ entrance (worker, in the sandbox)
+  claimed and granted host: TLS ended with a leaf of the sandbox CA ──▶ egress tunnel ──▶ CP proxy ──▶ GitHub / Anthropic / ...
+  any other host: raw TCP to a dial that refuses blocked addresses
+```
+
+The plugins provide the proxies (`anthropic`, `openai`, `github`, `github/actions`, `jira`, `oci/<registry>`), each with a CP side and a sandbox side, so a deployment writes no script for them; a job is granted the ones it needs with `sandbox.access` ([workflows](../workflows.md#sandbox-access)):
 
 ```yaml
 # orc.yaml (CP)
@@ -29,34 +32,73 @@ plugins:
 
 ```yaml
 # worker.yaml
-git_url: "https://github.com/{repo}.git"    # the default; the sandbox's git sends it to the gateway
+git_url: "https://github.com/{repo}.git"    # the default
 agents:
   claude: { command: claude-agent-acp, sandbox: { access: { anthropic: {} } } }
 sandbox:
   driver: firecracker
 ```
 
-The plugins' sandbox sides are built in (base URL and key variables, git `insteadOf` rewrites). For a service no plugin covers, write a hand-written proxy: an entry of the CP's `proxies:` (`url`, a `prepare` script that reads `grant.access`) and of the worker's `sandbox.proxies` (an `env` script that declares the variables the sandbox gets). Its name must not be a plugin's:
+### Hosts
+
+A proxy claims exact hosts: `github` owns `github.com`, `api.github.com` and `raw.githubusercontent.com`, `anthropic` owns `api.anthropic.com`, `openai` owns `api.openai.com`, `oci/<name>` the host of the registry's `url`. No wildcards, only port 443, and a host belongs to exactly one proxy: two claims fail at start, naming both owners. A claimed host that the job's grant does not include is tunnelled undecrypted and without a credential, so public reads (a public repository on github.com) work as without orc and anything private fails as it would without credentials. The proxy sees the original host in `Prepare` and as `req.host` in `prepare` scripts; a request whose `Host` differs from the `CONNECT` host gets 421. A refusal by a proxy is a 403 inside the connection, naming the proxy and the reason.
+
+For a service no plugin covers, write a hand-written proxy: an entry of the CP's `proxies:` (`url`, a `prepare` script that reads `grant.access`) and of the worker's `sandbox.proxies` (`hosts` it claims and an `env` script returning constant variables, such as a dummy key). Its name must not be a plugin's:
 
 ```yaml
 # worker.yaml
 sandbox:
   proxies:
     - name: mistral
+      hosts: [api.mistral.ai]
       env: |
-        return { MISTRAL_API_URL: url, MISTRAL_API_KEY: token };
+        return { MISTRAL_API_KEY: "orc-sandbox" };
 ```
 
-- Without `sandbox.access` a job gets only the `github` proxy for the workspace's own repositories (fetch, and orc's push after an agent turn) and the tool server. The git proxy enforces the rules itself: smart HTTP paths only, pushes only to granted branches. Agents and chats never get push rights; `git.push` does.
-- A hand-written proxy's `prepare` script decides what it allows.
-- `env` is the only source of a sandbox's variables; the `url` it gets is the
-  gateway's address in the sandbox and the `token` is the job's grant token.
-- `port` on a `sandbox.proxies` entry (firecracker driver only, 1024 to 65535, unique) fixes the port the proxy listens on inside the sandbox; entries without one get automatic ports that skip the fixed ones. Use it when a file in the sandbox must name the address, as the `hosts.toml` of [OCI registries](../reference/plugins/oci.md).
-- A grant names the gateways its job may use, and the gateway answers 403 to a token whose grant does not name it (a proxy with `token: none` is exempt). Every job gets the git host proxy and the tool server; a `shell` job also gets the `sandbox.access` of its workflow and node, an agent or chat the `agents.<name>.sandbox.access` too. Nothing is inherited from an earlier job. The `env` scripts of ungranted proxies do not run, so the sandbox gets no variables for them. `orc sandbox run --access <name>` (repeatable) limits the proxies; without it all the worker's proxies are granted. `--repo <owner/name>` (repeatable) gives the command the workspace's repositories of a job, which the git host proxy serves without a `github.read` entry.
-- Grant tokens work only on the sandbox's own gateway; the CP's keys never
-  reach the worker or the sandbox. Full keys: [`../configuration.md`](../configuration.md).
-- With `host`, the plugins' proxies get no gateway and no sandbox side, `sandbox.access` is accepted but not enforced (the worker logs that once at start), and nothing stops a command from using the
-  user's own git credentials or network.
+### Variables of a grant
+
+Every grant sets `HTTPS_PROXY` and `https_proxy` (`http://orc:<token>@127.0.0.1:3128`, the job's token as the proxy password), `NO_PROXY` and `no_proxy` (`127.0.0.1,localhost,::1`, which covers the tool server), `NODE_USE_ENV_PROXY=1` (Node's `fetch` reads `HTTPS_PROXY` only with it), `ORC_CA_BUNDLE` (a file with the public CAs and the sandbox CA) and the variables tools with their own CA store read, all set to that bundle: `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` and `CARGO_HTTP_CAINFO`. The sandbox CA is also in the system store. Its key stays in the worker's memory and never enters the sandbox or the CP; it is valid 7 days, and a woken sandbox gets a new one. The `env` of the granted proxies adds constant variables, usually dummy credentials (`ANTHROPIC_API_KEY`) so a client starts; the real key is added by the CP. `env` gets no parameters.
+
+### Tokens
+
+The entrance answers 407 to a request without a token, with a wrong or revoked one, and to a process left by a finished job, also while a later job runs. A **job's token** ends with the job. The **daemon token** belongs to dockerd: it is made with the sandbox, valid as long as the sandbox lives (it survives sleep, wake and a worker restart; it is readable in `/proc/cmdline`), and acts only for proxies that declare `Daemon` (the `oci` ones), only for hosts a running job is granted, with no job, push or settings. Any other host goes undecrypted and without a credential for dockerd.
+
+### Without `sandbox.access`
+
+A job gets the `github` proxy for the workspace's own repositories (fetch, and orc's push after an agent turn) and the tool server. The `github` proxy enforces the rules itself: smart HTTP paths only, pushes only to granted branches; agents and chats never get push rights, `git.push` does. A hand-written proxy's `prepare` script decides what it allows.
+
+- A grant names the proxies its job may use. Every job gets the git host proxy and the tool server; a `shell` job also gets the `sandbox.access` of its workflow and node, an agent or chat the `agents.<name>.sandbox.access` too. Nothing is inherited from an earlier job. The `env` scripts of ungranted proxies do not run. `orc sandbox run --access <name>` (repeatable) limits the proxies; without it all the worker's proxies are granted. `--repo <owner/name>` (repeatable) gives the command the workspace's repositories of a job.
+- Tokens work only on the sandbox's own entrance; the CP's keys never reach the worker or the sandbox. Full keys: [`../configuration.md`](../configuration.md).
+
+### `blocked_cidrs`
+
+`sandbox.blocked_cidrs` lists the CIDRs a sandbox must not reach. The default is loopback, private ranges (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) and link-local (169.254/16, including the cloud metadata address, and fe80::/10). The worker's dial unmaps IPv4-mapped addresses and checks the address of the connection it opens; loopback and unspecified addresses are refused always, also with `[]`. The firecracker runner enforces the IPv4 entries on the NAT outside the VM; the VM has no IPv6 route. Everything else on the internet stays reachable.
+
+### Supported tools
+
+`git` (including a large push), `curl`, `npm`, `uv`, `cargo` and `helm` work with no change: they read `HTTPS_PROXY` and a CA variable or the system store. A CLI with an embedded git library works when the library reads `HTTPS_PROXY` and the CA bundle (`ORC_CA_BUNDLE`), and not otherwise. Not supported: a tool that ignores `HTTPS_PROXY`, one that drops proxy credentials, one that pins certificates, WebSocket upgrades through a decrypted host and HTTP/2 on the decrypted side.
+
+### Containers
+
+A container gets nothing automatically. The job's token works only on this sandbox's entrance and ends with the job, so a build arg or a container environment is fine. For `docker build`, use the host network and pass the proxy as a build arg (the value comes from the job's environment; BuildKit keeps build args out of the image history and the cache key) and the bundle as a build secret:
+
+```sh
+docker build --network host \
+  --build-arg HTTPS_PROXY --build-arg NO_PROXY \
+  --secret id=ca,src="$ORC_CA_BUNDLE" .
+```
+
+```dockerfile
+RUN --mount=type=secret,id=ca,target=/run/ca.pem \
+    SSL_CERT_FILE=/run/ca.pem GIT_SSL_CAINFO=/run/ca.pem CARGO_HTTP_CAINFO=/run/ca.pem \
+    uv sync          # or: cargo fetch
+```
+
+For `docker run`, use `--network host -e HTTPS_PROXY -e NO_PROXY -v "$ORC_CA_BUNDLE":/ca.pem:ro -e SSL_CERT_FILE=/ca.pem`. dockerd itself pulls from granted private registries with its daemon token; the `oci` plugin's [plugin setup](../reference/plugins/oci.md#plugin-setup) installs the CA for the host.
+
+### `host` driver
+
+With `host` there is no entrance and no CA: nothing is decrypted, a grant carries no proxy `env` (a dummy key would override the agent's own credentials), `sandbox.access` is accepted but not enforced (the worker logs that once at start), and nothing stops a command from using the user's own git credentials or network. `sandbox.proxies` entries are rejected with `host` at start, naming the entry, because their tools would reach the real host with a dummy key.
 
 ## `host`
 
@@ -212,10 +254,9 @@ The `host` driver ignores these keys and logs a warning when they are set.
 
 Each sandbox is a Firecracker microVM inside a `docker run` of the runner
 image with `--device /dev/kvm`, `--device /dev/net/tun` and `--cap-add
-NET_ADMIN`; the worker reaches the VM only over vsock, and the gateway listens
-only on sockets in a private directory. The VM has NAT for `docker pull`:
-public hosts are reachable, private repositories and the model APIs need the
-CP's credentials.
+NET_ADMIN`; the worker reaches the VM only over vsock. The VM has NAT: public hosts
+are reachable except `blocked_cidrs`; private repositories and the model APIs
+need the CP's credentials, which only the proxies add.
 
 ### Plugin setup
 

@@ -53,7 +53,7 @@ type sandboxConfig struct {
 	MinFreeDisk string `yaml:"min_free_disk" doc:"Free disk space (a size such as 5GiB) that creating a VM, waking one and writing a hibernate snapshot must leave (firecracker driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. Default the smaller of a tenth of the partition and 5GiB."`
 	// Proxies are the gateways in every sandbox, each to the CP proxy of the
 	// same name.
-	Proxies []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, hosts, env, port and token; needs sandbox.driver firecracker, because the host driver decrypts nothing. The same name twice, a host claimed by two proxies, or a variable set by two entries is an error. Default none."`
+	Proxies []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, hosts and env; needs sandbox.driver firecracker, because the host driver decrypts nothing. The same name twice, a host claimed by two proxies, or a variable set by two entries is an error. Default none."`
 	// BlockedCIDRs are the address ranges a sandbox must not reach; nil is
 	// the default (defaultBlockedCIDRs), an empty list only the always
 	// refused loopback and unspecified addresses.

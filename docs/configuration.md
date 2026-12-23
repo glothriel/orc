@@ -80,7 +80,7 @@ proxies:
       req.headers["Authorization"] = "Bearer " + t;
 ```
 
-The full setup, with `hosts.toml` in the sandbox, is in [OCI registries](reference/plugins/oci.md).
+The full setup is in [OCI registries](reference/plugins/oci.md).
 
 ## worker.yaml
 
