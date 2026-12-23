@@ -22,7 +22,7 @@ if [ "$old" != "$image" ]; then
   rm -rf /data/upper /data/work
 fi
 echo "$image" > /data/image
-mkdir -p /data/upper /data/work /data/docker
+mkdir -p /data/upper /data/work
 # The home is seeded only when /data/home is new: a later boot must neither
 # overwrite the user's changes nor chown a large tree again.
 if [ ! -d /data/home ]; then
@@ -36,8 +36,16 @@ mount -t overlay overlay \
   /newroot || fail "cannot mount the overlay root"
 # docker and the work dir bypass the overlay: they live on vdb directly.
 # /var/lib/docker is a VOLUME of the image, so docker export leaves it out
+# A cache for /var/lib/docker supplies Docker's data instead (stage 2 binds it).
+docker_cache=
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in orc.caches=*) case ",${arg#orc.caches=}," in *=/var/lib/docker,*) docker_cache=1 ;; esac ;; esac
+done
 mkdir -p /newroot/var/lib/docker /newroot/home/orc
-mount --bind /data/docker /newroot/var/lib/docker || fail "docker mount failed"
+if [ -z "$docker_cache" ]; then
+  mkdir -p /data/docker
+  mount --bind /data/docker /newroot/var/lib/docker || fail "docker mount failed"
+fi
 mount --bind /data/home /newroot/home/orc || fail "work dir mount failed"
 
 # Cache disks follow vdb in the order of orc.caches (<name>=<path or ->,...):
