@@ -41,7 +41,8 @@ func definitions() core.Definitions {
 			},
 			Returns: "string",
 		}},
-		Prose: prose("oci"),
+		Prose:       prose("oci"),
+		PluginSetup: prose("plugin_setup"),
 	}
 }
 

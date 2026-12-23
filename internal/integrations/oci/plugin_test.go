@@ -230,16 +230,13 @@ func TestCheckWatch(t *testing.T) {
 	}
 	refs := secret.NewChecker(nil, nil)
 	for name, tc := range map[string]struct{ cfg, bad string }{
-		"ok":              {reg("    watch:\n      - repository: team/app\n        tags: ['v*', '1.?']\n      - repository: lib/chart\n") + "poll_interval: 30s\n", ""},
-		"empty repo":      {reg("    watch:\n      - tags: ['v*']\n"), "not a repository name"},
-		"invalid repo":    {reg("    watch:\n      - repository: Team/App\n"), "not a repository name"},
-		"bad glob":        {reg("    watch:\n      - repository: x\n        tags: ['[']\n"), "not a glob"},
-		"repeated repo":   {reg("    watch:\n      - repository: x\n      - repository: x\n"), "listed twice"},
-		"bad interval":    {reg("") + "poll_interval: soon\n", "plugins.oci.poll_interval"},
-		"neg interval":    {reg("") + "poll_interval: -1s\n", "plugins.oci.poll_interval"},
-		"worker watch":    {"registries: [a]\nwatch: []\n", "watch"},
-		"worker entries":  {"registries:\n  - repository: x\n", "registries"},
-		"worker interval": {"registries: [a]\npoll_interval: 10s\n", ""},
+		"ok":            {reg("    watch:\n      - repository: team/app\n        tags: ['v*', '1.?']\n      - repository: lib/chart\n") + "poll_interval: 30s\n", ""},
+		"empty repo":    {reg("    watch:\n      - tags: ['v*']\n"), "not a repository name"},
+		"invalid repo":  {reg("    watch:\n      - repository: Team/App\n"), "not a repository name"},
+		"bad glob":      {reg("    watch:\n      - repository: x\n        tags: ['[']\n"), "not a glob"},
+		"repeated repo": {reg("    watch:\n      - repository: x\n      - repository: x\n"), "listed twice"},
+		"bad interval":  {reg("") + "poll_interval: soon\n", "plugins.oci.poll_interval"},
+		"neg interval":  {reg("") + "poll_interval: -1s\n", "plugins.oci.poll_interval"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := Plugin().Check(yamlDec{tc.cfg}, refs)

@@ -10,5 +10,5 @@ Defined by the plugin [`oci`](../plugins/oci.md).
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `registries` | any | orc.yaml: mapping of registry name to its url, username, password and watch; each gives the read-only proxy oci/<name>. worker.yaml: list of the registry names. A name is lowercase letters, digits and -. |
+| `registries` | any | orc.yaml: mapping of registry name to its url, username, password and watch; each gives the read-only proxy oci/<name>. worker.yaml: mapping of registry name to its url (https, port 443); each registry claims its host. A name is lowercase letters, digits and -. |
 | `poll_interval` | string | how often the watched repositories are polled, a Go duration. Default 60s. |
