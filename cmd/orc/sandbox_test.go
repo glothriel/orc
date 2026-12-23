@@ -276,3 +276,33 @@ func TestGrantAccessRepos(t *testing.T) {
 	require.True(t, a.Tools)
 	require.True(t, a.Grants("github"))
 }
+
+func TestBlockedCIDRsConfig(t *testing.T) {
+	load := func(v string) (workerConfig, error) {
+		p := filepath.Join(t.TempDir(), "worker.yaml")
+		y := "id: e\n"
+		if v != "" {
+			y += "sandbox: { blocked_cidrs: " + v + " }\n"
+		}
+		require.NoError(t, os.WriteFile(p, []byte(y), 0o600))
+		return loadWorkerConfig(p)
+	}
+	c, err := load("")
+	require.NoError(t, err)
+	list, prefixes, err := c.Sandbox.blockedCIDRs()
+	require.NoError(t, err)
+	require.Equal(t, defaultBlockedCIDRs(), list)
+	require.Contains(t, list, "169.254.0.0/16")
+	require.Contains(t, list, "fe80::/10")
+	require.Len(t, prefixes, len(list))
+
+	c, err = load("[]")
+	require.NoError(t, err)
+	list, prefixes, err = c.Sandbox.blockedCIDRs()
+	require.NoError(t, err)
+	require.Empty(t, list)
+	require.Empty(t, prefixes)
+
+	_, err = load("[10.0.0.0/8, nope]")
+	require.ErrorContains(t, err, `sandbox.blocked_cidrs[1]: "nope"`)
+}

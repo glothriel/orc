@@ -7,6 +7,14 @@ set -euo pipefail
 ip tuntap add tap0 mode tap
 ip addr add 172.16.0.1/30 dev tap0
 ip link set tap0 up
+# sandbox.blocked_cidrs: IPv4 entries are dropped before any ACCEPT of the tap;
+# the VM has no IPv6 route, so IPv6 entries are skipped. A failing rule never
+# aborts the runner under set -e.
+IFS=',' read -ra blocked <<< "${ORC_BLOCKED_CIDRS:-}"
+for cidr in "${blocked[@]}"; do
+  [[ -z "$cidr" || "$cidr" == *:* ]] && continue
+  iptables -I FORWARD 1 -i tap0 -d "$cidr" -j DROP || echo "runner: cannot block $cidr" >&2
+done
 iptables -t nat -A POSTROUTING -s 172.16.0.0/30 -o eth0 -j MASQUERADE
 iptables -A FORWARD -i tap0 -o eth0 -j ACCEPT
 iptables -A FORWARD -i eth0 -o tap0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT

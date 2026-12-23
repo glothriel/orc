@@ -59,6 +59,9 @@ type Config struct {
 	// Wake and a hibernate snapshot must leave; they are declined with
 	// core.ErrNoDiskSpace otherwise. 0: DefaultMinFreeDisk of the partition.
 	MinFreeDisk uint64
+	// BlockedCIDRs are the CIDRs (sandbox.blocked_cidrs) the runner drops on
+	// the NAT before any ACCEPT of the VM's tap; the runner skips IPv6 ones.
+	BlockedCIDRs []string
 	// FreeDisk returns the free and total bytes of the partition holding
 	// path (default statfs).
 	FreeDisk func(path string) (free, total uint64, err error)
@@ -480,6 +483,7 @@ func (s *sandbox) Wake(ctx context.Context) error {
 	// inherits the host's value (0 on a host that does not route)
 	run := exec.CommandContext(ctx, s.d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
 		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=1",
+		"-e", "ORC_BLOCKED_CIDRS="+strings.Join(s.d.cfg.BlockedCIDRs, ","),
 		"-v", s.dir+":"+vmDir, "-v", s.socks+":"+sockDir, "-v", rootfs+":"+rootfsMount+":ro", "-v", boot+":"+bootMount+":ro", s.d.cfg.Runner)
 	if out, err := run.CombinedOutput(); err != nil {
 		return fmt.Errorf("firecracker: docker run: %w: %s", err, out)

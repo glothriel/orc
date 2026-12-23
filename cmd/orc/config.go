@@ -301,6 +301,9 @@ func loadWorkerConfig(path string) (workerConfig, error) {
 	if _, err := parseMinFreeDisk(c.Sandbox.MinFreeDisk); err != nil {
 		return c, fmt.Errorf("config %s: %w", path, err)
 	}
+	if _, _, err := c.Sandbox.blockedCIDRs(); err != nil {
+		return c, fmt.Errorf("config %s: %w", path, err)
+	}
 	switch {
 	case c.GitIdentity.Name == "" && c.GitIdentity.Email == "":
 		c.GitIdentity.Name, c.GitIdentity.Email = "orc", "orc@localhost"
