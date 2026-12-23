@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -52,8 +53,38 @@ type sandboxConfig struct {
 	MinFreeDisk string `yaml:"min_free_disk" doc:"Free disk space (a size such as 5GiB) that creating a VM, waking one and writing a hibernate snapshot must leave (firecracker driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. Default the smaller of a tenth of the partition and 5GiB."`
 	// Proxies are the gateways in every sandbox, each to the CP proxy of the
 	// same name.
-	Proxies     []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, env, port and token. The same name twice, or a variable set by two entries, is an error. Default none."`
-	Firecracker firecrackerConfig    `yaml:"firecracker" doc:"Setup of the firecracker driver."`
+	Proxies []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, env, port and token. The same name twice, or a variable set by two entries, is an error. Default none."`
+	// BlockedCIDRs are the address ranges a sandbox must not reach; nil is
+	// the default (defaultBlockedCIDRs), an empty list only the always
+	// refused loopback and unspecified addresses.
+	BlockedCIDRs []string          `yaml:"blocked_cidrs" doc:"CIDRs the sandbox must not reach through the worker's dials, and, for IPv4 entries, through the NAT of the firecracker driver. Loopback and unspecified addresses (127.0.0.1, 0.0.0.0, ::, ::ffff:127.0.0.1) are always refused, also with []. An invalid entry is a start-up error. Default loopback, private ranges (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) and link-local (169.254/16, fe80::/10), IPv4 and IPv6."`
+	Firecracker  firecrackerConfig `yaml:"firecracker" doc:"Setup of the firecracker driver."`
+}
+
+// defaultBlockedCIDRs is sandbox.blocked_cidrs when the key is absent.
+func defaultBlockedCIDRs() []string {
+	return []string{
+		"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16",
+		"::1/128", "fc00::/7", "fe80::/10",
+	}
+}
+
+// blockedCIDRs are the CIDRs of sandbox.blocked_cidrs as written (the default
+// for an absent key); an invalid entry is an error naming it.
+func (c sandboxConfig) blockedCIDRs() ([]string, []netip.Prefix, error) {
+	list := c.BlockedCIDRs
+	if list == nil {
+		list = defaultBlockedCIDRs()
+	}
+	prefixes := make([]netip.Prefix, 0, len(list))
+	for i, s := range list {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, nil, fmt.Errorf("sandbox.blocked_cidrs[%d]: %q is not a CIDR: %w", i, s, err)
+		}
+		prefixes = append(prefixes, p.Masked())
+	}
+	return list, prefixes, nil
 }
 
 // sandboxProxyConfig is one entry of sandbox.proxies.
@@ -296,7 +327,11 @@ func sandboxDriver(ctx context.Context, cfg workerConfig, logger *slog.Logger) (
 		if err != nil {
 			return nil, err
 		}
-		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode}), nil
+		blocked, _, err := cfg.Sandbox.blockedCIDRs()
+		if err != nil {
+			return nil, fmt.Errorf("config: %w", err)
+		}
+		return firecracker.New(firecracker.Config{MinFreeDisk: minFree, RootfsDir: images[defaultImage], Images: images, BootDir: bootDir, Runner: f.Runner, Root: root, VCPUs: f.VCPUs, MemoryMiB: f.MemoryMiB, DiskSizeGiB: f.DiskSizeGiB, SleepMode: cfg.Sandbox.SleepMode, BlockedCIDRs: blocked}), nil
 	default:
 		return nil, fmt.Errorf("config: sandbox.driver: %q is not host or firecracker", cfg.Sandbox.Driver)
 	}
