@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"orc/internal/core"
+	"orc/internal/worker/workspace"
 )
 
 const (
@@ -332,6 +333,7 @@ func (e *Worker) execute(ctx context.Context, job core.Job) core.JobResult {
 		}
 		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner(), job.Image, job.Caches)
 		defer end()
+		ctx = core.WithCaches(ctx, job.Caches)
 		ctx = core.WithSandboxState(ctx, func(state, reason string) {
 			ev := map[string]any{"state": state}
 			if reason != "" {
@@ -358,6 +360,17 @@ func (e *Worker) execute(ctx context.Context, job core.Job) core.JobResult {
 		}
 		defer release()
 		ws = dir
+	}
+	if len(job.Workspace.Repos) == 0 && len(job.Caches) > 0 && e.d.Sandboxes != nil {
+		exec, done, err := e.d.Sandboxes.ExecWithoutPluginSetup(ctx, job.SandboxOwner(), core.JobGrant{})
+		if err != nil {
+			return errorResult(fmt.Errorf("caches: %w", err))
+		}
+		err = workspace.MountHomeCaches(ctx, exec, job.Caches)
+		done()
+		if err != nil {
+			return errorResult(err)
+		}
 	}
 	res, err := h.Handle(ctx, job, ws, snk)
 	if err != nil {

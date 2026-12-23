@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"sort"
@@ -121,4 +122,18 @@ func hasPrefixParts(s, prefix []string) bool {
 		}
 	}
 	return true
+}
+
+type cachesKey struct{}
+
+// WithCaches returns a context that carries the caches of the job (cache name
+// -> path), which the workspace mounts in the sandbox.
+func WithCaches(ctx context.Context, caches map[string]string) context.Context {
+	return context.WithValue(ctx, cachesKey{}, caches)
+}
+
+// CachesOf returns the caches WithCaches stored in ctx.
+func CachesOf(ctx context.Context) map[string]string {
+	c, _ := ctx.Value(cachesKey{}).(map[string]string)
+	return c
 }
