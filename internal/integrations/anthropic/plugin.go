@@ -118,11 +118,14 @@ func (p *proxy) Prepare(ctx context.Context, _ string, _ core.JobGrant, req *htt
 	return nil
 }
 
-// SandboxProxies is the sandbox side: the base URL and the job's token as
-// the key.
+// dummyKey is the key a sandbox gets: the tools need one, the proxy replaces it.
+const dummyKey = "orc-sandbox"
+
+// SandboxProxies is the sandbox side: the host the proxy claims and a dummy
+// key; the entrance sends the requests to the proxy.
 func (anthropicPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error) {
-	return []plugin.SandboxProxy{{Name: Name, Env: func(gateway, token string) (map[string]string, error) {
-		return map[string]string{"ANTHROPIC_BASE_URL": gateway, "ANTHROPIC_API_KEY": token}, nil
+	return []plugin.SandboxProxy{{Name: Name, Hosts: []string{"api.anthropic.com"}, Env: func(string, string) (map[string]string, error) {
+		return map[string]string{"ANTHROPIC_API_KEY": dummyKey}, nil
 	}}}, nil
 }
 

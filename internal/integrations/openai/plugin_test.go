@@ -75,7 +75,8 @@ func TestSandboxAndAccess(t *testing.T) {
 	require.Len(t, px, 1)
 	env, err := px[0].Env("http://127.0.0.1:9", "tok")
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{"OPENAI_BASE_URL": "http://127.0.0.1:9/v1", "OPENAI_API_KEY": "tok"}, env)
+	require.Equal(t, []string{"api.openai.com"}, px[0].Hosts)
+	require.Equal(t, map[string]string{"OPENAI_API_KEY": "orc-sandbox"}, env)
 
 	eg := openai.Plugin().(plugin.AccessPlugin)
 	require.NoError(t, eg.CheckAccess(nil, "openai", nil))
