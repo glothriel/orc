@@ -27,7 +27,7 @@ git clone -q "https://$PRIVATE/acme/big.git" big
   git -c user.name=t -c user.email=t@t commit -q -m big
   git push -q origin HEAD:refs/heads/big-push
 )
-(cd npmproj && npm ci --no-audit --no-fund && test -f node_modules/leftpad/package.json)
+(cd npmproj && npm ci --allow-remote=all --no-audit --no-fund && test -f node_modules/leftpad/package.json)
 
 # R15: a public host nothing claims works undecrypted: the certificate seen
 # is the host's own, which only its own CA verifies

@@ -113,4 +113,10 @@ func TestTokenScopes(t *testing.T) {
 	push := map[string]any{"push": []any{map[string]any{"repo": "org/a", "branch": "b"}}}
 	require.NoError(t, do("github.com", "GET", "/org/a/info/refs?service=git-receive-pack", push))
 	require.Nil(t, last().Permissions)
+
+	// permissions shape the fetch, API and raw tokens, never the push
+	push["permissions"] = map[string]any{"contents": "read", "issues": "write"}
+	require.NoError(t, do("github.com", "GET", "/org/a/info/refs?service=git-receive-pack", push))
+	require.Nil(t, last().Permissions)
+	require.Empty(t, last().Repositories)
 }

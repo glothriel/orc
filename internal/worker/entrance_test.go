@@ -500,3 +500,55 @@ func (d *sleepingEntranceSandbox) Create(_ context.Context, spec core.SandboxSpe
 	d.spec = spec
 	return d, nil
 }
+
+// a request on a connection that was open before Revoke is not served.
+func TestEntranceRevokeClosesOpenConnection(t *testing.T) {
+	f := newEntranceFixture(t)
+	grant, err := f.sb.Grant(withGateways(core.JobGrant{Job: "job/1"}, "priv"))
+	require.NoError(t, err)
+	c := f.client(grant.HTTPSProxy, f.pool())
+	get := func() int {
+		resp, err := c.Get("https://private.example/x")
+		if err != nil {
+			// the client reports a 407 on a reused tunnel as an error
+			require.ErrorContains(t, err, "Proxy Authentication Required")
+			return http.StatusProxyAuthRequired
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	require.Equal(t, http.StatusOK, get())
+	require.Equal(t, http.StatusOK, get())
+	f.sb.Revoke(grant.Token)
+	require.Equal(t, http.StatusProxyAuthRequired, get())
+}
+
+// the daemon token stops working on an open connection when no running job
+// is granted the host any more.
+func TestEntranceDaemonTokenEndsWithJob(t *testing.T) {
+	f := newEntranceFixture(t)
+	grant, err := f.sb.Grant(core.JobGrant{Job: "job/1", Access: map[string]map[string]any{"priv": {}}})
+	require.NoError(t, err)
+	c := f.client("http://daemon:"+f.drv.spec.DaemonToken+"@"+f.entranceAddr(t), f.pool())
+	get := func() int {
+		resp, err := c.Get("https://private.example/x")
+		if err != nil {
+			// the client reports a 407 on a reused tunnel as an error
+			require.ErrorContains(t, err, "Proxy Authentication Required")
+			return http.StatusProxyAuthRequired
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	require.Equal(t, http.StatusOK, get())
+	f.sb.Revoke(grant.Token)
+	<-f.tun.seen
+	// the old connection refuses; a new one is a raw tunnel to the real
+	// host (its certificate is not the sandbox CA's), never the proxy
+	resp, err := c.Get("https://private.example/x")
+	if err == nil {
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusProxyAuthRequired, resp.StatusCode)
+	}
+	require.Empty(t, f.tun.seen)
+}

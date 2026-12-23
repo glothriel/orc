@@ -167,7 +167,7 @@ func TestPluginSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`mkdir -p '/etc/docker/certs.d/registry-1.docker.io' && cp "$ORC_CA_CERT" '/etc/docker/certs.d/registry-1.docker.io/ca.crt'`}
+	want := []string{`sudo -n mkdir -p '/etc/docker/certs.d/registry-1.docker.io' && sudo -n cp "$ORC_CA_CERT" '/etc/docker/certs.d/registry-1.docker.io/ca.crt'`}
 	if !reflect.DeepEqual(ps.Commands, want) {
 		t.Errorf("commands = %q", ps.Commands)
 	}

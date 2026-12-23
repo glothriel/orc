@@ -548,8 +548,13 @@ func (s *sandbox) Wake(ctx context.Context) error {
 		return fmt.Errorf("firecracker: delete snapshot: %w", err)
 	}
 	// the restored guest clock stands where the VM was paused
-	if _, err := s.Exec(ctx, core.SandboxExec{Args: []string{"date", "-u", "-s", "@" + strconv.FormatInt(time.Now().Unix(), 10)}}); err != nil {
+	var clockOut bytes.Buffer
+	code, err := s.Exec(ctx, core.SandboxExec{Args: []string{"sudo", "-n", "date", "-u", "-s", "@" + strconv.FormatInt(time.Now().Unix(), 10)}, Stdout: &clockOut, Stderr: &clockOut})
+	if err != nil {
 		return fmt.Errorf("firecracker: set clock: %w", err)
+	}
+	if code != 0 {
+		return fmt.Errorf("firecracker: set clock: exit code %d: %s", code, strings.TrimSpace(clockOut.String()))
 	}
 	return nil
 }
