@@ -168,6 +168,9 @@ func workerProxies(cfg workerConfig, logger *slog.Logger) ([]worker.Proxy, strin
 	if err := plugin.CheckProxyClashes(pl.byPlugin, proxyNames(hand)); err != nil {
 		return nil, "", fmt.Errorf("sandbox.proxies: %w", err)
 	}
+	if err := checkProxyHosts(pl.proxies, hand); err != nil {
+		return nil, "", fmt.Errorf("sandbox.proxies: %w", err)
+	}
 	if cfg.Sandbox.Driver != "firecracker" {
 		logger.Info("sandbox.access is not enforced by the host driver: the plugins' proxies get no gateway")
 		return hand, pl.gitProxy, nil
@@ -189,9 +192,27 @@ func workerProxies(cfg workerConfig, logger *slog.Logger) ([]worker.Proxy, strin
 			}
 			ports[px.Port] = px.Name
 		}
-		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken})
+		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken, Hosts: px.Hosts, Daemon: px.Daemon})
 	}
 	return append(out, hand...), pl.gitProxy, nil
+}
+
+// checkProxyHosts checks the merged list of the worker's sandbox proxies, the
+// plugins' and the hand-written ones, for a host with two owners. The script
+// plugins' proxies are checked against the same list when they load or sync
+// (scriptplugin.WorkerSet.CheckAgainst).
+func checkProxyHosts(plugins []plugin.SandboxProxy, hand []worker.Proxy) error {
+	return plugin.CheckHostClashes(fixedProxies(plugins, hand))
+}
+
+// fixedProxies are the proxies of the plugins and the hand-written ones, which
+// a script plugin's hosts are checked against.
+func fixedProxies(plugins []plugin.SandboxProxy, hand []worker.Proxy) []plugin.SandboxProxy {
+	out := slices.Clone(plugins)
+	for _, p := range hand {
+		out = append(out, plugin.SandboxProxy{Name: p.Name, Hosts: p.Hosts})
+	}
+	return out
 }
 
 // proxyNames are the names of the proxies, in order.
@@ -431,7 +452,7 @@ func sandboxRunAction(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	code, err := runInSandbox(ctx, driver, tunnel, proxies, grantAccess(granted, c.StringSlice("repo")), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
+	code, err := runInSandbox(ctx, gatewayDriver(driver, tunnel, proxies, cfg.Sandbox, newLogger(c)), grantAccess(granted, c.StringSlice("repo")), core.SandboxExec{Args: c.Args().Slice(), Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}, newLogger(c))
 	if err != nil {
 		return err
 	}
@@ -441,15 +462,27 @@ func sandboxRunAction(c *cli.Context) error {
 	return nil
 }
 
-// runInSandbox runs a command in a new sandbox of driver (with the
-// proxies, granted to the command with access) and destroys the sandbox.
-func runInSandbox(ctx context.Context, driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []worker.Proxy, access core.JobGrant, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+// gatewayDriver is the worker's gateways over driver: the firecracker driver's
+// sandboxes get the entrance, which refuses the blocked addresses of cfg.
+func gatewayDriver(driver core.SandboxDriver, tunnel core.EgressTunnel, proxies []worker.Proxy, cfg sandboxConfig, logger *slog.Logger) worker.GatewayDriver {
+	gw := worker.GatewayDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}
+	if cfg.Driver == "firecracker" {
+		_, blocked, _ := cfg.blockedCIDRs() // checked at start-up
+		gw.Entrance, gw.Dialer = true, worker.Dialer{Blocked: blocked}
+	}
+	return gw
+}
+
+// runInSandbox runs a command in a new sandbox of gw (granted to the command
+// with access) and destroys the sandbox.
+func runInSandbox(ctx context.Context, gw worker.GatewayDriver, access core.JobGrant, cmd core.SandboxExec, logger *slog.Logger) (int, error) {
+	proxies := gw.Proxies
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return 0, fmt.Errorf("sandbox id: %w", err)
 	}
 	id := "run-" + hex.EncodeToString(b)
-	sb, err := worker.GatewayDriver{Driver: driver, Tunnel: tunnel, Proxies: proxies, Logger: logger}.Create(ctx, core.SandboxSpec{ID: id})
+	sb, err := gw.Create(ctx, core.SandboxSpec{ID: id})
 	if err != nil {
 		return 0, err
 	}

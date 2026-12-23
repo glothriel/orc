@@ -171,10 +171,25 @@ GitHub workflow run.
   `grant.access`) and in the worker's `sandbox.proxies` (an `env` script). Not the
   gateway itself and not the tool server. A tool reaches a proxy only by the
   proxies it declares.
-- **gateway**: the worker's endpoint inside a sandbox (`127.0.0.1:<port>`): one per
-  proxy, which tunnels requests to the control plane, and one for the tool
-  server. Checks the grant's token. Not the proxy (the config entry) and not the
-  sandbox.
+- **gateway**: the worker's endpoint inside a sandbox (`127.0.0.1:<port>`): the
+  entrance and the tool server. Checks the
+  grant's token. Not the proxy (the config entry) and not the sandbox.
+- **entrance**: the gateway `entrance` at the fixed port `core.EntrancePort`, an
+  HTTP `CONNECT` endpoint that `HTTPS_PROXY` names: it decrypts the hosts a
+  granted proxy claims and tunnels every other host undecrypted. Not a proxy
+  and not the tool server; the host driver has none.
+- **daemon token**: the token of the daemon of a sandbox (dockerd), made with the
+  sandbox and kept as long as it lives; it acts only for proxies with `Daemon`,
+  on hosts a running job is granted, with no job, push or settings. Not a job's
+  token.
+- **sandbox CA**: the certificate authority the worker makes in memory for one
+  sandbox, whose certificate the sandbox trusts and whose key never leaves the
+  worker. Not a public CA.
+- **CA bundle**: the file `ORC_CA_BUNDLE` names in a sandbox: the public CAs
+  plus the sandbox CA. Not the sandbox CA's certificate alone (`ORC_CA_CERT`).
+- **blocked address**: an address the worker's dials and the firecracker NAT
+  refuse for a sandbox (`sandbox.blocked_cidrs`; loopback and unspecified
+  addresses always). Not a denied proxy.
 - **tool server**: the sandbox's own `orc` MCP server, served by the worker through
   a gateway (for example `submit_result`, and the granted tools). Not a proxy.
 - **plugin**: a package that adds one integration (GitHub, Jira, Slack, Discord, Webhook, Anthropic, OpenAI, 1Password, Bitwarden, OCI registries, RSS and Atom feeds) to orc

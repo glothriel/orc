@@ -232,9 +232,10 @@ func (s *system) addWorker(ctx context.Context, workerCfg workerConfig, client c
 	}
 	pluginSetups := sandboxPl.setups
 	scripts := scriptplugin.NewWorkerSet(egress, workerCfg.Plugins, isBundled, logger)
-	gateways := worker.GatewayDriver{Driver: driver, Tunnel: egress, Proxies: proxies,
-		Local: map[string]core.LocalGateway{core.ToolServer: collector}, Logger: logger}
+	gateways := gatewayDriver(driver, egress, proxies, workerCfg.Sandbox, logger)
+	gateways.Local = map[string]core.LocalGateway{core.ToolServer: collector}
 	if workerCfg.Sandbox.Driver == "firecracker" {
+		scripts.CheckAgainst(fixedProxies(nil, proxies))
 		gateways.Dynamic = func() []worker.Proxy { return scriptProxies(scripts) }
 	}
 	sandboxes := worker.NewWorkflowRunSandboxes(gateways,

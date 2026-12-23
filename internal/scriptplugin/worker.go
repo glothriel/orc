@@ -86,6 +86,20 @@ type WorkerSet struct {
 
 	syncMu sync.Mutex
 	state  atomic.Pointer[workerState]
+	// fixed are the sandbox proxies of the bundled plugins and the
+	// hand-written ones, which the hosts of a script plugin must not clash
+	// with.
+	fixed []plugin.SandboxProxy
+}
+
+// CheckAgainst sets the sandbox proxies (the bundled plugins' and the
+// hand-written ones) that the proxies of a script plugin are checked against
+// at every Sync: a script plugin that claims a host another proxy owns is
+// dropped, naming both. Call it before the first Sync.
+func (s *WorkerSet) CheckAgainst(fixed []plugin.SandboxProxy) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	s.fixed = slices.Clone(fixed)
 }
 
 type workerState struct {
@@ -161,8 +175,35 @@ func (s *WorkerSet) Sync(ctx context.Context, client core.CPClient) error {
 			next[n] = s.entry(n, prev[n], got[n], have[n])
 		}
 	}
+	s.checkHosts(prev, next)
 	s.state.Store(&workerState{entries: next})
 	return nil
+}
+
+// checkHosts rejects, in alphabetical order of the plugins, a plugin of next
+// whose proxies claim a host that another proxy owns, naming both. A plugin
+// that was loaded before and has a new bundle stays as it was.
+func (s *WorkerSet) checkHosts(prev, next map[string]*workerEntry) {
+	merged := slices.Clone(s.fixed)
+	for _, name := range slices.Sorted(maps.Keys(next)) {
+		e := next[name]
+		if !e.live() {
+			continue
+		}
+		try := slices.Concat(merged, e.sandboxProxies())
+		if err := plugin.CheckHostClashes(try); err != nil {
+			err = fmt.Errorf("plugin %q: %w", name, err)
+			s.logger.Warn("the plugin is rejected on this worker", "plugin", name, "error", err)
+			if p := prev[name]; p != nil && p != e && p.live() && plugin.CheckHostClashes(slices.Concat(merged, p.sandboxProxies())) == nil {
+				next[name] = p
+				merged = slices.Concat(merged, p.sandboxProxies())
+				continue
+			}
+			next[name] = &workerEntry{err: err}
+			continue
+		}
+		merged = try
+	}
 }
 
 // entry builds the entry of plugin name from its previous entry and the
@@ -272,14 +313,24 @@ func (s *WorkerSet) Tool(name string) (core.Tool, error) {
 func (s *WorkerSet) SandboxProxies() []plugin.SandboxProxy {
 	var out []plugin.SandboxProxy
 	for _, e := range s.liveEntries() {
-		for i, full := range e.p.sandboxProxies {
-			k := e.p.sandboxKeys[i]
-			px := plugin.SandboxProxy{Name: full}
-			if k.hasEnv {
-				px.Env = envFunc(e.p, k.key)
-			}
-			out = append(out, px)
+		out = append(out, e.sandboxProxies()...)
+	}
+	return out
+}
+
+// sandboxProxies are the entry's sandbox proxies.
+func (e *workerEntry) sandboxProxies() []plugin.SandboxProxy {
+	var out []plugin.SandboxProxy
+	for i, full := range e.p.sandboxProxies {
+		k := e.p.sandboxKeys[i]
+		px := plugin.SandboxProxy{Name: full}
+		if i < len(e.p.sandboxHosts) {
+			px.Hosts = slices.Clone(e.p.sandboxHosts[i])
 		}
+		if k.hasEnv {
+			px.Env = envFunc(e.p, k.key)
+		}
+		out = append(out, px)
 	}
 	return out
 }

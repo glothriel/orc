@@ -470,3 +470,22 @@ func (h *namedHook) ServeHook(w http.ResponseWriter, r *http.Request, rest strin
 func slash(plugin, proxy string) bool {
 	return proxy == plugin || strings.HasPrefix(proxy, plugin+"/")
 }
+
+// CheckHostClashes reports a host that two sandbox proxies claim, naming both
+// owners. proxies is the final merged list of a worker: the plugins', the
+// script plugins' and the hand-written ones.
+func CheckHostClashes(proxies []SandboxProxy) error {
+	owner := map[string]string{}
+	for _, px := range proxies {
+		for _, h := range px.Hosts {
+			if prev, ok := owner[h]; ok {
+				if prev == px.Name {
+					return fmt.Errorf("host %q is claimed twice by proxy %q", h, px.Name)
+				}
+				return fmt.Errorf("host %q is claimed by proxy %q and by proxy %q", h, prev, px.Name)
+			}
+			owner[h] = px.Name
+		}
+	}
+	return nil
+}
