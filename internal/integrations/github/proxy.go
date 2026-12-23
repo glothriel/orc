@@ -19,10 +19,17 @@ import (
 // GitHub Actions API.
 const ActionsProxy = "github/actions"
 
-const (
-	gitUpstream = "https://github.com"
-	apiUpstream = "https://api.github.com"
-)
+const apiUpstream = "https://api.github.com"
+
+//nolint:gochecknoglobals // the upstream is a test hook, not an operator setting
+var gitUpstream = "https://github.com"
+
+// SetGitUpstream is for tests.
+func SetGitUpstream(u string) (restore func()) {
+	old := gitUpstream
+	gitUpstream = u
+	return func() { gitUpstream = old }
+}
 
 var (
 	gitPathRE     = regexp.MustCompile(`^/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/(info/refs|git-upload-pack|git-receive-pack)$`)

@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"orc/internal/integrations/github"
 )
 
 // gitBackend serves the bare repositories under root over smart HTTP.
@@ -75,7 +77,7 @@ nodes:
     on: { up-to-date: commit, merged: commit, conflict: bad }
   commit:
     type: shell
-    cmd: "echo vm > vm.txt && git add vm.txt && git commit -q -m vmcommit"
+    cmd: "echo vm > vm.txt && git add -A && git commit -q -m vmcommit"
     on: { pass: push, fail: bad }
   push:
     type: git.push
@@ -102,6 +104,7 @@ func TestFirecrackerCommitIdentity(t *testing.T) {
 	t.Setenv("DEV_GH_TOKEN", "gh-token")
 	f := newDevFixture(t, map[string]string{"build.yaml": vmCommitWorkflow}, "")
 	gh := fakeGitHub(t, f.remotes, "gh-token")
+	t.Cleanup(github.SetGitUpstream(gh.String()))
 	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\n"+
 		"plugins: { github: { api_url: \""+gh.String()+"\", token: env:DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\n"+
 		""), 0o600))
