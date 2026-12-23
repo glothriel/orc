@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"orc/internal/integrations/github"
 )
 
 const (
@@ -185,12 +187,14 @@ func TestFirecrackerToolsAndContainers(t *testing.T) {
 	})
 	bigBare := makeRemote(t, f.remotes, "acme/big", map[string]string{"README.md": "big\n"})
 	private := fakePrivateHost(t, f.remotes, tarball)
+	t.Setenv("DEV_GH_TOKEN", "gh-token")
+	gh := fakeGitHub(t, f.remotes, "gh-token")
+	t.Cleanup(github.SetGitUpstream(gh.String()))
 	publicURL, publicCert := fakePublicHost(t)
 
-	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\nproxies:\n  fakeprivate:\n    url: "+private.String()+"\n"+
+	require.NoError(t, os.WriteFile(f.orcYAML, []byte("data_dir: data\nworkflows_dir: defs\nplugins: { github: { api_url: \""+gh.String()+"\", token: env:DEV_GH_TOKEN, repos: [org/api], poll_interval: 1h } }\nproxies:\n  fakeprivate:\n    url: "+private.String()+"\n"+
 		"    prepare: |\n      req.headers[\"Authorization\"] = \"Basic \" + btoa(\"x-access-token:"+privateToken+"\");\n"), 0o600))
 	require.NoError(t, os.WriteFile(f.workerYAML, []byte("id: laptop\nroot: worker-root\nrepos: [org/api]\n"+
-		"git_url: \"file://"+f.remotes+"/{repo}.git\"\n"+
 		"sandbox:\n  driver: firecracker\n  blocked_cidrs: [\"169.254.0.0/16\"]\n  proxies:\n    - { name: fakeprivate, hosts: ["+privateHost+"] }\n"), 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(f.dir, "defs"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "defs", "tools.yaml"), []byte(fmt.Sprintf(vmToolsWorkflow, privateHost)), 0o600))
