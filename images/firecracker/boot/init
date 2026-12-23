@@ -40,6 +40,26 @@ mkdir -p /newroot/var/lib/docker /newroot/home/orc
 mount --bind /data/docker /newroot/var/lib/docker || fail "docker mount failed"
 mount --bind /data/home /newroot/home/orc || fail "work dir mount failed"
 
+# Cache disks follow vdb in the order of orc.caches (<name>=<path or ->,...):
+# each is mounted at /cache/<name> and owned by the build user (uid 1000),
+# except one for /var/lib/docker, which stays root's. Stage 2 binds the paths.
+caches=
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in orc.caches=*) caches="${arg#orc.caches=}" ;; esac
+done
+letters=cdefghijklmnopqrstuvwxyz
+IFS=,
+for entry in $caches; do
+  name=${entry%%=*}
+  path=${entry#*=}
+  letter=${letters%"${letters#?}"}
+  letters=${letters#?}
+  mkdir -p "/newroot/cache/$name" || fail "cannot create /cache/$name"
+  mount "/dev/vd$letter" "/newroot/cache/$name" || fail "cannot mount cache $name"
+  [ "$path" = /var/lib/docker ] || chown 1000:1000 "/newroot/cache/$name"
+done
+unset IFS
+
 # orc's own files live on a tmpfs, so the image needs none of them.
 mkdir -p /newroot/.orc
 mount -t tmpfs tmpfs /newroot/.orc || fail "cannot mount /.orc"

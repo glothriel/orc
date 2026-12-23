@@ -86,6 +86,9 @@ const (
 	// paramDaemonToken is the daemon token of the sandbox, which stage2 gives
 	// dockerd in HTTPS_PROXY.
 	paramDaemonToken = "orc.daemon-token"
+	// paramCaches lists the cache disks, one per drive after vdb in this
+	// order: <name>=<absolute path, or - for none>,...
+	paramCaches = "orc.caches"
 )
 
 // parseForward reads the ports of orc.forward=10001,10002 from a kernel
