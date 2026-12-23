@@ -276,7 +276,7 @@ func definitions() core.Definitions {
 			Struct:  PluginConfig{},
 		}},
 		Proxies: []core.ProxyDef{
-			{Name: gitProxy, Summary: "Git fetch and push of the repositories of a job through the control plane, with the plugin's token; every job gets it for the workspace's own repositories."},
+			{Name: gitProxy, Summary: "Git fetch and push, downloads and the API and raw hosts of GitHub (`github.com`, `api.github.com`, `raw.githubusercontent.com`) through the control plane, with the plugin's token narrowed by the settings `read`, `push` and `permissions`; every job gets it for the workspace's own repositories."},
 			{Name: ActionsProxy, Summary: "Read-only requests for the job logs of one repository (`repo`, inside `repos`); the tool `github.workflow-run-logs` uses it."},
 		},
 		Functions: []core.FunctionDef{{
