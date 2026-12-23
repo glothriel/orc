@@ -2,7 +2,6 @@ package github
 
 import (
 	"fmt"
-	"net/url"
 
 	"orc/internal/core"
 	"orc/internal/plugin"
@@ -14,34 +13,33 @@ const gitProxy = "github"
 // GitProxy names the plugin's proxy for the workspace's git.
 func (githubPlugin) GitProxy() string { return gitProxy }
 
-// SandboxProxies is the sandbox side of the github proxy: git remotes of
-// github.com go through the gateway with the job's token.
+// SandboxProxies is the sandbox side of the github proxy: it claims the
+// hosts of GitHub, which the sandbox reaches through HTTPS_PROXY; ssh remotes
+// are rewritten to https.
 func (githubPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error) {
-	return []plugin.SandboxProxy{{Name: gitProxy, Env: gitEnv}}, nil // github/actions has no sandbox side
+	return []plugin.SandboxProxy{{
+		Name:  gitProxy,
+		Hosts: []string{gitHost, apiHost, rawHost},
+		Env:   gitEnv,
+	}}, nil // github/actions has no sandbox side
 }
 
-func gitEnv(gateway, token string) (map[string]string, error) {
-	u, err := url.Parse(gateway)
-	if err != nil {
-		return nil, fmt.Errorf("github: gateway url: %w", err)
-	}
-	u.User = url.UserPassword("x-access-token", token)
-	base := u.String() + "/"
+func gitEnv(string, string) (map[string]string, error) {
 	return map[string]string{
-		"GIT_CONFIG_COUNT":             "3",
-		"GIT_CONFIG_KEY_0":             "url." + base + ".insteadOf",
-		"GIT_CONFIG_VALUE_0":           "https://github.com/",
-		"GIT_CONFIG_KEY_1":             "url." + base + ".insteadOf",
-		"GIT_CONFIG_VALUE_1":           "git@github.com:",
-		"GIT_CONFIG_KEY_2":             "url." + base + ".insteadOf",
-		"GIT_CONFIG_VALUE_2":           "ssh://git@github.com/",
+		"GIT_CONFIG_COUNT":             "2",
+		"GIT_CONFIG_KEY_0":             "url.https://github.com/.insteadOf",
+		"GIT_CONFIG_VALUE_0":           "git@github.com:",
+		"GIT_CONFIG_KEY_1":             "url.https://github.com/.insteadOf",
+		"GIT_CONFIG_VALUE_1":           "ssh://git@github.com/",
 		"CARGO_NET_GIT_FETCH_WITH_CLI": "true",
 	}, nil
 }
 
 // CheckAccess checks the settings of a proxy of the plugin: github takes
-// read and push, github/actions takes repo (a literal repository must be
-// inside plugins.github.repos; a template is checked when the job starts).
+// read (owner/name or owner/*), push and permissions, github/actions takes
+// repo. A push repository and the repo of github/actions must be inside
+// plugins.github.repos (a template is checked when the job starts); a fetch
+// is not limited by it.
 func (githubPlugin) CheckAccess(cfg plugin.Decoder, proxy string, settings map[string]any) error {
 	switch proxy {
 	case gitProxy:
@@ -49,7 +47,7 @@ func (githubPlugin) CheckAccess(cfg plugin.Decoder, proxy string, settings map[s
 		if err != nil {
 			return err
 		}
-		repos := set.read
+		var repos []string
 		for _, p := range set.push {
 			repos = append(repos, p.Repo)
 		}

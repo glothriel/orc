@@ -50,7 +50,13 @@ func pushBody(refs ...string) string {
 }
 
 func prep(px cp.Proxy, method, target, body string, access core.JobGrant) (*http.Request, error) {
+	return prepAt("github.com", px, method, target, body, access)
+}
+
+// prepAt is prep for a request to host, as the control plane sets it.
+func prepAt(host string, px cp.Proxy, method, target, body string, access core.JobGrant) (*http.Request, error) {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req.URL.Host = host
 	return req, px.Prepare(context.Background(), "worker", access, req)
 }
 
@@ -83,17 +89,19 @@ func TestGitProxy(t *testing.T) {
 		method, target, body string
 		access               core.JobGrant
 	}{
-		"other path":      {"GET", "/org/api/issues", "", own},
+		"other path post": {"POST", "/org/api/issues", "", own},
 		"get on service":  {"GET", "/org/api/git-upload-pack", "", own},
 		"post on refs":    {"POST", "/org/api/info/refs?service=git-upload-pack", "", own},
 		"bad service":     {"GET", "/org/api/info/refs?service=x", "", own},
-		"foreign repo":    {"GET", "/org/other/info/refs?service=git-upload-pack", "", own},
+		"foreign push":    {"GET", "/evil/other/info/refs?service=git-receive-pack", "", own},
 		"read only":       {"GET", "/org/api/info/refs?service=git-receive-pack", "", gitAccess(nil, []string{"org/api"})},
 		"push no branch":  {"POST", "/org/api/git-receive-pack", pushBody("refs/heads/other"), own},
 		"push tag":        {"POST", "/org/api/git-receive-pack", pushBody("refs/tags/v1"), own},
 		"push second ref": {"POST", "/org/api/git-receive-pack", pushBody("refs/heads/orc/x", "refs/heads/main"), own},
 		"push no body":    {"POST", "/org/api/git-receive-pack", "", own},
 		"read of other":   {"GET", "/org/other/info/refs?service=git-upload-pack", "", gitAccess(map[string]any{"read": []any{"org/x"}}, nil)},
+		"read of pattern": {"GET", "/other/y/info/refs?service=git-upload-pack", "", gitAccess(map[string]any{"read": []any{"org/*"}}, nil)},
+		"push by pattern": {"GET", "/org/z/info/refs?service=git-receive-pack", "", gitAccess(map[string]any{"read": []any{"org/*"}}, nil)},
 		"bad settings":    {"GET", "/org/api/info/refs?service=git-upload-pack", "", gitAccess(map[string]any{"bogus": 1}, []string{"org/api"})},
 	} {
 		_, err := prep(px, tc.method, tc.target, tc.body, tc.access)
@@ -128,21 +136,64 @@ func TestGitProxy(t *testing.T) {
 	require.NoError(t, err)
 	_, err = prep(px, "POST", "/org/lib/git-receive-pack", pushBody("refs/heads/main"), set)
 	require.ErrorIs(t, err, cp.ErrRefused)
-	// push alone allows the push, not a fetch
+	// push alone allows the push; a fetch needs no read
 	pushOnly := gitAccess(map[string]any{"push": []any{map[string]any{"repo": "org/lib", "branch": "feat"}}}, nil)
 	_, err = prep(px, "GET", "/org/lib/info/refs?service=git-receive-pack", "", pushOnly)
 	require.NoError(t, err)
 	_, err = prep(px, "POST", "/org/lib/git-receive-pack", pushBody("refs/heads/feat"), pushOnly)
 	require.NoError(t, err)
 	_, err = prep(px, "GET", "/org/lib/info/refs?service=git-upload-pack", "", pushOnly)
-	require.ErrorIs(t, err, cp.ErrRefused)
-	// a repository outside the plugin's repos is refused unless it is the workspace's own
-	out := gitAccess(map[string]any{"read": []any{"evil/lib"}}, nil)
-	_, err = prep(px, "GET", "/evil/lib/info/refs?service=git-upload-pack", "", out)
-	require.ErrorIs(t, err, cp.ErrRefused)
-	out.Repos = []string{"evil/lib"}
-	_, err = prep(px, "GET", "/evil/lib/info/refs?service=git-upload-pack", "", out)
 	require.NoError(t, err)
+	// a fetch is not limited by plugins.github.repos, with or without read
+	_, err = prep(px, "GET", "/evil/lib/info/refs?service=git-upload-pack", "", gitAccess(nil, nil))
+	require.NoError(t, err)
+	_, err = prep(px, "GET", "/evil/lib/info/refs?service=git-upload-pack", "", gitAccess(map[string]any{"read": []any{"evil/*"}}, nil))
+	require.NoError(t, err)
+	_, err = prep(px, "GET", "/org/any/info/refs?service=git-upload-pack", "", gitAccess(map[string]any{"read": []any{"org/*"}}, nil))
+	require.NoError(t, err)
+	// a push is: the repository must be the workspace's own or inside the repos
+	_, err = prep(px, "GET", "/evil/lib/info/refs?service=git-receive-pack", "", gitAccess(map[string]any{"push": []any{map[string]any{"repo": "evil/lib", "branch": "b"}}}, nil))
+	require.ErrorIs(t, err, cp.ErrRefused)
+}
+
+func TestGitProxyHosts(t *testing.T) {
+	px := buildProxies(t)["github"]
+	acc := gitAccess(nil, []string{"org/api"})
+
+	// no host: refused
+	req := httptest.NewRequest("GET", "/org/api/info/refs?service=git-upload-pack", nil)
+	require.ErrorIs(t, px.Prepare(context.Background(), "w", acc, req), cp.ErrRefused)
+	require.ErrorContains(t, px.Prepare(context.Background(), "w", acc, req), "no host")
+	_, err := prepAt("example.com", px, "GET", "/x", "", acc)
+	require.ErrorIs(t, err, cp.ErrRefused)
+
+	// a download outside git goes without a credential; other methods are refused
+	for _, target := range []string{"/org/api/releases/download/v1/x.tgz", "/org/api/archive/refs/heads/main.tar.gz", "/pub/lib"} {
+		for _, m := range []string{"GET", "HEAD"} {
+			r, err := prep(px, m, target, "", acc)
+			require.NoError(t, err, target)
+			require.Empty(t, r.Header.Get("Authorization"))
+			require.Equal(t, "github.com", r.URL.Host)
+		}
+		_, err := prep(px, "POST", target, "", acc)
+		require.ErrorIs(t, err, cp.ErrRefused, target)
+		_, err = prep(px, "PUT", target, "", acc)
+		require.ErrorIs(t, err, cp.ErrRefused, target)
+	}
+
+	// API and raw: a personal access token reads only
+	for _, host := range []string{"api.github.com", "raw.githubusercontent.com"} {
+		r, err := prepAt(host, px, "GET", "/repos/org/api", "", acc)
+		require.NoError(t, err)
+		require.Equal(t, "Bearer pat", r.Header.Get("Authorization"))
+		_, err = prepAt(host, px, "HEAD", "/repos/org/api", "", acc)
+		require.NoError(t, err)
+		for _, m := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+			_, err = prepAt(host, px, m, "/repos/org/api", "", acc)
+			require.ErrorIs(t, err, cp.ErrRefused, host+m)
+			require.ErrorContains(t, err, "personal access token")
+		}
+	}
 }
 
 func TestActionsProxy(t *testing.T) {
@@ -182,7 +233,9 @@ func TestCheckAccess(t *testing.T) {
 	}
 	require.NoError(t, ep.CheckAccess(cfg, "github", list(`{"read":["org/a"],"push":[{"repo":"org/a","branch":"x"}]}`)))
 	require.NoError(t, ep.CheckAccess(nil, "github", list(`{"read":["any/a"]}`)))
-	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"read":["other/a"]}`)))
+	require.NoError(t, ep.CheckAccess(cfg, "github", list(`{"read":["other/a","org/*"],"permissions":{"contents":"write"}}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"permissions":{"contents":"rw"}}`)))
+	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"read":["other/*x"]}`)))
 	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"push":[{"repo":"other/a","branch":"x"}]}`)))
 	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"push":[{"repo":"org/a"}]}`)))
 	require.Error(t, ep.CheckAccess(cfg, "github", list(`{"read":"org/a"}`)))

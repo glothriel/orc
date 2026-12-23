@@ -40,7 +40,7 @@ func TestValidateAccess(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, out, "w.yaml:9: sandbox.access.nope: unknown proxy")
 
-	workflow("    sandbox: { access: { github: { read: [x/y] } } }\n", "")
+	workflow("    sandbox: { access: { github: { push: [{repo: x/y, branch: b}] } } }\n", "")
 	code, out = validate("--config", cfg)
 	require.Equal(t, 1, code)
 	require.Contains(t, out, "sandbox.access.github:")
