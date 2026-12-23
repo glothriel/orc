@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -120,6 +121,10 @@ const (
 type Driver struct {
 	cfg  Config
 	pool *cachePool // nil without sandbox.cache
+	// cleanup runs in the guest of a sandbox at ReleaseCaches; nil accepts.
+	cleanup CacheCleanup
+	// noPoolOnce logs once that sandbox.caches runs cold without a pool.
+	noPoolOnce sync.Once
 }
 
 var (
@@ -327,6 +332,13 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 	if _, err := d.imageDir(spec.Image); err != nil {
 		return nil, err
 	}
+	want, err := planCaches(spec.Caches)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCacheLimit(nil, want); err != nil {
+		return nil, err
+	}
 	s, err := d.open(spec)
 	if err != nil {
 		return nil, err
@@ -349,6 +361,9 @@ func (d *Driver) Create(ctx context.Context, spec core.SandboxSpec) (core.Sandbo
 		return nil, err
 	}
 	if err := s.setDaemonToken(spec.DaemonToken); err != nil {
+		return nil, err
+	}
+	if _, err := s.attachCaches(want); err != nil {
 		return nil, err
 	}
 	if err := s.writeConfig(); err != nil {
@@ -478,6 +493,10 @@ func (s *sandbox) writeConfig() error {
 	for _, gw := range s.gateways {
 		ports = append(ports, strconv.Itoa(int(s.ports[gw])))
 	}
+	caches, err := s.attachedCaches()
+	if err != nil {
+		return err
+	}
 	var vc vmConfig
 	vc.BootSource.Kernel = bootMount + "/vmlinux"
 	vc.BootSource.Initrd = bootMount + "/initrd.cpio"
@@ -486,11 +505,18 @@ func (s *sandbox) writeConfig() error {
 	if s.daemonToken != "" {
 		vc.BootSource.BootArgs += " " + paramDaemonToken + "=" + s.daemonToken
 	}
+	if len(caches) > 0 {
+		vc.BootSource.BootArgs += " " + paramCaches + "=" + bootCaches(caches)
+	}
 	// The rootfs is vda (read-only, shared, not the root device: the initrd
-	// mounts it), the writable disk is vdb.
+	// mounts it), the writable disk is vdb, the cache disks follow in the
+	// sorted order of their names.
 	vc.Drives = append(vc.Drives,
 		vmDrive{ID: "rootfs", Path: rootfsMount + "/rootfs.ext4", ReadOnly: true},
 		vmDrive{ID: "disk", Path: vmDir + "/" + diskName})
+	for _, c := range caches {
+		vc.Drives = append(vc.Drives, vmDrive{ID: "cache-" + c.Name, Path: cacheDiskFile(c.Name)})
+	}
 	vc.Machine.VCPUs, vc.Machine.MemMiB = d.cfg.VCPUs, d.cfg.MemoryMiB
 	vc.Network = append(vc.Network, struct {
 		ID  string `json:"iface_id"`
@@ -541,10 +567,28 @@ func (s *sandbox) Wake(ctx context.Context) error {
 	// the runner NATs the VM's tap to the container's eth0: that forwards
 	// only with ip_forward in the container's own namespace, which otherwise
 	// inherits the host's value (0 on a host that does not route)
-	run := exec.CommandContext(ctx, s.d.cfg.Docker, "run", "-d", "--name", s.container, //nolint:gosec // configured docker command
+	args := []string{"run", "-d", "--name", s.container,
 		"--device", "/dev/kvm", "--device", "/dev/net/tun", "--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=1",
-		"-e", "ORC_BLOCKED_CIDRS="+strings.Join(s.d.cfg.BlockedCIDRs, ","),
-		"-v", s.dir+":"+vmDir, "-v", s.socks+":"+sockDir, "-v", rootfs+":"+rootfsMount+":ro", "-v", boot+":"+bootMount+":ro", s.d.cfg.Runner)
+		"-e", "ORC_BLOCKED_CIDRS=" + strings.Join(s.d.cfg.BlockedCIDRs, ","),
+		"-v", s.dir + ":" + vmDir, "-v", s.socks + ":" + sockDir, "-v", rootfs + ":" + rootfsMount + ":ro", "-v", boot + ":" + bootMount + ":ro"}
+	// a cache disk is its own volume, at the same path on every wake (a
+	// snapshot names it); a missing file would become a directory
+	disks, err := s.cacheDisks()
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(disks))
+	for n := range disks {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if _, err := os.Stat(disks[n]); err != nil {
+			return fmt.Errorf("firecracker: cache %s: %w", n, err)
+		}
+		args = append(args, "-v", disks[n]+":"+cacheDiskFile(n))
+	}
+	run := exec.CommandContext(ctx, s.d.cfg.Docker, append(args, s.d.cfg.Runner)...) //nolint:gosec // configured docker command
 	if out, err := run.CombinedOutput(); err != nil {
 		return fmt.Errorf("firecracker: docker run: %w: %s", err, out)
 	}
@@ -688,6 +732,8 @@ type sandbox struct {
 	daemonToken string
 	mu          sync.Mutex
 	listeners   map[string]net.Listener
+	// cacheMu serializes SwitchCaches, ReleaseCaches and Caches.
+	cacheMu sync.Mutex
 }
 
 // Listen returns the gateway's socket; inside it is 127.0.0.1:<port>.
@@ -837,6 +883,12 @@ func (s *sandbox) Destroy(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	_ = s.closeListeners()
+	// a sandbox destroyed other than by a release gives its disks up
+	if s.d.pool != nil && s.dir != "" {
+		if err := s.d.pool.DiscardAll(s.dir); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	for _, p := range []string{s.dir, s.socks} {
 		if p == "" {
 			continue
