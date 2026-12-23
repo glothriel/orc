@@ -566,6 +566,20 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   clears the overlay when `orc.image` differs from `/data/image`. The pool
   orders switches: a switch waits until no lease is held, new leases queue
   behind it, and a shared lease (child with `sandbox: parent`) never switches.
+- **Caches.** A job carries its `sandbox.caches` (`Job.caches`, at most
+  `core.MaxCaches`). The firecracker driver's pool (`cachepool.go`) keeps sparse
+  ext4 **cache disks** in `<root>/cache-pool`; `Create` takes one per name and
+  records the **lease** in the sandbox directory's `caches` file (written before
+  the disk leaves the idle state), `Wake` adds each as a runner volume and a
+  drive after `vdb`, and the boot mounts it at `/cache/<name>`. Absolute paths
+  are bound by the guest before dockerd; `~` and relative ones by the worker on
+  every job (`workspace/cachemount.go`), unmounted before a worktree goes.
+  `core.CacheSwitcher` adds a cache by a cold restart, ordered by the pool like an
+  image switch. The release job carries the run's final status (`Job.outcome`):
+  `core.CacheReleaser.ReleaseCaches` returns disks only after success, a
+  verified cleanup (`dockerclean.go` for `/var/lib/docker`), a clean guest
+  shutdown and a filled share of at most `core.CacheFullPercent`; anything else,
+  and `Destroy`, discards them. `Recover` deletes disks without a valid lease.
 - **The pool.** `WorkflowRunSandboxes` also bounds the awake sandboxes. A job
   takes a lease in its context (`BeginJob`); a sandbox with a lease is awake,
   and for `sandbox.sleep_after` after the last one. Then it sleeps

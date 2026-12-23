@@ -77,7 +77,7 @@ starts; every node must be reachable from it.
 | `budgets` | mapping | no | Named retry counters, see [Budgets](#budgets). |
 | `defaults` | mapping | no | Only `on` is allowed: ports every node falls back to. |
 | `workspace` | mapping | no | Default workspace of worker nodes, see [Workspace](#workspace). |
-| `sandbox` | mapping | no | `image` (the default [image](#sandbox-image) of the sandbox) and `access` (a mapping from proxy name to settings, templated; merged with the node's, the node winning per name) for nodes that run a job. |
+| `sandbox` | mapping | no | `image` (the default [image](#sandbox-image) of the sandbox), `caches` (see [Sandbox caches](#sandbox-caches)) and `access` (a mapping from proxy name to settings, templated; merged with the node's, the node winning per name) for nodes that run a job. |
 | `output` | mapping | no | Templates rendered when the workflow run ends; the result of the workflow run. |
 | `nodes` | mapping | yes | Non-empty mapping of node id to node. |
 
@@ -159,7 +159,7 @@ Every node has these keys; the rest depend on the `type`.
 | `set` | mapping | no | Templated updates of `vars`, see [`set`](#set). |
 | `budget` | string | no | Name of an entry of `budgets`; adds the `exhausted` port. |
 | `workspace` | mapping | no | Overrides the workflow's workspace for this node (worker nodes only; other types reject it). |
-| `sandbox` | mapping | no | `{ image: <template>, access: {<proxy>: {<settings>}} }`: overrides the workflow's image and entries of access for this node; `access` only on `agent` and `shell` (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](reference/nodes/map.md). |
+| `sandbox` | mapping | no | `{ image: <template>, caches: <template or mapping>, access: {<proxy>: {<settings>}} }`: overrides the workflow's image and entries of caches and access for this node; `access` only on `agent` and `shell` (nodes that run a job only; other types reject it). On `map` it is the string `own` or `parent`, see [`map`](reference/nodes/map.md). |
 
 ### Ports
 
@@ -359,6 +359,28 @@ nodes:
 - Names are the plugins' proxies (`anthropic`, `openai`, `github`, `github/actions`, `jira`, `oci/<registry>`) and the entries of the CP's `proxies`. A request through a proxy the job was not granted answers 403 naming the missing `sandbox.access` entry.
 - `orc validate` and start-up reject an unknown name, settings the plugin rejects, a plugin that is not configured, and (with `--worker`) a hand-written proxy missing from `sandbox.proxies`. Templated values are checked when the job is dispatched; the dispatcher also fails a job whose worker lacks a hand-written proxy.
 - The node panel of an `agent` node shows a collapsed `Setup` block (see [`agent`](reference/nodes/agent.md#setup-in-the-node-panel)). The workflow run page also shows each job's sandbox access and tools in its transcript. The host driver accepts `sandbox.access` but does not enforce it.
+
+## Sandbox caches
+
+`sandbox.caches` names caches, a mapping from cache name to a path in the sandbox, on the workflow and on a node that runs a job. A new sandbox starts cold; with caches the worker mounts a [cache disk](setup/sandboxes.md#caches) of each name at its path, so the next sandbox sees the warm directories (a Cargo registry, `target/`, `/var/lib/docker`) with no change to Compose, a Dockerfile or a build command.
+
+```yaml
+sandbox:
+  caches: "{{cachesOf(input.task.repo)}}"   # or a literal mapping
+nodes:
+  build:
+    type: shell
+    sandbox:
+      caches: { target-api: api/target }       # node entries replace workflow entries of the same name
+```
+
+- The value is a template, rendered when the node runs, to a mapping of name to path. The node's entries replace the workflow's of the same name. `orc validate` rejects a literal that is invalid.
+- A name is a slug (`^[a-z0-9][a-z0-9-]{0,30}$`). **The name is the whole key**: every workflow run that names it uses the same pool of disks, so the workflow decides what to trust. Untrusted work gets other names or `{}`.
+- A path is absolute (`/var/lib/docker`, `/home/orc/.cargo/registry`), starts with `~` (the build user's home) or is relative. A relative path starts at the node's working directory and needs a workspace; in a workspace of several repositories it must start with a repository's link name and is mounted in that repository's worktree.
+- An empty path, a duplicate or overlapping path and a `.git` component fail the node. A relative path that is, or lies in, a symlink leaving the workspace root fails the node, and so does one that hides a tracked file or a directory with tracked files.
+- A sandbox has at most 8 caches, counted over all those attached to it, those added later too. A job that would exceed it fails the node with the limit in the message.
+- A job of the sandbox owner that names a cache the sandbox lacks adds it: when no job holds the sandbox, it stops without a snapshot, the disk is attached and it boots cold (processes are lost, files stay). A `sandbox: parent` child naming a missing cache fails, as it does for images, and so does a name already attached at another absolute path.
+- Without `sandbox.cache` in worker.yaml, or with the `host` driver, the caches are ignored (a warning once); the node runs cold.
 
 ## Sandbox image
 
