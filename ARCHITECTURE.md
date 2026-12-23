@@ -526,28 +526,28 @@ sequenceDiagram
 
 Sandboxed work (the goal: an agent with its tools, Docker included)
 holds no credentials. It reaches named **proxies** (`anthropic`,
-`openai`, `github`, ...) at `127.0.0.1:<port>` inside the sandbox; the
-worker serves them and sends every request through the **egress tunnel**
+`openai`, `github`, ...) through `HTTPS_PROXY`, by the original URL of
+the service; the worker's **entrance** decrypts the hosts a granted proxy
+claims with a per-sandbox CA and sends every request through the **egress tunnel**
 to the CP, which runs the proxy (a plugin's Go proxy or a `prepare` script) and adds its own credentials.
 
 ```
-sandbox ── 127.0.0.1:port ──▶ driver (vsock / loopback) ──▶ worker gateway
-                                         sandbox token checked, dropped
+sandbox ── CONNECT host:443 (token) ──▶ driver (vsock / loopback) ──▶ worker entrance
+                       token checked; granted host decrypted, any other tunnelled raw
 worker ── gRPC EgressService.Forward (worker bearer token) ──▶ CP egress
 CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, github.com, ...
 ```
 
 - **Drivers** (`core.SandboxDriver`) are interchangeable: `host` (a
-  process of the worker's user, proxies on the host's loopback: the
+  process of the worker's user, no entrance and no CA: the
   local mode, no isolation) and `firecracker` (a microVM per sandbox in a
   runner container; the host reaches it only over vsock, `orc-sandboxd`
-  inside forwards the proxy ports and runs commands). A driver moves
+  inside forwards the entrance and tool server ports and runs commands). A driver moves
   connections and runs commands; it knows nothing of HTTP or tokens.
 - **Gateways are a decorator.** `worker.GatewayDriver`
   (`core.GatewaySandboxes`) wraps any driver: the sandboxes it creates
-  serve the proxies of `sandbox.proxies` (tunnelled to the CP) and the worker's own
-  tool server (`orc`: the MCP server of the result collector, not a proxy), one gateway server per
-  proxy; they are `core.Sandbox` like any other, and nothing reaches
+  serve the entrance (fixed port `core.EntrancePort`, tunnelled to the CP) and the worker's own
+  tool server (`orc`: the MCP server of the result collector, not a proxy); they are `core.Sandbox` like any other, and nothing reaches
   into a sandbox but through that interface.
 - **Sandbox per sandbox owner.** The sandbox owner is the workflow run whose
   ID names the sandbox: the run itself, or for a child of a `map` with
@@ -587,13 +587,12 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   interface needs no host mounts.
 - **Grants.** A sandbox's proxies and tool server take only the tokens it granted
   (`Grant(access)`, until `Revoke`): a random token per job's commands,
-  carrying the job it is for. The grant's `Env` is the merge of the `env`
-  scripts of `sandbox.proxies`: each gets the gateway's `url` and the `token`
-  and returns the variables its clients read (a variable set twice, a script
+  carrying the job it is for. The grant's `Env` is `HTTPS_PROXY` with the job's token, the CA variables and the merge of the `env`
+  functions of the granted proxies: each returns constant variables
+  (dummy credentials; a variable set twice, a script
   error or a timeout fails the grant naming the proxy); the caller passes it to
-  the commands it means. The gateway answers 401 otherwise, so local
-  processes cannot use the CP's credentials (with `firecracker` the
-  gateway listens only on sockets in a private directory anyway), and a
+  the commands it means. The entrance answers 407 otherwise, so local
+  processes cannot use the CP's credentials, and a
   job's token never reaches another job's tools.
 - **Sandbox access.** What a job may reach is its `sandbox.access`: a map from proxy
   name to settings on the agent (worker.yaml), the workflow and the node. The CP
@@ -602,13 +601,10 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   grants the result as `core.JobGrant{Access, Tools, Push, Repos}`;
   `Grants(gateway)` answers the gateway check. Without `sandbox.access` a job gets the
   git host plugin's proxy (`GitHostPlugin.GitProxy()`, never named in core) and
-  the tool server. A tokenless request (a `token: none` gateway) is attributed
-  to the jobs in the sandbox: no grant is 401, a grant without that proxy 403
-  naming the missing entry, several jobs pass if one was granted (and then carry
-  no job, push or settings). The sandbox side of a proxy (env, rewrites, fixed
-  port, no-token) comes from `SandboxPlugin.SandboxProxies` or the `env` script
+  the tool server. The daemon token (dockerd) acts only for proxies with `Daemon`, on hosts a
+  running job is granted, with no job, push or settings. The sandbox side of a proxy (hosts, env, `Daemon`) comes from `SandboxPlugin.SandboxProxies` or the `env` script
   of a `sandbox.proxies` entry; a clash of names is a config error. The host
-  driver gives plugin proxies no gateway and logs once that it does not enforce
+  driver gives plugin proxies no entrance and logs once that it does not enforce
   sandbox access.
 - **The grant travels with each request.** A grant's `Access` (its job, the
   branches it may push to, the workspace's repositories and only the called
@@ -637,7 +633,7 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
   chats' grants are read only. The CP's branch delete rule is not derived
   from a proxy: it is `plugins.github.delete_branches`.
 - **Plugin proxies.** A plugin may contribute proxies (`Contribution.Proxies`,
-  `cp.Proxy`); the CP serves them next to the `proxies` entries (a hand-written name equal to a plugin's is a config error). `anthropic` and `openai` add the key and rewrite the target, `github` enforces the git smart HTTP rules and the grant (`github.read`, `github.push`), `github/actions` allows the read-only job log paths, `oci/<registry>` is read-only with a token from the registry's 401 challenge (its gateway port is `30000 + fnv32a(name) % 10000`). The jira plugin's
+  `cp.Proxy`); the CP serves them next to the `proxies` entries (a hand-written name equal to a plugin's is a config error). `anthropic` and `openai` add the key and rewrite the target, `github` enforces the git smart HTTP rules and the grant (`github.read`, `github.push`), `github/actions` allows the read-only job log paths, `oci/<registry>` is read-only with a token from the registry's 401 challenge (it claims the host of the registry's `url`). The jira plugin's
   proxy `jira` allows only the requests of the `jira.read` and `jira.write`
   tools and adds the Basic credentials; the tools enforce the scope
   in the worker. Listing `jira` in `sandbox.proxies` exposes the allowed requests

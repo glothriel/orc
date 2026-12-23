@@ -141,3 +141,4 @@
 - [Migrating to v0.21.0: one event stream per page](migrations/v0.21.0.md)
 - [Migrating to v0.24.0: the default agent is set on the worker](migrations/v0.24.0.md)
 - [Migrating to v0.26.0: `tools` and `sandbox.access`](migrations/v0.26.0.md)
+- [Migrating to v0.27.0: sandbox proxies on `HTTPS_PROXY`](migrations/v0.27.0.md)
