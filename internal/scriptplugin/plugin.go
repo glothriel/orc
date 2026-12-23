@@ -64,6 +64,8 @@ type scriptPlugin struct {
 	sandboxProxies []string
 	// sandboxKeys is parallel to sandboxProxies: the export key of each.
 	sandboxKeys []sandboxKey
+	// sandboxHosts is parallel to sandboxProxies: the hosts each claims.
+	sandboxHosts [][]string
 	// hasPluginSetup is whether the worker file exports pluginSetup.
 	hasPluginSetup bool
 }

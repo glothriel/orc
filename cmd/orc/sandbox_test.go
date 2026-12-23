@@ -306,3 +306,10 @@ func TestBlockedCIDRsConfig(t *testing.T) {
 	_, err = load("[10.0.0.0/8, nope]")
 	require.ErrorContains(t, err, `sandbox.blocked_cidrs[1]: "nope"`)
 }
+
+func TestCheckProxyHostsNamesBothOwners(t *testing.T) {
+	plugins := []plugin.SandboxProxy{{Name: "github", Hosts: []string{"github.com"}}}
+	require.NoError(t, checkProxyHosts(plugins, []worker.Proxy{{Name: "corp", Hosts: []string{"git.corp.example"}}}))
+	err := checkProxyHosts(plugins, []worker.Proxy{{Name: "corp", Hosts: []string{"github.com"}}})
+	require.ErrorContains(t, err, `"github.com" is claimed by proxy "github" and by proxy "corp"`)
+}

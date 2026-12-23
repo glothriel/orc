@@ -490,3 +490,16 @@ func TestCheckScriptClients(t *testing.T) {
 		t.Errorf("valid: %v", err)
 	}
 }
+
+func TestCheckHostClashes(t *testing.T) {
+	if err := CheckHostClashes([]SandboxProxy{{Name: "a", Hosts: []string{"a.example"}}, {Name: "b", Hosts: []string{"b.example", "c.example"}}}); err != nil {
+		t.Fatal(err)
+	}
+	err := CheckHostClashes([]SandboxProxy{{Name: "a", Hosts: []string{"a.example"}}, {Name: "corp", Hosts: []string{"x.example", "a.example"}}})
+	if err == nil || !strings.Contains(err.Error(), `"a" and by proxy "corp"`) || !strings.Contains(err.Error(), "a.example") {
+		t.Fatalf("both owners are named: %v", err)
+	}
+	if err := CheckHostClashes([]SandboxProxy{{Name: "a", Hosts: []string{"a.example", "a.example"}}}); err == nil {
+		t.Fatal("a host twice in one proxy is a clash")
+	}
+}

@@ -86,7 +86,7 @@ func TestSandboxGitThroughCP(t *testing.T) {
 	pusher := withGateways(core.JobGrant{Job: "i/n/1", Push: []core.PushRef{{Repo: "acme/app", Branch: "orc/test"}}}, "git")
 	runAs := func(access core.JobGrant, script string) (int, string) {
 		var out bytes.Buffer
-		code, err := runInSandbox(ctx, host.Driver{Root: t.TempDir()}, tunnel, []worker.Proxy{gitProxy(t)}, access, core.SandboxExec{
+		code, err := runInSandbox(ctx, worker.GatewayDriver{Driver: host.Driver{Root: t.TempDir()}, Tunnel: tunnel, Proxies: []worker.Proxy{gitProxy(t)}}, access, core.SandboxExec{
 			Args:   []string{"bash", "-c", script},
 			Env:    map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"},
 			Stdout: &out, Stderr: &out,

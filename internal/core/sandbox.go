@@ -259,8 +259,15 @@ type SandboxGrant struct {
 	// URLs is the base URL of each gateway as seen inside the sandbox.
 	URLs map[string]string
 	// Env holds the variables the env scripts of the proxies returned for this
-	// grant, merged.
+	// grant, merged, and, when the grant includes a proxy with hosts and the
+	// sandbox has the entrance, the variables of HTTPSProxy and CABundle.
 	Env map[string]string
+	// HTTPSProxy is the address of the entrance with the grant's token as
+	// proxy password (the value of HTTPS_PROXY); empty without the entrance.
+	HTTPSProxy string
+	// CABundle is the path in the sandbox of the CA bundle (public CAs plus
+	// the sandbox CA); empty without the entrance.
+	CABundle string
 }
 
 // LocalGateway is a gateway the worker itself serves in its sandboxes;

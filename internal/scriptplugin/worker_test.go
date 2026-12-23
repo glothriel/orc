@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"orc/internal/core"
+	"orc/internal/plugin"
 )
 
 const lokiWorker = `
@@ -247,4 +248,27 @@ func TestWorkerSetPluginSetups(t *testing.T) {
 		_, err = ps[0].Run(map[string]map[string]any{"loki": {"mode": mode}})
 		require.ErrorContains(t, err, "plugin loki: pluginSetup must return an array of strings or null")
 	}
+}
+
+func TestWorkerSetRejectsClashingHosts(t *testing.T) {
+	mk := func(name string, hosts ...string) *workerEntry {
+		return &workerEntry{hash: "h", p: &scriptPlugin{name: name, sandboxProxies: []string{name}, sandboxKeys: []sandboxKey{{key: name}}, sandboxHosts: [][]string{hosts}}}
+	}
+	set := newSet(&fakeTunnel{}, nil)
+	set.CheckAgainst([]plugin.SandboxProxy{{Name: "corp", Hosts: []string{"a.example"}}})
+
+	// a script plugin that claims an owned host is dropped, naming both
+	next := map[string]*workerEntry{"alpha": mk("alpha", "a.example"), "beta": mk("beta", "b.example"), "gamma": mk("gamma", "b.example")}
+	set.checkHosts(map[string]*workerEntry{}, next)
+	require.False(t, next["alpha"].live())
+	require.ErrorContains(t, next["alpha"].err, `host "a.example" is claimed by proxy "corp" and by proxy "alpha"`)
+	require.True(t, next["beta"].live())
+	require.False(t, next["gamma"].live())
+	require.ErrorContains(t, next["gamma"].err, `proxy "beta" and by proxy "gamma"`)
+
+	// a plugin loaded before keeps its previous bundle when the new one clashes
+	prev := map[string]*workerEntry{"alpha": mk("alpha", "c.example")}
+	next = map[string]*workerEntry{"alpha": mk("alpha", "a.example")}
+	set.checkHosts(prev, next)
+	require.Same(t, prev["alpha"], next["alpha"])
 }
