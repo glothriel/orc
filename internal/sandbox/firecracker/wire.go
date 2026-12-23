@@ -83,6 +83,9 @@ const (
 	// paramImage is the name of the sandbox's image; the boot init clears the
 	// overlay's upper layer when it differs from the one it recorded.
 	paramImage = "orc.image"
+	// paramDaemonToken is the daemon token of the sandbox, which stage2 gives
+	// dockerd in HTTPS_PROXY.
+	paramDaemonToken = "orc.daemon-token"
 )
 
 // parseForward reads the ports of orc.forward=10001,10002 from a kernel

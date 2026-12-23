@@ -32,6 +32,16 @@ if command -v dockerd >/dev/null 2>&1; then
   ln -sf /usr/sbin/ip6tables-legacy /usr/local/sbin/ip6tables
   export DOCKER_INSECURE_NO_IPTABLES_RAW=1
   mkdir -p /var/log /var/run
+  # dockerd reaches granted hosts through the entrance (the port is
+  # core.EntrancePort) with the daemon token of the kernel command line.
+  daemon_token=
+  for arg in $(cat /proc/cmdline); do
+    case $arg in orc.daemon-token=*) daemon_token="${arg#orc.daemon-token=}" ;; esac
+  done
+  if [ -n "$daemon_token" ]; then
+    export HTTPS_PROXY="http://daemon:${daemon_token}@127.0.0.1:3128"
+    export NO_PROXY=127.0.0.1,localhost,::1
+  fi
   dockerd -G docker --host=unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
   i=0
   until docker info >/dev/null 2>&1; do
