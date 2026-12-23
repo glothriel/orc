@@ -549,18 +549,18 @@ func (m *MockWorkflowRunSandboxes) EXPECT() *MockWorkflowRunSandboxesMockRecorde
 }
 
 // BeginJob mocks base method.
-func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string) (context.Context, func()) {
+func (m *MockWorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string, caches map[string]string) (context.Context, func()) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BeginJob", ctx, sandboxRunID, image)
+	ret := m.ctrl.Call(m, "BeginJob", ctx, sandboxRunID, image, caches)
 	ret0, _ := ret[0].(context.Context)
 	ret1, _ := ret[1].(func())
 	return ret0, ret1
 }
 
 // BeginJob indicates an expected call of BeginJob.
-func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID, image any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) BeginJob(ctx, sandboxRunID, image, caches any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, sandboxRunID, image)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginJob", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).BeginJob), ctx, sandboxRunID, image, caches)
 }
 
 // Exec mocks base method.
@@ -612,17 +612,17 @@ func (mr *MockWorkflowRunSandboxesMockRecorder) Grant(ctx, sandboxRunID, access 
 }
 
 // Release mocks base method.
-func (m *MockWorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string) error {
+func (m *MockWorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string, succeeded bool) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Release", ctx, sandboxRunID)
+	ret := m.ctrl.Call(m, "Release", ctx, sandboxRunID, succeeded)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // Release indicates an expected call of Release.
-func (mr *MockWorkflowRunSandboxesMockRecorder) Release(ctx, sandboxRunID any) *gomock.Call {
+func (mr *MockWorkflowRunSandboxesMockRecorder) Release(ctx, sandboxRunID, succeeded any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Release), ctx, sandboxRunID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Release", reflect.TypeOf((*MockWorkflowRunSandboxes)(nil).Release), ctx, sandboxRunID, succeeded)
 }
 
 // Sandbox mocks base method.

@@ -212,6 +212,8 @@ type switchSandbox struct {
 	loopSandbox
 	image    string
 	switched []string
+	caches   []core.CacheMount
+	released []bool
 }
 
 func (s *switchSandbox) Sleep(context.Context) error { return nil }
@@ -234,25 +236,54 @@ func (switchDriver) Attach(context.Context, core.SandboxSpec) (core.Sandbox, err
 	return nil, core.ErrSandboxGone
 }
 
-func TestGatewaySandboxForwardsImageSwitcher(t *testing.T) {
+func (s *switchSandbox) Caches() []core.CacheMount { return s.caches }
+func (s *switchSandbox) SwitchCaches(_ context.Context, caches []core.CacheMount) error {
+	s.caches = caches
+	return nil
+}
+func (s *switchSandbox) ReleaseCaches(_ context.Context, succeeded bool) error {
+	s.released = append(s.released, succeeded)
+	return nil
+}
+
+// TestGatewaySandboxCapabilities: through the one wrapper the sleep, image and
+// cache capabilities of the driver's sandbox are found and used; a sandbox
+// without them is not offered them.
+func TestGatewaySandboxCapabilities(t *testing.T) {
+	ctx := context.Background()
 	sb := &switchSandbox{image: "default"}
-	got, err := worker.GatewayDriver{Driver: switchDriver{sb}}.Create(context.Background(), core.SandboxSpec{ID: "sb", Image: "big"})
+	spec := core.SandboxSpec{ID: "sb", Image: "big", Caches: []core.CacheMount{{Name: "cargo", Path: "~/.cargo"}}}
+	got, err := worker.GatewayDriver{Driver: switchDriver{sb}}.Create(ctx, spec)
 	require.NoError(t, err)
 	require.Equal(t, "big", sb.spec.Image)
-	_, ok := got.(core.Sleeper)
-	require.True(t, ok)
+	require.Equal(t, spec.Caches, sb.spec.Caches, "the caches reach the driver")
+	sleep, image, caches, rel := worker.Capabilities(got)
+	require.True(t, sleep && image && caches && rel)
 	sw, ok := got.(core.ImageSwitcher)
 	require.True(t, ok)
 	require.Equal(t, "default", sw.Image())
-	require.NoError(t, sw.SwitchImage(context.Background(), "big"))
+	require.NoError(t, sw.SwitchImage(ctx, "big"))
 	require.Equal(t, []string{"big"}, sb.switched)
 	require.Equal(t, "big", sw.Image())
+	cs, ok := got.(core.CacheSwitcher)
+	require.True(t, ok)
+	require.NoError(t, cs.SwitchCaches(ctx, []core.CacheMount{{Name: "go", Path: "/go"}}))
+	require.Equal(t, []core.CacheMount{{Name: "go", Path: "/go"}}, cs.Caches())
+	cr, ok := got.(core.CacheReleaser)
+	require.True(t, ok)
+	require.NoError(t, cr.ReleaseCaches(ctx, true))
+	require.NoError(t, cr.ReleaseCaches(ctx, false))
+	require.Equal(t, []bool{true, false}, sb.released)
 
-	// a sandbox that does not switch is not wrapped as one
-	plain, err := worker.GatewayDriver{Driver: &loopSandbox{}}.Create(context.Background(), core.SandboxSpec{ID: "sb2"})
+	// a sandbox with none of them: the flags are false and the methods fail
+	plain, err := worker.GatewayDriver{Driver: &loopSandbox{}}.Create(ctx, core.SandboxSpec{ID: "sb2"})
 	require.NoError(t, err)
-	_, ok = plain.(core.ImageSwitcher)
-	require.False(t, ok)
+	sleep, image, caches, rel = worker.Capabilities(plain)
+	require.False(t, sleep || image || caches || rel)
+	require.Error(t, plain.(core.Sleeper).Sleep(ctx))
+	require.Error(t, plain.(core.ImageSwitcher).SwitchImage(ctx, "x"))
+	require.Error(t, plain.(core.CacheSwitcher).SwitchCaches(ctx, nil))
+	require.Error(t, plain.(core.CacheReleaser).ReleaseCaches(ctx, true))
 }
 
 // withGateways grants the access the named gateways: proxies (without

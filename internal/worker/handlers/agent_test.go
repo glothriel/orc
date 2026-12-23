@@ -238,12 +238,13 @@ func TestAgentHandler(t *testing.T) {
 
 // fakeSandboxes hands out one sandbox and records its life.
 type fakeSandboxes struct {
-	sb       *fakeSandbox
-	ids      []string
-	execs    []string
-	done     int
-	released []string
-	failErr  error
+	sb        *fakeSandbox
+	ids       []string
+	execs     []string
+	done      int
+	released  []string
+	succeeded []bool
+	failErr   error
 }
 
 type fakeSandbox struct {
@@ -274,7 +275,7 @@ func (f *fakeSandbox) Destroy(context.Context) error {
 	return nil
 }
 
-func (f *fakeSandboxes) BeginJob(ctx context.Context, _, _ string) (context.Context, func()) {
+func (f *fakeSandboxes) BeginJob(ctx context.Context, _, _ string, _ map[string]string) (context.Context, func()) {
 	return ctx, func() {}
 }
 
@@ -328,8 +329,9 @@ func (f *fakeSandboxes) Grant(ctx context.Context, workflowRunID string, access 
 	return sb, grant, err
 }
 
-func (f *fakeSandboxes) Release(_ context.Context, workflowRunID string) error {
+func (f *fakeSandboxes) Release(_ context.Context, workflowRunID string, succeeded bool) error {
 	f.released = append(f.released, workflowRunID)
+	f.succeeded = append(f.succeeded, succeeded)
 	return nil
 }
 
@@ -445,6 +447,15 @@ func TestReleaseHandlerOwner(t *testing.T) {
 	_, err = h.Handle(ctx, core.Job{WorkflowRunID: "root"}, core.WorkspaceDir{}, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"root", "root"}, sbs.released)
+	require.Equal(t, []bool{false, false}, sbs.succeeded, "no outcome: the caches are discarded")
+
+	// only a workflow run that ended success returns the caches
+	ws.EXPECT().Release(ctx, "root", "root").Return(nil).Times(2)
+	for _, st := range []core.WorkflowRunStatus{core.WorkflowRunSuccess, core.WorkflowRunFailed} {
+		_, err = h.Handle(ctx, core.Job{WorkflowRunID: "root", Outcome: st}, core.WorkspaceDir{}, nil)
+		require.NoError(t, err)
+	}
+	require.Equal(t, []bool{false, false, true, false}, sbs.succeeded)
 }
 
 func TestJobExecGrantsGitAndToolServerOnly(t *testing.T) {

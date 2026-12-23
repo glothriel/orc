@@ -165,6 +165,8 @@ message Job {
   string concurrency_pool = 12;
   // The caches of the job: cache name -> path.
   map<string, string> caches = 13;
+  // The final status of the workflow run (release jobs); empty means unknown.
+  string outcome = 14;
 }
 
 message Skill {

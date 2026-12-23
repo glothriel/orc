@@ -106,7 +106,10 @@ type Job struct {
 	// has; the worker resolves the rest.
 	Skills []Skill
 	// Caches are the caches of the job: cache name -> path.
-	Caches    map[string]string
+	Caches map[string]string
+	// Outcome is the final status of the workflow run, set on the release
+	// job only; empty means unknown (the sandbox's caches are discarded).
+	Outcome   WorkflowRunStatus
 	Workspace WorkspaceRef
 	Params    json.RawMessage
 	Result    *JobResult
