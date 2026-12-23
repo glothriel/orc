@@ -53,7 +53,7 @@ type sandboxConfig struct {
 	MinFreeDisk string `yaml:"min_free_disk" doc:"Free disk space (a size such as 5GiB) that creating a VM, waking one and writing a hibernate snapshot must leave (firecracker driver; the host driver warns when it is set). A creation or wake that would leave less is declined: its job stays queued and retries every 30s, and the job shows the reason. A hibernate that would leave less is a stop instead. A stop is never declined. Default the smaller of a tenth of the partition and 5GiB."`
 	// Proxies are the gateways in every sandbox, each to the CP proxy of the
 	// same name.
-	Proxies []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, env, port and token. The same name twice, or a variable set by two entries, is an error. Default none."`
+	Proxies []sandboxProxyConfig `yaml:"proxies" doc:"The control plane proxies a sandbox may call, each an entry with name, hosts, env, port and token; needs sandbox.driver firecracker, because the host driver decrypts nothing. The same name twice, a host claimed by two proxies, or a variable set by two entries is an error. Default none."`
 	// BlockedCIDRs are the address ranges a sandbox must not reach; nil is
 	// the default (defaultBlockedCIDRs), an empty list only the always
 	// refused loopback and unspecified addresses.
@@ -91,6 +91,8 @@ func (c sandboxConfig) blockedCIDRs() ([]string, []netip.Prefix, error) {
 type sandboxProxyConfig struct {
 	// Name is the CP proxy the gateway forwards to.
 	Name string `yaml:"name" doc:"The proxy the gateway forwards to: its name on the control plane. Required."`
+	// Hosts are the exact hosts the proxy claims.
+	Hosts []string `yaml:"hosts" doc:"The exact hosts the proxy claims: plain lower case DNS names, no port (443 only), scheme, path or wildcard. A tool of the sandbox reaches them through HTTPS_PROXY, and the worker sends their requests to the proxy. A host belongs to one proxy of the worker, whether it is a plugin's or an entry's. An entry with hosts needs a proxy of its name on the control plane. Default none."`
 	// Env is the body of a function of url and token that returns the
 	// variables the sandbox gets, as an object of strings.
 	Env string `yaml:"env" doc:"The body of a JavaScript function that runs at every grant with url (the address of the gateway in the sandbox) and token, and returns a map of environment variables for the commands of the sandbox. A script error or timeout is an error naming the proxy. It is the only source of the variables of a sandbox."`
@@ -110,6 +112,14 @@ func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
 	for i, p := range c.Proxies {
 		if p.Name == "" {
 			return nil, fmt.Errorf("sandbox.proxies[%d]: name is required", i)
+		}
+		if c.Driver != "firecracker" {
+			return nil, fmt.Errorf("sandbox.proxies: proxy %s needs sandbox.driver firecracker: the host driver has no entrance and decrypts nothing, so its tools would reach the real host with a dummy key", p.Name)
+		}
+		for _, h := range p.Hosts {
+			if err := plugin.CheckHost(h); err != nil {
+				return nil, fmt.Errorf("sandbox.proxies: proxy %s: %w", p.Name, err)
+			}
 		}
 		if seen[p.Name] {
 			return nil, fmt.Errorf("sandbox.proxies: proxy %s is listed twice", p.Name)
@@ -146,7 +156,7 @@ func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
 		if err != nil {
 			return nil, fmt.Errorf("sandbox.proxies: %w", err)
 		}
-		out = append(out, worker.Proxy{Name: p.Name, Env: worker.ScriptEnv(sc), Port: p.Port, NoToken: p.Token == "none"})
+		out = append(out, worker.Proxy{Name: p.Name, Env: worker.ScriptEnv(sc), Port: p.Port, NoToken: p.Token == "none", Hosts: slices.Clone(p.Hosts)})
 	}
 	return out, nil
 }
