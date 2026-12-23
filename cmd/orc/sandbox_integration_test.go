@@ -17,16 +17,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// gitBackend serves the bare repositories under root over smart HTTP.
+func gitBackend(t *testing.T, root string) http.Handler {
+	t.Helper()
+	backend, err := exec.Command("git", "--exec-path").Output()
+	require.NoError(t, err)
+	return &cgi.Handler{
+		Path: filepath.Join(strings.TrimSpace(string(backend)), "git-http-backend"),
+		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=true"},
+	}
+}
+
 // fakeGitHub serves the bare repositories under root over smart HTTP,
 // only with the CP's token.
 func fakeGitHub(t *testing.T, root, token string) *url.URL {
 	t.Helper()
-	backend, err := exec.Command("git", "--exec-path").Output()
-	require.NoError(t, err)
-	h := &cgi.Handler{
-		Path: filepath.Join(strings.TrimSpace(string(backend)), "git-http-backend"),
-		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=true"},
-	}
+	h := gitBackend(t, root)
 	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != want {
