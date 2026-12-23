@@ -270,6 +270,7 @@ linters:
             - orc/internal/cp
             - orc/internal/worker
             - orc/internal/events
+            - orc/internal/sandbox/firecracker
             # the github, jira, slack, discord and feed plugins give the definitions of their nodes
             - orc/internal/integrations/github
             - orc/internal/integrations/jira
