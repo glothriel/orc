@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,9 @@ type PoolConfig struct {
 	// declined for lack of disk space waits before it tries again (default
 	// 30s).
 	DiskRetry time.Duration
+	// ReleaseWait is how long the release of a sleeping sandbox with caches
+	// waits for a slot before it discards the disks (default 5m).
+	ReleaseWait time.Duration
 	// Images are the image names the worker has; empty: the worker ignores
 	// the images of jobs (the host driver). WorkerID names the worker in errors.
 	Images   []string
@@ -57,6 +61,9 @@ type PoolConfig struct {
 // again.
 const DefaultDiskRetry = 30 * time.Second
 
+// DefaultReleaseWait is the longest wait of a release for a slot.
+const DefaultReleaseWait = 5 * time.Minute
+
 // DefaultSleepAfter is the grace period of an idle sandbox.
 const DefaultSleepAfter = 5 * time.Minute
 
@@ -74,6 +81,8 @@ type WorkflowRunSandboxes struct {
 	slots     map[string]*workflowRunSlot
 	awake     int
 	waiters   []*slotWaiter
+	// ignoredCaches logs once that the driver ignores sandbox.caches.
+	ignoredCaches sync.Once
 }
 
 var _ core.WorkflowRunSandboxes = (*WorkflowRunSandboxes)(nil)
@@ -100,6 +109,8 @@ type workflowRunSlot struct {
 	switching int
 	changed   chan struct{}
 	switcher  core.ImageSwitcher
+	cacher    core.CacheSwitcher
+	releaser  core.CacheReleaser
 	lastUse   time.Time
 	gen       int           // of the grace timer; a change cancels it
 	stop      chan struct{} // of the running grace timer
@@ -113,6 +124,9 @@ func NewWorkflowRunSandboxes(sandboxes PoolSandboxes, cfg PoolConfig) *WorkflowR
 	}
 	if cfg.DiskRetry <= 0 {
 		cfg.DiskRetry = DefaultDiskRetry
+	}
+	if cfg.ReleaseWait <= 0 {
+		cfg.ReleaseWait = DefaultReleaseWait
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = sys.NewClock()
@@ -149,7 +163,9 @@ type jobLease struct {
 	runID string
 	// image is the image the job needs ("" keeps the sandbox's); shared
 	// leases (of a child sharing its parent's sandbox) never switch.
-	image  string
+	image string
+	// caches are the caches the job names (name -> path).
+	caches map[string]string
 	shared bool
 	mu     sync.Mutex
 	slot   *workflowRunSlot
@@ -160,8 +176,8 @@ type jobLeaseKey struct{}
 
 // BeginJob returns a context with a lease taken on first use and end, which
 // gives it up.
-func (s *WorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string) (context.Context, func()) {
-	l := &jobLease{runID: sandboxRunID, image: image, shared: core.SharedSandboxImage(ctx)}
+func (s *WorkflowRunSandboxes) BeginJob(ctx context.Context, sandboxRunID, image string, caches map[string]string) (context.Context, func()) {
+	l := &jobLease{runID: sandboxRunID, image: image, caches: caches, shared: core.SharedSandboxImage(ctx)}
 	var once sync.Once
 	return context.WithValue(ctx, jobLeaseKey{}, l), func() { once.Do(func() { s.endLease(l) }) }
 }
@@ -351,6 +367,25 @@ func (s *WorkflowRunSandboxes) freeLocked() {
 	s.awake--
 }
 
+// bind records the sandbox of the slot and the capabilities it has.
+func (slot *workflowRunSlot) bind(sb core.GatewaySandbox) {
+	slot.sb = sb
+	slot.sleeper, slot.switcher, slot.cacher, slot.releaser = nil, nil, nil, nil
+	c := capsOf(sb)
+	if c.sleep {
+		slot.sleeper, _ = sb.(core.Sleeper)
+	}
+	if c.image {
+		slot.switcher, _ = sb.(core.ImageSwitcher)
+	}
+	if c.caches {
+		slot.cacher, _ = sb.(core.CacheSwitcher)
+	}
+	if c.releaseCaches {
+		slot.releaser, _ = sb.(core.CacheReleaser)
+	}
+}
+
 // slotFor returns the slot of a workflow run, made if there is none.
 func (s *WorkflowRunSandboxes) slotFor(sandboxRunID string) *workflowRunSlot {
 	s.mu.Lock()
@@ -386,9 +421,10 @@ func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string)
 		}
 		l := freshLease(ctx, sandboxRunID)
 		var image string
+		var caches map[string]string
 		var shared bool
 		if l != nil {
-			image, shared = l.image, l.shared
+			image, caches, shared = l.image, l.caches, l.shared
 			if len(s.cfg.Images) == 0 {
 				image = ""
 			} else if image != "" && !slices.Contains(s.cfg.Images, image) {
@@ -403,7 +439,7 @@ func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string)
 			}
 		}
 		s.stopTimer(slot)
-		err := s.ensureAwake(ctx, slot, image, shared)
+		err := s.ensureAwake(ctx, slot, image, caches, shared)
 		if errors.Is(err, errSwitchWait) {
 			if !pending {
 				pending = true
@@ -428,27 +464,26 @@ func (s *WorkflowRunSandboxes) Sandbox(ctx context.Context, sandboxRunID string)
 	return slot.sb, nil
 }
 
-// errSwitchWait: the image must change but leases are held.
+// errSwitchWait: the image or the caches must change but leases are held.
 var errSwitchWait = errors.New("waiting for the leases to end")
 
 // ensureAwake makes the slot's sandbox exist and run on image ("" keeps the
 // current one; shared never switches). It returns errSwitchWait when the
 // image must change but a lease is held. Call with the slot's lock held.
-func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRunSlot, image string, shared bool) error {
+func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRunSlot, image string, caches map[string]string, shared bool) error {
 	if slot.sb == nil {
 		spec := core.SandboxSpec{ID: slot.id}
 		sb, err := s.sandboxes.Attach(ctx, spec)
 		switch {
 		case err == nil:
-			slot.sb = sb
-			slot.sleeper, _ = sb.(core.Sleeper)
-			slot.switcher, _ = sb.(core.ImageSwitcher)
+			slot.bind(sb)
 			slot.asleep = slot.sleeper != nil
 		case errors.Is(err, core.ErrSandboxGone):
 			if core.CreateForbidden(ctx) {
 				return err
 			}
 			spec.Image = image
+			spec.Caches = cacheMounts(caches)
 			return s.create(ctx, slot, spec)
 		default:
 			return fmt.Errorf("attach: %w", err)
@@ -465,12 +500,11 @@ func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRu
 			if err := slot.switcher.SwitchImage(ctx, image); err != nil {
 				return fmt.Errorf("switch image to %q: %w", image, err)
 			}
-			if slot.counted {
-				slot.counted = false
-				s.free()
-			}
-			slot.asleep = true
+			s.stopped(slot)
 		}
+	}
+	if err := s.ensureCaches(ctx, slot, caches, shared); err != nil {
+		return err
 	}
 	if !slot.asleep {
 		return nil
@@ -501,6 +535,86 @@ func (s *WorkflowRunSandboxes) ensureAwake(ctx context.Context, slot *workflowRu
 	return nil
 }
 
+// stopped records that the sandbox was stopped by a switch: it sleeps until
+// the next wake and no longer holds an awake count. Call with the slot's lock
+// held.
+func (s *WorkflowRunSandboxes) stopped(slot *workflowRunSlot) {
+	if slot.counted {
+		slot.counted = false
+		s.free()
+	}
+	slot.asleep = true
+}
+
+// ensureCaches attaches the caches of the job that the sandbox lacks: the
+// owner's job waits until no lease is held and switches the sandbox, a shared
+// job fails. A name attached with another absolute path fails the job. A
+// sandbox without caches ignores them (logged once). Call with the slot's lock
+// held.
+func (s *WorkflowRunSandboxes) ensureCaches(ctx context.Context, slot *workflowRunSlot, caches map[string]string, shared bool) error {
+	if len(caches) == 0 {
+		return nil
+	}
+	if slot.cacher == nil || slot.sleeper == nil {
+		s.warnIgnoredCaches()
+		return nil
+	}
+	have := map[string]string{}
+	for _, m := range slot.cacher.Caches() {
+		have[m.Name] = m.Path
+	}
+	var missing []string
+	for _, name := range slices.Sorted(maps.Keys(caches)) {
+		path, ok := have[name]
+		switch {
+		case !ok:
+			missing = append(missing, name)
+		case path != "" && strings.HasPrefix(path, "/") && strings.HasPrefix(caches[name], "/") && path != caches[name]:
+			return fmt.Errorf("cache %q is attached to the sandbox at %s, the job names %s", name, path, caches[name])
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	if shared {
+		return fmt.Errorf("the job needs the %s of the sandbox it shares, which lack(s) them and cannot add caches: name them in the workflow run that owns the sandbox", cachesWord(missing))
+	}
+	if slot.leases > 0 {
+		return errSwitchWait
+	}
+	if err := slot.cacher.SwitchCaches(ctx, cacheMounts(caches)); err != nil {
+		return fmt.Errorf("switch caches: %w", err)
+	}
+	s.stopped(slot)
+	return nil
+}
+
+func (s *WorkflowRunSandboxes) warnIgnoredCaches() {
+	s.ignoredCaches.Do(func() {
+		s.cfg.Logger.Warn("sandbox.caches is ignored: the sandbox driver has no caches")
+	})
+}
+
+func cachesWord(names []string) string {
+	if len(names) == 1 {
+		return "cache " + strconv.Quote(names[0])
+	}
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = strconv.Quote(n)
+	}
+	return "caches " + strings.Join(quoted, ", ")
+}
+
+// cacheMounts are the caches of a job as mounts, sorted by name.
+func cacheMounts(caches map[string]string) []core.CacheMount {
+	out := make([]core.CacheMount, 0, len(caches))
+	for _, name := range slices.Sorted(maps.Keys(caches)) {
+		out = append(out, core.CacheMount{Name: name, Path: caches[name]})
+	}
+	return out
+}
+
 // create makes the workflow run's sandbox. A new one is taken to be a
 // sleeper until it shows it is not, so the slot is reserved first.
 func (s *WorkflowRunSandboxes) create(ctx context.Context, slot *workflowRunSlot, spec core.SandboxSpec) error {
@@ -524,9 +638,10 @@ func (s *WorkflowRunSandboxes) create(ctx context.Context, slot *workflowRunSlot
 		s.free()
 		return err
 	}
-	slot.sb = sb
-	slot.sleeper, _ = sb.(core.Sleeper)
-	slot.switcher, _ = sb.(core.ImageSwitcher)
+	slot.bind(sb)
+	if len(spec.Caches) > 0 && slot.cacher == nil {
+		s.warnIgnoredCaches()
+	}
 	if slot.sleeper == nil {
 		s.free()
 		return nil
@@ -552,9 +667,12 @@ func (s *WorkflowRunSandboxes) declined(ctx context.Context, slot *workflowRunSl
 	}
 }
 
-// Release destroys the workflow run's sandbox, also one that no job of this
-// process has used yet (by its ID, through the driver).
-func (s *WorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string) error {
+// Release ends the workflow run's sandbox, also one that no job of this
+// process has used yet (by its ID, through the driver). A sandbox with caches
+// returns its disks when succeeded (the workflow run ended success) and
+// discards them otherwise; a sleeping one waits for a slot first, at most
+// ReleaseWait, and discards on timeout or when ctx ends.
+func (s *WorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string, succeeded bool) error {
 	slot := s.slotFor(sandboxRunID)
 	s.mu.Lock()
 	select {
@@ -563,6 +681,7 @@ func (s *WorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string)
 		close(slot.done) // ends the waits of the slot
 	}
 	s.mu.Unlock()
+	waitCtx := ctx
 	ctx = context.WithoutCancel(ctx)
 	if err := slot.acquire(ctx); err != nil {
 		return err
@@ -571,9 +690,11 @@ func (s *WorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string)
 	slot.released = true
 	s.stopTimer(slot)
 	sb := slot.sb
+	asleep := slot.asleep
 	slot.sb = nil
 	if sb == nil {
-		// a sandbox of an earlier process that no job has opened yet
+		// a sandbox of an earlier process that no job has opened yet; the
+		// driver keeps only sleeping ones
 		var err error
 		sb, err = s.sandboxes.Attach(ctx, core.SandboxSpec{ID: slot.id})
 		if errors.Is(err, core.ErrSandboxGone) {
@@ -582,15 +703,47 @@ func (s *WorkflowRunSandboxes) Release(ctx context.Context, sandboxRunID string)
 		if err != nil {
 			return fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
 		}
+		asleep = true
+		slot.bind(sb)
+		slot.sb = nil
 	}
-	if slot.counted {
-		slot.counted = false
+	counted := slot.counted
+	slot.counted = false
+	var errs []error
+	if slot.releaser != nil && slot.cacher != nil && len(slot.cacher.Caches()) > 0 {
+		if succeeded && asleep && slot.sleeper != nil {
+			var err error
+			if counted, err = s.reserveForRelease(waitCtx); err != nil {
+				s.cfg.Logger.Warn("sandbox release: no slot to clean up the caches, discarding them", "sandbox", slot.id, "error", err)
+				succeeded = false
+			}
+		}
+		if err := slot.releaser.ReleaseCaches(ctx, succeeded); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if counted {
 		s.free()
 	}
 	if err := sb.Destroy(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("sandbox of workflow run %s: %w", sandboxRunID, err)
 	}
 	return nil
+}
+
+// reserveForRelease takes an awake count for the cleanup of a sleeping
+// sandbox, waiting at most ReleaseWait; it reports whether it holds one.
+func (s *WorkflowRunSandboxes) reserveForRelease(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.ReleaseWait)
+	defer cancel()
+	// the slot's done channel is closed by Release itself: it must not end this wait
+	if err := s.reserve(ctx, &workflowRunSlot{done: make(chan struct{})}); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // holds reports whether a slot of the pool holds the sandbox.

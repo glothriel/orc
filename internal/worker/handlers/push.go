@@ -62,13 +62,13 @@ func NewRelease(ws core.Workspaces, sandboxes core.WorkflowRunSandboxes) *Releas
 }
 
 // Handle cleans the job's workflow run's workspace and, when that run is the
-// sandbox owner, destroys the sandbox. A child's release keeps the sandbox.
+// sandbox owner, ends the sandbox; the cache disks return to the pool only for a workflow run that ended success. A child's release keeps the sandbox.
 func (r *Release) Handle(ctx context.Context, job core.Job, _ core.WorkspaceDir, _ core.ProgressSink) (core.JobResult, error) {
 	owner := job.SandboxOwner()
 	// the workspace first: a non-owner's cleanup needs the sandbox
 	err := r.ws.Release(ctx, owner, job.WorkflowRunID)
 	if owner == job.WorkflowRunID {
-		err = errors.Join(err, r.sandboxes.Release(ctx, owner))
+		err = errors.Join(err, r.sandboxes.Release(ctx, owner, job.Outcome == core.WorkflowRunSuccess))
 	}
 	if err != nil {
 		return core.JobResult{}, err

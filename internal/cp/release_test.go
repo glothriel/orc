@@ -37,7 +37,7 @@ func TestReleasingWorkflowRuns(t *testing.T) {
 	end := core.WorkflowRunEnd{Status: core.WorkflowRunSuccess}
 	inner.EXPECT().Finish(ctx, "i", end).Return(nil)
 	for _, worker := range []string{"e1", "e2"} {
-		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", Kind: "workspace.release", Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: at}
+		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", Kind: "workspace.release", Outcome: core.WorkflowRunSuccess, Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: at}
 		server.EXPECT().SendTo(ctx, worker, core.CPMessage{Job: &want}).Return(nil)
 	}
 	require.NoError(t, w.Finish(ctx, "i", end))
@@ -45,7 +45,10 @@ func TestReleasingWorkflowRuns(t *testing.T) {
 	// a disconnected worker or a send error does not fail Finish
 	failed := core.WorkflowRunEnd{Status: core.WorkflowRunFailed}
 	inner.EXPECT().Finish(ctx, "i", failed).Return(nil)
-	server.EXPECT().SendTo(ctx, "e1", gomock.Any()).Return(core.ErrNotConnected)
+	server.EXPECT().SendTo(ctx, "e1", gomock.Any()).DoAndReturn(func(_ context.Context, _ string, m core.CPMessage) error {
+		require.Equal(t, core.WorkflowRunFailed, m.Job.Outcome, "the release job carries the final status")
+		return core.ErrNotConnected
+	})
 	server.EXPECT().SendTo(ctx, "e2", gomock.Any()).Return(errors.New("boom"))
 	require.NoError(t, w.Finish(ctx, "i", failed))
 
@@ -66,7 +69,7 @@ func TestReleasingWorkflowRuns(t *testing.T) {
 	inner.EXPECT().Finish(ctx, "i", end).Return(nil)
 	reader.EXPECT().Get(ctx, "i").Return(core.WorkflowRun{ID: "i", SandboxRunID: "root"}, nil)
 	for _, worker := range []string{"e1", "e2"} {
-		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", SandboxRunID: "root", Kind: "workspace.release", Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: at}
+		want := core.Job{ID: "i/workspace.release", WorkflowRunID: "i", SandboxRunID: "root", Kind: "workspace.release", Outcome: core.WorkflowRunSuccess, Worker: worker, ConcurrencyPool: core.PoolLight, CreatedAt: at}
 		server.EXPECT().SendTo(ctx, worker, core.CPMessage{Job: &want}).Return(nil)
 	}
 	require.NoError(t, w.Finish(ctx, "i", end))

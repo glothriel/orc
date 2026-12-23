@@ -111,7 +111,7 @@ func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, attach b
 			return nil, fmt.Errorf("sandbox %s: gateway %s is the worker's", spec.ID, gw)
 		}
 	}
-	inner := core.SandboxSpec{ID: spec.ID, Image: spec.Image, Gateways: append(slices.Clone(gateways), spec.Gateways...)}
+	inner := core.SandboxSpec{ID: spec.ID, Image: spec.Image, Caches: spec.Caches, Gateways: append(slices.Clone(gateways), spec.Gateways...)}
 	if d.Entrance {
 		if inner.Ports == nil {
 			inner.Ports = map[string]int{}
@@ -168,48 +168,67 @@ func (d GatewayDriver) open(ctx context.Context, spec core.SandboxSpec, attach b
 			s.toolServerURL = "http://" + addr
 		}
 	}
-	sl, sleeps := sb.(core.Sleeper)
-	sw, switches := sb.(core.ImageSwitcher)
-	switch {
-	case sleeps && switches:
-		return &switchingGatewaySandbox{sleepingGatewaySandbox: &sleepingGatewaySandbox{gatewaySandbox: s, sleeper: sl}, switcher: sw}, nil
-	case sleeps:
-		return &sleepingGatewaySandbox{gatewaySandbox: s, sleeper: sl}, nil
+	c := &capSandbox{gatewaySandbox: s}
+	c.sleeper, _ = sb.(core.Sleeper)
+	c.switcher, _ = sb.(core.ImageSwitcher)
+	c.cacher, _ = sb.(core.CacheSwitcher)
+	c.releaser, _ = sb.(core.CacheReleaser)
+	return c, nil
+}
+
+// capabilities are the optional abilities of a sandbox that the worker's
+// slot reads: what the driver's sandbox implements.
+type capabilities struct {
+	sleep, image, caches, releaseCaches bool
+}
+
+// capable is a sandbox that reports its capabilities: the wrapper.
+type capable interface{ capabilities() capabilities }
+
+// capsOf returns the capabilities of sb: those the wrapper reports, else
+// those of the methods sb has itself.
+func capsOf(sb core.Sandbox) capabilities {
+	if c, ok := sb.(capable); ok {
+		return c.capabilities()
 	}
-	return s, nil
+	_, sleep := sb.(core.Sleeper)
+	_, image := sb.(core.ImageSwitcher)
+	_, caches := sb.(core.CacheSwitcher)
+	_, rel := sb.(core.CacheReleaser)
+	return capabilities{sleep: sleep, image: image, caches: caches, releaseCaches: rel}
 }
 
-// switchingGatewaySandbox is a sleepingGatewaySandbox over a sandbox that
-// can also change its image.
-type switchingGatewaySandbox struct {
-	*sleepingGatewaySandbox
-	switcher core.ImageSwitcher
-}
-
-var _ core.ImageSwitcher = (*switchingGatewaySandbox)(nil)
-
-// Image returns the sandbox's current image.
-func (s *switchingGatewaySandbox) Image() string { return s.switcher.Image() }
-
-// SwitchImage changes the sandbox's image; it sleeps until Wake.
-func (s *switchingGatewaySandbox) SwitchImage(ctx context.Context, image string) error {
-	if err := s.switcher.SwitchImage(ctx, image); err != nil {
-		return fmt.Errorf("sandbox switch image: %w", err)
-	}
-	return nil
-}
-
-// sleepingGatewaySandbox is a gatewaySandbox over a sandbox that can sleep:
-// the gateway servers keep running while it sleeps.
-type sleepingGatewaySandbox struct {
+// capSandbox is the one wrapper of a gatewaySandbox: it has the methods of
+// sleeping, switching the image and the caches, and releasing the caches for
+// every sandbox, and capabilities says which of them the driver's sandbox
+// has. A method the inner sandbox lacks fails; the worker asks first.
+type capSandbox struct {
 	*gatewaySandbox
-	sleeper core.Sleeper
+	sleeper  core.Sleeper
+	switcher core.ImageSwitcher
+	cacher   core.CacheSwitcher
+	releaser core.CacheReleaser
 }
 
-var _ core.Sleeper = (*sleepingGatewaySandbox)(nil)
+var (
+	_ core.Sleeper       = (*capSandbox)(nil)
+	_ core.ImageSwitcher = (*capSandbox)(nil)
+	_ core.CacheSwitcher = (*capSandbox)(nil)
+	_ core.CacheReleaser = (*capSandbox)(nil)
+	_ capable            = (*capSandbox)(nil)
+)
+
+var errNoCapability = errors.New("the sandbox does not support it")
+
+func (s *capSandbox) capabilities() capabilities {
+	return capabilities{sleep: s.sleeper != nil, image: s.switcher != nil, caches: s.cacher != nil, releaseCaches: s.releaser != nil}
+}
 
 // Sleep puts the sandbox to sleep.
-func (s *sleepingGatewaySandbox) Sleep(ctx context.Context) error {
+func (s *capSandbox) Sleep(ctx context.Context) error {
+	if s.sleeper == nil {
+		return fmt.Errorf("sandbox sleep: %w", errNoCapability)
+	}
 	if err := s.sleeper.Sleep(ctx); err != nil {
 		return fmt.Errorf("sandbox sleep: %w", err)
 	}
@@ -217,7 +236,10 @@ func (s *sleepingGatewaySandbox) Sleep(ctx context.Context) error {
 }
 
 // Wake starts the sandbox again.
-func (s *sleepingGatewaySandbox) Wake(ctx context.Context) error {
+func (s *capSandbox) Wake(ctx context.Context) error {
+	if s.sleeper == nil {
+		return fmt.Errorf("sandbox wake: %w", errNoCapability)
+	}
 	if err := s.sleeper.Wake(ctx); err != nil {
 		return fmt.Errorf("sandbox wake: %w", err)
 	}
@@ -226,6 +248,55 @@ func (s *sleepingGatewaySandbox) Wake(ctx context.Context) error {
 		if err := s.entrance.renewCA(ctx); err != nil {
 			return fmt.Errorf("sandbox wake: %w", err)
 		}
+	}
+	return nil
+}
+
+// Image returns the sandbox's current image.
+func (s *capSandbox) Image() string {
+	if s.switcher == nil {
+		return ""
+	}
+	return s.switcher.Image()
+}
+
+// SwitchImage changes the sandbox's image; it sleeps until Wake.
+func (s *capSandbox) SwitchImage(ctx context.Context, image string) error {
+	if s.switcher == nil {
+		return fmt.Errorf("sandbox switch image: %w", errNoCapability)
+	}
+	if err := s.switcher.SwitchImage(ctx, image); err != nil {
+		return fmt.Errorf("sandbox switch image: %w", err)
+	}
+	return nil
+}
+
+// Caches returns the caches attached to the sandbox.
+func (s *capSandbox) Caches() []core.CacheMount {
+	if s.cacher == nil {
+		return nil
+	}
+	return s.cacher.Caches()
+}
+
+// SwitchCaches attaches the caches the sandbox lacks; it sleeps until Wake.
+func (s *capSandbox) SwitchCaches(ctx context.Context, caches []core.CacheMount) error {
+	if s.cacher == nil {
+		return fmt.Errorf("sandbox switch caches: %w", errNoCapability)
+	}
+	if err := s.cacher.SwitchCaches(ctx, caches); err != nil {
+		return fmt.Errorf("sandbox switch caches: %w", err)
+	}
+	return nil
+}
+
+// ReleaseCaches returns the disks of the sandbox or discards them.
+func (s *capSandbox) ReleaseCaches(ctx context.Context, succeeded bool) error {
+	if s.releaser == nil {
+		return fmt.Errorf("sandbox release caches: %w", errNoCapability)
+	}
+	if err := s.releaser.ReleaseCaches(ctx, succeeded); err != nil {
+		return fmt.Errorf("sandbox release caches: %w", err)
 	}
 	return nil
 }

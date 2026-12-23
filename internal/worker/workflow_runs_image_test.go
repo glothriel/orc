@@ -86,7 +86,7 @@ func imagePool(drv *imageSandboxes) *worker.WorkflowRunSandboxes {
 }
 
 func takeAsync(ctx context.Context, p *worker.WorkflowRunSandboxes, image string) (done chan error, end func(), jctx context.Context) {
-	jctx, end = p.BeginJob(ctx, "a", image)
+	jctx, end = p.BeginJob(ctx, "a", image, nil)
 	done = make(chan error, 1)
 	go func() {
 		_, err := p.Sandbox(jctx, "a")
@@ -158,7 +158,7 @@ func TestImageKeepAndSame(t *testing.T) {
 func TestImageUnknown(t *testing.T) {
 	drv := &imageSandboxes{}
 	p := imagePool(drv)
-	jctx, end := p.BeginJob(context.Background(), "a", "nope")
+	jctx, end := p.BeginJob(context.Background(), "a", "nope", nil)
 	defer end()
 	_, err := p.Sandbox(jctx, "a")
 	require.EqualError(t, err, `sandbox of workflow run a: image "nope" is not available on worker e1`)
@@ -173,7 +173,7 @@ func TestImageSharedMismatch(t *testing.T) {
 	require.NoError(t, <-d1)
 	end1()
 
-	sctx, end := p.BeginJob(core.WithSharedSandboxImage(ctx), "a", "big")
+	sctx, end := p.BeginJob(core.WithSharedSandboxImage(ctx), "a", "big", nil)
 	defer end()
 	_, err := p.Sandbox(sctx, "a")
 	require.ErrorContains(t, err, `"default"`)
@@ -181,7 +181,7 @@ func TestImageSharedMismatch(t *testing.T) {
 	require.Empty(t, drv.sb.switched())
 
 	// the same image is fine
-	sctx2, end2 := p.BeginJob(core.WithSharedSandboxImage(ctx), "a", "default")
+	sctx2, end2 := p.BeginJob(core.WithSharedSandboxImage(ctx), "a", "default", nil)
 	defer end2()
 	_, err = p.Sandbox(sctx2, "a")
 	require.NoError(t, err)
@@ -204,7 +204,7 @@ func TestImageIgnoredWithoutImages(t *testing.T) {
 	ctx := context.Background()
 	drv := &imageSandboxes{}
 	p := worker.NewWorkflowRunSandboxes(drv, worker.PoolConfig{})
-	jctx, end := p.BeginJob(ctx, "a", "anything")
+	jctx, end := p.BeginJob(ctx, "a", "anything", nil)
 	defer end()
 	_, err := p.Sandbox(jctx, "a")
 	require.NoError(t, err)

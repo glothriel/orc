@@ -330,7 +330,7 @@ func (e *Worker) execute(ctx context.Context, job core.Job) core.JobResult {
 		if job.SandboxOwner() != job.WorkflowRunID {
 			ctx = core.WithSharedSandboxImage(ctx)
 		}
-		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner(), job.Image)
+		ctx, end = e.d.Sandboxes.BeginJob(ctx, job.SandboxOwner(), job.Image, job.Caches)
 		defer end()
 		ctx = core.WithSandboxState(ctx, func(state, reason string) {
 			ev := map[string]any{"state": state}

@@ -1176,7 +1176,9 @@ type Job struct {
 	// The concurrency pool the job takes a slot of; empty means heavy.
 	ConcurrencyPool string `protobuf:"bytes,12,opt,name=concurrency_pool,json=concurrencyPool,proto3" json:"concurrency_pool,omitempty"`
 	// The caches of the job: cache name -> path.
-	Caches        map[string]string `protobuf:"bytes,13,rep,name=caches,proto3" json:"caches,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Caches map[string]string `protobuf:"bytes,13,rep,name=caches,proto3" json:"caches,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The final status of the workflow run (release jobs); empty means unknown.
+	Outcome       string `protobuf:"bytes,14,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1300,6 +1302,13 @@ func (x *Job) GetCaches() map[string]string {
 		return x.Caches
 	}
 	return nil
+}
+
+func (x *Job) GetOutcome() string {
+	if x != nil {
+		return x.Outcome
+	}
+	return ""
 }
 
 type Skill struct {
@@ -1487,7 +1496,7 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"\x04from\x18\x03 \x01(\tR\x04from\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
 	"\bmanifest\x18\x05 \x01(\tR\bmanifest\x12\x1a\n" +
-	"\bsnapshot\x18\x06 \x01(\bR\bsnapshot\"\xfe\x03\n" +
+	"\bsnapshot\x18\x06 \x01(\bR\bsnapshot\"\x98\x04\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fworkflow_run_id\x18\x02 \x01(\tR\rworkflowRunId\x12\x12\n" +
@@ -1503,7 +1512,8 @@ const file_orc_v1_worker_proto_rawDesc = "" +
 	"skillNames\x12%\n" +
 	"\x06skills\x18\v \x03(\v2\r.orc.v1.SkillR\x06skills\x12)\n" +
 	"\x10concurrency_pool\x18\f \x01(\tR\x0fconcurrencyPool\x12/\n" +
-	"\x06caches\x18\r \x03(\v2\x17.orc.v1.Job.CachesEntryR\x06caches\x1a9\n" +
+	"\x06caches\x18\r \x03(\v2\x17.orc.v1.Job.CachesEntryR\x06caches\x12\x18\n" +
+	"\aoutcome\x18\x0e \x01(\tR\aoutcome\x1a9\n" +
 	"\vCachesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x85\x01\n" +
