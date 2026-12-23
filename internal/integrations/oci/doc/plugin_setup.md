@@ -1,0 +1,1 @@
+For each granted `oci/<registry>` proxy it runs `mkdir -p /etc/docker/certs.d/<host> && cp "$ORC_CA_CERT" /etc/docker/certs.d/<host>/ca.crt`, where `<host>` is the host of the registry's `url` in worker.yaml. dockerd reads `certs.d` at each pull, so it trusts the sandbox CA for the registry with no restart.
