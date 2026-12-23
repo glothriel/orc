@@ -93,22 +93,15 @@ type sandboxProxyConfig struct {
 	Name string `yaml:"name" doc:"The proxy the gateway forwards to: its name on the control plane. Required."`
 	// Hosts are the exact hosts the proxy claims.
 	Hosts []string `yaml:"hosts" doc:"The exact hosts the proxy claims: plain lower case DNS names, no port (443 only), scheme, path or wildcard. A tool of the sandbox reaches them through HTTPS_PROXY, and the worker sends their requests to the proxy. A host belongs to one proxy of the worker, whether it is a plugin's or an entry's. An entry with hosts needs a proxy of its name on the control plane. Default none."`
-	// Env is the body of a function of url and token that returns the
-	// variables the sandbox gets, as an object of strings.
-	Env string `yaml:"env" doc:"The body of a JavaScript function that runs at every grant with url (the address of the gateway in the sandbox) and token, and returns a map of environment variables for the commands of the sandbox. A script error or timeout is an error naming the proxy. It is the only source of the variables of a sandbox."`
-	// Port is the fixed port of the gateway inside the sandbox
-	// (1024-65535, unique; firecracker driver only); 0: automatic.
-	Port int `yaml:"port" doc:"Fixed port the gateway listens on inside the sandbox, between 1024 and 65535 and unique among the entries, so a file written into the sandbox (a hosts.toml) can name it; firecracker driver only. Default automatic ports that skip the fixed ones."`
-	// Token is empty (the gateway requires a granted token) or none (it
-	// accepts requests without one; firecracker driver only).
-	Token string `yaml:"token" doc:"none lets the gateway of the proxy accept requests without a token (firecracker driver only; other values are errors): such a request is attributed to the only current grant of the sandbox, to an access without job and push rights when there are several, and gets 401 when there is none; the Authorization and X-Api-Key headers are still stripped. Default empty: the gateway requires a granted token."`
+	// Env is the body of a function that returns the variables the sandbox
+	// gets, as an object of strings.
+	Env string `yaml:"env" doc:"The body of a JavaScript function with no parameters that runs at every grant and returns a map of environment variables for the commands of the sandbox (dummy credentials, for example). A script error or timeout is an error naming the proxy. It is the only source of the variables of a sandbox."`
 }
 
 // compileProxies checks the names and compiles the env scripts.
 func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
 	out := make([]worker.Proxy, 0, len(c.Proxies))
 	seen := map[string]bool{}
-	ports := map[int]string{}
 	for i, p := range c.Proxies {
 		if p.Name == "" {
 			return nil, fmt.Errorf("sandbox.proxies[%d]: name is required", i)
@@ -131,32 +124,11 @@ func (c sandboxConfig) compileProxies() ([]worker.Proxy, error) {
 		if p.Name == core.Entrance {
 			return nil, fmt.Errorf("sandbox.proxies: %s is the entrance, not a proxy", p.Name)
 		}
-		if p.Port != 0 {
-			if c.Driver != "firecracker" {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port needs sandbox.driver firecracker", p.Name)
-			}
-			if p.Port < 1024 || p.Port > 65535 {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is not in 1024-65535", p.Name, p.Port)
-			}
-			if other, dup := ports[p.Port]; dup {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: port %d is also the port of %s", p.Name, p.Port, other)
-			}
-			ports[p.Port] = p.Name
-		}
-		switch p.Token {
-		case "":
-		case "none":
-			if c.Driver != "firecracker" {
-				return nil, fmt.Errorf("sandbox.proxies: proxy %s: token none needs sandbox.driver firecracker", p.Name)
-			}
-		default:
-			return nil, fmt.Errorf("sandbox.proxies: proxy %s: token %q is not none", p.Name, p.Token)
-		}
-		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", worker.EnvParams, p.Env)
+		sc, err := script.Compile("sandbox.proxies."+p.Name+".env", nil, p.Env)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox.proxies: %w", err)
 		}
-		out = append(out, worker.Proxy{Name: p.Name, Env: worker.ScriptEnv(sc), Port: p.Port, NoToken: p.Token == "none", Hosts: slices.Clone(p.Hosts)})
+		out = append(out, worker.Proxy{Name: p.Name, Env: worker.ScriptEnv(sc), Hosts: slices.Clone(p.Hosts)})
 	}
 	return out, nil
 }
@@ -185,24 +157,9 @@ func workerProxies(cfg workerConfig, logger *slog.Logger) ([]worker.Proxy, strin
 		logger.Info("sandbox.access is not enforced by the host driver: the plugins' proxies get no gateway")
 		return hand, pl.gitProxy, nil
 	}
-	ports := map[int]string{}
-	for _, p := range hand {
-		if p.Port != 0 {
-			ports[p.Port] = p.Name
-		}
-	}
 	out := make([]worker.Proxy, 0, len(pl.proxies)+len(hand))
 	for _, px := range pl.proxies {
-		if px.Port != 0 {
-			if px.Port < 1024 || px.Port > 65535 {
-				return nil, "", fmt.Errorf("proxy %s: port %d is not in 1024-65535", px.Name, px.Port)
-			}
-			if other, dup := ports[px.Port]; dup {
-				return nil, "", fmt.Errorf("proxy %s: port %d is also the port of %s", px.Name, px.Port, other)
-			}
-			ports[px.Port] = px.Name
-		}
-		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken, Hosts: px.Hosts, Daemon: px.Daemon})
+		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Hosts: px.Hosts, Daemon: px.Daemon})
 	}
 	return append(out, hand...), pl.gitProxy, nil
 }

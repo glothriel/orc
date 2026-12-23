@@ -138,7 +138,7 @@ func TestSandboxProxies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sp) != 2 || sp[0].Name != "oci/acr" || !sp[0].Daemon || sp[0].Port != 0 || sp[0].NoToken ||
+	if len(sp) != 2 || sp[0].Name != "oci/acr" || !sp[0].Daemon ||
 		!reflect.DeepEqual(sp[0].Hosts, []string{"acme.azurecr.io"}) || !reflect.DeepEqual(sp[1].Hosts, []string{"registry-1.docker.io"}) {
 		t.Errorf("proxies = %+v", sp)
 	}

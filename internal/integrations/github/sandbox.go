@@ -24,7 +24,7 @@ func (githubPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error
 	}}, nil // github/actions has no sandbox side
 }
 
-func gitEnv(string, string) (map[string]string, error) {
+func gitEnv() (map[string]string, error) {
 	return map[string]string{
 		"GIT_CONFIG_COUNT":             "2",
 		"GIT_CONFIG_KEY_0":             "url.https://github.com/.insteadOf",

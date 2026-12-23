@@ -110,7 +110,7 @@ const dummyKey = "orc-sandbox"
 // SandboxProxies is the sandbox side: the host the proxy claims and a dummy
 // key; the entrance sends the requests to the proxy.
 func (openaiPlugin) SandboxProxies(plugin.Decoder) ([]plugin.SandboxProxy, error) {
-	return []plugin.SandboxProxy{{Name: Name, Hosts: []string{"api.openai.com"}, Env: func(string, string) (map[string]string, error) {
+	return []plugin.SandboxProxy{{Name: Name, Hosts: []string{"api.openai.com"}, Env: func() (map[string]string, error) {
 		return map[string]string{"OPENAI_API_KEY": dummyKey}, nil
 	}}}, nil
 }

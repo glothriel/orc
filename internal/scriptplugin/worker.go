@@ -335,10 +335,10 @@ func (e *workerEntry) sandboxProxies() []plugin.SandboxProxy {
 	return out
 }
 
-func envFunc(p *scriptPlugin, key string) func(url, token string) (map[string]string, error) {
-	return func(url, token string) (map[string]string, error) {
+func envFunc(p *scriptPlugin, key string) func() (map[string]string, error) {
+	return func() (map[string]string, error) {
 		v, err := p.workerModule.CallExpr(context.Background(), envTimeout,
-			`(function(k, u, t) { return sandboxProxies[k].env(u, t); })`, nil, key, url, token)
+			`(function(k) { return sandboxProxies[k].env(); })`, nil, key)
 		if err != nil {
 			return nil, fmt.Errorf("plugin %s: sandboxProxies.%s.env: %w", p.name, key, err)
 		}

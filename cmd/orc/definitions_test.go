@@ -33,7 +33,7 @@ func TestCoreConfigKeysAreDocumented(t *testing.T) {
 		}
 		for _, p := range map[string][]string{
 			"orc.yaml":    {"listen.http", "workflows_dir", "auth.proxy.email_header", "workers[].token", "proxies", "plugins", "dbos.poll_interval"},
-			"worker.yaml": {"id", "cp.token", "agents.<name>.command", "sandbox.proxies[].port", "sandbox.firecracker.images", "git_identity.email"},
+			"worker.yaml": {"id", "cp.token", "agents.<name>.command", "sandbox.proxies[].hosts", "sandbox.firecracker.images", "git_identity.email"},
 		}[c.File] {
 			require.True(t, paths[p], "%s lacks %s", c.File, p)
 		}

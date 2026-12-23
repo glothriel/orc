@@ -10,7 +10,7 @@
 
 | Proxy | Meaning |
 | --- | --- |
-| `anthropic` | The Anthropic API with the credential of `plugins.anthropic`; the sandbox gets `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (the job's token). Takes no settings. |
+| `anthropic` | The Anthropic API with the credential of `plugins.anthropic`; the sandbox reaches `api.anthropic.com` through `HTTPS_PROXY` and gets a dummy `ANTHROPIC_API_KEY`. Takes no settings. |
 
 Agents run on workers, usually in a sandbox. The worker does not hold provider API keys, and neither does the sandbox. The CP does, and forwards the sandbox's requests to the provider with the key added. The plugin `anthropic` does this for the Anthropic API; `sandbox.access` says which proxies a job may call. See [sandboxes](../../setup/sandboxes.md).
 

@@ -10,7 +10,7 @@
 
 | Proxy | Meaning |
 | --- | --- |
-| `openai` | The OpenAI API with the key of `plugins.openai`; the sandbox gets `OPENAI_BASE_URL` (the gateway plus `/v1`) and `OPENAI_API_KEY` (the job's token). Takes no settings. |
+| `openai` | The OpenAI API with the key of `plugins.openai`; the sandbox reaches `api.openai.com` through `HTTPS_PROXY` and gets a dummy `OPENAI_API_KEY`. Takes no settings. |
 
 Agents run on workers, usually in a sandbox. The worker does not hold provider API keys, and neither does the sandbox. The CP does, and forwards the sandbox's requests to the provider with the key added. The plugin `openai` does this for the OpenAI API; `sandbox.access` says which proxies a job may call. See [sandboxes](../../setup/sandboxes.md).
 

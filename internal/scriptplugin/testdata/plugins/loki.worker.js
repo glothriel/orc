@@ -11,4 +11,4 @@ export const tools = {
   },
 };
 
-export const sandboxProxies = { loki: { env: (url, token) => ({ LOKI_ADDR: url }) } };
+export const sandboxProxies = { loki: { env: () => ({ LOKI_ADDR: "x" }) } };
