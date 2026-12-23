@@ -340,8 +340,9 @@ func (p *gitProxyImpl) prepareGit(ctx context.Context, access core.JobGrant, set
 	var tok string
 	var err error
 	if pushing {
-		// as before: the installation's token, with the permissions only when set
-		tok, err = p.token(ctx, TokenScope{Permissions: set.permissions})
+		// permissions shape the fetch, API and raw tokens only: a push always
+		// gets the installation's unnarrowed token, which can push
+		tok, err = p.token(ctx, TokenScope{})
 	} else {
 		tok, err = p.fetchToken(ctx, access, set)
 	}

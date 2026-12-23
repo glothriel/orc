@@ -3,7 +3,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -22,10 +24,24 @@ func gitBackend(t *testing.T, root string) http.Handler {
 	t.Helper()
 	backend, err := exec.Command("git", "--exec-path").Output()
 	require.NoError(t, err)
-	return &cgi.Handler{
+	h := &cgi.Handler{
 		Path: filepath.Join(strings.TrimSpace(string(backend)), "git-http-backend"),
 		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=true"},
 	}
+	// net/http/cgi answers 400 to a chunked body: buffer it, so a large push works
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength < 0 && r.Body != nil {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+			r.TransferEncoding = nil
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // fakeGitHub serves the bare repositories under root over smart HTTP,

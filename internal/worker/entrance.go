@@ -99,7 +99,7 @@ func (d GatewayDriver) setupEntrance(ctx context.Context, s *gatewaySandbox, dae
 // install puts the certificate of ca into the sandbox.
 func (e *entrance) install(ctx context.Context, ca *sandboxCA) error {
 	var out bytes.Buffer
-	code, err := e.sb.inner.Exec(ctx, core.SandboxExec{Args: []string{"sh", "-c", installCAScript}, Stdin: bytes.NewReader(ca.Certificate()), Stdout: &out, Stderr: &out})
+	code, err := e.sb.inner.Exec(ctx, core.SandboxExec{Args: []string{"sudo", "-n", "sh", "-c", installCAScript}, Stdin: bytes.NewReader(ca.Certificate()), Stdout: &out, Stderr: &out})
 	if err != nil {
 		return fmt.Errorf("install the sandbox CA: %w", err)
 	}
@@ -179,6 +179,7 @@ func (e *entrance) closeConns() {
 
 // who is the caller of a CONNECT: a job (access is its grant) or the daemon.
 type who struct {
+	token  string
 	daemon bool
 	access core.JobGrant
 }
@@ -194,14 +195,19 @@ func (e *entrance) identify(r *http.Request) (who, bool) {
 		return who{}, false
 	}
 	_, token, _ := strings.Cut(string(raw), ":")
+	return e.identifyToken(token)
+}
+
+// identifyToken resolves a token now: a revoked one no longer resolves.
+func (e *entrance) identifyToken(token string) (who, bool) {
 	if token == "" {
 		return who{}, false
 	}
 	if a, ok := e.sb.access(token); ok {
-		return who{access: a}, true
+		return who{token: token, access: a}, true
 	}
 	if subtle.ConstantTimeCompare([]byte(token), []byte(e.daemonToken)) == 1 {
-		return who{daemon: true}, true
+		return who{token: token, daemon: true}, true
 	}
 	return who{}, false
 }
@@ -249,9 +255,9 @@ func (e *entrance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	proxy, access := "", core.JobGrant{}
+	proxy := ""
 	if port == "443" {
-		proxy, access = e.route(host, id)
+		proxy, _ = e.route(host, id)
 	}
 	if proxy == "" {
 		e.rawTunnel(w, host, port)
@@ -271,7 +277,7 @@ func (e *entrance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close()
 		return
 	}
-	e.serveDecrypted(conn, cfg, host, proxy, access)
+	e.serveDecrypted(conn, cfg, host, proxy, id.token)
 }
 
 // hijack takes the connection of w; bytes the client already sent stay
@@ -347,7 +353,7 @@ func (e *entrance) rawTunnel(w http.ResponseWriter, host, port string) {
 
 // serveDecrypted terminates TLS with a certificate of the sandbox CA and
 // sends each request through the tunnel.
-func (e *entrance) serveDecrypted(conn net.Conn, cfg *tls.Config, host, proxy string, access core.JobGrant) {
+func (e *entrance) serveDecrypted(conn net.Conn, cfg *tls.Config, host, proxy, token string) {
 	tconn := tls.Server(conn, cfg)
 	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
 	err := tconn.HandshakeContext(ctx)
@@ -359,6 +365,20 @@ func (e *entrance) serveDecrypted(conn net.Conn, cfg *tls.Config, host, proxy st
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !sameHost(r.Host, host) {
 			http.Error(w, "orc sandbox entrance: the Host "+r.Host+" is not the CONNECT host "+host, http.StatusMisdirectedRequest)
+			return
+		}
+		// the grant is read again per request: after Revoke (or when the
+		// daemon's host is no longer granted to a running job) nothing more
+		// is served on this connection
+		id, ok := e.identifyToken(token)
+		var now string
+		var access core.JobGrant
+		if ok {
+			now, access = e.route(host, id)
+		}
+		if now != proxy {
+			w.Header().Set("Connection", "close")
+			http.Error(w, "orc sandbox entrance: the grant is revoked", http.StatusProxyAuthRequired)
 			return
 		}
 		forward(w, r, e.tunnel, proxy, host, access, e.logger.With("host", host))

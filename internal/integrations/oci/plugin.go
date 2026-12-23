@@ -323,7 +323,7 @@ func (ociPlugin) PluginSetup(cfg plugin.Decoder, granted map[string]map[string]a
 			continue
 		}
 		dir := "/etc/docker/certs.d/" + hosts[n]
-		cmds = append(cmds, fmt.Sprintf(`mkdir -p '%s' && cp "$ORC_CA_CERT" '%s/ca.crt'`, dir, dir))
+		cmds = append(cmds, fmt.Sprintf(`sudo -n mkdir -p '%s' && sudo -n cp "$ORC_CA_CERT" '%s/ca.crt'`, dir, dir))
 	}
 	return plugin.PluginSetup{Commands: cmds}, nil
 }
