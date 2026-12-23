@@ -91,6 +91,15 @@ func TestJobCarriesImage(t *testing.T) {
 	require.Equal(t, "big", recvJob(t, a).Image)
 }
 
+func TestJobCarriesCaches(t *testing.T) {
+	f := newFixture(t)
+	a := f.worker(t, "a", "org/api")
+	req := childReq("r1/1", "r1", "")
+	req.Caches = map[string]string{"cargo": "~/.cargo/registry"}
+	f.start(t, "w", req)
+	require.Equal(t, req.Caches, recvJob(t, a).Caches)
+}
+
 type fakeCatalog struct{}
 
 func (fakeCatalog) Select(req []string) ([]string, []core.Skill) {

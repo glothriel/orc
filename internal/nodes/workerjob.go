@@ -31,11 +31,21 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 			in["access"] = access
 		}
 	}
+	if kind == "agent" || kind == "shell" {
+		// rendered apart, merged per name after: either may be one template
+		for k, sb := range map[string]map[string]any{"workflowCaches": x.Workflow.Sandbox, "nodeCaches": spec.Sandbox} {
+			if c, ok := sb["caches"]; ok {
+				in[k] = c
+			}
+		}
+	}
 	var rendered struct {
-		Workspace map[string]any `json:"workspace"`
-		Params    map[string]any `json:"params"`
-		Image     any            `json:"image"`
-		Access    map[string]any `json:"access"`
+		WorkflowCaches any            `json:"workflowCaches"`
+		NodeCaches     any            `json:"nodeCaches"`
+		Workspace      map[string]any `json:"workspace"`
+		Params         map[string]any `json:"params"`
+		Image          any            `json:"image"`
+		Access         map[string]any `json:"access"`
 	}
 	if err := x.Durable.Step(ctx, x.Prefix+"/job", func(ctx context.Context) (any, error) {
 		v, err := x.Eval.Render(ctx, x.Env, in)
@@ -52,6 +62,9 @@ func jobRequest(ctx context.Context, x core.ExecContext, spec core.NodeSpec, kin
 	}
 	req.Workspace = ws
 	if req.Image, err = resolveImage(x, named, rendered.Image); err != nil {
+		return req, fmt.Errorf("node %s: %w", spec.ID, err)
+	}
+	if req.Caches, err = mergeCaches(rendered.WorkflowCaches, rendered.NodeCaches); err != nil {
 		return req, fmt.Errorf("node %s: %w", spec.ID, err)
 	}
 	if rendered.Params == nil {
@@ -82,6 +95,36 @@ func mergeAccess(workflow, node map[string]any) map[string]any {
 		}
 	}
 	return out
+}
+
+// mergeCaches merges the rendered node sandbox.caches over the workflow's:
+// one entry per cache name, the node's path replacing the workflow's. The
+// result is validated; an error names the cache.
+func mergeCaches(workflow, node any) (map[string]string, error) {
+	out := map[string]string{}
+	for _, c := range []any{workflow, node} {
+		if c == nil {
+			continue
+		}
+		m, ok := c.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("sandbox.caches must render to a mapping of cache names to paths, got %T", c)
+		}
+		for name, v := range m {
+			p, ok := v.(string)
+			if !ok {
+				return nil, fmt.Errorf("sandbox.caches: cache %q path must be a string, got %T", name, v)
+			}
+			out[name] = p
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	if err := core.ValidateCaches(out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // resolveImage returns the image name of a job: the rendered node or

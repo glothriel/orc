@@ -1,0 +1,25 @@
+version: 1
+name: sandbox-caches
+sandbox:
+  caches:
+    cargo: ~/.cargo/registry
+    docker: /var/lib/docker
+nodes:
+  a:
+    type: agent
+    prompt: x
+    sandbox: { caches: { target-api: api/target, other: "{{input.path}}" } }
+    on: { done: s, failed: done }
+  s:
+    type: shell
+    cmd: make
+    sandbox: { caches: "{{input.caches}}" }
+    on: { pass: m, fail: done, failed: done }
+  m:
+    type: map
+    items: "{{[]}}"
+    key: "{{item}}"
+    run: child
+    sandbox: parent
+    on: { done: done, failed: done, invalid: done }
+  done: { type: end }

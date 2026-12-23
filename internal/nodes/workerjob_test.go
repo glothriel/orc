@@ -396,6 +396,67 @@ func TestJobEgress(t *testing.T) {
 	}
 }
 
+func TestJobCaches(t *testing.T) {
+	ctx := context.Background()
+	c := func(m map[string]any) map[string]any { return map[string]any{"caches": m} }
+	tests := []struct {
+		name    string
+		wf      map[string]any
+		node    map[string]any
+		kind    string
+		want    map[string]string
+		wantErr string
+	}{
+		{"absent", nil, nil, "shell", nil, ""},
+		{"workflow rendered", c(map[string]any{"cargo": "{{input.issue}}/reg"}), nil, "shell", map[string]string{"cargo": "ABC-1/reg"}, ""},
+		{"whole template", map[string]any{"caches": "{{ {'cargo': '~/.cargo'} }}"}, nil, "agent", map[string]string{"cargo": "~/.cargo"}, ""},
+		{"node wins per name", c(map[string]any{"a": "/x", "b": "/y"}), c(map[string]any{"b": "/z", "c": "/w"}), "agent",
+			map[string]string{"a": "/x", "b": "/z", "c": "/w"}, ""},
+		{"other kinds carry none", c(map[string]any{"a": "/x"}), nil, "git.push", nil, ""},
+		{"bad name", c(map[string]any{"Bad": "/x"}), nil, "shell", nil, `cache "Bad" is not a cache name`},
+		{"empty rendered path", c(map[string]any{"a": "{{''}}"}), nil, "shell", nil, `cache "a": path is empty`},
+		{"git", nil, c(map[string]any{"a": "x/.git"}), "shell", nil, `cache "a": path "x/.git" has a .git component`},
+		{"overlap after merge", c(map[string]any{"a": "/x"}), c(map[string]any{"b": "/x/y"}), "shell", nil, `caches "a" and "b" overlap`},
+		{"not a path", c(map[string]any{"a": 3}), nil, "shell", nil, `cache "a" path must be a string`},
+		{"not a mapping", map[string]any{"caches": "{{input.issue}}"}, nil, "shell", nil, "must render to a mapping"},
+		{"too many", c(map[string]any{"a": "/a", "b": "/b", "c": "/c", "d": "/d", "e": "/e"}), c(map[string]any{"f": "/f", "g": "/g", "h": "/h", "i": "/i"}), "shell", nil, "the limit is 8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got core.JobRequest
+			jobs := mocks.NewMockJobDispatcher(gomock.NewController(t))
+			jobs.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ core.Durable, req core.JobRequest) (core.JobResult, error) {
+					got = req
+					return core.JobResult{Status: core.JobOK}, nil
+				}).AnyTimes()
+			x := execCtx(t, jobs)
+			x.Workflow.Sandbox = tt.wf
+			var err error
+			switch tt.kind {
+			case "shell":
+				s := spec("shell", map[string]any{"cmd": "make"})
+				s.Sandbox = tt.node
+				_, err = nodes.NewShell().Execute(ctx, x, s)
+			case "agent":
+				s := spec("agent", map[string]any{"prompt": "x"})
+				s.Sandbox = tt.node
+				_, err = nodes.NewAgent(fixedContract{}, "").Execute(ctx, x, s)
+			default:
+				s := spec("git.push", map[string]any{})
+				s.Sandbox = tt.node
+				_, err = nodes.NewGitPush().Execute(ctx, x, s)
+			}
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got.Caches)
+		})
+	}
+}
+
 func TestAgentSkills(t *testing.T) {
 	s := spec("agent", map[string]any{"prompt": "x", "skills": []any{"b", "a", "c"}})
 	require.Empty(t, nodes.NewAgent(fixedContract{}, "").Validate(s, vc(t)))

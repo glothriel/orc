@@ -19,6 +19,7 @@ func toPBJob(j core.Job) *pb.Job {
 		Workspace:         toPBWorkspace(j.Workspace),
 		SkillNames:        j.SkillNames,
 		Skills:            toPBSkills(j.Skills),
+		Caches:            j.Caches,
 	}
 }
 
@@ -59,6 +60,7 @@ func fromPBJob(j *pb.Job) core.Job {
 	job := core.Job{
 		ID: j.GetId(), WorkflowRunID: j.GetWorkflowRunId(), SandboxRunID: j.GetSandboxRunId(), Kind: j.GetKind(), Params: j.GetParams(), Worker: j.GetWorker(), Image: j.GetImage(), ConcurrencyPool: j.GetConcurrencyPool(),
 		Workspace: fromPBWorkspace(ws), SkillNames: j.GetSkillNames(), Skills: fromPBSkills(j.GetSkills()),
+		Caches: j.GetCaches(),
 	}
 	if n := j.GetCreatedAtUnixNano(); n != 0 {
 		job.CreatedAt = time.Unix(0, n).UTC()
