@@ -268,7 +268,7 @@ func New(cfg Config) *Driver {
 			cfg.Sockets = filepath.Join(os.TempDir(), fmt.Sprintf("orc-sandboxes-%d", os.Getuid()))
 		}
 	}
-	d := &Driver{cfg: cfg}
+	d := &Driver{cfg: cfg, cleanup: dockerCleanup}
 	if cfg.CacheSizeGiB > 0 && cfg.CacheMaxTotalGiB > 0 {
 		d.pool = newCachePool(cfg.Root, cfg.CacheSizeGiB, cfg.CacheMaxTotalGiB, d.checkDisk)
 	}
