@@ -49,7 +49,7 @@ A request path with a `..` segment, percent-encoded or not, is refused with 403 
 | control plane | `poll`, `diff`, `fetch` | polling: `poll.interval` (a duration of at least 10s, or a function of the config) and `poll.run(cfg, cursor, {fetch})` return entities; `diff(prev, cur)` returns the events (`prev` is null for a new entity); `fetch(cfg, ref, {fetch})` reads one entity for a ref of `hook`. |
 | control plane | `nodes` | node types by bare name: `params` (JSON Schema of the attributes), `ports` and `run(cfg, params, {fetch})`, which returns `{port, output}`. A node run is one durable step. |
 | worker | `tools` | tools by bare name: `params`, `proxies` and `tools(params, cfg)`, whose tools have `call(args, {tunnel})`. |
-| worker | `sandboxProxies` | `env(url, token)` of a proxy, for the processes in the sandbox. |
+| worker | `sandboxProxies` | by bare key: `hosts`, an array of the exact hosts the proxy claims (plain lower case names, each owned by one proxy of the worker; the loader never changes them), and `env(url, token)`, for the processes in the sandbox. |
 | worker | `pluginSetup` | `pluginSetup(granted)`, the commands to run in the sandbox of a job at each grant (see [Plugin setup](#plugin-setup)). |
 
 ### The argument object of prepare

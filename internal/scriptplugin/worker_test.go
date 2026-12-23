@@ -40,7 +40,7 @@ export const tools = {
     }],
   },
 };
-export const sandboxProxies = { loki: { env: (url, token) => ({ LOKI_ADDR: url, LOKI_TOKEN: token }) } };
+export const sandboxProxies = { loki: { hosts: ["loki.example.com"], env: (url, token) => ({ LOKI_ADDR: url, LOKI_TOKEN: token }) } };
 export const pluginSetup = (granted) => {
   if (granted.loki && granted.loki.mode === "null") { return null; }
   if (granted.loki && granted.loki.mode === "bad") { return "x"; }
@@ -96,6 +96,25 @@ func (f *fakeTunnel) RoundTrip(_ context.Context, proxy string, access core.JobG
 
 func newSet(tunnel core.EgressTunnel, cfg map[string]any) *WorkerSet {
 	return NewWorkerSet(tunnel, cfg, func(n string) bool { return n == "github" }, nil)
+}
+
+func TestWorkerSetSandboxProxyHosts(t *testing.T) {
+	ctx := context.Background()
+	set := newSet(&fakeTunnel{}, map[string]any{"loki": map[string]any{}})
+	require.NoError(t, set.Sync(ctx, &fakeClient{files: map[string]string{"loki": lokiWorker}}))
+	px := set.SandboxProxies()
+	require.Len(t, px, 1)
+	require.Equal(t, "loki", px[0].Name)
+	require.Equal(t, []string{"loki.example.com"}, px[0].Hosts, "the loader prefixes names, never hosts")
+
+	for name, hosts := range map[string]string{"wildcard": `["*.example.com"]`, "type": `"loki.example.com"`, "element": `[1]`} {
+		t.Run(name, func(t *testing.T) {
+			bad := strings.Replace(lokiWorker, `["loki.example.com"]`, hosts, 1)
+			set := newSet(&fakeTunnel{}, map[string]any{"loki": map[string]any{}})
+			require.NoError(t, set.Sync(ctx, &fakeClient{files: map[string]string{"loki": bad}}))
+			require.Empty(t, set.SandboxProxies())
+		})
+	}
 }
 
 func TestWorkerSetSyncAndTool(t *testing.T) {

@@ -131,17 +131,17 @@ func writeWorkerYAML(t *testing.T, sandbox string) string {
 }
 
 func TestWorkerSandboxProxiesConfig(t *testing.T) {
-	cfg, err := loadWorkerConfig(writeWorkerYAML(t, "  proxies:\n    - { name: a, env: 'return { A: url }' }\n    - { name: b }\n"))
+	cfg, err := loadWorkerConfig(writeWorkerYAML(t, "  driver: firecracker\n  proxies:\n    - { name: a, env: 'return { A: url }' }\n    - { name: b }\n"))
 	require.NoError(t, err)
 	proxies, err := cfg.Sandbox.compileProxies()
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "b"}, proxyNames(proxies))
 
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"duplicate":    {"  proxies:\n    - { name: a }\n    - { name: a }\n", "proxy a is listed twice"},
-		"no name":      {"  proxies:\n    - { env: 'return {}' }\n", "sandbox.proxies[0]: name is required"},
-		"tool server":  {"  proxies:\n    - { name: orc }\n", "tool server"},
-		"bad script":   {"  proxies:\n    - { name: a, env: 'return {' }\n", "sandbox.proxies.a.env"},
+		"duplicate":    {"  driver: firecracker\n  proxies:\n    - { name: a }\n    - { name: a }\n", "proxy a is listed twice"},
+		"no name":      {"  driver: firecracker\n  proxies:\n    - { env: 'return {}' }\n", "sandbox.proxies[0]: name is required"},
+		"tool server":  {"  driver: firecracker\n  proxies:\n    - { name: orc }\n", "tool server"},
+		"bad script":   {"  driver: firecracker\n  proxies:\n    - { name: a, env: 'return {' }\n", "sandbox.proxies.a.env"},
 		"old services": {"  services: [git]\n", "services"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -164,7 +164,6 @@ func TestWorkerSandboxProxyPortConfig(t *testing.T) {
 		"low":       {fc + "    - { name: a, port: 1000 }\n", "proxy a: port 1000 is not in 1024-65535"},
 		"high":      {fc + "    - { name: a, port: 70000 }\n", "proxy a: port 70000"},
 		"duplicate": {fc + "    - { name: a, port: 12000 }\n    - { name: b, port: 12000 }\n", "proxy b: port 12000 is also the port of a"},
-		"host":      {"  proxies:\n    - { name: a, port: 12000 }\n", "proxy a: port needs sandbox.driver firecracker"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadWorkerConfig(writeWorkerYAML(t, tc.yaml))
@@ -183,7 +182,6 @@ func TestWorkerSandboxProxyTokenConfig(t *testing.T) {
 	require.False(t, proxies[1].NoToken)
 
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"host":    {"  proxies:\n    - { name: a, token: none }\n", "proxy a: token none needs sandbox.driver firecracker"},
 		"unknown": {fc + "    - { name: a, token: any }\n", `proxy a: token "any" is not none`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -232,13 +230,35 @@ func TestGrantedProxies(t *testing.T) {
 	require.ErrorContains(t, err, "--access c")
 }
 
+func TestWorkerSandboxProxiesHostDriver(t *testing.T) {
+	_, err := loadWorkerConfig(writeWorkerYAML(t, "  proxies:\n    - { name: mine, hosts: [mine.example.com] }\n"))
+	require.ErrorContains(t, err, "proxy mine needs sandbox.driver firecracker")
+}
+
+func TestWorkerSandboxProxyHostsConfig(t *testing.T) {
+	fc := "  driver: firecracker\n  proxies:\n"
+	cfg, err := loadWorkerConfig(writeWorkerYAML(t, fc+"    - { name: a, hosts: [a.example.com, b.example.com] }\n"))
+	require.NoError(t, err)
+	proxies, err := cfg.Sandbox.compileProxies()
+	require.NoError(t, err)
+	require.Equal(t, []string{"a.example.com", "b.example.com"}, proxies[0].Hosts)
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"wildcard": {fc + "    - { name: a, hosts: ['*.example.com'] }\n", "proxy a: host \"*.example.com\" has a wildcard"},
+		"port":     {fc + "    - { name: a, hosts: ['x.example.com:443'] }\n", "proxy a: host"},
+		"twice":    {fc + "    - { name: a, hosts: [x.example.com] }\n    - { name: b, hosts: [x.example.com] }\n", `claimed by proxy "a" and by proxy "b"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadWorkerConfig(writeWorkerYAML(t, tc.yaml))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
 func TestWorkerProxiesHostDriver(t *testing.T) {
 	var buf bytes.Buffer
-	cfg, err := loadWorkerConfig(writeWorkerYAML(t, "  proxies:\n    - { name: mine }\n"))
+	proxies, gitProxy, err := workerProxies(workerConfig{}, slog.New(slog.NewTextHandler(&buf, nil)))
 	require.NoError(t, err)
-	proxies, gitProxy, err := workerProxies(cfg, slog.New(slog.NewTextHandler(&buf, nil)))
-	require.NoError(t, err)
-	require.Equal(t, []string{"mine"}, proxyNames(proxies), "no plugin gateways")
+	require.Empty(t, proxies, "no plugin gateways")
 	require.Equal(t, "github", gitProxy)
 	require.Equal(t, 1, strings.Count(buf.String(), "not enforced by the host driver"))
 }
@@ -259,7 +279,7 @@ func TestWorkerProxiesFirecracker(t *testing.T) {
 }
 
 func TestWorkerProxiesClash(t *testing.T) {
-	_, err := loadWorkerConfig(writeWorkerYAML(t, "  proxies:\n    - { name: anthropic }\n"))
+	_, err := loadWorkerConfig(writeWorkerYAML(t, "  driver: firecracker\n  proxies:\n    - { name: anthropic }\n"))
 	require.ErrorContains(t, err, `proxy "anthropic" of plugin "anthropic" clashes with a hand-written proxy`)
 }
 

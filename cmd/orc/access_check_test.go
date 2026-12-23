@@ -17,7 +17,7 @@ func TestValidateAccess(t *testing.T) {
 		return p
 	}
 	cfg := write("orc.yaml", "workflows_dir: d\nplugins:\n  github: { token: env:X, repos: [o/r] }\nproxies:\n  hand: { url: 'https://x.example', prepare: 'req.path = req.path;' }\n")
-	workerOK := write("worker-ok.yaml", "id: e\nsandbox: { proxies: [{ name: hand }] }\n")
+	workerOK := write("worker-ok.yaml", "id: e\nsandbox: { driver: firecracker, proxies: [{ name: hand }] }\n")
 	workerNone := write("worker-none.yaml", "id: e\n")
 	wfDir := filepath.Join(dir, "wf")
 	require.NoError(t, os.MkdirAll(wfDir, 0o755))
