@@ -30,7 +30,7 @@ func definitions() core.Definitions {
 		}},
 		Proxies: []core.ProxyDef{{
 			Name:    Name,
-			Summary: "The OpenAI API with the key of `plugins.openai`; the sandbox gets `OPENAI_BASE_URL` (the gateway plus `/v1`) and `OPENAI_API_KEY` (the job's token). Takes no settings.",
+			Summary: "The OpenAI API with the key of `plugins.openai`; the sandbox reaches `api.openai.com` through `HTTPS_PROXY` and gets a dummy `OPENAI_API_KEY`. Takes no settings.",
 		}},
 		Prose: prose("openai"),
 	}

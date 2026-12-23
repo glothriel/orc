@@ -439,7 +439,7 @@ func TestEntranceCAInstallAndWake(t *testing.T) {
 
 	// the host driver has no entrance and no CA: no variables, no install
 	drv := &loopSandbox{}
-	hb, err := worker.GatewayDriver{Driver: drv, Proxies: []worker.Proxy{{Name: "priv", Hosts: []string{"private.example"}, Env: func(string, string) (map[string]string, error) {
+	hb, err := worker.GatewayDriver{Driver: drv, Proxies: []worker.Proxy{{Name: "priv", Hosts: []string{"private.example"}, Env: func() (map[string]string, error) {
 		return map[string]string{"KEY": "dummy"}, nil
 	}}}}.Create(context.Background(), core.SandboxSpec{ID: "h"})
 	require.NoError(t, err)

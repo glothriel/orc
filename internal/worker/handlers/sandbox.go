@@ -66,7 +66,7 @@ func emitGrant(ctx context.Context, sink core.ProgressSink, access map[string]ma
 
 // orcMCP is the worker's MCP server for the grant's job (core.ToolServer).
 func orcMCP(grant core.SandboxGrant) core.MCPServer {
-	return core.MCPServer{Name: "orc", URL: grant.URLs[core.ToolServer], Headers: map[string]string{"Authorization": "Bearer " + grant.Token}}
+	return core.MCPServer{Name: "orc", URL: grant.ToolServerURL, Headers: map[string]string{"Authorization": "Bearer " + grant.Token}}
 }
 
 // sortedNames are the keys of a map, sorted.

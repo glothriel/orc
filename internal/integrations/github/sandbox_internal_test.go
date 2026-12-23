@@ -18,7 +18,7 @@ import (
 // The ssh remote forms the sandbox meets (Cargo.toml git dependencies,
 // .gitmodules) resolve to https, which HTTPS_PROXY carries.
 func TestGitEnvRewritesSSHRemotes(t *testing.T) {
-	env, err := gitEnv("", "")
+	env, err := gitEnv()
 	require.NoError(t, err)
 	require.Equal(t, "true", env["CARGO_NET_GIT_FETCH_WITH_CLI"])
 

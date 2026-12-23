@@ -151,42 +151,12 @@ func TestWorkerSandboxProxiesConfig(t *testing.T) {
 	}
 }
 
-func TestWorkerSandboxProxyPortConfig(t *testing.T) {
+func TestWorkerSandboxProxyOldKeys(t *testing.T) {
 	fc := "  driver: firecracker\n  proxies:\n"
-	cfg, err := loadWorkerConfig(writeWorkerYAML(t, fc+"    - { name: a, port: 12000 }\n    - { name: b }\n"))
-	require.NoError(t, err)
-	proxies, err := cfg.Sandbox.compileProxies()
-	require.NoError(t, err)
-	require.Equal(t, 12000, proxies[0].Port)
-	require.Zero(t, proxies[1].Port)
-
-	for name, tc := range map[string]struct{ yaml, want string }{
-		"low":       {fc + "    - { name: a, port: 1000 }\n", "proxy a: port 1000 is not in 1024-65535"},
-		"high":      {fc + "    - { name: a, port: 70000 }\n", "proxy a: port 70000"},
-		"duplicate": {fc + "    - { name: a, port: 12000 }\n    - { name: b, port: 12000 }\n", "proxy b: port 12000 is also the port of a"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := loadWorkerConfig(writeWorkerYAML(t, tc.yaml))
-			require.ErrorContains(t, err, tc.want)
-		})
-	}
-}
-
-func TestWorkerSandboxProxyTokenConfig(t *testing.T) {
-	fc := "  driver: firecracker\n  proxies:\n"
-	cfg, err := loadWorkerConfig(writeWorkerYAML(t, fc+"    - { name: a, token: none }\n    - { name: b }\n"))
-	require.NoError(t, err)
-	proxies, err := cfg.Sandbox.compileProxies()
-	require.NoError(t, err)
-	require.True(t, proxies[0].NoToken)
-	require.False(t, proxies[1].NoToken)
-
-	for name, tc := range map[string]struct{ yaml, want string }{
-		"unknown": {fc + "    - { name: a, token: any }\n", `proxy a: token "any" is not none`},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := loadWorkerConfig(writeWorkerYAML(t, tc.yaml))
-			require.ErrorContains(t, err, tc.want)
+	for key, line := range map[string]string{"port": "    - { name: a, port: 12000 }\n", "token": "    - { name: a, token: none }\n"} {
+		t.Run(key, func(t *testing.T) {
+			_, err := loadWorkerConfig(writeWorkerYAML(t, fc+line))
+			require.ErrorContains(t, err, "unknown field \""+key+"\"")
 		})
 	}
 }
@@ -264,7 +234,7 @@ func TestWorkerProxiesHostDriver(t *testing.T) {
 }
 
 func TestWorkerProxiesFirecracker(t *testing.T) {
-	cfg, err := loadWorkerConfig(writeWorkerYAML(t, "  driver: firecracker\n  proxies:\n    - { name: mine, port: 12000 }\n"))
+	cfg, err := loadWorkerConfig(writeWorkerYAML(t, "  driver: firecracker\n  proxies:\n    - { name: mine }\n"))
 	require.NoError(t, err)
 	proxies, _, err := workerProxies(cfg, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)

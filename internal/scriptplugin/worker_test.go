@@ -40,7 +40,7 @@ export const tools = {
     }],
   },
 };
-export const sandboxProxies = { loki: { hosts: ["loki.example.com"], env: (url, token) => ({ LOKI_ADDR: url, LOKI_TOKEN: token }) } };
+export const sandboxProxies = { loki: { hosts: ["loki.example.com"], env: () => ({ LOKI_TOKEN: "orc-sandbox" }) } };
 export const pluginSetup = (granted) => {
   if (granted.loki && granted.loki.mode === "null") { return null; }
   if (granted.loki && granted.loki.mode === "bad") { return "x"; }
@@ -161,9 +161,9 @@ func TestWorkerSetSyncAndTool(t *testing.T) {
 	px := set.SandboxProxies()
 	require.Len(t, px, 1)
 	require.Equal(t, "loki", px[0].Name)
-	env, err := px[0].Env("http://127.0.0.1:1", "tok")
+	env, err := px[0].Env()
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{"LOKI_ADDR": "http://127.0.0.1:1", "LOKI_TOKEN": "tok"}, env)
+	require.Equal(t, map[string]string{"LOKI_TOKEN": "orc-sandbox"}, env)
 }
 
 func TestWorkerSetSyncHashesAndSwap(t *testing.T) {

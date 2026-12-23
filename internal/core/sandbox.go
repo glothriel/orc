@@ -256,8 +256,9 @@ func (r PushRef) Valid() bool {
 // SandboxGrant is a token and how commands use it.
 type SandboxGrant struct {
 	Token string
-	// URLs is the base URL of each gateway as seen inside the sandbox.
-	URLs map[string]string
+	// ToolServerURL is the base URL of the tool server as seen inside the
+	// sandbox; empty when the grant does not include it.
+	ToolServerURL string
 	// Env holds the variables the env scripts of the proxies returned for this
 	// grant, merged, and, when the grant includes a proxy with hosts and the
 	// sandbox has the entrance, the variables of HTTPSProxy and CABundle.

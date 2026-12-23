@@ -333,7 +333,7 @@ func toolLookup(caps map[string]core.Tool, scripts *scriptplugin.WorkerSet) hand
 func scriptProxies(scripts *scriptplugin.WorkerSet) []worker.Proxy {
 	var out []worker.Proxy
 	for _, px := range scripts.SandboxProxies() {
-		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Port: px.Port, NoToken: px.NoToken, Hosts: px.Hosts, Daemon: px.Daemon})
+		out = append(out, worker.Proxy{Name: px.Name, Env: px.Env, Hosts: px.Hosts, Daemon: px.Daemon})
 	}
 	return out
 }
