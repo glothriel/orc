@@ -1,10 +1,12 @@
 package cp_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -190,4 +192,73 @@ func TestEgressSettingsRejected(t *testing.T) {
 	f.proxyWorker(t, "a")
 	f.start(t, "1", accessReq("j1", nil, map[string]any{"github": map[string]any{"repo": "x/y"}}))
 	require.ErrorContains(t, <-f.errs, "sandbox.access.github: repository x/y is not in plugins.github.repos")
+}
+
+// inlineDurable runs steps inline; Recv has no message until the result is
+// sent on its topic (Send by the registry's Results).
+type inlineDurable struct {
+	steps []string
+	inbox map[string]core.JobResult
+}
+
+func (d *inlineDurable) Step(ctx context.Context, name string, fn core.StepFunc, out any) error {
+	d.steps = append(d.steps, name)
+	v, err := fn(ctx)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	b, _ := json.Marshal(v)
+	return json.Unmarshal(b, out)
+}
+
+func (d *inlineDurable) Recv(_ context.Context, topic string, _ time.Duration, out any) (bool, error) {
+	res, ok := d.inbox[topic]
+	if !ok {
+		return false, nil
+	}
+	if r, isRes := out.(*core.JobResult); isRes {
+		*r = res
+	}
+	return ok, nil
+}
+
+func (d *inlineDurable) Send(context.Context, string, string, any) error { return nil }
+func (d *inlineDurable) StartChild(context.Context, core.RunInput) error { return nil }
+
+type inboxSender struct{ d *inlineDurable }
+
+func (s inboxSender) Send(_ context.Context, _, topic string, msg any) error {
+	res, _ := msg.(core.JobResult)
+	s.d.inbox[topic] = res
+	return nil
+}
+
+// TestRunRedeliversStoredResult: the job is finished in the store but its
+// message is gone: Run returns the stored result at once, the job is not
+// sent again and the recorded steps are the same.
+func TestRunRedeliversStoredResult(t *testing.T) {
+	f := newFixture(t)
+	a := f.worker(t, "a", "org/api")
+	req := childReq("r1/1", "r1", "")
+	require.NoError(t, f.jobs.Put(f.ctx, core.Job{ID: req.ID, WorkflowRunID: "r1", Kind: "shell", Worker: "a"}))
+	stored := core.JobResult{Status: core.JobOK, Worker: "a"}
+	_, err := f.jobs.SetResult(f.ctx, req.ID, stored)
+	require.NoError(t, err)
+
+	d := &inlineDurable{inbox: map[string]core.JobResult{}}
+	reg := cp.NewRegistry(cp.RegistryDeps{Jobs: f.jobs, Events: f.events, Results: inboxSender{d}, Server: f.hub, Clock: f.clock})
+	disp := cp.NewDispatcher(cp.DispatcherDeps{Registry: reg, Jobs: f.jobs, Affinity: f.aff, Server: f.hub, Clock: f.clock})
+	res, err := disp.Run(f.ctx, d, req)
+	require.NoError(t, err)
+	require.Equal(t, stored, res)
+	require.Equal(t, []string{"dispatch:r1/1"}, d.steps)
+
+	// nothing was sent to the worker
+	ctx, cancel := context.WithTimeout(f.ctx, 50*time.Millisecond)
+	defer cancel()
+	_, err = a.Recv(ctx)
+	require.Error(t, err)
 }

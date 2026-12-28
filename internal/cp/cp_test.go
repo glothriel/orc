@@ -442,11 +442,11 @@ func TestDispatchErrors(t *testing.T) {
 		})
 	}
 	d.EXPECT().Recv(gomock.Any(), "job:k", gomock.Any(), gomock.Any()).Return(false, boom)
-	jobs.EXPECT().Get(gomock.Any(), "k").Return(core.Job{ID: "k"}, nil)
+	jobs.EXPECT().Get(gomock.Any(), "k").Return(core.Job{ID: "k"}, nil).Times(2) // dispatch, redeliver
 	_, err := disp.Run(ctx, d, core.JobRequest{ID: "k"})
 	require.ErrorIs(t, err, boom)
 	d.EXPECT().Recv(gomock.Any(), "job:k", gomock.Any(), gomock.Any()).Return(false, nil)
-	jobs.EXPECT().Get(gomock.Any(), "k").Return(core.Job{ID: "k"}, nil)
+	jobs.EXPECT().Get(gomock.Any(), "k").Return(core.Job{ID: "k"}, nil).Times(2) // dispatch, redeliver
 	jobs.EXPECT().Get(gomock.Any(), "k").Return(core.Job{}, boom)
 	_, err = disp.Run(ctx, d, core.JobRequest{ID: "k"})
 	require.ErrorIs(t, err, boom)
@@ -476,6 +476,7 @@ func TestDispatchStoresManifest(t *testing.T) {
 		})
 	d.EXPECT().Recv(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{}, core.ErrNotFound)
+	jobs.EXPECT().Get(gomock.Any(), "j").Return(core.Job{ID: "j"}, nil) // redeliver
 	var stored core.Job
 	jobs.EXPECT().Put(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, j core.Job) error { stored = j; return nil })
 	req := core.JobRequest{ID: "j", WorkflowRunID: "i", Workspace: core.WorkspaceRef{Repos: []core.RepoRef{{Repo: "org/api"}, {Repo: "org/web", Manifest: "stale"}}}}

@@ -271,6 +271,8 @@ linters:
             - orc/internal/worker
             - orc/internal/events
             - orc/internal/sandbox/firecracker
+            # the integration test of the recovery runs the real DBOS host
+            - orc/internal/durable/dbos
             # the github, jira, slack, discord and feed plugins give the definitions of their nodes
             - orc/internal/integrations/github
             - orc/internal/integrations/jira
