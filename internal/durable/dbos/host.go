@@ -4,10 +4,15 @@ package dbos
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,8 +55,11 @@ const DefaultPollInterval = time.Second
 // Host runs workflows on DBOS.
 type Host struct {
 	ctx dbos.Context
-	fn  dbos.Workflow[core.RunInput, string]
-	mu  sync.Mutex
+	// pool is the system database pool the host opened itself (a sqlite:
+	// URL), closed by Close; nil otherwise.
+	pool *sql.DB
+	fn   dbos.Workflow[core.RunInput, string]
+	mu   sync.Mutex
 	// running are the executions of this process, by workflow run, so Cancel
 	// can interrupt one.
 	running map[string]*execution
@@ -85,7 +93,7 @@ func New(ctx context.Context, cfg Config, wf core.WorkflowFunc) (*Host, error) {
 	// context cancelled for any other reason (here the process's signal
 	// context on Ctrl-C) makes DBOS durably cancel every running workflow,
 	// which recovery never resumes.
-	dctx, err := dbos.NewContext(context.WithoutCancel(ctx), dbos.Config{
+	dcfg := dbos.Config{
 		AppName:            "orc",
 		DatabaseURL:        cfg.DatabaseURL,
 		ApplicationVersion: cfg.ApplicationVersion,
@@ -93,11 +101,23 @@ func New(ctx context.Context, cfg Config, wf core.WorkflowFunc) (*Host, error) {
 		Logger:             logger,
 
 		NotificationPollingInterval: cfg.PollInterval,
-	})
+	}
+	pool, err := openSQLitePool(cfg.DatabaseURL)
 	if err != nil {
+		return nil, err
+	}
+	if pool != nil {
+		dcfg.DatabaseURL = ""
+		dcfg.SQLiteSystemDB = pool
+	}
+	dctx, err := dbos.NewContext(context.WithoutCancel(ctx), dcfg)
+	if err != nil {
+		if pool != nil {
+			_ = pool.Close()
+		}
 		return nil, fmt.Errorf("dbos context: %w", err)
 	}
-	h := &Host{ctx: dctx, running: map[string]*execution{}, queues: map[int]dbos.Queue{}}
+	h := &Host{ctx: dctx, pool: pool, running: map[string]*execution{}, queues: map[int]dbos.Queue{}}
 	h.fn = func(wctx dbos.Context, in core.RunInput) (string, error) {
 		// a context of our own: DBOS's cancellation only stops a workflow
 		// at its next step, a parked Recv would not notice it
@@ -206,9 +226,46 @@ func (h *Host) Close(_ context.Context) error {
 	// Waiting workflow runs stay pending in the system database and are
 	// recovered by the next Launch, so there is no point in waiting long.
 	if err := dbos.Shutdown(h.ctx, time.Second); err != nil {
+		if h.pool != nil {
+			_ = h.pool.Close()
+		}
 		return fmt.Errorf("shutdown: %w", err)
 	}
+	if h.pool != nil {
+		if err := h.pool.Close(); err != nil {
+			return fmt.Errorf("close system database: %w", err)
+		}
+	}
 	return nil
+}
+
+// openSQLitePool opens the DBOS system database pool for a "sqlite:<path>"
+// URL with synchronous=FULL on every connection (DBOS's own pool sets
+// NORMAL on one connection after opening, so a URL pragma would not stick).
+// The other settings are those of DBOS's pool. It returns nil for a URL that
+// is not a plain sqlite: file path, which DBOS opens itself.
+func openSQLitePool(databaseURL string) (*sql.DB, error) {
+	path, ok := strings.CutPrefix(databaseURL, "sqlite:")
+	if !ok || path == "" || strings.ContainsAny(path, "?#") || strings.HasPrefix(path, ":memory:") ||
+		strings.HasPrefix(path, "file:") || strings.HasPrefix(path, "//") {
+		return nil, nil
+	}
+	if dir := filepath.Dir(path); dir != "." {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, fmt.Errorf("create system database dir %q: %w", dir, err)
+		}
+	}
+	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() +
+		"?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)" +
+		"&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open system database %q: %w", path, err)
+	}
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(4)
+	db.SetConnMaxLifetime(time.Hour)
+	return db, nil
 }
 
 // Wait blocks until a workflow run finishes and returns the error of the

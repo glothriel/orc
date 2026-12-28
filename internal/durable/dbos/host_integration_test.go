@@ -4,6 +4,7 @@ package dbos_test
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -230,4 +231,27 @@ func TestCancel(t *testing.T) {
 	case <-time.After(500 * time.Millisecond):
 	}
 	require.ErrorIs(t, second.Cancel(ctx, "quick"), core.ErrWorkflowRunEnded)
+}
+
+// TestSynchronousFull reads the pragma on several connections of the pool at
+// once, after the host has run a workflow run.
+func TestSynchronousFull(t *testing.T) {
+	ctx := context.Background()
+	h := newHost(t, t.TempDir(), func(context.Context, core.Durable, core.RunInput) error { return nil })
+	require.NoError(t, h.Start(ctx, core.RunInput{WorkflowRunID: "r1"}))
+	require.NoError(t, h.Wait(ctx, "r1"))
+	pool := h.Pool()
+	require.NotNil(t, pool)
+	var conns []*sql.Conn
+	for range 4 {
+		conn, err := pool.Conn(ctx)
+		require.NoError(t, err)
+		conns = append(conns, conn)
+		var v int
+		require.NoError(t, conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&v))
+		require.Equal(t, 2, v)
+	}
+	for _, c := range conns {
+		require.NoError(t, c.Close())
+	}
 }

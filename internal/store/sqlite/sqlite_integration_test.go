@@ -225,3 +225,20 @@ func TestMigrationGrantEventKeys(t *testing.T) {
 	require.JSONEq(t, `{"access":{"new":{}},"tools":["new"]}`, string(events[2].Data))
 	require.JSONEq(t, `{"egress":{"x":{}},"capabilities":["y"]}`, string(events[3].Data))
 }
+
+// TestSynchronousFull holds several connections opened with the DSN of Open
+// at once (Open itself keeps one) and reads the pragma on each.
+func TestSynchronousFull(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", sqlite.DSN(filepath.Join(t.TempDir(), "orc.db")))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	for range 4 {
+		conn, err := db.Conn(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		var v int
+		require.NoError(t, conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&v))
+		require.Equal(t, 2, v)
+	}
+}

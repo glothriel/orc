@@ -15,3 +15,6 @@ func Migrate(ctx context.Context, path string, fsys fs.FS) error {
 	defer func() { _ = db.Close() }()
 	return migrate(ctx, db, fsys)
 }
+
+// DSN is the DSN Open uses (tests).
+func DSN(path string) string { return dsn(path) }
