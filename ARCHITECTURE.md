@@ -686,7 +686,8 @@ CP: script proxy per proxy (orc.yaml proxies) ──▶ api.anthropic.com, githu
 - **Templates.** One fresh goja runtime per render; `eval`, `Date.now` and
   `Math.random` throw. YAML aliases are rejected.
 - **SQLite.** One `orc.db` (WAL, one connection, embedded migrations) plus
-  DBOS's `dbos.db`, both in `data_dir`.
+  DBOS's `dbos.db`, both in `data_dir` and both `synchronous=FULL`: a commit
+  costs an fsync, and a power loss drops fewer committed transactions.
 - **Config.** Secrets only as refs (`env:NAME`, `opconnect:...`, `op:...`, `bwserve:...`, `bwcli:...`), resolved at use through a cached store; relative
   paths are relative to the config file; unknown keys are errors.
 - **Deployments live outside this repository** (for example

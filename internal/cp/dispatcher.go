@@ -69,13 +69,19 @@ func NewDispatcher(d DispatcherDeps) *Dispatcher {
 	return &Dispatcher{d: d}
 }
 
-// Run dispatches the job in a durable step and waits for its result.
+// Run dispatches the job in a durable step and waits for its result. A
+// result already stored for the job (orc.db finished it, dbos.db lost the
+// message) is redelivered before the first Recv, outside any step, so the
+// recorded steps stay as they were and the run does not wait for it.
 func (s *Dispatcher) Run(ctx context.Context, d core.Durable, req core.JobRequest) (core.JobResult, error) {
 	var job core.Job
 	if err := d.Step(ctx, "dispatch:"+req.ID, func(ctx context.Context) (any, error) {
 		return s.dispatch(ctx, req)
 	}, &job); err != nil {
 		return core.JobResult{}, fmt.Errorf("dispatch %s: %w", req.ID, err)
+	}
+	if err := s.redeliver(ctx, req.ID); err != nil {
+		return core.JobResult{}, fmt.Errorf("job %s: %w", req.ID, err)
 	}
 	for check := 1; ; check++ {
 		var res core.JobResult
@@ -149,7 +155,11 @@ func (s *Dispatcher) Cancel(ctx context.Context, jobID string) error {
 
 func (s *Dispatcher) dispatch(ctx context.Context, req core.JobRequest) (core.Job, error) {
 	if job, err := s.d.Jobs.Get(ctx, req.ID); err == nil {
-		// re-executed step after a crash: keep the earlier assignment
+		// re-executed step after a crash: keep the earlier assignment; a
+		// finished job is not sent again
+		if job.Result != nil {
+			return job, nil
+		}
 		return job, s.send(ctx, job)
 	} else if !errors.Is(err, core.ErrNotFound) {
 		return core.Job{}, fmt.Errorf("load job: %w", err)
@@ -362,8 +372,27 @@ func (s *Dispatcher) send(ctx context.Context, job core.Job) error {
 	return nil
 }
 
-// lost reports whether the worker of a job has been gone for too long.
+// redeliver sends the stored result of a finished job to its workflow run
+// on the job's topic; a job without a result does nothing. The send is not
+// a step, so it changes no recorded step; a duplicate message is harmless.
+func (s *Dispatcher) redeliver(ctx context.Context, jobID string) error {
+	job, err := s.d.Jobs.Get(ctx, jobID)
+	if err != nil {
+		return fmt.Errorf("load job: %w", err)
+	}
+	if job.Result == nil {
+		return nil
+	}
+	return s.d.Registry.deliver(ctx, jobID)
+}
+
+// lost is the body of the check step: it redelivers a result stored while
+// the run waited (and reports false, so the run goes on to receive it), else
+// reports whether the worker of a job has been gone for too long.
 func (s *Dispatcher) lost(ctx context.Context, jobID string) (bool, error) {
+	if err := s.redeliver(ctx, jobID); err != nil {
+		return false, err
+	}
 	job, err := s.d.Jobs.Get(ctx, jobID)
 	if err != nil {
 		return false, fmt.Errorf("load job: %w", err)
